@@ -19,7 +19,8 @@ import type { ImportedFilter } from '../layers.js';
  * `feGaussianBlur`, `feOffset`, `feFlood` and `feComposite`, and merged with
  * the layer's own paint in Photoshop's order, from the bottom: the drop
  * shadows, the outer glow, the layer's paint at its fill's opacity, the inner
- * shadows, the inner glow and the strokes. The filter is not one of the
+ * glow, the inner shadows and the strokes, an outside stroke added to the
+ * paint past its edge rather than painted over it. The filter is not one of the
  * editor's adjustments (`drawing/document/adjustments.ts`), so the editor
  * shows it as another tool's and leaves it alone.
  *
@@ -79,6 +80,8 @@ type Drawn = Readonly<{
 	reach: number;
 	exact: boolean;
 	outside: boolean;
+	/** Whether it is an outside stroke, cut to outside the shape and added to the paint rather than painted over it. */
+	added?: boolean;
 }>;
 
 /** A primitive's result to the next. */
@@ -331,9 +334,9 @@ const innerGlow = (
 };
 
 /**
- * A stroke of one colour, outside, inside or centred on the shape's edge,
- * each only where Photoshop draws it: one outside is cut to outside the
- * shape, so it shows through no pixel of the layer that is less than opaque.
+ * A stroke of one colour, outside, inside or centred on the shape's edge.
+ * One outside is drawn here as the whole grown shape, and is cut and added
+ * to the layer's paint in `stylesOf`, where `added` says so.
  */
 const stroke = (style: LayerEffectStroke, color: string, name: string, scale: number): Drawn => {
 	const size = pixels(style.size, scale, MOST_SIZE);
@@ -353,10 +356,7 @@ const stroke = (style: LayerEffectStroke, color: string, name: string, scale: nu
 							return { markup: outer.markup + cut.markup, out: cut.out };
 						},
 					])
-				: chain('SourceAlpha', [
-						morph(`${name}-out`, 'dilate', size),
-						composite(`${name}-ring`, 'out', 'SourceAlpha'),
-					]);
+				: chain('SourceAlpha', [morph(`${name}-out`, 'dilate', size)]);
 	const painted = paint(name, color, style.opacity ?? 1)(ring.out);
 	return {
 		markup: ring.markup + painted.markup,
@@ -364,6 +364,7 @@ const stroke = (style: LayerEffectStroke, color: string, name: string, scale: nu
 		reach: position === 'inside' ? 0 : position === 'center' ? size / 2 : size,
 		exact: blendsAsNormal(style.blendMode, color),
 		outside: position !== 'inside',
+		added: position === 'outside',
 	};
 };
 
@@ -375,6 +376,37 @@ const one = <T>(style: T | undefined): readonly T[] => (style === undefined ? []
 
 const merge = (results: readonly string[], result?: string): string =>
 	`<feMerge${result === undefined ? '' : ` result="${result}"`}>${results.map((each) => `<feMergeNode in="${each}"/>`).join('')}</feMerge>`;
+
+/**
+ * The layer's paint, and the styles inside it, with its outside strokes:
+ * Photoshop draws an outside stroke only past the layer's edge, so a fill
+ * made fainter does not show it through the shape, and it meets the paint
+ * with no seam where an edge pixel is part transparent. The strokes, each
+ * the whole grown shape, are merged, kept to where the layer is not opaque
+ * by `out`, which leaves 1 − a of them at a pixel of alpha a, and added to
+ * the paint, whose alpha there is at most a, with `arithmetic`, which adds
+ * premultiplied colours: at an edge pixel of alpha ½ under a fill of 100%
+ * the two make it opaque, as the stroke drawn under the paint would, where
+ * one drawn over it would leave ¾. The results to merge in their place.
+ */
+const withOutsideStrokes = (
+	content: readonly string[],
+	strokes: readonly string[]
+): Readonly<{ markup: string; results: readonly string[] }> => {
+	if (strokes.length === 0) return { markup: '', results: content };
+	const together = strokes.length === 1 ? '' : merge(strokes, 'outside-strokes');
+	const ring = composite(
+		'outside-ring',
+		'out',
+		'SourceAlpha'
+	)(strokes.length === 1 ? (strokes[0] ?? '') : 'outside-strokes');
+	const inner = content.length === 1 ? '' : merge(content, 'inner');
+	const paintIn = content.length === 1 ? (content[0] ?? '') : 'inner';
+	return {
+		markup: `${together}${ring.markup}${inner}<feComposite in="${ring.out}" in2="${paintIn}" operator="arithmetic" k2="1" k3="1" result="edged"/>`,
+		results: ['edged'],
+	};
+};
 
 /**
  * The layer's styles as a filter, with whether any is left out or not drawn
@@ -443,14 +475,23 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 				return { markup: together + fade.markup, out: fade.out };
 			})()
 		: faded('content', fill)('SourceGraphic');
+	const content = [paintStep.out, ...(blendsInside ? [] : insides.map((each) => each.result))];
+	const edged = withOutsideStrokes(
+		content,
+		lines.filter((each) => each.added === true).map((each) => each.result)
+	);
 	const order = [
 		...shadows.map((each) => each.result),
 		...glows.map((each) => each.result),
-		paintStep.out,
-		...(blendsInside ? [] : insides.map((each) => each.result)),
-		...lines.map((each) => each.result),
+		...edged.results,
+		...lines.filter((each) => each.added !== true).map((each) => each.result),
 	];
-	const body = [...drawn.map((each) => each.markup), paintStep.markup, merge(order)].join('');
+	const body = [
+		...drawn.map((each) => each.markup),
+		paintStep.markup,
+		edged.markup,
+		merge(order),
+	].join('');
 	return {
 		filter: { body, margin: Math.ceil(Math.max(...drawn.map((each) => each.reach)) + 2) },
 		lost: left || drawn.some((each) => !each.exact),

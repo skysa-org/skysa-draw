@@ -1028,12 +1028,29 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		expect(body).toContain('<feFuncA type="linear" slope="2"/>');
 		// From the centre: the shape itself blurred, not its outside.
 		expect(body).not.toContain('inner-glow-inverse');
-		expect(
-			[...body.matchAll(/<feMergeNode in="([^"]+)"\/>/g)].map(([, result]) => result)
-		).toEqual(['outer-glow', 'SourceGraphic', 'inner-glow', 'inner-shadow-1', 'stroke-1']);
-		// An outside stroke is cut to outside the shape, so it shows through no pixel of it.
+		const merged = (result: string): readonly string[] =>
+			[
+				...(
+					body.match(new RegExp(`<feMerge${result}>(.*?)</feMerge>`))?.[1] ?? ''
+				).matchAll(/<feMergeNode in="([^"]+)"\/>/g),
+			].map(([, each]) => each ?? '');
+		// The paint with the styles inside it, then the outside stroke added to
+		// it, over the outer glow.
+		expect(merged(' result="inner"')).toEqual([
+			'SourceGraphic',
+			'inner-glow',
+			'inner-shadow-1',
+		]);
+		expect(merged('')).toEqual(['outer-glow', 'edged']);
+		// An outside stroke is the grown shape cut to outside the layer's, so it
+		// shows through no pixel of it, and added to the paint rather than laid
+		// over it, so an edge pixel of alpha a has 1 − a of it and a of the
+		// paint and no seam: laid over, it would leave 0.75 at a half.
 		expect(body).toContain(
-			'<feComposite in="stroke-1-out" in2="SourceAlpha" operator="out" result="stroke-1-ring"/>'
+			'<feComposite in="stroke-1" in2="SourceAlpha" operator="out" result="outside-ring"/>'
+		);
+		expect(body).toContain(
+			'<feComposite in="outside-ring" in2="inner" operator="arithmetic" k2="1" k3="1" result="edged"/>'
 		);
 		expect(filterOf(dodged)).toContain('flood-color="#ff0000"');
 		expect(drawing.lost).toEqual(['effectsDropped']);
@@ -1047,6 +1064,47 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 			[...body.matchAll(/<fe\w+([^>]*)>/g)].map(
 				([, attributes]) => [...(attributes ?? '').matchAll(/="/g)].length
 			)
+		);
+	});
+
+	it('cuts outside strokes together and adds them to the paint faded by its fill, and lays one centred over it', async () => {
+		const line = (position: 'outside' | 'center', size: number, r: number) => ({
+			enabled: true,
+			opacity: 1,
+			size: pixels(size),
+			position,
+			color: { r, g: 0, b: 0 },
+		});
+		const drawing = await drawingOf({
+			width: 8,
+			height: 8,
+			children: [
+				pixelLayer('Ringed', 2, 2, 4, 4, [0, 0, 255, 255], {
+					fillOpacity: 0.5,
+					effects: {
+						stroke: [
+							line('outside', 1, 255),
+							line('center', 2, 128),
+							line('outside', 2, 0),
+						],
+					},
+				}),
+			],
+		});
+
+		const body = filterOf(drawing.layers[0]);
+		// Merged first and cut once, so where two overlap they are no more than
+		// the 1 − a a pixel of the layer leaves them.
+		expect(body).toContain(
+			'<feMerge result="outside-strokes"><feMergeNode in="stroke-1"/><feMergeNode in="stroke-3"/></feMerge><feComposite in="outside-strokes" in2="SourceAlpha" operator="out" result="outside-ring"/>'
+		);
+		// Added to the paint at half its fill, not to the paint as it is in the file.
+		expect(body).toContain(
+			'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
+		);
+		// The centred one covers the edge, so it is laid over the rest.
+		expect(body).toContain(
+			'<feMerge><feMergeNode in="edged"/><feMergeNode in="stroke-2"/></feMerge>'
 		);
 	});
 

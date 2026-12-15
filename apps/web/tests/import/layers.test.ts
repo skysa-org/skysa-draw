@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { adjustmentsOf } from '../../src/drawing/document/adjustments.js';
 import { clipStateOf } from '../../src/drawing/document/clip.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
+import { EXPORT_MAX_SIDE } from '../../src/drawing/export/render.js';
 import { drawingText, type ImportedLayer } from '../../src/import/layers.js';
 
 /**
@@ -132,10 +133,10 @@ describe('drawingText', () => {
 				'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask>'
 			);
 			expect(text).toContain(
-				'<mask id="mask-layer-2" maskUnits="userSpaceOnUse" x="-20" y="-20" width="60" height="50"><image href="data:image/png;base64,AAAA" x="2" y="0" width="10" height="10" preserveAspectRatio="none"/></mask>'
+				'<mask id="mask-layer-2" maskUnits="userSpaceOnUse" x="-1000000" y="-1000000" width="2000000" height="2000000"><image href="data:image/png;base64,AAAA" x="2" y="0" width="10" height="10" preserveAspectRatio="none"/></mask>'
 			);
 			expect(text).toContain(
-				'<mask id="mask-layer-4" maskUnits="userSpaceOnUse" x="-20" y="-20" width="60" height="50"><rect x="-20" y="-20" width="60" height="50" fill="#808080"/></mask>'
+				'<mask id="mask-layer-4" maskUnits="userSpaceOnUse" x="-1000000" y="-1000000" width="2000000" height="2000000"><rect x="-1000000" y="-1000000" width="2000000" height="2000000" fill="#808080"/></mask>'
 			);
 			expect(text).toContain(
 				'<g id="layer-4" draw:kind="group" draw:name="Group" mask="url(#mask-layer-4)" clip-path="url(#vector-mask-layer-4)" filter="url(#style-layer-4)">'
@@ -143,13 +144,14 @@ describe('drawingText', () => {
 			expect(text).toContain(
 				'<clipPath id="vector-mask-layer-4"><path d="M0 0 L10 0 L5 8Z" clip-rule="evenodd"/></clipPath>'
 			);
-			// The filter's region is the layer's box and its margin as a share of it, so it
-			// follows the box as it grows; its group's the reach of its layers' filters too.
+			// The filter's region is the layer's box and its margin as a share of the
+			// picture's shorter side, so it follows the box as it grows, and as it turns;
+			// its group's the reach of its layers' filters too.
 			expect(text).toContain(
-				'<filter id="style-layer-5" x="-0.2" y="-0.4" width="1.4" height="1.8" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
+				'<filter id="style-layer-5" x="-0.4" y="-0.4" width="1.8" height="1.8" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
 			);
 			expect(text).toContain(
-				'<filter id="style-layer-4" x="-0.4" y="-0.8" width="1.8" height="2.6"'
+				'<filter id="style-layer-4" x="-0.8" y="-0.8" width="2.6" height="2.6"'
 			);
 			expect(text).toContain(
 				'<g id="layer-5" draw:kind="raster" filter="url(#style-layer-5)"><image href="data:image/png;base64,AAAA" x="0" y="0" width="20" height="10" preserveAspectRatio="none" clip-path="url(#vector-mask-layer-5)"/></g>'
@@ -193,18 +195,60 @@ describe('drawingText', () => {
 			expect(document.text()).toBe(text);
 		});
 
-		it('reads a mask in user units around the canvas and the layer, wherever a crop puts the view', () => {
+		it('reads a mask over a region no canvas or picture reaches, wherever the canvas grows or a crop puts the view', () => {
 			const far = { ...IMAGE, x: 800, width: 200, height: 200 };
 			const written = drawingText({
 				size: { width: 1000, height: 200 },
 				layers: [{ kind: 'raster', image: far, mask: { image: far, outside: 1 } }],
 			});
+			const mask = openDocument(written)?.root.querySelector('mask#mask-layer-1');
+			const region = ['x', 'y', 'width', 'height'].map((name) =>
+				Number(mask?.getAttribute(name))
+			);
+			const [x = 0, y = 0, width = 0, height = 0] = region;
+			const rect = ['x', 'y', 'width', 'height'].map((name) =>
+				Number(mask?.querySelector('rect')?.getAttribute(name))
+			);
 
 			// Not percentages, which are of the viewport's size from the user space's origin:
 			// a crop to `viewBox="800 0 200 200"` would leave them short of the layer.
-			expect(written).toContain(
-				'<mask id="mask-layer-1" maskUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="2200"><rect x="-1000" y="-1000" width="3000" height="2200" fill="#ffffff"/>'
-			);
+			expect(mask?.getAttribute('maskUnits')).toBe('userSpaceOnUse');
+			// Nor the canvas's box grown by its side: Canvas Size grows the canvas to
+			// 4000 across, and the picture with the strokes painted there, past it.
+			// A region past the widest picture the app exports, on every side, holds them.
+			expect(x).toBeLessThanOrEqual(-EXPORT_MAX_SIDE);
+			expect(y).toBeLessThanOrEqual(-EXPORT_MAX_SIDE);
+			expect(x + width).toBeGreaterThanOrEqual(EXPORT_MAX_SIDE);
+			expect(y + height).toBeGreaterThanOrEqual(EXPORT_MAX_SIDE);
+			// What the mask's picture does not cover is the grey outside it, all of the region.
+			expect(rect).toEqual(region);
+		});
+
+		it('gives a filter a region its styles reach past for any box its group can shrink to', () => {
+			const big = { ...IMAGE, width: 1000, height: 1000 };
+			const small = { ...IMAGE, x: 500, y: 500, width: 20, height: 20 };
+			const written = drawingText({
+				size: { width: 1000, height: 1000 },
+				layers: [
+					{
+						kind: 'group',
+						filter: { body: '<feOffset dx="50" dy="0"/>', margin: 52 },
+						children: [
+							{ kind: 'raster', image: big },
+							{ kind: 'raster', image: small },
+						],
+					},
+				],
+			});
+			const filter = openDocument(written)?.root.querySelector('filter#style-layer-1');
+			const across = -Number(filter?.getAttribute('x'));
+			const down = -Number(filter?.getAttribute('y'));
+
+			// Deleting the big layer leaves the group's box the small one's, 20 wide:
+			// a share of the box imported, 1000 wide, would leave 1 unit of the 52.
+			expect(across * small.width).toBeGreaterThanOrEqual(52);
+			expect(down * small.height).toBeGreaterThanOrEqual(52);
+			expect(Number(filter?.getAttribute('width'))).toBeCloseTo(1 + 2 * across, 4);
 		});
 
 		it('gives a filter on a layer of no size SVG’s own region', () => {

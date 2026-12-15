@@ -140,32 +140,6 @@ const lookOf = (layer: ImportedLayer): string =>
 const imageOf = (image: ImportedImage, more = ''): string =>
 	`<image href="${escape(image.href)}" x="${tidy(image.x)}" y="${tidy(image.y)}" width="${tidy(image.width)}" height="${tidy(image.height)}" preserveAspectRatio="none"${more}/>`;
 
-type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
-
-const unionOf = (boxes: readonly (Box | undefined)[]): Box | undefined =>
-	boxes.reduce<Box | undefined>((sofar, box) => {
-		if (box === undefined || sofar === undefined) return sofar ?? box;
-		const x = Math.min(sofar.x, box.x);
-		const y = Math.min(sofar.y, box.y);
-		return {
-			x,
-			y,
-			width: Math.max(sofar.x + sofar.width, box.x + box.width) - x,
-			height: Math.max(sofar.y + sofar.height, box.y + box.height) - y,
-		};
-	}, undefined);
-
-/**
- * What the layer's pictures cover, as a browser takes its bounding box: its
- * picture, or its layers' together; none for a layer with none.
- */
-const contentBoxOf = (layer: ImportedLayer): Box | undefined =>
-	layer.kind === 'raster'
-		? layer.image
-		: layer.kind === 'group'
-			? unionOf(layer.children.map(contentBoxOf))
-			: undefined;
-
 const marginOf = (layer: ImportedLayer): number => {
 	const margin = layer.filter?.margin ?? 0;
 	return Number.isFinite(margin) ? Math.max(0, margin) : 0;
@@ -175,27 +149,25 @@ const marginOf = (layer: ImportedLayer): number => {
 const reachOf = (layer: ImportedLayer): number =>
 	marginOf(layer) + (layer.kind === 'group' ? Math.max(0, ...layer.children.map(reachOf)) : 0);
 
-const grown = (box: Box, by: number): Box => ({
-	x: box.x - by,
-	y: box.y - by,
-	width: box.width + 2 * by,
-	height: box.height + 2 * by,
-});
-
 /**
- * Where a mask is read, in user units: the canvas, and whatever the layer
- * covers, and the larger of the canvas's sides again on every side, so that
- * a grey past the mask's picture holds wherever the layer is drawn, moved or
- * cropped. In numbers rather than percentages, which would be of the
- * viewport's size and start at the user space's origin, not the `viewBox`'s.
+ * How far from the user space's origin a mask is read, in user units, on
+ * every side. A mask's region is fixed where it is written and does not
+ * follow the layer, and a layer grows past any box the file gave it: Canvas
+ * Size and Reveal All grow the canvas without a bound, and a raster layer's
+ * picture grows with the strokes painted on it. So the region is not the
+ * canvas's or the layer's but one no drawing reaches: a million units is
+ * sixty times the widest picture the app exports (`EXPORT_MAX_SIDE`, 16,384)
+ * and two hundred and forty times the widest it paints (`RASTER_MAX_SIDE`),
+ * and still a whole number a 32-bit float holds to a sixteenth, which only
+ * the region's own far edges, where nothing is drawn, would feel. Browsers
+ * draw a mask only where the layer it masks is, so a region this wide costs
+ * no more than the canvas's. In numbers rather than percentages, which
+ * would be of the viewport's size and start at the user space's origin, not
+ * the `viewBox`'s.
  */
-const aroundOf = (layer: ImportedLayer, canvas: DrawingSize): string => {
-	const box = grown(
-		unionOf([{ x: 0, y: 0, ...canvas }, contentBoxOf(layer)]) ?? { x: 0, y: 0, ...canvas },
-		Math.max(canvas.width, canvas.height)
-	);
-	return `x="${tidy(box.x)}" y="${tidy(box.y)}" width="${tidy(box.width)}" height="${tidy(box.height)}"`;
-};
+const MASK_REACH = 1_000_000;
+
+const AROUND = `x="-${MASK_REACH}" y="-${MASK_REACH}" width="${2 * MASK_REACH}" height="${2 * MASK_REACH}"`;
 
 const greyOf = (value: number): string => {
 	const byte = Math.round(Math.min(1, Math.max(0, value)) * 255);
@@ -203,11 +175,11 @@ const greyOf = (value: number): string => {
 	return `#${hex}${hex}${hex}`;
 };
 
-const maskDefinition = (id: string, mask: ImportedMask, around: string): string => {
+const maskDefinition = (id: string, mask: ImportedMask): string => {
 	const outside = Number.isFinite(mask.outside) ? mask.outside : 0;
-	const rect = outside > 0 ? `<rect ${around} fill="${greyOf(outside)}"/>` : '';
+	const rect = outside > 0 ? `<rect ${AROUND} fill="${greyOf(outside)}"/>` : '';
 	const picture = mask.image === undefined ? '' : imageOf(mask.image);
-	return `<mask id="${id}" maskUnits="userSpaceOnUse" ${around}>${rect}${picture}</mask>`;
+	return `<mask id="${id}" maskUnits="userSpaceOnUse" ${AROUND}>${rect}${picture}</mask>`;
 };
 
 const clipPathDefinition = (id: string, clip: ImportedClipPath): string =>
@@ -215,8 +187,26 @@ const clipPathDefinition = (id: string, clip: ImportedClipPath): string =>
 		.map((path) => `<path d="${escape(path.d)}" clip-rule="${path.rule}"/>`)
 		.join('')}</clipPath>`;
 
-/** The default share of a box a filter draws past it, SVG's own: a tenth. */
-const LEAST_SHARE = 0.1;
+const descendantsOf = (layer: ImportedLayer): readonly ImportedLayer[] =>
+	layer.kind === 'group'
+		? layer.children.flatMap((child) => [child, ...descendantsOf(child)])
+		: [];
+
+/**
+ * The shortest side of the pictures the layer draws, its own or its
+ * layers': the least its bounding box can be across or down while it still
+ * draws any of them, turned or not. None for a layer with none, or with one
+ * of no size.
+ */
+const leastSideOf = (layer: ImportedLayer): number | undefined => {
+	const sides = [layer, ...descendantsOf(layer)].flatMap((each) =>
+		each.kind === 'raster' && each.image !== undefined
+			? [Math.min(each.image.width, each.image.height)]
+			: []
+	);
+	const least = Math.min(...sides);
+	return sides.length > 0 && least > 0 ? least : undefined;
+};
 
 /** A share of a box as an attribute, to a ten-thousandth, rounded up. */
 const share = (value: number): string => String(Math.ceil(value * 10000) / 10000);
@@ -225,18 +215,28 @@ const share = (value: number): string => String(Math.ceil(value * 10000) / 10000
  * The filter, its region its layer's bounding box and as much past it as
  * its styles reach, as a share of the box, so that the region follows the
  * layer when its pixels grow past where they were or its layers move.
+ *
+ * A share is of the box as it is when drawn, not as it was imported, and a
+ * group's box shrinks when its larger layers go: a margin that was a tenth
+ * of a box a thousand units wide is two units of one twenty wide. So the
+ * share is the reach over the least the box can shrink to while the layer
+ * draws any of its pictures, the shortest side among them: a group's
+ * bounding box holds each of its layers', a raster layer's picture grows
+ * with what is painted on it and is never made smaller, and a turn or a
+ * flip leaves a box at least as wide and as tall as the picture's shorter
+ * side, so the share of any box the layer is drawn at is at least its reach.
+ * Only a group that has lost every picture it was imported with can be
+ * smaller. The share is the reach's alone, without SVG's default tenth,
+ * which would draw a canvas-sized layer's filter over nearly half as many
+ * pixels again.
  */
 const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLayer): string => {
-	const box = contentBoxOf(layer);
-	const reach = reachOf(layer);
+	const least = leastSideOf(layer);
+	const each = least === undefined ? undefined : share(reachOf(layer) / least);
 	const region =
-		box === undefined || !(box.width > 0) || !(box.height > 0)
+		each === undefined
 			? ''
-			: (() => {
-					const across = Math.max(LEAST_SHARE, reach / box.width);
-					const down = Math.max(LEAST_SHARE, reach / box.height);
-					return ` x="-${share(across)}" y="-${share(down)}" width="${share(1 + 2 * across)}" height="${share(1 + 2 * down)}"`;
-				})();
+			: ` x="-${each}" y="-${each}" width="${share(1 + 2 * Number(each))}" height="${share(1 + 2 * Number(each))}"`;
 	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;
 };
 
@@ -269,12 +269,7 @@ const wantedOf = (layer: ImportedLayer, base: string | undefined) => {
 	};
 };
 
-const referencesOf = (
-	layer: ImportedLayer,
-	id: string,
-	base: string | undefined,
-	canvas: DrawingSize
-): References => {
+const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined): References => {
 	const wanted = wantedOf(layer, base);
 	const ids = {
 		clip: `clip-${id}`,
@@ -289,9 +284,7 @@ const referencesOf = (
 	return {
 		defs: [
 			wanted.clipBase === undefined ? '' : clipDefinition(ids.clip, wanted.clipBase),
-			wanted.mask === undefined
-				? ''
-				: maskDefinition(ids.mask, wanted.mask, aroundOf(layer, canvas)),
+			wanted.mask === undefined ? '' : maskDefinition(ids.mask, wanted.mask),
 			wanted.clipPath === undefined ? '' : clipPathDefinition(ids.path, wanted.clipPath),
 			wanted.filter === undefined ? '' : filterDefinition(ids.filter, wanted.filter, layer),
 		].filter((each) => each !== ''),
@@ -316,20 +309,15 @@ type Written = Readonly<{
  * Each layer written, numbered depth first from `first`; answers the markup,
  * the next number free and what the layers put in the root's `<defs>`.
  */
-const written = (
-	layers: readonly ImportedLayer[],
-	first: number,
-	indent: string,
-	canvas: DrawingSize
-): Written =>
+const written = (layers: readonly ImportedLayer[], first: number, indent: string): Written =>
 	layers.reduce<Written>(
 		(sofar, layer) => {
 			const id = layerId(sofar.next);
-			const refs = referencesOf(layer, id, sofar.base, canvas);
+			const refs = referencesOf(layer, id, sofar.base);
 			const base = layer.clipped === true ? sofar.base : id;
 			const open = `${indent}<g id="${id}" ${PREFIX}:${LAYER_ATTRIBUTES.kind}="${layer.kind}"${lookOf(layer)}${refs.layer}`;
 			if (layer.kind === 'group') {
-				const inner = written(layer.children, sofar.next + 1, `${indent}  `, canvas);
+				const inner = written(layer.children, sofar.next + 1, `${indent}  `);
 				return {
 					markup: `${sofar.markup}\n${open}>${inner.markup}\n${indent}</g>`,
 					next: inner.next,
@@ -371,7 +359,7 @@ export const drawingText = (drawing: ImportedDrawing, title?: string): string =>
 	const titled = named === '' ? '' : `\n  <title>${escape(named)}</title>`;
 	const layers: readonly ImportedLayer[] =
 		drawing.layers.length === 0 ? [{ kind: 'vector', body: '' }] : drawing.layers;
-	const all = written(layers, 1, '  ', drawing.size);
+	const all = written(layers, 1, '  ');
 	const defs =
 		all.defs.length === 0
 			? ''
