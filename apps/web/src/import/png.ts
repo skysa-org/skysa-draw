@@ -17,16 +17,23 @@ const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** The filter byte that starts each row: None. */
 const NONE = new Uint8Array([0]);
 
-const CRC_TABLE: readonly number[] = Array.from({ length: 256 }, (_, n) =>
+const CRC_TABLE = Int32Array.from({ length: 256 }, (_, n) =>
 	Array.from({ length: 8 }).reduce<number>(
 		(crc) => (crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1),
 		n
 	)
 );
 
+/* eslint-disable functional/no-loop-statements, functional/no-let -- CRC-32 over a compressed picture of tens of megabytes: a plain loop over the bytes is four times faster than a closure a byte */
 /** CRC-32 of `bytes` after `crc`, as PNG computes it over a chunk's type and data. */
-const crcOver = (crc: number, bytes: Uint8Array): number =>
-	bytes.reduce((sofar, byte) => (CRC_TABLE[(sofar ^ byte) & 0xff] ?? 0) ^ (sofar >>> 8), crc);
+const crcOver = (crc: number, bytes: Uint8Array): number => {
+	let sofar = crc;
+	for (let index = 0; index < bytes.length; index += 1) {
+		sofar = (CRC_TABLE[(sofar ^ (bytes[index] ?? 0)) & 0xff] ?? 0) ^ (sofar >>> 8);
+	}
+	return sofar;
+};
+/* eslint-enable functional/no-loop-statements, functional/no-let */
 
 const ascii = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -46,7 +53,7 @@ const chunk = (type: string, data: Uint8Array): readonly Uint8Array[] => {
 };
 
 /** The parts as one array, each copied once into its place. */
-const joined = (parts: readonly Uint8Array[]): Uint8Array => {
+const joined = (parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> => {
 	const whole = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
 	parts.reduce((at, part) => {
 		whole.set(part, at);
@@ -57,7 +64,8 @@ const joined = (parts: readonly Uint8Array[]): Uint8Array => {
 
 /** The rows, each after its filter byte, compressed as one zlib stream. */
 const compressed = (height: number, rowOf: RowOf): Uint8Array => {
-	const deflate = new Deflate();
+	// Level 3: nearly as small as the default 6 for a picture, and a fifth faster.
+	const deflate = new Deflate({ level: 3 });
 	Array.from({ length: height }).forEach((_, y) => {
 		deflate.push(NONE, false);
 		const row = rowOf(y);
@@ -70,7 +78,7 @@ const compressed = (height: number, rowOf: RowOf): Uint8Array => {
 };
 
 /** A `width` by `height` 8-bit RGBA PNG of the rows `rowOf` gives. */
-export const pngOf = (width: number, height: number, rowOf: RowOf): Uint8Array => {
+export const pngOf = (width: number, height: number, rowOf: RowOf): Uint8Array<ArrayBuffer> => {
 	// Width, height, 8 bits a sample, colour type 6 (RGBA), deflate, filter
 	// method 0, no interlace.
 	const header = new Uint8Array([...uint32(width), ...uint32(height), 8, 6, 0, 0, 0]);

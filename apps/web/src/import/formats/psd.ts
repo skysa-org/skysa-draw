@@ -1,374 +1,54 @@
-import type { BlendMode } from '@skysa/draw-core';
-import {
-	type BlendMode as PsdBlendMode,
-	getCompositeImageData,
-	getLayerImageData,
-	initializeCanvas,
-	type Layer,
-	type PixelData,
-	type Psd,
-	readPsd,
-} from 'ag-psd';
-
 import { type ImportConverter, ImportRefused } from '../formats.js';
-import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
-import { dataUrlOf } from '../picture.js';
-import { pngOf, type RowOf } from '../png.js';
+import type { PsdReply, PsdRequest } from './psdRead.js';
 
 /**
- * A Photoshop file, PSD or its large form PSB, opened as a drawing of its
- * canvas's size (§7, "Import"), read by `ag-psd`: each pixel layer a raster
- * layer holding its pixels as a PNG at its bounds, each group a group, with
- * its name, visibility, opacity, blend mode and lock. What a drawing cannot
- * hold is left out and named: a text layer is kept as the pixels Photoshop
- * drew it with, adjustment layers are dropped, and so are layer styles,
- * masks, clipping and the blend modes CSS has no name for. A file whose
- * layers show nothing of their own, as a flattened one, is its composite
- * picture. Each layer's pixels are written as a PNG by the app's own encoder
- * (`../png.ts`), and a file that says it holds more pixels than a drawing
- * can is refused before any of them is decoded.
+ * A Photoshop file, PSD or PSB, opened as a drawing (§7, "Import"): read by
+ * `./psdRead.ts` in a worker of its own (`./psd.worker.ts`), since reading,
+ * decoding and encoding a large file takes seconds, as content-aware fill's
+ * does (`drawing/inpaint/`). Where there is no `Worker`, in a test, it is
+ * read on this thread, loaded only then.
  */
 
-/**
- * The pixels `ag-psd` decodes are plain arrays of ours rather than a
- * canvas's `ImageData`: no canvas is needed to read a file, in a test as in
- * the page, and none premultiplies what it holds. Nothing here asks it for a
- * canvas.
- */
-initializeCanvas(
-	() => {
-		throw new Error('a Photoshop file is read without a canvas');
-	},
-	(width, height) =>
-		({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData
-);
+const onThisThread = (request: PsdRequest): Promise<PsdReply> =>
+	import('./psdRead.js').then(({ answerPsd }) => answerPsd(request));
 
-/**
- * The most pixels one layer, or the canvas, may have: a layer's pixels are
- * held whole while it is encoded, and a file can say a layer is far larger
- * than the bytes it holds.
- */
-const MOST_PIXELS = 8192 * 8192;
-
-/**
- * The most bytes the whole file's pixels may take decoded, every layer's
- * and the canvas's together, worked out from the file's own figures before
- * any is decoded. One layer's are held at a time, but each ends as a PNG in
- * the drawing's text, which is held whole, in memory and in the store, on a
- * phone as on a desktop. 512 MiB is two and a half times the largest file
- * opened (`IMPORT_MAX_BYTES`, 200 MiB), about what an honest file that size
- * decodes to, as Photoshop's run-length and zip compression shrink pixels
- * two to five times; a file that says it holds more than that, as a small
- * hostile one can, is refused before a pixel of it is decoded.
- */
-const MOST_DECODED_BYTES = 512 * 1024 * 1024;
-
-/** The blend modes CSS's `mix-blend-mode` has, by Photoshop's names; the rest are dropped. */
-const BLENDS: Readonly<Partial<Record<PsdBlendMode, BlendMode>>> = {
-	normal: 'normal',
-	darken: 'darken',
-	multiply: 'multiply',
-	'color burn': 'color-burn',
-	lighten: 'lighten',
-	screen: 'screen',
-	'color dodge': 'color-dodge',
-	overlay: 'overlay',
-	'soft light': 'soft-light',
-	'hard light': 'hard-light',
-	difference: 'difference',
-	exclusion: 'exclusion',
-	hue: 'hue',
-	saturation: 'saturation',
-	color: 'color',
-	luminosity: 'luminosity',
-};
-
-/** A group's default: its layers blend with what is below it, as SVG's groups do. */
-const PASS_THROUGH: PsdBlendMode = 'pass through';
-
-const isGroup = (layer: Layer): boolean => layer.children !== undefined;
-
-const isAdjustment = (layer: Layer): boolean => layer.adjustment !== undefined;
-
-const hasEffects = (layer: Layer): boolean =>
-	(layer.effects !== undefined && layer.effects.disabled !== true) ||
-	layer.mask !== undefined ||
-	layer.realMask !== undefined ||
-	layer.vectorMask !== undefined ||
-	layer.clipping === true ||
-	(layer.blendMode !== undefined &&
-		layer.blendMode !== PASS_THROUGH &&
-		BLENDS[layer.blendMode] === undefined);
-
-/** Every layer, groups and what they hold, depth first. */
-const everyLayer = (layers: readonly Layer[]): readonly Layer[] =>
-	layers.flatMap((layer) => [layer, ...everyLayer(layer.children ?? [])]);
-
-/** What of the layers did not come through, each kind once. */
-const lostOf = (layers: readonly Layer[]): readonly ImportLoss[] => {
-	const all = everyLayer(layers);
-	const kept = all.filter((layer) => !isAdjustment(layer));
-	return [
-		kept.some((layer) => layer.text !== undefined) ? (['textRasterized'] as const) : [],
-		kept.some(hasEffects) ? (['effectsDropped'] as const) : [],
-		all.some(isAdjustment) ? (['adjustmentsDropped'] as const) : [],
-	].flat();
-};
-
-const GAMMA = 1 / 2.2;
-
-/**
- * Row `y` of the pixels, 8 bits a channel, made from that row alone: a
- * 16-bit file's are shifted down, and a 32-bit file's, which are linear,
- * take the gamma `ag-psd` gives them when it draws one on a canvas.
- */
-const rowsOf =
-	({ width, data }: PixelData): RowOf =>
-	(y) => {
-		const start = y * width * 4;
-		const end = start + width * 4;
-		if (data instanceof Uint16Array) {
-			return new Uint8Array(data.subarray(start, end).map((value) => value >> 8));
-		}
-		if (data instanceof Float32Array) {
-			return new Uint8ClampedArray(
-				data
-					.subarray(start, end)
-					.map((value, index) =>
-						Math.round((index % 4 === 3 ? value : Math.max(0, value) ** GAMMA) * 255)
-					)
-			);
-		}
-		return data.subarray(start, end);
-	};
-
-const boundsOf = (layer: Layer) => {
-	const x = layer.left ?? 0;
-	const y = layer.top ?? 0;
-	return {
-		x,
-		y,
-		width: Math.max(0, (layer.right ?? 0) - x),
-		height: Math.max(0, (layer.bottom ?? 0) - y),
-	};
-};
-
-/** The pixels as a PNG `data:` URL. */
-const hrefOf = (pixels: PixelData): string =>
-	dataUrlOf(pngOf(pixels.width, pixels.height, rowsOf(pixels)), 'image/png');
-
-type Canvas = Readonly<{ width: number; height: number }>;
-
-/**
- * Whether the layer has pixels the canvas shows: none where it is empty, or
- * wholly past the canvas's edge, where Photoshop keeps what was moved off it.
- */
-const showsPixels = (layer: Layer, canvas: Canvas): boolean => {
-	const { x, y, width, height } = boundsOf(layer);
-	return (
-		width > 0 &&
-		height > 0 &&
-		x < canvas.width &&
-		y < canvas.height &&
-		x + width > 0 &&
-		y + height > 0
-	);
-};
-
-/**
- * A layer's pixels, decoded only now, so that one layer's are held at a
- * time. A layer wholly past the canvas's edge is kept as an empty one, its
- * pixels not decoded: they are not seen, and would only weigh the drawing.
- */
-const imageOf = (layer: Layer, canvas: Canvas) => {
-	if (!showsPixels(layer, canvas)) return undefined;
-	const pixels = getLayerImageData(layer);
-	return pixels === undefined ? undefined : { ...boundsOf(layer), href: hrefOf(pixels) };
-};
-
-/**
- * The layer's opacity and its fill's, as one: a fill's opacity leaves a
- * layer's styles as they are, and those are dropped, so what is left of it
- * is the layer's pixels at both.
- */
-const opacityOf = (layer: Layer): number => (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
-
-const lookOf = (layer: Layer) => {
-	const blend = layer.blendMode === undefined ? undefined : BLENDS[layer.blendMode];
-	const opacity = opacityOf(layer);
-	return {
-		...(layer.name === undefined ? {} : { name: layer.name }),
-		...(layer.hidden === true ? { hidden: true } : {}),
-		...(opacity < 1 ? { opacity } : {}),
-		...(blend === undefined || blend === 'normal' ? {} : { blend }),
-		...(layer.protected?.all === true ? { locked: true } : {}),
-	};
-};
-
-/**
- * The layers, bottom first as a drawing's are, though Photoshop's and
- * `ag-psd`'s are top first; adjustment layers left out. One layer's pixels
- * are decoded and encoded after another's, not all of them at once.
- */
-const layersOf = (layers: readonly Layer[], canvas: Canvas): readonly ImportedLayer[] =>
-	layers
-		.filter((layer) => !isAdjustment(layer))
-		.reduceRight<readonly ImportedLayer[]>(
-			(sofar, layer) => [...sofar, layerOf(layer, canvas)],
-			[]
-		);
-
-const layerOf = (layer: Layer, canvas: Canvas): ImportedLayer =>
-	isGroup(layer)
-		? { kind: 'group', ...lookOf(layer), children: layersOf(layer.children ?? [], canvas) }
-		: { kind: 'raster', ...lookOf(layer), image: imageOf(layer, canvas) };
-
-/**
- * A file whose layers show nothing of their own: one with none, as Photoshop
- * writes a flattened file, or one empty layer with no name, as `ag-psd` and
- * other tools that must write a layer write one, or only adjustment layers
- * and empty ones. Its composite picture is what it looks like.
- */
-const isFlat = (layers: readonly Layer[], canvas: Canvas): boolean =>
-	everyLayer(layers).every(
-		(layer) => isGroup(layer) || isAdjustment(layer) || !showsPixels(layer, canvas)
-	);
-
-/** A flattened file's composite picture, as one layer named after the file. */
-const compositeOf = (psd: Psd, stem: string | undefined): readonly ImportedLayer[] => {
-	const pixels = getCompositeImageData(psd);
-	if (pixels === undefined) return [];
-	const image = { x: 0, y: 0, width: psd.width, height: psd.height, href: hrefOf(pixels) };
-	return [{ kind: 'raster', ...(stem === undefined ? {} : { name: stem }), image }];
-};
-
-/** The colour modes `ag-psd` reads, by the header's number, and the depths it reads each at. */
-const DEPTHS: Readonly<Record<number, readonly number[]>> = {
-	// Bitmap, greyscale, indexed, RGB, CMYK.
-	0: [1],
-	1: [8, 16, 32],
-	2: [8],
-	3: [8, 16, 32],
-	4: [8, 16],
-};
-
-const CMYK = 4;
-
-type Header = Readonly<{
-	version: number;
-	width: number;
-	height: number;
-	depth: number;
-	mode: number;
-}>;
-
-/** The file's header, read here so that what it is is known before `ag-psd` reads a byte past it. */
-const headerOf = (bytes: Uint8Array): Header => {
-	if (bytes.length < 26) throw new ImportRefused('unreadable');
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	return {
-		version: view.getUint16(4),
-		height: view.getUint32(14),
-		width: view.getUint32(18),
-		depth: view.getUint16(22),
-		mode: view.getUint16(24),
-	};
-};
-
-/** A header the app reads, or the reason it does not. */
-const checked = (header: Header): Header => {
-	const depths = DEPTHS[header.mode];
-	if (
-		(header.version !== 1 && header.version !== 2) ||
-		depths === undefined ||
-		!depths.includes(header.depth)
-	) {
-		throw new ImportRefused('unsupported-version');
-	}
-	if (header.width * header.height > MOST_PIXELS) throw new ImportRefused('too-large');
-	return header;
-};
-
-/**
- * The bytes `pixels` pixels take as `ag-psd` decodes them: four channels at
- * the file's depth, and a CMYK file's five beside them while it converts,
- * then a row of 8-bit ones at a time for the PNG, which is nothing beside it.
- */
-const decodedBytes = (pixels: number, header: Header): number =>
-	pixels * (header.mode === CMYK ? 9 : 4) * Math.max(1, header.depth / 8);
-
-/**
- * Refused as too large where a layer, or all of them and the canvas
- * together, would take more than is held decoding them: from the file's own
- * figures, before any is decoded.
- */
-const withinBudget = (layers: readonly Layer[], header: Header): void => {
-	const canvas = { width: header.width, height: header.height };
-	const shown = everyLayer(layers).filter(
-		(layer) => !isGroup(layer) && !isAdjustment(layer) && showsPixels(layer, canvas)
-	);
-	const sizes = shown.map((layer) => boundsOf(layer).width * boundsOf(layer).height);
-	const total = [header.width * header.height, ...sizes].reduce(
-		(sum, pixels) => sum + decodedBytes(pixels, header),
-		0
-	);
-	if (sizes.some((pixels) => pixels > MOST_PIXELS) || total > MOST_DECODED_BYTES) {
-		throw new ImportRefused('too-large');
+/** A worker to read the file in, or undefined where one cannot be started. */
+const startWorker = (): Worker | undefined => {
+	try {
+		return new Worker(new URL('./psd.worker.ts', import.meta.url), { type: 'module' });
+	} catch {
+		return undefined;
 	}
 };
 
 /**
- * What `ag-psd` says when the file is one, but of a kind it cannot read,
- * past what the header says (`checked`): its words, at the version pinned.
+ * The file read in the worker, its bytes transferred, and the worker
+ * terminated once it has answered. A worker that fails, as one that ran out
+ * of memory does, refuses the file as unreadable.
  */
-const UNSUPPORTED = [
-	'Invalid PSD file version',
-	'Color mode not supported',
-	'bitsPerChannel not supported',
-	'Invalid bitsPerChannel',
-	'Invalid bitDepth',
-];
-
-const refusedFor = (error: unknown): ImportRefused => {
-	if (error instanceof ImportRefused) return error;
-	const message = error instanceof Error ? error.message : '';
-	if (message === 'Exceeded memory limit' || message.startsWith('Invalid size:')) {
-		return new ImportRefused('too-large');
-	}
-	return new ImportRefused(
-		UNSUPPORTED.some((start) => message.startsWith(start))
-			? 'unsupported-version'
-			: 'unreadable'
-	);
-};
-
-/** The file's structure, with each layer's pixels left encoded until it is converted. */
-const structureOf = (bytes: Uint8Array): Psd =>
-	readPsd(bytes, {
-		useRawData: true,
-		skipThumbnail: true,
-		skipLinkedFilesData: true,
-		imageResourcesWhitelist: [],
+const inWorker = (worker: Worker, request: PsdRequest): Promise<PsdReply> =>
+	new Promise((resolve) => {
+		const done = (reply: PsdReply): void => {
+			worker.terminate();
+			resolve(reply);
+		};
+		worker.addEventListener('message', (event: MessageEvent<PsdReply>) => {
+			done(event.data);
+		});
+		worker.addEventListener('error', () => {
+			done({ refusal: 'unreadable' });
+		});
+		worker.addEventListener('messageerror', () => {
+			done({ refusal: 'unreadable' });
+		});
+		worker.postMessage(request, [request.bytes]);
 	});
 
-export const convertPsd: ImportConverter = (input) => {
-	try {
-		const header = checked(headerOf(input.bytes));
-		const psd = structureOf(input.bytes);
-		const canvas = { width: psd.width, height: psd.height };
-		const children = psd.children ?? [];
-		withinBudget(children, header);
-		const flat = isFlat(children, canvas);
-		const layers = flat ? compositeOf(psd, input.stem) : layersOf(children, canvas);
-		// A flattened file's composite is what it looks like, adjustments and all.
-		const lost = flat ? [] : lostOf(children);
-		const drawing: ImportedDrawing = {
-			size: canvas,
-			layers,
-			...(lost.length === 0 ? {} : { lost }),
-		};
-		return Promise.resolve(drawing);
-	} catch (error) {
-		return Promise.reject(refusedFor(error));
-	}
+export const convertPsd: ImportConverter = async (input) => {
+	// A copy, transferred: the input's own bytes stay the caller's.
+	const request: PsdRequest = { bytes: input.bytes.slice().buffer, stem: input.stem };
+	const worker = typeof Worker === 'undefined' ? undefined : startWorker();
+	const reply = await (worker === undefined ? onThisThread(request) : inWorker(worker, request));
+	if ('refusal' in reply) throw new ImportRefused(reply.refusal);
+	return reply.drawing;
 };

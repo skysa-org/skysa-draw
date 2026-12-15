@@ -460,4 +460,34 @@ describe('a Photoshop file', () => {
 		expect(drawing.layers.map((layer) => layer.name)).toEqual(['Harbor']);
 		expect(drawing.lost).toBe(undefined);
 	});
+
+	it('is refused as unreadable where its canvas is no wider or taller than nothing', async () => {
+		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
+		// The canvas's width, at 18: its low byte, 6, made 0.
+		expect(bytes[21]).toBe(6);
+
+		expect(await refusalFor(patched(bytes, 21, 0))).toBe('unreadable');
+		// And its height, at 14.
+		expect(await refusalFor(patched(bytes, 17, 0))).toBe('unreadable');
+	});
+
+	it('opens a file with patterns too large to decode, without decoding them', async () => {
+		// Two 4096 × 4096 patterns, 64 MiB each decoded, past what reading the
+		// file's structure may take: skipped, not decoded.
+		const side = 4096;
+		const data = new Uint8Array(side * side * 4);
+		const patterns = ['a', 'b'].map((id) => ({
+			id,
+			name: id,
+			x: 0,
+			y: 0,
+			bounds: { x: 0, y: 0, w: side, h: side },
+			data,
+		}));
+		const bytes = writePsdUint8Array({ ...SMALL, patterns }, { noBackground: true });
+
+		const result = await convert(bytes);
+
+		expect(isDrawing(result) && result.layers.map((layer) => layer.name)).toEqual(['Only']);
+	});
 });
