@@ -277,6 +277,16 @@ describe('drawingText', () => {
 			expect(dotted?.getAttribute('height')).toBe('3');
 		});
 
+		it('gives a layer smaller than its styles’ reach a region its styles reach past as imported', () => {
+			// A thin rule with a shadow reaching 52 past it: 100 across, 10 down.
+			const filter = groupFilter([
+				{ kind: 'raster', image: { ...IMAGE, width: 100, height: 10 } },
+			]);
+
+			expect(-Number(filter?.getAttribute('y')) * 10).toBeGreaterThanOrEqual(52);
+			expect(-Number(filter?.getAttribute('x')) * 100).toBeGreaterThanOrEqual(52);
+		});
+
 		it('gives a filter on a layer of no size SVG’s own region', () => {
 			const written = drawingText({
 				size: { width: 20, height: 10 },

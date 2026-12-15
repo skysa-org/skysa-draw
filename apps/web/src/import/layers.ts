@@ -207,6 +207,24 @@ const leastOf = (layer: ImportedLayer): Readonly<{ width: number; height: number
 	return boxes.length > 0 && width > 0 && height > 0 ? { width, height } : undefined;
 };
 
+/**
+ * The bounding box of the pictures the layer draws, its own or its layers',
+ * across and down, as it is imported; none for a layer with none.
+ */
+const extentOf = (
+	layer: ImportedLayer
+): Readonly<{ width: number; height: number }> | undefined => {
+	const boxes = [layer, ...descendantsOf(layer)].flatMap((each) =>
+		each.kind === 'raster' && each.image !== undefined ? [each.image] : []
+	);
+	if (boxes.length === 0) return undefined;
+	const left = Math.min(...boxes.map((box) => box.x));
+	const top = Math.min(...boxes.map((box) => box.y));
+	const right = Math.max(...boxes.map((box) => box.x + box.width));
+	const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+	return { width: right - left, height: bottom - top };
+};
+
 /** A share of a box as an attribute, to a ten-thousandth, rounded up. */
 const share = (value: number): string => String(Math.ceil(value * 10000) / 10000);
 
@@ -224,12 +242,16 @@ const share = (value: number): string => String(Math.ceil(value * 10000) / 10000
  * raster layer's picture grows with what is painted on it and is never made
  * smaller, so the share of any box the layer is drawn at reaches as far as
  * its styles. But that least is never taken as less than the reach itself,
- * so a share is at most 1 and the region at most three times the box each
- * way: a picture a pixel tall, a rule in a card, would otherwise make a
- * card's region dozens of times its size, which WebKit draws at a lower
- * resolution past some 4096 pixels square, and `feFlood` paints all of.
- * The limit accepted for it: a group shrunk to less than its styles' reach,
- * by losing every larger layer, has them cut at its own size past its box.
+ * unless the box as imported is less, so the region is at most three times
+ * the box each way where the box is larger than the reach: a picture a pixel
+ * tall, a rule in a card, would otherwise make a card's region dozens of
+ * times its size, which WebKit draws at a lower resolution past some 4096
+ * pixels square, and `feFlood` paints all of. A box smaller than its styles'
+ * reach, a thin rule or a small icon with a shadow, has the share of the
+ * reach over the box itself, so its styles are whole as it is imported, and
+ * its region is small however many times its box it is. The limit accepted
+ * for it: a group larger than its styles' reach shrunk to less, by losing
+ * every larger layer, has them cut at its own size past its box.
  * A layer turned or scaled down inside its group can make the group's box
  * smaller than its picture, too; nothing the app does today is the one
  * without the other, Image Size and the turns of Image Rotation transforming
@@ -239,13 +261,18 @@ const share = (value: number): string => String(Math.ceil(value * 10000) / 10000
  */
 const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLayer): string => {
 	const least = leastOf(layer);
+	const extent = extentOf(layer);
 	const reach = reachOf(layer);
 	const region =
-		least === undefined || !(reach > 0)
+		least === undefined || extent === undefined || !(reach > 0)
 			? ''
 			: (() => {
-					const across = share(reach / Math.max(reach, least.width));
-					const down = share(reach / Math.max(reach, least.height));
+					const across = share(
+						reach / Math.min(extent.width, Math.max(reach, least.width))
+					);
+					const down = share(
+						reach / Math.min(extent.height, Math.max(reach, least.height))
+					);
 					return ` x="-${across}" y="-${down}" width="${share(1 + 2 * Number(across))}" height="${share(1 + 2 * Number(down))}"`;
 				})();
 	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;

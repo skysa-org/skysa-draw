@@ -1217,7 +1217,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		expect(filterOf(boats)).toContain('drop-shadow-1');
 		expect(drawing.lost).toEqual(['effectsDropped']);
 		expect(drawingText(drawing)).toContain(
-			'<filter id="style-layer-2" x="-1" y="-1" width="3" height="3"'
+			'<filter id="style-layer-2" x="-2.5" y="-2.5" width="6" height="6"'
 		);
 	});
 });
