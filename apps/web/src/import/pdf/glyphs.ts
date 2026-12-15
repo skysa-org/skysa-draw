@@ -37,9 +37,9 @@ type Outlined = PlacedGlyph & Readonly<{ outline: ArrayLike<number> }>;
 /** The line's width, in the space the text is stroked in, as pdf.js's canvas has it: the group's, or each glyph's. */
 const textLineWidth = (lineWidth: number, state: TextState, inGroup: boolean): number => {
 	const textScale = Math.hypot(state.matrix[0], state.matrix[1]);
-	return textScale === 0 || lineWidth === 0
-		? 0
-		: lineWidth / textScale / (inGroup ? 1 : state.size);
+	// A size below zero is the text turned about, not a line's width below zero.
+	const width = Math.abs(lineWidth / textScale / (inGroup ? 1 : state.size));
+	return Number.isFinite(width) ? width : 0;
 };
 
 /** The paints a `showText` is painted with, in the group's space, and the group's attributes. */
@@ -119,7 +119,8 @@ const writeText = (
 			: [{ ...glyph, outline }];
 	});
 	const space = times(walk.graphics.ctm, state.matrix);
-	if (glyphs.length === 0 || !isFiniteMatrix(space)) return walk;
+	// Text at no size paints nothing, as pdf.js's canvas has it.
+	if (glyphs.length === 0 || state.size === 0 || !isFiniteMatrix(space)) return walk;
 	const painted = textLook(walk, state, space, context);
 	// Text that paints nothing, invisible or in no colour, is not written.
 	if (painted.look === undefined) return painted.walk;

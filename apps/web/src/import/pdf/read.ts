@@ -13,7 +13,7 @@ import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
-import { asMatrix } from './svg.js';
+import { asMatrix, shadingIdOf } from './svg.js';
 import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
 
 /**
@@ -257,20 +257,15 @@ const imagesOf = async (
 	);
 };
 
-/** The shadings the page paints with, by object id. */
+/** The shadings the page paints with, by object id, in the order the page first paints with each. */
 const shadingsOf = async (
 	page: PDFPageProxy,
 	operators: Operators,
 	reading: Reading
 ): Promise<ReadonlyMap<string, unknown>> => {
 	const ids = operations(operators).flatMap(({ fn, args }) => {
-		const id =
-			fn === OPS.shadingFill
-				? args[0]
-				: (fn === OPS.setFillColorN || fn === OPS.setStrokeColorN) && args[0] === 'Shading'
-					? args[1]
-					: undefined;
-		return typeof id === 'string' ? [id] : [];
+		const id = shadingIdOf(fn, args);
+		return id === undefined ? [] : [id];
 	});
 	const read = await inTurn(reading, [...new Set(ids)], async (id) => {
 		const shading = await objectWhenSent(
@@ -448,8 +443,14 @@ const readPage = async (
 	const scale = Math.min(1, RASTER_MAX_SIDE / Math.max(size.width, size.height));
 	// Which run each operator is in, read from the list pdf.js paints from,
 	// which is not the one the runs were read from (`marked.ts`).
+	// The list painted from is parsed again, and pdf.js names its shadings
+	// afresh: the filter knows each by the order the page first paints with
+	// it, which is the same in both lists (`marked.ts`).
+	const shadingsInOrder = new Map(
+		[...shadings.values()].map((shading, at) => [String(at), shading] as const)
+	);
 	const textOf = textFilters(groups, (text, paints, args) =>
-		writesOutlines({ fonts, shadings }, text, paints, args)
+		writesOutlines({ fonts, shadings: shadingsInOrder }, text, paints, args)
 	);
 	// In turn: each a canvas the page's size.
 	const texts = await inTurn(reading, content.runs, (run) =>

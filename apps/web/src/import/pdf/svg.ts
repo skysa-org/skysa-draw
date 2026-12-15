@@ -221,6 +221,17 @@ const patternPaint = (args: readonly unknown[]): Paint => {
 	return { kind: 'shading', id: args[1], matrix: asMatrix(args[2]) ?? IDENTITY };
 };
 
+/** The shading an operator paints with, by pdf.js's id for it: a `sh`'s, or a shading pattern's set as a paint. */
+export const shadingIdOf = (fn: number, args: readonly unknown[]): string | undefined => {
+	const id =
+		fn === OPS.shadingFill
+			? args[0]
+			: (fn === OPS.setFillColorN || fn === OPS.setStrokeColorN) && args[0] === 'Shading'
+				? args[1]
+				: undefined;
+	return typeof id === 'string' ? id : undefined;
+};
+
 /** The paints the graphics state has, the fill's and the stroke's. */
 export type Paints = Readonly<{ fill: Paint; stroke: Paint }>;
 

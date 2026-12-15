@@ -217,6 +217,24 @@ describe('a PDF page’s text', () => {
 		);
 	});
 
+	it('strokes with a width that is a number, above zero, whatever its size, and at no size paints nothing', () => {
+		const stroked = (size: number) =>
+			bodies(
+				list(
+					[OPS.setLineWidth, 2],
+					[OPS.beginText],
+					[OPS.setTextRenderingMode, 1],
+					[OPS.setFont, 'F1', size],
+					[OPS.showText, [glyph('a')]],
+					[OPS.endText]
+				)
+			);
+		expect(stroked(0)).toEqual([]);
+		const [body] = stroked(-10);
+		expect(body).toContain(' stroke-width="0.2"');
+		expect(body).not.toMatch(/Infinity|stroke-width="-/);
+	});
+
 	it('is painted as a picture where its font has no outlines, or where it clips', () => {
 		const shown = (font: string, mode = 0) =>
 			walked(
@@ -440,6 +458,22 @@ describe('a PDF page’s soft masks', () => {
 			`${filter('<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.59 0.11 0 0"/>')}` +
 				`<rect width="100" height="100" fill="#000000"/>${path}/></g></mask><g mask="url(#pdf-mask-1-0)">${path}/></g>`
 		);
+	});
+
+	it('is left out, and said, where the page ends before its group does', () => {
+		const content = walked(
+			list(
+				[OPS.constructPath, OPS.fill, [square], null],
+				[OPS.beginGroup, { matrix: null, bbox: null, smask: { subtype: 'Alpha' } }],
+				[OPS.clip],
+				[OPS.constructPath, OPS.endPath, [square], null],
+				[OPS.constructPath, OPS.fill, [square], null]
+			)
+		);
+		expect(content.runs.map((run) => run.body)).toEqual([
+			'<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)"/>',
+		]);
+		expect(content.effectsDropped).toBe(true);
 	});
 
 	it('says a mask it was not given, or a transfer function that is not a table, was left out', () => {

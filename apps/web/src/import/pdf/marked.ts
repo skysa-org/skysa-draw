@@ -2,7 +2,7 @@ import { cell } from '@skysa/storage';
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { ImportRefused } from '../formats.js';
-import { INITIAL_PAINTS, type Paints, paintsAfter } from './svg.js';
+import { INITIAL_PAINTS, type Paint, type Paints, paintsAfter, shadingIdOf } from './svg.js';
 import { INITIAL_TEXT, textAfter, type TextState, withFont } from './text.js';
 
 /**
@@ -117,6 +117,8 @@ type Known = Readonly<{
 	marking: Marking;
 	/** The text state and paints after the last of them, and the ones saved, innermost last. */
 	states: readonly TextLook[];
+	/** The shadings painted with so far, each pdf.js's id for it in this list to the order it was first painted with in. */
+	shadings: ReadonlyMap<string, string>;
 	/** The run each is in, by its count, or none (-1) for text not painted: the first `length` of them. */
 	runs: Int32Array;
 }>;
@@ -171,7 +173,18 @@ const statesAfter = (
 		: [...states.slice(0, -1), { text, paints }];
 };
 
-/** Whether a `showText`, in the text state and with the paints it is shown in, is written as outlines rather than painted. */
+/**
+ * Paints, their shadings known by the order the page first paints with each
+ * rather than by pdf.js's id: the list painted from is parsed again, and its
+ * ids are not the ones the walk's list has.
+ */
+const inOrder = (paints: Paints, shadings: ReadonlyMap<string, string>): Paints => {
+	const known = (paint: Paint): Paint =>
+		paint.kind === 'shading' ? { ...paint, id: shadings.get(paint.id) ?? '' } : paint;
+	return { fill: known(paints.fill), stroke: known(paints.stroke) };
+};
+
+/** Whether a `showText`, in the text state and with the paints it is shown in, their shadings known by order (`inOrder`), is written as outlines rather than painted. */
 export type Outlined = (text: TextState, paints: Paints, args: readonly unknown[]) => boolean;
 
 /**
@@ -191,15 +204,24 @@ const knownRuns = (
 	const from = goesOn ? was.length : 0;
 	const marking = cell(goesOn ? was.marking : NO_MARKING);
 	const states = cell<readonly TextLook[]>(goesOn ? was.states : [INITIAL_LOOK]);
+	const shadings = cell<ReadonlyMap<string, string>>(goesOn ? was.shadings : new Map());
 	const added = operators.fnArray.slice(from).map((fn, at) => {
 		const before = marking.current;
 		const args = argumentsAt(operators, from + at);
 		marking.current = markingAfter(before, fn, args, groups).marking;
 		const look = states.current.at(-1) ?? INITIAL_LOOK;
 		states.current = statesAfter(states.current, fn, args);
+		const shading = shadingIdOf(fn, args);
+		if (shading !== undefined && !shadings.current.has(shading)) {
+			shadings.current = new Map([
+				...shadings.current,
+				[shading, String(shadings.current.size)],
+			]);
+		}
 		const painted =
 			!TEXT_SHOWING.has(fn) ||
-			(!inSoftMask(before) && !outlined(look.text, look.paints, args));
+			(!inSoftMask(before) &&
+				!outlined(look.text, inOrder(look.paints, shadings.current), args));
 		return painted ? before.ordinal : -1;
 	});
 	const runs = roomFor(goesOn ? was.runs : new Int32Array(0), from + added.length);
@@ -209,6 +231,7 @@ const knownRuns = (
 		length: from + added.length,
 		marking: marking.current,
 		states: states.current,
+		shadings: shadings.current,
 		runs,
 	};
 };

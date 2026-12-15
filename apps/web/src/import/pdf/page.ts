@@ -33,6 +33,7 @@ import { INITIAL_TEXT, withFont } from './text.js';
 import {
 	BLENDS,
 	blendStyle,
+	type Capture,
 	capturing,
 	type Context,
 	emit,
@@ -245,6 +246,21 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 
 const dropped: Handler = (walk) => ({ ...walk, effectsDropped: true });
 
+/**
+ * The walk at the page's end, a soft mask's group the page never ended left
+ * out, and said: the run is put back as it was before the group began.
+ */
+const unmasked = (walk: Walk): Walk => {
+	const outermost = walk.groups.find((group): group is Capture => group !== undefined);
+	if (outermost === undefined) return walk;
+	return {
+		...walk,
+		groups: [],
+		run: { ...walk.run, body: outermost.outer },
+		effectsDropped: true,
+	};
+};
+
 const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 	[OPS.save, save],
 	[OPS.restore, restore],
@@ -412,7 +428,7 @@ export const pageContent = (
 		const args: readonly unknown[] = Array.isArray(raw) ? raw : [];
 		return handler(walk, args, index, context);
 	}, start);
-	const ended = nextRun(walked, 'outside', walked.marking.ordinal + 1);
+	const ended = nextRun(unmasked(walked), 'outside', walked.marking.ordinal + 1);
 	return {
 		runs: ended.runs,
 		effectsDropped: ended.effectsDropped,

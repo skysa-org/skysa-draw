@@ -1,4 +1,4 @@
-import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { AnnotationMode, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 
 import { openDocument } from '../../src/drawing/document/openDocument.js';
@@ -15,6 +15,7 @@ import {
 	MASKED_AND_LETTERED,
 	pictureOf,
 	plainPdf,
+	SHADED_TEXT,
 	WITHOUT_PDF_CONTENT,
 } from './pdf.js';
 
@@ -162,6 +163,39 @@ describe('an Illustrator file', () => {
 		expect(shapes.body).toContain(
 			`<path d="M 0 0 L 1 0 L 1 1 L 0 1 Z" transform="matrix(40 0 0 20 120 70)" fill="#008000" mask="url(#${stencil?.[1] ?? ''})"/>`
 		);
+	});
+
+	it('paints its text once, as shapes or a picture, though the list painted from names its shadings afresh', async () => {
+		const shown: string[] = [];
+		// As `page.render` does, the page parsed again, not the list the walk had:
+		// pdf.js names a shading pattern by a counter it starts again each parse.
+		const reparsed: PdfPlatform = {
+			...platform,
+			paintPage: async (page, { filter }) => {
+				const operators = await page.getOperatorList({ intent: 'print' });
+				const ids = (
+					await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE })
+				).argsArray.flatMap((args: unknown) =>
+					Array.isArray(args) && args[0] === 'Shading' ? [String(args[1])] : []
+				);
+				const kept = operators.fnArray.flatMap((fn, index) => {
+					const args: unknown = operators.argsArray[index];
+					if (fn === OPS.setFillColorN && Array.isArray(args)) {
+						expect(ids).not.toContain(args[1]);
+					}
+					return fn === OPS.showText && filter(index, operators) ? ['text'] : [];
+				});
+				shown.push(...kept);
+				return kept.length === 1 ? TEXT : undefined;
+			},
+		};
+		const drawing = await readIllustrator(input(SHADED_TEXT), reparsed);
+		// "Lo", in a font the file does not embed, alone is in the picture.
+		expect(shown).toEqual(['text']);
+		const shapes = drawing.layers[0];
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		expect(shapes.body).toMatch(/<linearGradient id="pdf-paint-\d+".*<title>Hi<\/title>/);
+		expect(drawing.lost).toEqual(['textRasterized', 'textOutlined']);
 	});
 
 	it('comes through the sanitizer with its masks, its glyphs and their uses', async () => {

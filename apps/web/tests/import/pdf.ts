@@ -166,3 +166,22 @@ export const MASKED_AND_LETTERED = pdfOf([
 	streamOf(`/Length1 ${EMBEDDED_FONT.length} /Length2 0 /Length3 0`, EMBEDDED_FONT),
 	'<< >>',
 ]);
+
+/**
+ * A word in an embedded font filled with a shading pattern, a gradient, and
+ * one in a font the file does not embed, in the one layer.
+ */
+export const SHADED_TEXT = pdfOf([
+	...pageObjects(
+		[
+			'BT /F1 12 Tf 10 85 Td (Lo) Tj ET',
+			'/Pattern cs /P0 scn BT /F2 20 Tf 10 60 Td (Hi) Tj ET',
+		].join('\n'),
+		'/Font << /F1 5 0 R /F2 6 0 R >> /Pattern << /P0 8 0 R >>'
+	),
+	'<< /Type /Font /Subtype /Type1 /BaseFont /FoxitSerif /FontDescriptor 7 0 R >>',
+	'<< /Type /FontDescriptor /FontName /FoxitSerif /Flags 34 /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile 9 0 R >>',
+	'<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >>',
+	streamOf(`/Length1 ${EMBEDDED_FONT.length} /Length2 0 /Length3 0`, EMBEDDED_FONT),
+	'<< >>',
+]);
