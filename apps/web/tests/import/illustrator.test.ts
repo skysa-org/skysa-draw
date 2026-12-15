@@ -10,7 +10,7 @@ import {
 	type PdfPlatform,
 	readIllustrator,
 } from '../../src/import/pdf/read.js';
-import { ILLUSTRATOR, plainPdf, WITHOUT_PDF_CONTENT } from './pdf.js';
+import { ILLUSTRATOR, pictureOf, plainPdf, WITHOUT_PDF_CONTENT } from './pdf.js';
 
 /**
  * An Illustrator file read by pdf.js itself, which runs here on this thread
@@ -162,6 +162,39 @@ describe('an Illustrator file', () => {
 			objectWait: 100,
 		}).then(() => 'opened', refusalOf);
 		expect(outcome).toBe('too-large');
+	});
+
+	it('stops once it is refused past the deadline: nothing more encoded, painted or waited for', async () => {
+		const calls = { encoded: 0, painted: 0 };
+		const slow: PdfPlatform = {
+			encodeImage: async () => {
+				calls.encoded += 1;
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				return PICTURE;
+			},
+			paintPage: () => {
+				calls.painted += 1;
+				return Promise.resolve(TEXT);
+			},
+		};
+		const outcome = await readIllustrator(input(ILLUSTRATOR), slow, {
+			deadline: 100,
+			objectWait: 10_000,
+		}).then(() => 'opened', refusalOf);
+		expect(outcome).toBe('too-large');
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(calls).toEqual({ encoded: 1, painted: 0 });
+	});
+
+	it('says a picture too large to hold was left out, and keeps the rest', async () => {
+		const drawing = await readIllustrator(input(pictureOf(6000, 6000)), platform);
+		expect(drawing.lost).toEqual(['picturesDropped']);
+		expect(drawing.layers).toEqual([
+			{
+				kind: 'vector',
+				body: '<path d="M 0 0 L 5 0 L 5 5 L 0 5 Z" transform="matrix(1 0 0 -1 0 100)" fill="#ff0000"/>',
+			},
+		]);
 	});
 });
 

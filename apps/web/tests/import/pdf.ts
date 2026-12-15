@@ -105,3 +105,17 @@ export const WITHOUT_PDF_CONTENT = pdfOf([
 	),
 	'<< >>',
 ]);
+
+/** A page that places a picture of `width` × `height` pixels, its few bytes padded out by pdf.js, beside a red square. */
+export const pictureOf = (width: number, height: number): Uint8Array<ArrayBuffer> =>
+	pdfOf([
+		...pageObjects(
+			'q 50 0 0 50 0 0 cm /Im0 Do Q 1 0 0 rg 0 0 5 5 re f',
+			'/XObject << /Im0 6 0 R >>'
+		),
+		streamOf(
+			`/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8`,
+			'abcdef'
+		),
+		'<< >>',
+	]);

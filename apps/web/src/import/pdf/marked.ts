@@ -78,22 +78,52 @@ const argumentsAt = (operators: Operators, index: number): readonly unknown[] =>
 	return Array.isArray(args) ? args : [];
 };
 
-/** The run each operator is in, by its count. */
-const runsOf = (
+/** Which run each operator of a list is in, as far as the list has been read. */
+type Known = Readonly<{
+	operators: Operators;
+	/** How many of its operators have been read. */
+	length: number;
+	/** The marking after the last of them. */
+	marking: Marking;
+	/** The run each is in, by its count: the first `length` of them. */
+	runs: Int32Array;
+}>;
+
+/** `runs` with room for `length`: grown by doubling, so a list read in chunks is copied a few times over at most. */
+const roomFor = (runs: Int32Array, length: number): Int32Array => {
+	if (runs.length >= length) return runs;
+	const grown = new Int32Array(Math.max(length, runs.length * 2, 1024));
+	grown.set(runs);
+	return grown;
+};
+
+/**
+ * Which run each operator of `operators` is in, read on from where `was` left
+ * off where it is the same list grown, and from the start where it is another:
+ * pdf.js hands its list over in chunks as it reads the page, and each operator
+ * is read once.
+ */
+const knownRuns = (
+	was: Known | undefined,
 	operators: Operators,
 	groups: ReadonlyMap<string, ContentGroup>
-): readonly number[] => {
-	const marking = cell(NO_MARKING);
-	return operators.fnArray.map((fn, index) => {
+): Known => {
+	const goesOn = was?.operators === operators && was.length <= operators.fnArray.length;
+	const from = goesOn ? was.length : 0;
+	const marking = cell(goesOn ? was.marking : NO_MARKING);
+	const added = operators.fnArray.slice(from).map((fn, at) => {
 		const before = marking.current.ordinal;
 		marking.current = markingAfter(
 			marking.current,
 			fn,
-			argumentsAt(operators, index),
+			argumentsAt(operators, from + at),
 			groups
 		).marking;
 		return before;
 	});
+	const runs = roomFor(goesOn ? was.runs : new Int32Array(0), from + added.length);
+	runs.set(added, from);
+	return { operators, length: from + added.length, marking: marking.current, runs };
 };
 
 /** The operators that paint something other than text: what is left out when a run's text is painted alone. */
@@ -123,25 +153,24 @@ const TEXT_SHOWING: ReadonlySet<number> = new Set([
  * `operationsFilter`): every operator that sets the state, the text of the
  * run and none other, and of the paths only those that clip, which paint
  * nothing. Which run each operator is in is read from the list it is handed,
- * once for every run, and again only where the list has grown.
+ * once for every run, each operator once as the list grows (`knownRuns`).
  */
 export const textFilters = (groups: ReadonlyMap<string, ContentGroup>) => {
-	const known = cell<
-		Readonly<{ operators: Operators; length: number; runs: readonly number[] }> | undefined
-	>(undefined);
-	const runsIn = (operators: Operators): readonly number[] => {
+	const known = cell<Known | undefined>(undefined);
+	const runOf = (index: number, operators: Operators): number | undefined => {
 		const was = known.current;
-		if (was?.operators === operators && was.length === operators.fnArray.length)
-			return was.runs;
-		const runs = runsOf(operators, groups);
-		known.current = { operators, length: operators.fnArray.length, runs };
-		return runs;
+		const now =
+			was?.operators === operators && index < was.length
+				? was
+				: knownRuns(was, operators, groups);
+		known.current = now;
+		return index < now.length ? now.runs[index] : undefined;
 	};
 	return (ordinal: number) =>
 		(index: number, operators: Operators): boolean => {
 			const fn = operators.fnArray[index];
 			if (fn === undefined || PAINTING.has(fn)) return false;
-			if (TEXT_SHOWING.has(fn)) return runsIn(operators)[index] === ordinal;
+			if (TEXT_SHOWING.has(fn)) return runOf(index, operators) === ordinal;
 			if (fn !== OPS.constructPath) return true;
 			return argumentsAt(operators, index)[0] === OPS.endPath;
 		};

@@ -159,6 +159,8 @@ type Context = Readonly<{
 	size: Readonly<{ width: number; height: number }>;
 	/** The definitions already written in a run, by `<run>:<serial>`: written once each. */
 	defined: Set<string>;
+	/** The pictures painted more than once, by object id: each written once a run, and used where it is painted. */
+	repeated: ReadonlySet<string>;
 }>;
 
 type Handler = (walk: Walk, args: readonly unknown[], index: number, context: Context) => Walk;
@@ -313,14 +315,38 @@ const paintPath = (
 	return emit(walk, markup, `${filled?.defs ?? ''}${stroked?.defs ?? ''}`, context);
 };
 
-/** A picture of the unit square, the way PDF places one: upside down in user space. */
-const paintImage = (walk: Walk, href: string | undefined, context: Context): Walk => {
+/**
+ * A picture of the unit square, the way PDF places one: upside down in user
+ * space. One the page paints more than once, a logo or a texture, is written
+ * once a run, in its `<defs>`, and each time it is painted a `<use>` of it, so
+ * its bytes are in the drawing once a layer and not once a time.
+ */
+const paintImage = (walk: Walk, key: string, context: Context): Walk => {
+	const href = context.objects.images.get(key);
 	if (href === undefined) return { ...walk, picturesDropped: true };
 	const graphics = walk.graphics;
 	const placed = times(graphics.ctm, [1, 0, 0, -1, 0, 1]);
 	if (!isFiniteMatrix(placed)) return walk;
-	const markup = `<image href="${escape(href)}" width="1" height="1" preserveAspectRatio="none" transform="${matrixText(placed)}"${opacityAttribute('opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}/>`;
-	return emit(walk, markup, '', context);
+	const look = `transform="${matrixText(placed)}"${opacityAttribute('opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}`;
+	const picture = `href="${escape(href)}" width="1" height="1" preserveAspectRatio="none"`;
+	if (!context.repeated.has(key)) return emit(walk, `<image ${picture} ${look}/>`, '', context);
+	const id = `pdf-image-${key.replace(/[^A-Za-z0-9_-]/g, '-')}-${walk.runs.length}`;
+	const defined = `${walk.runs.length}:${id}`;
+	const defs = context.defined.has(defined) ? '' : `<defs><image id="${id}" ${picture}/></defs>`;
+	context.defined.add(defined);
+	return emit(walk, `<use href="#${id}" ${look}/>`, defs, context);
+};
+
+/** The pictures, by object id, the page paints more than once. */
+const repeatedPictures = (operators: Operators): ReadonlySet<string> => {
+	const counts = new Map<string, number>();
+	operators.fnArray.forEach((fn, index) => {
+		const args: unknown = operators.argsArray[index];
+		if (fn !== OPS.paintImageXObject || !Array.isArray(args) || typeof args[0] !== 'string')
+			return;
+		counts.set(args[0], (counts.get(args[0]) ?? 0) + 1);
+	});
+	return new Set([...counts].flatMap(([id, count]) => (count > 1 ? [id] : [])));
 };
 
 // ---- Runs ------------------------------------------------------------------
@@ -542,16 +568,13 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 	[
 		OPS.paintImageXObject,
 		(walk, args, _index, context) =>
-			paintImage(
-				walk,
-				typeof args[0] === 'string' ? context.objects.images.get(args[0]) : undefined,
-				context
-			),
+			typeof args[0] === 'string'
+				? paintImage(walk, args[0], context)
+				: { ...walk, picturesDropped: true },
 	],
 	[
 		OPS.paintInlineImageXObject,
-		(walk, _args, index, context) =>
-			paintImage(walk, context.objects.images.get(`inline:${index}`), context),
+		(walk, _args, index, context) => paintImage(walk, `inline:${index}`, context),
 	],
 	[
 		OPS.paintSolidColorImageMask,
@@ -644,7 +667,13 @@ export const pageContent = (
 	objects: PageObjects
 ): PageContent => {
 	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
-	const context: Context = { operators, objects, size, defined: new Set() };
+	const context: Context = {
+		operators,
+		objects,
+		size,
+		defined: new Set(),
+		repeated: repeatedPictures(operators),
+	};
 	const start: Walk = {
 		graphics: { ...INITIAL, ctm: viewport, base: viewport },
 		saved: [],

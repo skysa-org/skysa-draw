@@ -292,13 +292,16 @@ describe('a PDF page as SVG', () => {
 			refused(list(...many(PAGE_LIMITS.runs + 1, layer).flat()), { ...NOTHING, groups })
 		).toBe('too-large');
 		const huge = `data:image/png;base64,${'A'.repeat(PAGE_LIMITS.markup / 4)}`;
-		const pictures = { ...NOTHING, images: new Map([['img_1', huge]]) };
-		expect(refused(list(...many(3, [OPS.paintImageXObject, 'img_1'] as const)), pictures)).toBe(
-			'walked'
-		);
-		expect(refused(list(...many(5, [OPS.paintImageXObject, 'img_1'] as const)), pictures)).toBe(
-			'too-large'
-		);
+		const ids = ['img_1', 'img_2', 'img_3', 'img_4', 'img_5'];
+		const pictures = { ...NOTHING, images: new Map(ids.map((id) => [id, huge])) };
+		const painting = (count: number) =>
+			list(...ids.slice(0, count).map((id) => [OPS.paintImageXObject, id] as const));
+		expect(refused(painting(3), pictures)).toBe('walked');
+		expect(refused(painting(5), pictures)).toBe('too-large');
+		// One picture painted again and again is written once.
+		expect(
+			refused(list(...many(50, [OPS.paintImageXObject, 'img_1'] as const)), pictures)
+		).toBe('walked');
 	});
 
 	it('paints a run’s text alone: its own words, the state, the clips, and no shapes', () => {
@@ -356,5 +359,69 @@ describe('a PDF page as SVG', () => {
 			);
 		expect(shown(a?.ordinal ?? -1)).toEqual([9]);
 		expect(shown(b?.ordinal ?? -1)).toEqual([14]);
+	});
+
+	it('writes a picture painted more than once once a layer, and uses it each time', () => {
+		const [body] = bodies(
+			list(
+				[OPS.paintImageXObject, 'img_1'],
+				[OPS.transform, 2, 0, 0, 2, 0, 0],
+				[OPS.paintImageXObject, 'img_1'],
+				[OPS.paintImageXObject, 'img_2']
+			),
+			{
+				...NOTHING,
+				images: new Map([
+					['img_1', 'data:image/png;base64,AA=='],
+					['img_2', 'data:image/png;base64,BB=='],
+				]),
+			}
+		);
+		expect(body).toBe(
+			'<defs><image id="pdf-image-img_1-0" href="data:image/png;base64,AA==" width="1" height="1" preserveAspectRatio="none"/></defs>' +
+				'<use href="#pdf-image-img_1-0" transform="matrix(1 0 0 1 0 99)"/>' +
+				'<use href="#pdf-image-img_1-0" transform="matrix(2 0 0 2 0 98)"/>' +
+				'<image href="data:image/png;base64,BB==" width="1" height="1" preserveAspectRatio="none" transform="matrix(2 0 0 2 0 98)"/>'
+		);
+	});
+
+	it('reads which run each operator is in once, however the list grows', () => {
+		const groups = new Map([['1R', { name: 'A', visible: true }]]);
+		const layer = [
+			[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id: '1R' }],
+			[OPS.beginText],
+			[OPS.showText, []],
+			[OPS.endText],
+			[OPS.endMarkedContent],
+			path(OPS.fill),
+		] as const;
+		const whole = list(...Array.from({ length: 400 }, () => layer).flat());
+		// The list as pdf.js hands it over, a chunk at a time, every read of an operator counted.
+		const reads = { count: 0 };
+		const fnArray: number[] = [];
+		const counted = new Proxy(fnArray, {
+			get: (target, key, receiver) => {
+				if (typeof key === 'string' && /^\d+$/.test(key)) reads.count += 1;
+				return Reflect.get(target, key, receiver) as unknown;
+			},
+		});
+		const growing = { fnArray: counted, argsArray: [] as unknown[] };
+		const one = textFilters(groups);
+		const chunked = textFilters(groups);
+		// The k-th layer's word is its third operator, and the layer is run 2k + 1.
+		const runOf = (index: number) => ((index - 2) / layer.length) * 2 + 1;
+		const shown = whole.fnArray.flatMap((fn, index) => (fn === OPS.showText ? [index] : []));
+		const answers = Array.from({ length: 20 }, (_, chunk) => {
+			const end = ((chunk + 1) * whole.fnArray.length) / 20;
+			fnArray.push(...whole.fnArray.slice(fnArray.length, end));
+			growing.argsArray.push(...whole.argsArray.slice(growing.argsArray.length, end));
+			return shown
+				.filter((index) => index < end && index >= (chunk * whole.fnArray.length) / 20)
+				.map((index) => chunked(runOf(index))(index, growing));
+		}).flat();
+		expect(answers.every(Boolean)).toBe(true);
+		expect(shown.map((index) => one(runOf(index))(index, whole))).toEqual(answers);
+		// Each operator read about once to find its run, and once more where it is asked about.
+		expect(reads.count).toBeLessThan(whole.fnArray.length * 2);
 	});
 });

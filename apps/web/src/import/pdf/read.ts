@@ -12,7 +12,7 @@ import {
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
-import { type Matrix, pageContent, type PageRun } from './page.js';
+import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
 
 /**
  * An Illustrator file read through pdf.js (§7, "Import"). Since Illustrator 9
@@ -81,8 +81,10 @@ const NO_PDF_CONTENT = /saved without PDF content/i;
  * operator list, a picture decoded or a shading: long enough for a large
  * photo decoded off the page's thread. The pictures, encoded one at a time,
  * each a canvas of its own: a thousand is past any artwork. And the most
- * pixels a picture pdf.js decodes may have, 2^25, a 7,000 × 4,700 photo,
- * past which it is left out, as a phone could not hold it as a canvas.
+ * pixels a picture may have, 2^25, a 7,000 × 4,700 photo, past which it is
+ * left out and said to be, as a phone could not hold it as a canvas. That
+ * one is ours and not pdf.js's `maxImageSize`, which would leave such a
+ * picture out of the operator list without a word, so nothing could say so.
  */
 const READ_LIMITS = {
 	deadline: 120_000,
@@ -92,6 +94,14 @@ const READ_LIMITS = {
 } as const;
 
 type Limits = Readonly<{ deadline: number; objectWait: number }>;
+
+/** A read under way: its limits, and the signal that it has been given up, past its deadline. */
+type Reading = Limits & Readonly<{ stop: AbortSignal }>;
+
+/** Goes no further once the read has been given up: nothing is waited for, painted or walked for a refusal already made. */
+const goOn = (reading: Reading): void => {
+	if (reading.stop.aborted) throw new ImportRefused('too-large');
+};
 
 const isImage = (value: unknown): value is PdfImage =>
 	typeof value === 'object' &&
@@ -111,15 +121,28 @@ export type ObjectStore = Readonly<{
 /**
  * An object pdf.js sends for the page, once it has come: the operator list
  * names it before its data arrives, a picture's decoded on pdf.js's own time.
- * `undefined` where it fails, comes as nothing, or has not come in `wait`.
+ * `undefined` where it fails, comes as nothing, has not come in `wait`, or
+ * the read is given up (`stop`), at once.
  */
-export const objectWhenSent = (store: ObjectStore, id: string, wait: number): Promise<unknown> =>
+export const objectWhenSent = (
+	store: ObjectStore,
+	id: string,
+	wait: number,
+	stop?: AbortSignal
+): Promise<unknown> =>
 	new Promise((resolve) => {
-		const timer = setTimeout(() => resolve(undefined), wait);
+		if (stop?.aborted === true) {
+			resolve(undefined);
+			return;
+		}
 		const settle = (value: unknown): void => {
 			clearTimeout(timer);
+			stop?.removeEventListener('abort', given);
 			resolve(value ?? undefined);
 		};
+		const given = (): void => settle(undefined);
+		const timer = setTimeout(given, wait);
+		stop?.addEventListener('abort', given, { once: true });
 		try {
 			store.get(id, settle, () => settle(undefined));
 		} catch {
@@ -140,25 +163,38 @@ const operations = (
 		return { fn, args: Array.isArray(args) ? args : [], index };
 	});
 
-/** Each of `items` made into a value in turn, one finished before the next is begun. */
-const inTurn = <T, U>(items: readonly T[], make: (item: T) => Promise<U>): Promise<readonly U[]> =>
-	items.reduce<Promise<readonly U[]>>(
-		async (sofar, item) => [...(await sofar), await make(item)],
-		Promise.resolve([])
-	);
+/** Each of `items` made into a value in turn, one finished before the next is begun, and none once the read is given up. */
+const inTurn = <T, U>(
+	reading: Reading,
+	items: readonly T[],
+	make: (item: T) => Promise<U>
+): Promise<readonly U[]> =>
+	items.reduce<Promise<readonly U[]>>(async (sofar, item) => {
+		const made = await sofar;
+		goOn(reading);
+		return [...made, await make(item)];
+	}, Promise.resolve([]));
+
+/** A picture no larger than a phone can hold as a canvas (`READ_LIMITS.picturePixels`). */
+const isHoldable = (image: PdfImage): boolean =>
+	image.width * image.height <= READ_LIMITS.picturePixels;
 
 /** The pictures the page paints, as `data:` URLs, by object id or `inline:<index>`, each read and encoded in turn. */
 const imagesOf = async (
 	page: PDFPageProxy,
 	operators: Operators,
 	platform: PdfPlatform,
-	limits: Limits
+	reading: Reading
 ): Promise<ReadonlyMap<string, string>> => {
 	const wanted = operations(operators).flatMap(({ fn, args, index }) => {
 		if (fn === OPS.paintImageXObject && typeof args[0] === 'string') {
 			const id = args[0];
 			return [
-				{ key: id, image: () => objectWhenSent(storeOf(page, id), id, limits.objectWait) },
+				{
+					key: id,
+					image: () =>
+						objectWhenSent(storeOf(page, id), id, reading.objectWait, reading.stop),
+				},
 			];
 		}
 		if (fn === OPS.paintInlineImageXObject) {
@@ -168,11 +204,13 @@ const imagesOf = async (
 	});
 	const unique = [...new Map(wanted.map((each) => [each.key, each.image])).entries()];
 	if (unique.length > READ_LIMITS.pictures) throw new ImportRefused('too-large');
-	const encoded = await inTurn(unique, async ([key, read]) => {
+	const encoded = await inTurn(reading, unique, async ([key, read]) => {
 		const image = await read();
-		const href = isImage(image)
-			? await platform.encodeImage(image).catch(() => undefined)
-			: undefined;
+		goOn(reading);
+		const href =
+			isImage(image) && isHoldable(image)
+				? await platform.encodeImage(image).catch(() => undefined)
+				: undefined;
 		return [key, href] as const;
 	});
 	return new Map(
@@ -184,7 +222,7 @@ const imagesOf = async (
 const shadingsOf = async (
 	page: PDFPageProxy,
 	operators: Operators,
-	limits: Limits
+	reading: Reading
 ): Promise<ReadonlyMap<string, unknown>> => {
 	const ids = operations(operators).flatMap(({ fn, args }) => {
 		const id =
@@ -195,8 +233,13 @@ const shadingsOf = async (
 					: undefined;
 		return typeof id === 'string' ? [id] : [];
 	});
-	const read = await inTurn([...new Set(ids)], async (id) => {
-		const shading = await objectWhenSent(storeOf(page, id), id, limits.objectWait);
+	const read = await inTurn(reading, [...new Set(ids)], async (id) => {
+		const shading = await objectWhenSent(
+			storeOf(page, id),
+			id,
+			reading.objectWait,
+			reading.stop
+		);
 		return [id, shading] as const;
 	});
 	return new Map(read);
@@ -266,17 +309,22 @@ type Size = Readonly<{ width: number; height: number }>;
 const readPage = async (
 	document: PDFDocumentProxy,
 	platform: PdfPlatform,
-	limits: Limits
+	reading: Reading
 ): Promise<ImportedDrawing> => {
 	const page = await document.getPage(1);
 	const viewport = page.getViewport({ scale: 1 });
 	const size: Size = { width: viewport.width, height: viewport.height };
 	const operators = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
+	// Before a picture is waited for: `pageContent` would refuse it anyway.
+	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
 	const optionalContent = await document.getOptionalContentConfig();
 	const groups = groupsOf(optionalContent);
+	const images = await imagesOf(page, operators, platform, reading);
+	const shadings = await shadingsOf(page, operators, reading);
+	goOn(reading);
 	const content = pageContent(operators, viewport.transform as unknown as Matrix, size, {
-		images: await imagesOf(page, operators, platform, limits),
-		shadings: await shadingsOf(page, operators, limits),
+		images,
+		shadings,
 		groups,
 	});
 	const hasText = content.runs.some((run) => run.text === true);
@@ -293,7 +341,7 @@ const readPage = async (
 	// which is not the one the runs were read from (`marked.ts`).
 	const textOf = textFilters(groups);
 	// In turn: each a canvas the page's size.
-	const texts = await inTurn(content.runs, (run) =>
+	const texts = await inTurn(reading, content.runs, (run) =>
 		run.text === true
 			? platform
 					.paintPage(page, { scale, filter: textOf(run.ordinal), optionalContent })
@@ -337,6 +385,7 @@ const readWith = async (
 	worker: PDFWorker | undefined,
 	limits: Limits
 ): Promise<ImportedDrawing> => {
+	const stop = new AbortController();
 	const task = getDocument({
 		...(worker === undefined ? {} : { worker }),
 		// pdf.js takes the buffer it is handed to its worker.
@@ -344,19 +393,20 @@ const readWith = async (
 		// WebAssembly is compiled code the page's policy does not let in
 		// (`script-src 'self'`): pdf.js decodes in JavaScript instead.
 		useWasm: false,
-		maxImageSize: READ_LIMITS.picturePixels,
 		verbosity: 0,
 	});
 	const read = async (): Promise<ImportedDrawing> => {
 		const document = await task.promise.catch(() => {
 			throw new ImportRefused('unreadable');
 		});
-		return readPage(document, platform, limits);
+		return readPage(document, platform, { ...limits, stop: stop.signal });
 	};
 	try {
 		return await beforeDeadline(read(), limits.deadline);
 	} finally {
-		// Stops whatever pdf.js is still doing, past the deadline too.
+		// Stops what the read is still doing, past the deadline too: its
+		// waits end, and it walks and paints nothing more; and pdf.js stops.
+		stop.abort();
 		await task.destroy();
 	}
 };
