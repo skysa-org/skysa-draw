@@ -17,8 +17,9 @@ import * as align from '../../src/drawing/tools/common/align.js';
 import { rectPath } from '../../src/drawing/tools/raster/area.js';
 import * as areaOps from '../../src/drawing/tools/raster/areaOps.js';
 import { AUTOSAVE_DEBOUNCE_MS } from '../../src/drawing/useOpenDrawing.js';
+import { bindConnection, showConnection } from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
-import { type DrawDatabase, drawingRef } from '../../src/store/db.js';
+import { type DrawDatabase, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { FLUSH_WAIT_MS, flushEditors, settleEditors } from '../../src/store/heldEdits.js';
 import { leavingHeld } from '../../src/store/leaving.js';
@@ -2196,6 +2197,92 @@ describe('the editor saving', () => {
 		);
 		await new Promise((resolve) => setTimeout(resolve, AUTOSAVE_DEBOUNCE_MS + 100));
 		expect(await rowText(db, made.id)).toBe(theirs);
+	});
+});
+
+/**
+ * The drawing open in another source than the one showing (#18): an id names
+ * a drawing only inside its source, and another source may hold one by the
+ * same id, so the editor keeps to the source it opened the drawing in.
+ */
+describe('the drawing open as another source comes to show', () => {
+	/** The editor open on a drawing of the device's own pile, with a source `c1` holding another drawing by its id. */
+	const openBesideAnother = async () => {
+		const opened = await renderEditor('expanded');
+		const { db, made } = opened;
+		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox' });
+		await showConnection(db, LOCAL_CONNECTION_ID);
+		const theirs = made.text.replace('</svg>', '<g id="theirs"/></svg>');
+		await db.drawings.put({ ...made, connectionId: 'c1', text: theirs, title: 'There' });
+		return { ...opened, theirs };
+	};
+
+	/** The drawing's row in the source `connectionId`. */
+	const rowIn = async (db: DrawDatabase, id: string, connectionId: string) =>
+		(await getDrawing(db, id, { connectionId }))?.text;
+
+	it('goes back to the library, and writes what it holds into the drawing’s own source', async () => {
+		const { db, made, onBack, theirs } = await openBesideAnother();
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		act(() => lastOpened().edit(mine));
+		expect(onBack).not.toHaveBeenCalled();
+
+		await showConnection(db, 'c1');
+
+		await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+		await waitFor(
+			async () => expect(await rowIn(db, made.id, LOCAL_CONNECTION_ID)).toBe(mine),
+			{
+				timeout: AUTOSAVE_DEBOUNCE_MS * 6,
+			}
+		);
+		expect(await rowIn(db, made.id, 'c1')).toBe(theirs);
+		// Nothing kept as a copy: the other source's row was never taken for a change.
+		await pastTheSave();
+		expect(await liveRows(db)).toHaveLength(2);
+		expect(screen.queryByText(/changed elsewhere/)).toBeNull();
+	});
+
+	it('reads and saves its own source’s row, not the other source’s by the same id, while it is still open', async () => {
+		const { db, made, theirs } = await openBesideAnother();
+
+		await showConnection(db, 'c1');
+		await pastTheSave();
+		// Still the drawing it opened, not the other source's.
+		expect(lastOpened().text()).toBe(made.text);
+		expect(screen.getByRole('heading', { name: 'Harbor' })).toBeDefined();
+
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		act(() => lastOpened().edit(mine));
+		await waitFor(
+			async () => expect(await rowIn(db, made.id, LOCAL_CONNECTION_ID)).toBe(mine),
+			{
+				timeout: AUTOSAVE_DEBOUNCE_MS * 6,
+			}
+		);
+		expect(await rowIn(db, made.id, 'c1')).toBe(theirs);
+		expect(await liveRows(db)).toHaveLength(2);
+	});
+
+	it('takes its own drawing with the user’s delete, and leaves the other source’s', async () => {
+		const { db, made, theirs } = await openBesideAnother();
+		await showConnection(db, 'c1');
+		await pastTheSave();
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		await user.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' })
+		);
+
+		await waitFor(async () =>
+			expect(
+				(await getDrawing(db, made.id, { connectionId: LOCAL_CONNECTION_ID }))
+					?.deletedLocally
+			).toBe(1)
+		);
+		expect(await rowIn(db, made.id, 'c1')).toBe(theirs);
 	});
 });
 

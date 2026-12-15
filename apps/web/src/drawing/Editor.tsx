@@ -477,8 +477,19 @@ type EditorProps = Readonly<{
 const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	const sizeClass = useSizeClass();
 	const db = useDb();
-	const { row, missing, document, unreadable, saving, keptCopy, replacement, written, remove } =
-		useOpenDrawing(id);
+	const {
+		row,
+		missing,
+		document,
+		unreadable,
+		saving,
+		keptCopy,
+		replacement,
+		connectionId,
+		elsewhere,
+		written,
+		remove,
+	} = useOpenDrawing(id);
 	const snapshot = useDocumentSnapshot(document);
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 	const [scale, setScale] = useState(1);
@@ -523,6 +534,14 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 		});
 		moveTo(replacement.id);
 	}, [replacement]);
+
+	// Another source shows now: the drawing is not in the library beside it,
+	// so the editor goes, as Back takes it, and writes what it holds into the
+	// drawing's own source as it closes (#18).
+	const leave = useEffectEvent(onBack);
+	useEffect(() => {
+		if (elsewhere) leave();
+	}, [elsewhere]);
 
 	const title = row?.title ?? '';
 	// Placing a picture and exporting need a drawing open to work on.
@@ -578,7 +597,7 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 				// holds goes in first, a stroke still being encoded with it; the
 				// renamed text then reopens, with nothing unsaved.
 				await written();
-				await renameDrawing(db, id, next);
+				await renameDrawing(db, id, next, { connectionId });
 			}}
 			onDelete={async () => {
 				// Through the open drawing, so that the edits not yet saved go
