@@ -33,6 +33,7 @@ import { goneSources } from './goneSources.js';
 import { movedRows } from './movedRows.js';
 import { foldPath, freePath, pathDepth, respell } from './naming.js';
 import { queueByFolder } from './queue.js';
+import { carryRecent, forgetRecentOf } from './recentDrawings.js';
 import { rowsOf } from './rows.js';
 import { isLive, isLiveSource, isTombstone } from './rowStates.js';
 import { sourceTables } from './scopes.js';
@@ -443,6 +444,13 @@ const moveRowsTo = async (
 		.forEach((drawing) => {
 			movedRows.record(drawing, { connectionId: target, id: idNow(drawing.id) });
 		});
+	// And the drawings opened lately keep their places (`store/recentDrawings.ts`).
+	await carryRecent(db, {
+		from,
+		target,
+		moved: new Map(leaving.filter(taking).map((drawing) => [drawing.id, idNow(drawing.id)])),
+		kept: keep,
+	});
 
 	const filesPlaced = await placeFiles(
 		db,
@@ -1046,6 +1054,7 @@ const forgetSource = async (db: DrawDatabase, connectionId: string): Promise<voi
 	await db.credentials.delete(connectionId);
 	const chosen = (await db.prefs.get(ACTIVE_CONNECTION_KEY))?.value;
 	if (chosen === connectionId) await db.prefs.delete(ACTIVE_CONNECTION_KEY);
+	await forgetRecentOf(db, connectionId);
 };
 
 /**
@@ -1088,6 +1097,7 @@ export const finishImport = (db: DrawDatabase, connectionId: string): Promise<vo
 
 const clearPile = async (db: Scope): Promise<void> => {
 	await forgetRows(db, LOCAL_CONNECTION_ID);
+	await forgetRecentOf(db, LOCAL_CONNECTION_ID);
 };
 
 /** Every row a connection holds, of every kind, and every op queued for it. */

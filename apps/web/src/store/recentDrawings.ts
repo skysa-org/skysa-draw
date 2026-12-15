@@ -16,8 +16,9 @@ import type { FoundDrawing } from './words.js';
  * named by its source and its id together. In `prefs`, so it never leaves the
  * device and is not synced; ids only — no title, no path — so a drawing
  * renamed or moved keeps its place in it, and nothing of what it says is
- * copied. A drawing of a source this device has let go is simply not found,
- * and is left out of the list.
+ * copied. A drawing moved to another source, or given another id there,
+ * keeps its place (`carryRecent`), and a source let go of takes its drawings
+ * out of the list (`forgetRecentOf`).
  */
 
 /** How many the field lists. */
@@ -74,6 +75,64 @@ export const rememberRecent = async (
 		await db.prefs.put({ key: KEY, value });
 	});
 };
+
+/**
+ * Rewrite the list, and not at all where nothing changes, inside the caller's
+ * transaction, which is the one moving or forgetting a source's rows: as
+ * skysa-notes' `rewrite`, a promise of Dexie's own rather than an `async`
+ * function's, which a transaction does not follow and commits early under.
+ */
+const rewrite = (
+	db: Pick<DrawDatabase, 'prefs'>,
+	change: (keys: readonly DrawingKey[]) => DrawingKey[]
+): Promise<unknown> =>
+	db.prefs.get(KEY).then((row) => {
+		const value = JSON.stringify(change(read(row?.value)));
+		const same = row === undefined ? value === '[]' : value === row.value;
+		return same ? undefined : db.prefs.put({ key: KEY, value });
+	});
+
+/** A source let go of on this device: its drawings leave the list. */
+export const forgetRecentOf = (
+	db: Pick<DrawDatabase, 'prefs'>,
+	connectionId: string
+): Promise<unknown> => rewrite(db, (keys) => keys.filter(([source]) => source !== connectionId));
+
+/**
+ * Drawings moved from source `from` to `target` (`moveRowsTo` in
+ * `store/connection.ts`), as the first account takes the device's own pile in
+ * or a detached source is resumed: each keeps its place in the list, under the
+ * source it is in now and the id it has there, `moved` from each id it had.
+ * Where the rows were copied and are kept in `from` as well (`kept`), as a
+ * first import keeps the pile until it is done, the place is held under both,
+ * and whichever source is let go takes its own with it. Where that names a
+ * drawing twice, the newer place is the one kept.
+ */
+export const carryRecent = (
+	db: Pick<DrawDatabase, 'prefs'>,
+	{
+		from,
+		target,
+		moved,
+		kept,
+	}: Readonly<{ from: string; target: string; moved: ReadonlyMap<string, string>; kept: boolean }>
+): Promise<unknown> =>
+	rewrite(db, (keys) => {
+		const carried = keys.flatMap(([source, id]): DrawingKey[] => {
+			const now = source === from ? moved.get(id) : undefined;
+			if (now === undefined) return [[source, id]];
+			return kept
+				? [
+						[source, id],
+						[target, now],
+					]
+				: [[target, now]];
+		});
+		return carried.filter(
+			([source, id], at) =>
+				carried.findIndex(([other, otherId]) => other === source && otherId === id) === at
+		);
+	});
 
 /**
  * The drawings to list, newest first: those still on the device and not

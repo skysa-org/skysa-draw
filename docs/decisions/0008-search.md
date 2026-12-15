@@ -11,7 +11,7 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
 |---|---|---|
 | `apps/web/src/store/search.ts` | `apps/web/src/store/search.ts` | a drawing's name, folder and words for a note's title, tags and body; its big drawings' words read in a worker; loaded only as a search opens |
 | `apps/web/src/store/hooks.ts`, `useNoteSearch`, `useRecentNotes` | `apps/web/src/store/hooks.ts`, `useDrawingSearch`, `useRecentDrawings` | the search's module fetched by a dynamic `import()` as the search opens |
-| `apps/web/src/store/recentNotes.ts` | `apps/web/src/store/recentDrawings.ts` | no scratch cards or passwords to leave out; not carried to a source resumed under a new id, nor cleared with one forgotten |
+| `apps/web/src/store/recentNotes.ts` | `apps/web/src/store/recentDrawings.ts` | no scratch cards or passwords to leave out; carried wherever `moveRowsTo` moves a drawing, a new id included, and cleared with a source forgotten |
 | `apps/web/src/store/slices.ts` | `apps/web/src/store/slices.ts` | `SLICE_MS` and `handBack` only |
 | `apps/web/src/components/shell/SearchField.tsx` | `apps/web/src/components/search/SearchField.tsx` | rows of a name and a folder with no edited time; every row and the field a target tall; a choice in another source switches to it before it opens |
 | `apps/web/src/components/ui/usePointerMoved.ts`, `usePressAway.ts` | the same | `usePressAway` without the options only notes' other lists use |
@@ -42,7 +42,7 @@ At most fifty matches are listed, ties going to the most recently changed, with 
 
 **Recently opened, per device.**
 An empty field lists up to eight drawings opened lately on this device, newest first, under "Recently opened", less the one on screen and any deleted or no longer here; the editor puts a drawing at the head as it opens it.
-The list is twenty `[source, id]` pairs in `prefs`, so it is never synced and holds no title or path, and a drawing renamed or moved keeps its place in it.
+The list is twenty `[source, id]` pairs in `prefs`, so it is never synced and holds no title or path, and a drawing renamed or moved keeps its place in it, as does one the first account connected takes in or a resumed source brings back under another id; a source let go of takes its drawings out of it.
 
 **The field is a combobox, built alone and placed by the sources bar.**
 `SearchField` keeps the cursor in the field while the arrows, Enter, Escape and the pointer move through the list; the field and every row are at least a target, 44 px, tall; its words are the catalog's (`search.*`).
