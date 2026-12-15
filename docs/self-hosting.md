@@ -22,7 +22,7 @@ takes — Dropbox is minutes, Google is the longest.
 
 - A **Cloudflare account**. Workers Free is enough indefinitely for personal
   use; see [Cost](#cost) before running an instance for other people.
-- **Node 22.13 or later and pnpm 10** (`corepack enable`).
+- **Node 22.22.2 or later and pnpm 10** (`corepack enable`).
 - **An app registration at each storage provider you want to offer.** Every
   OAuth provider needs its own; there is no way around this, and it is why
   `ENABLED_PROVIDERS` defaults to just `dropbox`.

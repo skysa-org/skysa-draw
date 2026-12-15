@@ -24,7 +24,7 @@ at the top.
 
 ## Development
 
-Requires Node 22.13 or later and pnpm 10 (`corepack enable`).
+Requires Node 22.22.2 or later and pnpm 10 (`corepack enable`).
 
 ```bash
 pnpm install
