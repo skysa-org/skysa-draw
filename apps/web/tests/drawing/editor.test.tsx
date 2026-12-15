@@ -2034,6 +2034,34 @@ describe('the editor saving', () => {
 		expect(fake.open.mock.calls.length).toBe(before);
 	});
 
+	it('does not reopen a change from elsewhere undone in the store as raster work pending lands as nothing, before the editor hears of it', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const theirs = withDrawingTitle(
+			made.text.replace('</svg>', '<g id="layer-9"/></svg>'),
+			'Pier'
+		);
+		const document = lastOpened();
+		const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
+		const encoding = Promise.withResolvers<void>();
+		act(() => document.pending(encoding.promise));
+		const settle = vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
+		const before = fake.open.mock.calls.length;
+		await saveDrawing(db, made.id, theirs);
+		await waitFor(() => expect(settle).toHaveBeenCalled());
+		await waitFor(() => expect(heading()).toBe('Pier'));
+
+		// Put back as it was opened, and the stroke lands as nothing, before
+		// the row put back reaches the editor: the live query, then a render
+		// and its effect, bring it only later.
+		await saveDrawing(db, made.id, made.text);
+		encoding.resolve();
+
+		await waitFor(() => expect(heading()).toBe('Harbor'));
+		await waitFor(() => expect(leavingHeld()).toBe(false));
+		// The drawing as the store has it is the one open, with its undo.
+		expect(fake.open.mock.calls.length).toBe(before);
+	});
+
 	it('renames a drawing with a stroke still being encoded: the stroke goes in first, and no copy is kept', async () => {
 		const user = userEvent.setup();
 		const { db, made } = await renderEditor('expanded');
