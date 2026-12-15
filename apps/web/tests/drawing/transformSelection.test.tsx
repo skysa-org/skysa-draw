@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { Cover } from '../../src/components/ui/Cover.js';
 import type { DocumentSnapshot, EditorDocument } from '../../src/drawing/document/model.js';
 import { isCommitKey } from '../../src/drawing/keys.js';
 import { areaPolygons } from '../../src/drawing/tools/raster/area.js';
@@ -558,6 +559,44 @@ describe('Transform selection', () => {
 		expect(path()).toBe('M 19 10 L 59 10 L 59 30 L 19 30 Z');
 		expect(calls).toEqual([]);
 	});
+
+	it.each([
+		['work under way', false],
+		['a window out of date', true],
+	] as const)(
+		'lets Ctrl or ⌘ Z go while a cover is up, %s’s, stepping nothing behind it',
+		(_, blocks) => {
+			const { perform, canvas, path, calls, selection } = setup();
+			perform('transformSelection');
+			drag(canvas, [30, 20], [40, 20]);
+			const once = path();
+			drag(canvas, [40, 20], [50, 20]);
+			const twice = path();
+			// A step back and one forward to take, while the cover is up.
+			key('z', PRIMARY);
+			expect(path()).toBe(once);
+			// Put up after the viewport, so its key listener comes after the transform's.
+			const cover = render(
+				<Cover className="cover" blocks={blocks}>
+					<span />
+				</Cover>
+			);
+
+			key('z', PRIMARY);
+			expect(path()).toBe(once);
+			key('z', { ...PRIMARY, shiftKey: true });
+			expect(path()).toBe(once);
+			expect(selection.transforming.get()).toBe(true);
+
+			cover.unmount();
+			key('z', { ...PRIMARY, shiftKey: true });
+			expect(path()).toBe(twice);
+			key('z', PRIMARY);
+			key('z', PRIMARY);
+			expect(path()).toBe(AREA);
+			expect(calls).toEqual([]);
+		}
+	);
 
 	it('is applied by a new tool, another layer, or any other action of the selection’s', () => {
 		const { perform, canvas, selection, rerender, props } = setup();

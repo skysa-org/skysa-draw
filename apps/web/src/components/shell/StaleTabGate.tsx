@@ -1,10 +1,9 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { subscribeTabState, tabState } from '../../store/staleTab.js';
-import { HAS_POPOVER } from '../ui/MenuList.js';
-import { keepFocus, useBlockedPage } from './blockPage.js';
+import { Cover } from '../ui/Cover.js';
+import { updateWaiting } from './updateWaiting.js';
 
 /**
  * The two things `store/staleTab.ts` can have to say, over the app. Apart
@@ -15,7 +14,7 @@ import { keepFocus, useBlockedPage } from './blockPage.js';
  * Out of date blocks. The database is closed for good, so every save from
  * here on is refused, and a canvas that still took strokes would be taking
  * strokes it cannot keep. The notice covers the window as work under way does
- * (`Applying`), and the page behind it is blocked (`blockPage.ts`): the
+ * (`Cover`), and the page behind it is blocked (`blockPage.ts`): the
  * drawing can still be seen, and nothing in it pressed, focused or typed
  * into, while the notice's buttons answer. What the editor held was written
  * before the database closed (`beforeClosing`).
@@ -29,33 +28,29 @@ import { keepFocus, useBlockedPage } from './blockPage.js';
  * aside, the app comes back, the focus where it was, under a bar that goes on
  * saying it cannot save.
  *
- * Reload is the answer, last in its row. The notice itself has the focus,
- * not Reload: a key already on its way as it comes — Space held for the hand,
- * an Enter meant for the drawing — presses nothing, and Tab reaches both.
+ * Reload is the answer, last in its row: the new build's worker's, where one
+ * is waiting (`updateWaiting.ts`), since a reload past it would bring back
+ * the build out of date, and the page's own where none is. The notice
+ * itself has the focus, not Reload: a key already on its way as it comes —
+ * Space held for the hand, an Enter meant for the drawing — presses nothing,
+ * and Tab reaches both.
  *
  * Waiting is said in a status that is there, empty, before its words come
  * into it, as `Applying`'s is, so that a screen reader hears them.
  */
 
 const Blocked = ({ reload, putAside }: { reload: () => void; putAside: () => void }) => {
-	const cover = useRef<HTMLDivElement>(null);
 	const notice = useRef<HTMLDivElement>(null);
 	const said = useId();
 
-	useBlockedPage(cover);
 	// After the block's, which keeps what had the focus, to give it back once
 	// the notice is put aside.
 	useEffect(() => {
 		notice.current?.focus();
 	}, []);
 
-	return createPortal(
-		<div
-			ref={cover}
-			className="tab-gate"
-			popover={HAS_POPOVER ? 'manual' : undefined}
-			onPointerDown={keepFocus}
-		>
+	return (
+		<Cover className="tab-gate" blocks>
 			<div
 				ref={notice}
 				className="tab-gate-card"
@@ -74,8 +69,7 @@ const Blocked = ({ reload, putAside }: { reload: () => void; putAside: () => voi
 					</button>
 				</div>
 			</div>
-		</div>,
-		document.body
+		</Cover>
 	);
 };
 
@@ -84,17 +78,20 @@ export const StaleTabGate = ({
 		window.location.reload();
 	},
 }: {
-	/** Injected because jsdom has no navigation. */
+	/** The page's own reload, injected because jsdom has no navigation. */
 	reload?: () => void;
 }) => {
 	const state = useSyncExternalStore(subscribeTabState, tabState);
 	const [putAside, setPutAside] = useState(false);
+	const reloading = () => {
+		(updateWaiting() ?? reload)();
+	};
 
 	return (
 		<>
 			{state === 'stale' && !putAside && (
 				<Blocked
-					reload={reload}
+					reload={reloading}
 					putAside={() => {
 						setPutAside(true);
 					}}
@@ -103,7 +100,7 @@ export const StaleTabGate = ({
 			{state === 'stale' && putAside && (
 				<div className="update-prompt" role="alert">
 					<span>{t('shell.staleTab.cannotSave')}</span>
-					<button type="button" onClick={reload}>
+					<button type="button" onClick={reloading}>
 						{t('common.reload')}
 					</button>
 				</div>

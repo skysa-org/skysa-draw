@@ -2,19 +2,15 @@ import { cell } from '@skysa/storage';
 import {
 	createContext,
 	type Dispatch,
-	type PointerEvent,
 	type ReactNode,
 	type SetStateAction,
 	useContext,
-	useEffect,
-	useLayoutEffect,
-	useRef,
 	useState,
 } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
-import { HAS_POPOVER, raise } from './MenuList.js';
+import { Cover } from './Cover.js';
 
 /**
  * Work on a whole layer or the whole drawing, under way (docs/ARCHITECTURE.md
@@ -136,63 +132,27 @@ const applier = (setJobs: Dispatch<SetStateAction<readonly Job[]>>): Apply => {
 	};
 };
 
-/** Every key, while work is under way, before anything else in the page hears it. */
-const keepKey = (event: KeyboardEvent): void => {
-	event.preventDefault();
-	event.stopImmediatePropagation();
-};
-
-/** A press on the cover, which is nothing to focus: the focus stays where it was. */
-const keepFocus = (event: PointerEvent<HTMLDivElement>): void => {
-	event.preventDefault();
-};
-
 /**
- * The cover over the window while work is under way: the card, with the
- * latest work's words and the bar, for the eye; the status, with the words
- * of the latest work gone on long enough to be seen, for a screen reader.
+ * The cover over the window while work is under way (`Cover`), which holds
+ * every key and press: the card, with the latest work's words and the bar,
+ * for the eye; the status, with the words of the latest work gone on long
+ * enough to be seen, for a screen reader.
  */
-const Cover = ({ words, heard }: Readonly<{ words: string; heard: string | undefined }>) => {
-	const ref = useRef<HTMLDivElement>(null);
-
-	useLayoutEffect(() => {
-		if (ref.current !== null) raise(ref.current);
-	}, []);
-
-	// The window's capture phase comes before every other listener but those
-	// put there earlier. Where a press took the focus all the same, it goes
-	// back where it was.
-	useEffect(() => {
-		const had = document.activeElement;
-		window.addEventListener('keydown', keepKey, true);
-		return () => {
-			window.removeEventListener('keydown', keepKey, true);
-			const lost =
-				document.activeElement === null || document.activeElement === document.body;
-			if (lost && had instanceof HTMLElement && had.isConnected) had.focus();
-		};
-	}, []);
-
-	return createPortal(
-		<div
-			ref={ref}
-			className="applying"
-			popover={HAS_POPOVER ? 'manual' : undefined}
-			// The delay is the one the status waits, kept in one place.
-			style={{ animationDelay: `${String(SHOWN_AFTER_MS)}ms` }}
-			onPointerDown={keepFocus}
-		>
-			<div className="applying-card" aria-hidden="true">
-				<span>{words}</span>
-				<span className="applying-bar" />
-			</div>
-			<p role="status" aria-live="polite" className="visually-hidden">
-				{heard}
-			</p>
-		</div>,
-		document.body
-	);
-};
+const Indicator = ({ words, heard }: Readonly<{ words: string; heard: string | undefined }>) => (
+	<Cover
+		className="applying"
+		// The delay is the one the status waits, kept in one place.
+		style={{ animationDelay: `${String(SHOWN_AFTER_MS)}ms` }}
+	>
+		<div className="applying-card" aria-hidden="true">
+			<span>{words}</span>
+			<span className="applying-bar" />
+		</div>
+		<p role="status" aria-live="polite" className="visually-hidden">
+			{heard}
+		</p>
+	</Cover>
+);
 
 /**
  * Gives what is inside it `apply` (`useApply`), and shows the indicator while
@@ -206,7 +166,7 @@ export const ApplyingProvider = ({ children }: Readonly<{ children: ReactNode }>
 		<ApplyingContext value={apply}>
 			{children}
 			{latest !== undefined && (
-				<Cover words={latest.words} heard={jobs.findLast((job) => job.heard)?.words} />
+				<Indicator words={latest.words} heard={jobs.findLast((job) => job.heard)?.words} />
 			)}
 		</ApplyingContext>
 	);
