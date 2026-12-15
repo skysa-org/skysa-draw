@@ -5,7 +5,13 @@ import { bindConnection, showConnection } from '../../src/store/connection.js';
 import { db, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing, deleteDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
-import { useDrawing, useDrawings, useFolders, useShowing } from '../../src/store/hooks.js';
+import {
+	useDrawing,
+	useDrawings,
+	useFolders,
+	useFolderTree,
+	useShowing,
+} from '../../src/store/hooks.js';
 
 /**
  * The store as the screens read it, over the app's own database. Ported from
@@ -100,7 +106,7 @@ describe('useShowing', () => {
 });
 
 describe('useDrawings and useFolders', () => {
-	it('list the live drawings of one folder, last changed first, and every folder', async () => {
+	it('list the live drawings under a folder, newest made first, and every folder', async () => {
 		await createFolder(db, 'Work');
 		const first = await createDrawing(db, { title: 'First', folderPath: 'Work', now: () => 1 });
 		const second = await createDrawing(db, {
@@ -119,6 +125,27 @@ describe('useDrawings and useFolders', () => {
 
 		await waitFor(() => {
 			expect(result.current).toEqual({ listed: [second.id, first.id], folders: ['Work'] });
+		});
+	});
+
+	it('list every drawing in the source at the root, in folders or not', async () => {
+		const inside = await createDrawing(db, {
+			title: 'In',
+			folderPath: 'Work/Deep',
+			now: () => 1,
+		});
+		const loose = await createDrawing(db, { title: 'Loose', now: () => 2 });
+
+		const { result } = renderHook(() => ({
+			listed: useDrawings('')?.map((drawing) => drawing.id),
+			tree: useFolderTree()?.map((node) => [node.path, node.children[0]?.drawingCount]),
+		}));
+
+		await waitFor(() => {
+			expect(result.current).toEqual({
+				listed: [loose.id, inside.id],
+				tree: [['Work', 1]],
+			});
 		});
 	});
 });

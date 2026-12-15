@@ -36,3 +36,14 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 - **Never into another source.**
   Undo brings a drawing back to the source it was deleted from, and opens it there only if that source is the one showing.
   Where that source has gone from the device meanwhile, the undo is refused and the notice stays, saying so, until it is dismissed; skysa-notes would make the source again detached to hold it, which this app does not yet (§10).
+
+## What a list shows
+
+- **A folder lists its own drawings, then those of every folder inside it, at any depth** (`groupedUnder` in `store/tree.ts`), each folder's together under its path from the open one (`Projects/Q3` under `Work`), in the sidebar's order, as skysa-notes' record 0009 has a notebook's list.
+- **"All drawings" is every drawing in the source**: the ones in no folder first, under no heading, then each folder's under its path.
+  Before, it listed only the drawings at the top of the source, and a drawing in a folder was found only by opening the folder.
+- **Newest made first** within each group (`newestFirst` in `store/drawings.ts`), the owner's choice, where it was newest changed.
+  An SVG says nothing of when it was made, so `createdAt` is when this device made the drawing or first saw it, which a rename, a move or a save leaves alone; a library pulled in one go is all of one time, and those are by path, which every device agrees on.
+- **A drawing chosen from a group inside opens where the list is**, the open folder staying the open folder, where skysa-notes opens the notebook the note is in: the editor fills the window anyway, and the list is where the user was browsing when they come back.
+- The tree and the drawings are separate live queries, so a drawing in a folder the tree does not have yet goes in a group after the rest, by path, rather than nowhere.
+- A folder that has not changed is the tree node it was (`keptTree`), so a row is drawn again only when what it shows changes.

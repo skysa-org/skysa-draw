@@ -110,6 +110,26 @@ describe('the app', () => {
 		expect(router.state.location.search).toMatchObject({ f: 'Work' });
 	});
 
+	it('lists every drawing under All drawings, and a folder’s inner ones under their paths', async () => {
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Deep', folderPath: 'Work/Q3', now: () => 1 });
+		await createDrawing(db, { title: 'Own', folderPath: 'Work', now: () => 2 });
+		await createDrawing(db, { title: 'Loose', now: () => 3 });
+		renderApp('/', db);
+
+		const list = await screen.findByRole('region', { name: 'Drawings' });
+		const q3 = await within(list).findByRole('region', { name: 'Work/Q3' });
+		expect(within(q3).getByRole('button', { name: /^Deep/ })).toBeDefined();
+		const work = within(list).getByRole('region', { name: 'Work' });
+		expect(within(work).getByRole('button', { name: /^Own/ })).toBeDefined();
+		// The loose one first, under no heading, then each folder in the sidebar's order.
+		expect(
+			within(list)
+				.getAllByRole('button', { name: /^(Deep|Own|Loose)/ })
+				.map((row) => row.querySelector('.drawing-row-title')?.textContent)
+		).toEqual(['Loose', 'Own', 'Deep']);
+	});
+
 	it('has the sources at the top of the library, on the home screen and in the editor’s drawer', async () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();

@@ -10,6 +10,7 @@ import {
 } from '@skysa/draw-core';
 import {
 	basename,
+	isWithin,
 	joinPath,
 	normalizePath,
 	parentPath,
@@ -355,16 +356,30 @@ export const deleteDrawing = async (
 	});
 };
 
-/** The live drawings directly in a folder of the source showing, newest change first. */
-export const drawingsIn = async (
+/**
+ * The order a list has its drawings in: newest made first, as the owner chose
+ * (docs/decisions/0007-folders.md). A file says nothing of when it was made, so
+ * `createdAt` is when this device made the drawing or first saw it, and a
+ * library pulled in one go is all of one time: those are by path, which every
+ * device agrees on.
+ */
+export const newestFirst = (a: DrawingRecord, b: DrawingRecord): number =>
+	b.createdAt - a.createdAt || a.path.localeCompare(b.path);
+
+/**
+ * The live drawings under a folder of the source showing, at any depth, the
+ * root's being every one in the source, newest made first (`newestFirst`). A
+ * list groups them by the folder each is in (`groupedUnder` in `store/tree.ts`).
+ */
+export const drawingsUnder = async (
 	db: DrawDatabase,
 	folderPath: string,
 	connectionId?: string
 ): Promise<DrawingRecord[]> => {
 	const source = connectionId ?? (await activeConnectionId(db));
 	return (await rowsOf(db.drawings, source).toArray())
-		.filter((row) => isLive(row) && parentPath(row.path) === folderPath)
-		.sort((a, b) => b.updatedAt - a.updatedAt);
+		.filter((row) => isLive(row) && isWithin(row.path, folderPath))
+		.sort(newestFirst);
 };
 
 export interface DrawingFileInput {
