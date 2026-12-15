@@ -11,20 +11,23 @@ import type { Color, EffectSolidGradient, LayerEffectGradientOverlay } from 'ag-
  * which Firefox does not draw.
  *
  * The geometry is the one psd-tools draws a gradient with
- * (`psd_tools/composite/paint.py`, `draw_gradient_fill`): the gradient
- * centred on the layer's box, aligned with the layer, or the canvas's, not,
- * moved by the style's offset as a share of that box, and as long as the
- * box is wide at 0° and tall at 90°, between the two at an angle between,
- * times the style's scale; linear from one end to the other, radial from the
+ * (`psd_tools/composite/paint.py`, `draw_gradient_fill`, and its vertical
+ * case, `_vertical_overlay_geometry`): the gradient centred on the layer's
+ * box, aligned with the layer, or the canvas's, not, moved by the style's
+ * offset as a share of that box, and as long as the box is wide at 0° and
+ * 180° and tall at 90° and 270°, between the two at an angle between, times
+ * the style's scale; linear from one end to the other, radial from the
  * centre out to half that length, reflected from the centre out both ways and
  * diamond the same, its corners toward the angle and across it. The stops are
  * mixed in sRGB for a gradient that names no way to mix them, as Photoshop's
  * own did before it named one, and for `classic`, in linear light for
  * `linear`, and in Oklab for `perceptual`, which Photoshop does not document
- * and psd-tools takes it to be; each stop's midpoint is where the mix
+ * and is this app's own reading of it; each stop's midpoint is where the mix
  * between it and the stop before it is half and half, the mix even on each
  * side of it, as GIMP's linear segments are, and a colour's mix is bent
- * toward smoothstep by half the gradient's smoothness, as psd-tools has it.
+ * toward smoothstep by half the gradient's smoothness. psd-tools mixes every
+ * stop evenly and reads neither the way of mixing, the midpoints nor the
+ * smoothness, so those are this app's own choices.
  *
  * Not painted, and said: an angle gradient, whose way round psd-tools and
  * Adobe's own words disagree on; a noise gradient; a gradient overlay in a
@@ -266,7 +269,9 @@ export const gradientPaintOf = (
 	const box = style.align === false ? canvas : layer;
 	const width = Math.max(1, box.width);
 	const height = Math.max(1, box.height);
-	const ratio = (((angle % 90) + 90) % 90) / 90;
+	// How far the angle has turned from across the box toward up it: 0 at 0° and 180°, 1 at 90° and 270°.
+	const turned = (((angle % 180) + 180) % 180) / 90;
+	const ratio = turned <= 1 ? turned : 2 - turned;
 	const length = clamp(style.scale ?? 1, 0.01, 10) * ((1 - ratio) * width + ratio * height);
 	const centre = {
 		x: box.x + width / 2 + (style.offset?.x ?? 0) * width,

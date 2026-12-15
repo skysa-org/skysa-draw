@@ -1408,6 +1408,23 @@ describe('a Photoshop file’s gradient overlays', () => {
 		near(reversed.at(0, 99), grey(254));
 	});
 
+	it('makes the gradient as long as the box is tall at 90° and 270°, and as wide at 0°', async () => {
+		const box = { width: 400, height: 50 };
+		const upward = await painted([overlay({ angle: 90 })], box);
+		const downward = await painted([overlay({ angle: 270 })], box);
+		const across = await painted([overlay({ angle: 0 })], box);
+
+		// Up a box wider than it is tall, the gradient runs its whole height, not its width.
+		near(upward.at(200, 49), grey(3));
+		near(upward.at(200, 24), grey(129));
+		near(upward.at(200, 0), grey(252));
+		near(downward.at(200, 0), grey(3));
+		near(downward.at(200, 49), grey(252));
+		near(across.at(0, 25), grey(0));
+		near(across.at(200, 25), grey(128));
+		near(across.at(399, 25), grey(255));
+	});
+
 	it('scales the gradient about its centre, and moves it by its offset', async () => {
 		const half = await painted([overlay({ scale: 0.5 })]);
 		const moved = await painted([overlay({ offset: { x: 0.25, y: 0 } })]);
