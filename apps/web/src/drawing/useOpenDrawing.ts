@@ -137,7 +137,14 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const deleted = cell(false);
 	/** The user's delete on its way, for a keep to wait on before it reads `deleted`. */
 	const removal = cell<Promise<unknown> | undefined>(undefined);
+	/** Our own saved texts, for telling them from a change elsewhere as the live query brings them back. */
 	const saved = cell<readonly string[]>([]);
+	/**
+	 * The last text of this session's the row took since the document opened:
+	 * what is saved, whatever `saved` remembers. Nothing until a save goes in,
+	 * while the row holds the text the document opened.
+	 */
+	const stored = cell<string | undefined>(undefined);
 	/**
 	 * The text of a save still on its way, which the store may yet refuse
 	 * (`expected`): until it lands, it is not saved.
@@ -262,7 +269,12 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			const outcome = await saveDrawing(db, id, text, { expected, ...scope })
 				.then(
 					(answer) => {
-						if (answer === 'changed') unwritten();
+						if (answer === 'changed') {
+							unwritten();
+							return answer;
+						}
+						// In, or there already: the row holds it now.
+						if (state.current.document === document) stored.current = text;
 						return answer;
 					},
 					(): 'refused' => {
@@ -330,6 +342,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		// it goes with it (§10).
 		stopTimer();
 		openedText.current = text;
+		stored.current = undefined;
 		// None for a closed session, which nothing shows: the drawing's whole
 		// text parsed for it would cost the main thread as the user moves on.
 		// The one it replaces goes all the same, so that a settle still going
@@ -347,11 +360,29 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		letGo();
 	};
 
+	/**
+	 * Whether the document shows this text: the one it opened, while nothing
+	 * is changed, or its own as a save writes it. A clean document read only
+	 * as the opened text would take the one an undo back to it saved, stamped
+	 * with the drawing's id, for another.
+	 */
+	const shows = (document: EditorDocument, text: string): boolean =>
+		(!document.snapshot().dirty && text === openedText.current) ||
+		text === withDrawingId(document.text(), id);
+
+	/**
+	 * Whether the document holds what the row does not: its text is not the
+	 * last the row took from this session (`stored`), or a save of it is still
+	 * on its way. Before any save has gone in, the row holds what was opened,
+	 * and only an edit is unsaved. An undo back to an earlier text is unsaved
+	 * until its own save goes in, though that text was saved once (#13).
+	 */
 	const hasUnsavedEdits = (): boolean => {
 		const document = state.current.document;
-		if (document === undefined || !document.snapshot().dirty) return false;
-		const text = withDrawingId(document.text(), id);
-		return text === sending.current || !saved.current.includes(text);
+		if (document === undefined) return false;
+		const row = stored.current;
+		if (row === undefined) return document.snapshot().dirty;
+		return !shows(document, row) || withDrawingId(document.text(), id) === sending.current;
 	};
 
 	/**
@@ -375,8 +406,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 
 	/**
 	 * The row as it was last seen, opened where the editor does not show it
-	 * already, or, deleted meanwhile, gone. What it shows is the text it
-	 * opened, as the row had it, until an edit; then its own, as saved.
+	 * already (`shows`), or, deleted meanwhile, gone.
 	 */
 	const openLatest = (document: EditorDocument): void => {
 		const current = latest.current;
@@ -384,10 +414,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			set({ gone: true });
 			return;
 		}
-		const shown = document.snapshot().dirty
-			? withDrawingId(document.text(), id)
-			: openedText.current;
-		if (current.text !== shown) open(current.text);
+		if (!shows(document, current.text)) open(current.text);
 	};
 
 	/**
