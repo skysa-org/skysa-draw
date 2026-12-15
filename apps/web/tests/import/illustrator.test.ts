@@ -12,6 +12,7 @@ import {
 	readIllustrator,
 } from '../../src/import/pdf/read.js';
 import {
+	ARTBOARDS,
 	ILLUSTRATOR,
 	MASKED_AND_LETTERED,
 	MESHED,
@@ -62,12 +63,19 @@ const input = (bytes: Uint8Array, name = 'harbor.ai') => ({
 	declared: '',
 });
 
+/** A file of one artboard read: its drawing. */
+const readOne = async (...args: Parameters<typeof readIllustrator>) => {
+	const read = await readIllustrator(...args);
+	if ('drawings' in read) throw new Error('more than one artboard');
+	return read;
+};
+
 const refusal = (bytes: Uint8Array) =>
 	readIllustrator(input(bytes), platform).then(() => 'opened', refusalOf);
 
 describe('an Illustrator file', () => {
 	it('opens its layers as layers, at the artboard’s size', async () => {
-		const drawing = await readIllustrator(input(ILLUSTRATOR), platform);
+		const drawing = await readOne(input(ILLUSTRATOR), platform);
 		expect(drawing.size).toEqual({ width: 200, height: 100 });
 		expect(drawing.title).toBe('Harbor');
 		const [background, ink] = drawing.layers;
@@ -83,7 +91,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('writes paths, fills, strokes, gradients, clips and pictures as SVG', async () => {
-		const drawing = await readIllustrator(input(ILLUSTRATOR), platform);
+		const drawing = await readOne(input(ILLUSTRATOR), platform);
 		const [background, ink] = drawing.layers;
 		if (background?.kind !== 'vector' || ink?.kind !== 'group') throw new Error('not as drawn');
 		// The square, 50 × 40 at (10, 10) from the bottom, in the page's flipped space.
@@ -108,19 +116,19 @@ describe('an Illustrator file', () => {
 	});
 
 	it('says its text was made a picture', async () => {
-		const drawing = await readIllustrator(input(ILLUSTRATOR), platform);
+		const drawing = await readOne(input(ILLUSTRATOR), platform);
 		expect(drawing.lost).toEqual(['textRasterized']);
 	});
 
 	it('is written as the app’s file', async () => {
-		const text = drawingText(await readIllustrator(input(ILLUSTRATOR), platform), 'Harbor');
+		const text = drawingText(await readOne(input(ILLUSTRATOR), platform), 'Harbor');
 		expect(text).toContain('draw:name="Background"');
 		expect(text).toContain('draw:kind="group" draw:name="Ink" display="none"');
 		expect(text).toContain('viewBox="0 0 200 100"');
 	});
 
 	it('comes through the editor’s sanitizer whole, as any file it opens does', async () => {
-		const text = drawingText(await readIllustrator(input(ILLUSTRATOR), platform), 'Harbor');
+		const text = drawingText(await readOne(input(ILLUSTRATOR), platform), 'Harbor');
 		const opened = openDocument(text);
 		if (opened === undefined) throw new Error('did not open');
 		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
@@ -132,7 +140,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('writes text in a font it embeds as the glyphs’ outlines, and paints the rest', async () => {
-		const drawing = await readIllustrator(input(MASKED_AND_LETTERED), platform);
+		const drawing = await readOne(input(MASKED_AND_LETTERED), platform);
 		expect(drawing.lost).toEqual(['textRasterized', 'textOutlined']);
 		const [shapes, text] = drawing.layers;
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
@@ -151,7 +159,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('writes an opacity mask as a mask, and a stencil as a mask of its bits over the fill', async () => {
-		const drawing = await readIllustrator(input(MASKED_AND_LETTERED), platform);
+		const drawing = await readOne(input(MASKED_AND_LETTERED), platform);
 		const shapes = drawing.layers[0];
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
 		// Its transfer function inverts it: its luminosity, over black, made its alpha, and mapped.
@@ -192,7 +200,7 @@ describe('an Illustrator file', () => {
 				return kept.length === 1 ? TEXT : undefined;
 			},
 		};
-		const drawing = await readIllustrator(input(SHADED_TEXT), reparsed);
+		const drawing = await readOne(input(SHADED_TEXT), reparsed);
 		// "Lo", in a font the file does not embed, alone is in the picture.
 		expect(shown).toEqual(['text']);
 		const shapes = drawing.layers[0];
@@ -202,10 +210,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('comes through the sanitizer with its masks, its glyphs and their uses', async () => {
-		const text = drawingText(
-			await readIllustrator(input(MASKED_AND_LETTERED), platform),
-			'Marks'
-		);
+		const text = drawingText(await readOne(input(MASKED_AND_LETTERED), platform), 'Marks');
 		const opened = openDocument(text);
 		if (opened === undefined) throw new Error('did not open');
 		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
@@ -233,7 +238,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('writes a tiling pattern as an SVG pattern of its cell, walked as the page is', async () => {
-		const drawing = await readIllustrator(input(PATTERNED), platform);
+		const drawing = await readOne(input(PATTERNED), platform);
 		expect(drawing.lost).toBeUndefined();
 		const shapes = drawing.layers[0];
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
@@ -254,7 +259,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('comes through the sanitizer with its patterns, their cells and their colour', async () => {
-		const text = drawingText(await readIllustrator(input(PATTERNED), platform), 'Tiles');
+		const text = drawingText(await readOne(input(PATTERNED), platform), 'Tiles');
 		const opened = openDocument(text);
 		if (opened === undefined) throw new Error('did not open');
 		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
@@ -277,7 +282,7 @@ describe('an Illustrator file', () => {
 				return Promise.resolve(`data:image/png;base64,${String(encoded.length)}`);
 			},
 		};
-		const drawing = await readIllustrator(input(MESHED), meshes);
+		const drawing = await readOne(input(MESHED), meshes);
 		expect(drawing.lost).toBeUndefined();
 		// The triangle's box, 100 units square, and the function's, 80 × 40: RGBA, red at their first corner.
 		expect(encoded.map(({ width, height, kind }) => [width, height, kind])).toEqual([
@@ -296,16 +301,14 @@ describe('an Illustrator file', () => {
 	});
 
 	it('comes through the sanitizer with its meshes’ pictures and their uses', async () => {
-		const text = drawingText(await readIllustrator(input(MESHED), platform), 'Meshes');
+		const text = drawingText(await readOne(input(MESHED), platform), 'Meshes');
 		// The platform here encodes no picture of that size: nothing is painted, and that is said.
 		expect(text).not.toContain('pdf-mesh-');
 		const encoding: PdfPlatform = {
 			...platform,
 			encodeImage: () => Promise.resolve('data:image/png;base64,bWVzaA=='),
 		};
-		const opened = openDocument(
-			drawingText(await readIllustrator(input(MESHED), encoding), 'Meshes')
-		);
+		const opened = openDocument(drawingText(await readOne(input(MESHED), encoding), 'Meshes'));
 		if (opened === undefined) throw new Error('did not open');
 		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
 		expect(kept('defs > image[id^="pdf-mesh-"][href^="data:image/png"]')).toBe(2);
@@ -315,19 +318,48 @@ describe('an Illustrator file', () => {
 	});
 
 	it('says a mesh it could not paint was left out', async () => {
-		expect((await readIllustrator(input(MESHED), platform)).lost).toEqual(['effectsDropped']);
+		expect((await readOne(input(MESHED), platform)).lost).toEqual(['effectsDropped']);
 	});
 
-	it('keeps the first page alone, and says so', async () => {
-		const drawing = await readIllustrator(input(plainPdf(2)), platform);
-		expect(drawing.lost).toEqual(['pagesDropped']);
-		expect(drawing.layers).toEqual([
+	it('reads each artboard as a drawing of its own, at its own size, numbered in the file’s order', async () => {
+		const read = await readIllustrator(input(ARTBOARDS), platform);
+		if (!('drawings' in read)) throw new Error('one drawing');
+		expect(
+			read.drawings.map(({ size, title, artboard }) => ({ size, title, artboard }))
+		).toEqual([
+			{ size: { width: 200, height: 100 }, title: 'Harbor', artboard: { number: 1 } },
+			{ size: { width: 50, height: 80 }, title: 'Harbor', artboard: { number: 2 } },
+		]);
+		const [first, second] = read.drawings;
+		expect(first.layers).toEqual([
 			{
 				kind: 'vector',
-				body: '<path d="M 10 10 L 190 10 L 100 90 Z" transform="matrix(1 0 0 -1 0 100)" fill="#008000"/>',
+				body: '<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)" fill="#ff0000"/>',
 			},
 		]);
-		expect(drawing.title).toBeUndefined();
+		expect(first.lost).toBeUndefined();
+		// Its text painted as a picture of its own artboard's size.
+		expect(second?.layers.map((layer) => layer.kind)).toEqual(['vector', 'raster']);
+		expect(second?.layers[1]).toMatchObject({ image: { width: 50, height: 80 } });
+		expect(second?.lost).toEqual(['textRasterized']);
+		const plain = await readIllustrator(input(plainPdf(3)), platform);
+		expect('drawings' in plain && plain.drawings.map((drawing) => drawing.artboard)).toEqual([
+			{ number: 1 },
+			{ number: 2 },
+			{ number: 3 },
+		]);
+	});
+
+	it('keeps the artboards read before its deadline, and says the rest were left out', async () => {
+		// The second artboard's word is painted, and the painting never ends.
+		const stuck: PdfPlatform = { ...platform, paintPage: () => new Promise(() => undefined) };
+		const read = await readIllustrator(input(ARTBOARDS), stuck, {
+			deadline: 300,
+			objectWait: 100,
+		});
+		if (!('drawings' in read)) throw new Error('one drawing');
+		expect(read.drawings).toHaveLength(1);
+		expect(read.drawings[0]).toMatchObject({ artboard: { number: 1 }, lost: ['pagesDropped'] });
 	});
 
 	it('is refused where it is PostScript, from before Illustrator 9', async () => {
@@ -353,7 +385,7 @@ describe('an Illustrator file', () => {
 			...platform,
 			paintPage: () => Promise.reject(new Error('no canvas')),
 		};
-		const drawing = await readIllustrator(input(ILLUSTRATOR), failing);
+		const drawing = await readOne(input(ILLUSTRATOR), failing);
 		expect(drawing.lost).toEqual(['textDropped']);
 		const ink = drawing.layers[1];
 		expect(ink).toMatchObject({ kind: 'vector', name: 'Ink' });
@@ -361,7 +393,7 @@ describe('an Illustrator file', () => {
 
 	it('is refused as too large where it takes past the deadline, and pdf.js is stopped', async () => {
 		const stuck: PdfPlatform = { ...platform, paintPage: () => new Promise(() => undefined) };
-		const outcome = await readIllustrator(input(ILLUSTRATOR), stuck, {
+		const outcome = await readOne(input(ILLUSTRATOR), stuck, {
 			deadline: 200,
 			objectWait: 100,
 		}).then(() => 'opened', refusalOf);
@@ -381,7 +413,7 @@ describe('an Illustrator file', () => {
 				return Promise.resolve(TEXT);
 			},
 		};
-		const outcome = await readIllustrator(input(ILLUSTRATOR), slow, {
+		const outcome = await readOne(input(ILLUSTRATOR), slow, {
 			deadline: 100,
 			objectWait: 10_000,
 		}).then(() => 'opened', refusalOf);
@@ -391,7 +423,7 @@ describe('an Illustrator file', () => {
 	});
 
 	it('says a picture too large to hold was left out, and keeps the rest', async () => {
-		const drawing = await readIllustrator(input(pictureOf(6000, 6000)), platform);
+		const drawing = await readOne(input(pictureOf(6000, 6000)), platform);
 		expect(drawing.lost).toEqual(['picturesDropped']);
 		expect(drawing.layers).toEqual([
 			{

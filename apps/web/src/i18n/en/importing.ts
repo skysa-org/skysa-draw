@@ -17,6 +17,14 @@ export const importing = {
 		svg: 'SVG',
 		ai: 'Illustrator',
 	},
+	/**
+	 * The title of a drawing made of one of a file's artboards, where it has
+	 * more than one: `{title}` the file's, `{artboard}` the artboard's name, or
+	 * `artboardNumber`.
+	 */
+	artboardTitle: '{title} – {artboard}',
+	/** An artboard the file gives no name. */
+	artboardNumber: 'Artboard {number}',
 	/** A file whose bytes are none of the formats the app opens. */
 	unknownFormat: '“{name}” cannot be imported. The app opens {formats}.',
 	refused: {
@@ -34,6 +42,7 @@ export const importing = {
 		picturesDropped: 'Some pictures in “{title}” could not be imported and were left out.',
 		effectsDropped: 'Some layer effects in “{title}” were left out.',
 		adjustmentsDropped: 'Some adjustment layers in “{title}” were left out.',
-		pagesDropped: 'Only the first page or artboard was imported into “{title}”.',
+		pagesDropped:
+			'Some pages or artboards of the file imported as “{title}” were too large to import, and were left out.',
 	},
 } as const;

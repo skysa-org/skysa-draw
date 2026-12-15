@@ -229,3 +229,19 @@ export const MESHED = pdfOf([
 	streamOf('/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]', '{ pop 1 exch 0 }'),
 	'<< >>',
 ]);
+
+/**
+ * A file of two artboards of their own sizes, a red square on the first and
+ * a blue one on the second, which also has a word in a font it does not
+ * embed, painted as a picture.
+ */
+export const ARTBOARDS = pdfOf([
+	'<< /Type /Catalog /Pages 2 0 R >>',
+	'<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 5 0 R /Resources << >> >>',
+	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 80] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+	streamOf('', '1 0 0 rg 0 0 10 10 re f'),
+	streamOf('', '0 0 1 rg 0 0 20 20 re f BT /F1 12 Tf 5 50 Td (Hi) Tj ET'),
+	'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+	'<< /Title (Harbor) >>',
+]);

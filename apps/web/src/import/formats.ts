@@ -1,5 +1,5 @@
 import type { English } from '../i18n/t.js';
-import type { ImportedDrawing, ImportLoss } from './layers.js';
+import type { ImportedDrawing, ImportedDrawings, ImportLoss } from './layers.js';
 
 /**
  * The formats a file can be opened from as a drawing of its own (§7,
@@ -45,7 +45,9 @@ export const refusalOf = (error: unknown): ImportRefusal =>
  */
 export type ImportedText = Readonly<{ text: string; lost?: readonly ImportLoss[] }>;
 
-export type ImportConverter = (input: ImportInput) => Promise<ImportedDrawing | ImportedText>;
+export type ImportConverter = (
+	input: ImportInput
+) => Promise<ImportedDrawing | ImportedDrawings | ImportedText>;
 
 /** A format's name in the catalog: each is a word with nothing to fill in. */
 type FormatLabel = `importing.formats.${keyof English['importing']['formats']}`;
