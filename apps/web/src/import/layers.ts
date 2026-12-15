@@ -58,7 +58,12 @@ export type ImportedDrawing = Readonly<{
 
 /** Something of the file that did not come through as it was, by kind: the importer's words are the catalog's. */
 export type ImportLoss =
-	'textRasterized' | 'effectsDropped' | 'adjustmentsDropped' | 'pagesDropped';
+	| 'textRasterized'
+	| 'textDropped'
+	| 'picturesDropped'
+	| 'effectsDropped'
+	| 'adjustmentsDropped'
+	| 'pagesDropped';
 
 const PREFIX = 'draw';
 

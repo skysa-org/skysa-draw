@@ -1,0 +1,201 @@
+/**
+ * The pieces of SVG a PDF page is written in (`page.ts`): numbers, matrices,
+ * path data, colours and gradients, each from what pdf.js answers.
+ */
+
+/** A 2-D affine transform, as canvas and SVG's `matrix()` write it. */
+export type Matrix = readonly [number, number, number, number, number, number];
+
+export type Paint =
+	| Readonly<{ kind: 'color'; color: string }>
+	| Readonly<{ kind: 'none' }>
+	| Readonly<{ kind: 'shading'; id: string; matrix: Matrix }>
+	| Readonly<{ kind: 'unsupported' }>;
+
+// ---- Numbers and matrices --------------------------------------------------
+
+export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+
+/** `outer` after `inner`: a point in `inner`'s space taken to `outer`'s outside it, as canvas's `transform()` composes. */
+export const times = (outer: Matrix, inner: Matrix): Matrix => [
+	outer[0] * inner[0] + outer[2] * inner[1],
+	outer[1] * inner[0] + outer[3] * inner[1],
+	outer[0] * inner[2] + outer[2] * inner[3],
+	outer[1] * inner[2] + outer[3] * inner[3],
+	outer[0] * inner[4] + outer[2] * inner[5] + outer[4],
+	outer[1] * inner[4] + outer[3] * inner[5] + outer[5],
+];
+
+export const inverse = (m: Matrix): Matrix | undefined => {
+	const determinant = m[0] * m[3] - m[1] * m[2];
+	if (determinant === 0 || !Number.isFinite(determinant)) return undefined;
+	return [
+		m[3] / determinant,
+		-m[1] / determinant,
+		-m[2] / determinant,
+		m[0] / determinant,
+		(m[2] * m[5] - m[3] * m[4]) / determinant,
+		(m[1] * m[4] - m[0] * m[5]) / determinant,
+	];
+};
+
+export const apply = (m: Matrix, x: number, y: number): readonly [number, number] => [
+	m[0] * x + m[2] * y + m[4],
+	m[1] * x + m[3] * y + m[5],
+];
+
+/** Six significant digits, the most a pdf.js path's `Float32Array` holds, and no `-0`. */
+export const num = (value: number): string => {
+	const rounded = Number(value.toPrecision(6));
+	return Object.is(rounded, -0) ? '0' : String(rounded);
+};
+
+/** Every number of the matrix is one: a transform that overflowed, or came in as infinite, writes nothing. */
+export const isFiniteMatrix = (m: Matrix): boolean => m.every((value) => Number.isFinite(value));
+
+export const matrixText = (m: Matrix): string => `matrix(${m.map(num).join(' ')})`;
+
+export const isNumber = (value: unknown): value is number =>
+	typeof value === 'number' && Number.isFinite(value);
+
+const isMatrix = (value: unknown): value is Matrix =>
+	(Array.isArray(value) || ArrayBuffer.isView(value)) &&
+	(value as ArrayLike<unknown>).length === 6 &&
+	Array.from(value as ArrayLike<unknown>).every(isNumber);
+
+export const asMatrix = (value: unknown): Matrix | undefined =>
+	isMatrix(value) ? (Array.from(value) as unknown as Matrix) : undefined;
+
+export const numbersOf = (value: unknown): readonly number[] =>
+	Array.isArray(value) || ArrayBuffer.isView(value)
+		? Array.from(value as ArrayLike<unknown>).filter(isNumber)
+		: [];
+
+/** XML's five, for an attribute's value. */
+export const escape = (value: string): string =>
+	value
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;');
+
+// ---- Paths -----------------------------------------------------------------
+
+/** pdf.js's path codes (`DrawOPS`): what each writes, and how many numbers follow it. */
+const PATH_CODES: readonly (readonly [string, number])[] = [
+	['M', 2],
+	['L', 2],
+	['C', 6],
+	['Q', 4],
+	['Z', 0],
+];
+
+/**
+ * A pdf.js path, a flat run of codes each followed by its coordinates, as
+ * SVG path data. A code it does not know ends the path where it is; a
+ * coordinate that is not a finite number makes it no path at all.
+ */
+export const pathData = (data: ArrayLike<number>): string | undefined => {
+	const traced = Array.from(data).reduce<
+		Readonly<{ d: string; left: number; done: boolean; finite: boolean }>
+	>(
+		(path, value) => {
+			if (path.done) return path;
+			if (path.left > 0) {
+				return Number.isFinite(value)
+					? { ...path, d: `${path.d} ${num(value)}`, left: path.left - 1 }
+					: { ...path, done: true, finite: false };
+			}
+			const code = PATH_CODES[value];
+			if (code === undefined) return { ...path, done: true };
+			return {
+				...path,
+				d: path.d === '' ? code[0] : `${path.d} ${code[0]}`,
+				left: code[1],
+			};
+		},
+		{ d: '', left: 0, done: false, finite: true }
+	);
+	return traced.finite ? traced.d : undefined;
+};
+
+/** The first path of a `constructPath`'s arguments. */
+export const pathArgument = (value: unknown): ArrayLike<number> | undefined => {
+	if (!Array.isArray(value)) return undefined;
+	const first: unknown = value[0];
+	return Array.isArray(first) || ArrayBuffer.isView(first)
+		? (first as ArrayLike<number>)
+		: undefined;
+};
+
+// ---- Paint -----------------------------------------------------------------
+
+export type Shading = Readonly<{
+	radial: boolean;
+	stops: readonly (readonly [number, string])[];
+	p0: readonly [number, number];
+	p1: readonly [number, number];
+	r0: number;
+	r1: number;
+}>;
+
+const pointOf = (value: unknown): readonly [number, number] | undefined => {
+	const numbers = numbersOf(value);
+	return numbers.length === 2 ? [numbers[0] ?? 0, numbers[1] ?? 0] : undefined;
+};
+
+/** An axial or radial shading, which SVG's gradients are; any other (a mesh, a function) is not one. */
+export const shadingOf = (value: unknown): Shading | undefined => {
+	if (!Array.isArray(value) || value[0] !== 'RadialAxial') return undefined;
+	const [, type, , stops, p0, p1, r0, r1] = value as readonly unknown[];
+	const start = pointOf(p0);
+	const end = pointOf(p1);
+	if (start === undefined || end === undefined || !Array.isArray(stops)) return undefined;
+	const colorStops = (stops as readonly unknown[]).flatMap((stop) =>
+		Array.isArray(stop) && isNumber(stop[0]) && typeof stop[1] === 'string'
+			? [[stop[0], stop[1]] as const]
+			: []
+	);
+	if (colorStops.length === 0) return undefined;
+	const radial = type === 'radial';
+	if (radial && !(isNumber(r0) && isNumber(r1))) return undefined;
+	return {
+		radial,
+		stops: colorStops,
+		p0: start,
+		p1: end,
+		r0: isNumber(r0) ? r0 : 0,
+		r1: isNumber(r1) ? r1 : 0,
+	};
+};
+
+/**
+ * A gradient, `userSpaceOnUse` in the space of the element that uses it, with
+ * `transform` taking the shading's space to that one. A radial shading's start
+ * circle is its focus; its radius, SVG 2's `fr`, is not one the sanitizer
+ * keeps, so a start circle with a radius starts at its centre.
+ */
+export const gradientMarkup = (id: string, shading: Shading, transform: Matrix): string => {
+	const stops = shading.stops
+		.map(
+			([offset, color]) =>
+				`<stop offset="${num(Math.min(1, Math.max(0, offset)))}" stop-color="${escape(color)}"/>`
+		)
+		.join('');
+	const space = `gradientUnits="userSpaceOnUse"${transform.every((value, at) => value === IDENTITY[at]) ? '' : ` gradientTransform="${matrixText(transform)}"`}`;
+	const [x0, y0] = shading.p0;
+	const [x1, y1] = shading.p1;
+	return shading.radial
+		? `<radialGradient id="${id}" ${space} fx="${num(x0)}" fy="${num(y0)}" cx="${num(x1)}" cy="${num(y1)}" r="${num(shading.r1)}">${stops}</radialGradient>`
+		: `<linearGradient id="${id}" ${space} x1="${num(x0)}" y1="${num(y0)}" x2="${num(x1)}" y2="${num(y1)}">${stops}</linearGradient>`;
+};
+
+/** A colour operator's paint: pdf.js has made every colour space a CSS colour by now. */
+export const colorPaint = (args: readonly unknown[]): Paint =>
+	typeof args[0] === 'string' ? { kind: 'color', color: args[0] } : { kind: 'none' };
+
+/** `scn` with a pattern: a shading pattern is a gradient; a tiling pattern is not one SVG can be told here. */
+export const patternPaint = (args: readonly unknown[]): Paint => {
+	if (args[0] !== 'Shading' || typeof args[1] !== 'string') return { kind: 'unsupported' };
+	return { kind: 'shading', id: args[1], matrix: asMatrix(args[2]) ?? IDENTITY };
+};

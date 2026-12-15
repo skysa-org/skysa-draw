@@ -1,0 +1,121 @@
+/**
+ * Small PDFs written here rather than kept as files: a PDF is objects and a
+ * table of where each starts, which is little enough to write by hand. Every
+ * byte is one character, so a stream's bytes are written as characters below
+ * 256.
+ */
+
+const pdfOf = (
+	objects: readonly string[],
+	header = '%PDF-1.6\n%âãÏÓ\n'
+): Uint8Array<ArrayBuffer> => {
+	const bodies = objects.map((body, index) => `${index + 1} 0 obj\n${body}\nendobj\n`);
+	const offsets = bodies.reduce<readonly number[]>(
+		(sofar, body, index) => [...sofar, (sofar[index] ?? 0) + body.length],
+		[header.length]
+	);
+	const start = offsets.at(-1) ?? 0;
+	const table = [
+		'xref',
+		`0 ${objects.length + 1}`,
+		'0000000000 65535 f ',
+		...offsets.slice(0, -1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n `),
+		'trailer',
+		`<< /Size ${objects.length + 1} /Root 1 0 R /Info ${objects.length} 0 R >>`,
+		'startxref',
+		String(start),
+		'%%EOF',
+		'',
+	].join('\n');
+	const text = [header, ...bodies, table].join('');
+	return Uint8Array.from(text, (character) => character.charCodeAt(0));
+};
+
+const streamOf = (dictionary: string, data: string): string =>
+	`<< ${dictionary} /Length ${data.length} >>\nstream\n${data}\nendstream`;
+
+/** The objects of a one-page document of `content`, 200 × 100 points, with `resources`; the last is its information. */
+const pageObjects = (
+	content: string,
+	resources = '',
+	{ catalog = '', pages = 1 }: Readonly<{ catalog?: string; pages?: number }> = {}
+): readonly string[] => {
+	// Object 3 is the first page; any more are 3 + n, each with the same content.
+	const kids = Array.from({ length: pages }, (_, at) => (at === 0 ? 3 : 5 + at));
+	return [
+		`<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
+		`<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(' ')}] /Count ${pages} >>`,
+		`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << ${resources} >> >>`,
+		streamOf('', content),
+		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+		...kids
+			.slice(1)
+			.map(
+				() =>
+					'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << >> >>'
+			),
+	];
+};
+
+/**
+ * An Illustrator file as its PDF part has it: two layers, optional content
+ * groups, the second hidden; a red square in the first; in the second a blue
+ * stroke, a gradient through a clip, a picture and a word.
+ */
+export const ILLUSTRATOR = (() => {
+	const content = [
+		'/OC /MC0 BDC',
+		'q 1 0 0 1 10 10 cm 1 0 0 rg 0 0 50 40 re f Q',
+		'EMC',
+		'/OC /MC1 BDC',
+		'0 0 1 RG 3 w 10 60 m 60 90 l S',
+		'q 0 0 100 50 re W n /Sh0 sh Q',
+		'q 20 0 0 10 120 20 cm /Im0 Do Q',
+		'BT /F1 12 Tf 120 70 Td (Hi) Tj ET',
+		'EMC',
+	].join('\n');
+	const resources =
+		'/Properties << /MC0 6 0 R /MC1 7 0 R >> /Shading << /Sh0 8 0 R >> /XObject << /Im0 9 0 R >> /Font << /F1 5 0 R >>';
+	const objects = pageObjects(content, resources, {
+		catalog:
+			'/OCProperties << /OCGs [6 0 R 7 0 R] /D << /Order [6 0 R 7 0 R] /OFF [7 0 R] >> >>',
+	});
+	return pdfOf([
+		...objects,
+		'<< /Type /OCG /Name (Background) >>',
+		'<< /Type /OCG /Name (Ink) >>',
+		'<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [true true] >>',
+		streamOf(
+			'/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8',
+			'ÿ\u0000\u0000\u0000ÿ\u0000'
+		),
+		'<< /Title (Harbor) /Creator (Adobe Illustrator 28.0) >>',
+	]);
+})();
+
+/** A plain PDF of one path, `pages` pages long, its information naming no title. */
+export const plainPdf = (pages = 1): Uint8Array<ArrayBuffer> =>
+	pdfOf([...pageObjects('0 0.5 0 rg 10 10 m 190 10 l 100 90 l h f', '', { pages }), '<< >>']);
+
+/** What Illustrator writes for a file saved without PDF content: a page of words, and nothing else. */
+export const WITHOUT_PDF_CONTENT = pdfOf([
+	...pageObjects(
+		'BT /F1 3 Tf 5 50 Td (This is an Adobe Illustrator File that was saved without PDF Content.) Tj ET',
+		'/Font << /F1 5 0 R >>'
+	),
+	'<< >>',
+]);
+
+/** A page that places a picture of `width` × `height` pixels, its few bytes padded out by pdf.js, beside a red square. */
+export const pictureOf = (width: number, height: number): Uint8Array<ArrayBuffer> =>
+	pdfOf([
+		...pageObjects(
+			'q 50 0 0 50 0 0 cm /Im0 Do Q 1 0 0 rg 0 0 5 5 re f',
+			'/XObject << /Im0 6 0 R >>'
+		),
+		streamOf(
+			`/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8`,
+			'abcdef'
+		),
+		'<< >>',
+	]);

@@ -36,8 +36,8 @@ export type Composite = (
 	height: number
 ) => Promise<Uint8ClampedArray | undefined>;
 
-/** A canvas of `size`, and what `draw` makes of it, the canvas let go of after. */
-const onCanvas = async <T>(
+/** A canvas of `size`, and what `draw` makes of it, the canvas let go of after: Safari counts every canvas still held against one limit. */
+export const onCanvas = async <T>(
 	size: PixelSize,
 	draw: (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) => Promise<T>
 ): Promise<T> => {
