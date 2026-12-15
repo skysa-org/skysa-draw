@@ -19,7 +19,7 @@ import { pngOf, type RowOf } from '../png.js';
  * A Photoshop file, PSD or its large form PSB, opened as a drawing of its
  * canvas's size (§7, "Import"), read by `ag-psd`: each pixel layer a raster
  * layer holding its pixels as a PNG at its bounds, each group a group, with
- * its name, visibility, opacity, blend mode and lock, and a colour overlay
+ * its name, visibility, opacity, blend mode and lock, and a pixel layer's colour overlay
  * painted into the pixels it covers. What a drawing cannot hold is left out
  * and named: a text layer is kept as the pixels Photoshop drew it with,
  * adjustment layers are dropped, and so are the other layer styles, masks,
@@ -96,13 +96,17 @@ type Overlay = Readonly<{ red: number; green: number; blue: number; opacity: num
 /**
  * The layer's colour overlay where it has one the app paints: one, in
  * normal blend, of a colour given as red, green and blue, as an RGB file's
- * are; a style that is off is none.
+ * are, on a layer of pixels, not a group, which has none to paint it into,
+ * and not blended with them as a group, where the fill's opacity fades the
+ * overlay too; a style that is off is none.
  */
 const overlayOf = (layer: Layer): Overlay | undefined => {
 	const fills = (layer.effects?.solidFill ?? []).filter((fill) => fill.enabled !== false);
 	const [fill] = fills;
 	const color = fill?.color;
-	return layer.effects?.disabled === true ||
+	return isGroup(layer) ||
+		layer.blendInteriorElements === true ||
+		layer.effects?.disabled === true ||
 		fills.length !== 1 ||
 		(fill?.blendMode ?? 'normal') !== 'normal' ||
 		color === undefined ||

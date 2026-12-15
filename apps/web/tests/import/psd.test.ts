@@ -407,6 +407,32 @@ describe('a Photoshop file', () => {
 		expect(drawing.lost).toEqual(['effectsDropped']);
 	});
 
+	it.each<[string, Partial<Layer>]>([
+		[
+			'a group',
+			{ imageData: undefined, children: [pixelLayer('Inside', 0, 0, 2, 2, [1, 2, 3, 255])] },
+		],
+		['a layer whose styles blend with it as a group', { blendInteriorElements: true }],
+	])('leaves out the overlay of %s, keeps its fill opacity, and says so', async (_, more) => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Styled', 0, 0, 2, 2, [1, 2, 3, 255], {
+					fillOpacity: 0.5,
+					effects: { solidFill: [{ enabled: true, color: { r: 255, g: 0, b: 0 } }] },
+					...more,
+				}),
+			],
+		});
+
+		const [styled] = drawing.layers;
+		expect(styled?.opacity).toBeCloseTo(0.5, 2);
+		expect(drawing.lost).toEqual(['effectsDropped']);
+		if (styled?.kind === 'raster')
+			expect(seen(styled.image?.href).rgba).toEqual([1, 2, 3, 255]);
+	});
+
 	it('paints nothing of an overlay that is off', async () => {
 		const drawing = await drawingOf({
 			width: 4,
