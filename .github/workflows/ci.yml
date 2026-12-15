@@ -150,7 +150,7 @@ jobs:
             - run: pnpm audit --prod
               continue-on-error: true
 
-    # `engines` in package.json promises Node 22.13, and `verify` runs on
+    # `engines` in package.json promises Node 22.22.2, and `verify` runs on
     # whatever 22 `.nvmrc` resolves to today. This is the other end of that
     # range: the tests on the oldest Node the project says it supports, so the
     # promise is checked rather than assumed. Tests only — formatting, lint
@@ -163,7 +163,7 @@ jobs:
             - run: corepack enable
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
-                  node-version: '22.13'
+                  node-version: '22.22.2'
                   cache: pnpm
             - run: pnpm install --frozen-lockfile
             - run: pnpm test

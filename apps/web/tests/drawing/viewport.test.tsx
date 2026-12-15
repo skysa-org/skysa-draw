@@ -317,10 +317,14 @@ const setup = (tool: Tool, overrides: Partial<ViewportProps> = {}) => {
 const lastScale = (onScale: ReturnType<typeof vi.fn<(scale: number) => void>>): number =>
 	onScale.mock.calls[onScale.mock.calls.length - 1]?.[0] ?? Number.NaN;
 
-/** The stage's translation and scale, read back from its transform. */
+/**
+ * The stage's translation and scale, read back from its transform. A `translate`
+ * whose `y` is zero may be read back with it left out, as jsdom from 31 does,
+ * which is the same transform.
+ */
 const placed = (stage: HTMLElement, tx: number, ty: number, scale: number) => {
-	const match = /^translate\((.+)px, (.+)px\) scale\((.+)\)$/.exec(stage.style.transform);
-	const [x, y, s] = match === null ? [] : match.slice(1).map(Number);
+	const match = /^translate\(([^,]+)px(?:, (.+)px)?\) scale\((.+)\)$/.exec(stage.style.transform);
+	const [x, y, s] = match === null ? [] : [match[1], match[2] ?? '0', match[3]].map(Number);
 	expect(x).toBeCloseTo(tx);
 	expect(y).toBeCloseTo(ty);
 	expect(s).toBeCloseTo(scale);
@@ -395,7 +399,7 @@ describe('the viewport', () => {
 		expect(new XMLSerializer().serializeToString(fake.document.root)).toBe(before);
 		expect(stage.style.width).toBe('1600px');
 		expect(stage.style.height).toBe('1000px');
-		expect(stage.style.transform).toBe('translate(0px, 0px) scale(1)');
+		placed(stage, 0, 0, 1);
 		expect(overlay.getAttribute('viewBox')).toBe('0 0 1600 1000');
 		// What is painted live shows only on the canvas, where the stage puts it.
 		expect(container.querySelector<HTMLElement>('.viewport-screen')?.style.clipPath).toBe(
@@ -442,10 +446,14 @@ describe('the viewport', () => {
 		expect((shadow as ShadowRoot).host).toBe(mount);
 		expect(document.querySelector('style')).toBeNull();
 		expect(container.querySelector('rect')).toBeNull();
-		// The shadow's own rules size the root: adopted where the browser can,
-		// and in a `<style>` before the drawing in jsdom, which cannot.
-		expect((shadow as ShadowRoot).firstElementChild?.localName).toBe('style');
-		expect((shadow as ShadowRoot).firstElementChild?.textContent).toContain(':host');
+		// The shadow's own rules size the root, in one sheet it adopts: jsdom
+		// has constructed stylesheets from 31, so the `<style>` an engine
+		// without them is given is not made here.
+		const rules = (shadow as ShadowRoot).adoptedStyleSheets
+			.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
+			.join(' ');
+		expect(rules).toContain(':host');
+		expect((shadow as ShadowRoot).querySelector(':scope > style')).toBeNull();
 
 		// A pointer on the drawing itself bubbles out to the viewport.
 		act(() => {
@@ -537,7 +545,7 @@ describe('the viewport', () => {
 			document: fake.document,
 		});
 		expect(overlay.getAttribute('viewBox')).toBe('-100 -50 1600 1000');
-		expect(stage.style.transform).toBe('translate(0px, 0px) scale(1)');
+		placed(stage, 0, 0, 1);
 		fire(region, pointer('pointerdown', { clientX: 10, clientY: 20 }));
 		expect(calls[0]?.sample).toMatchObject({ x: -90, y: -30 });
 	});

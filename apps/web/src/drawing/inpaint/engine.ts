@@ -38,7 +38,7 @@ import {
  */
 
 /** What the engine is tuned by; the numbers and why are in docs/ARCHITECTURE.md §7, "Tools". */
-export const INPAINT_TUNING = {
+const INPAINT_TUNING = {
 	/** Half a patch's side: patches of 7 × 7, as Wexler and PatchMatch use. */
 	patchRadius: 3,
 	/** How far the band reaches past the hole's box on each side, in that box's longer sides. */
