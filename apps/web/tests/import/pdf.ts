@@ -210,3 +210,22 @@ export const PATTERNED = pdfOf([
 	),
 	'<< >>',
 ]);
+
+/**
+ * A mesh, a triangle of red, green and blue corners, painted through a
+ * clip; and a rectangle filled with a function shading, red to yellow
+ * across it, as a shading pattern.
+ */
+export const MESHED = pdfOf([
+	...pageObjects(
+		['q 10 10 80 80 re W n /Sh0 sh Q', '/Pattern cs /P0 scn 110 10 80 40 re f'].join('\n'),
+		'/Shading << /Sh0 6 0 R >> /Pattern << /P0 7 0 R >>'
+	),
+	streamOf(
+		'/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 100 0 100 0 1 0 1 0 1]',
+		'\u0000\u0000\u0000ÿ\u0000\u0000\u0000ÿ\u0000\u0000ÿ\u0000\u0000\u0000ÿ\u0000\u0000ÿ'
+	),
+	'<< /PatternType 2 /Shading << /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 1 0 1] /Matrix [80 0 0 40 110 10] /Function 8 0 R >> >>',
+	streamOf('/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]', '{ pop 1 exch 0 }'),
+	'<< >>',
+]);

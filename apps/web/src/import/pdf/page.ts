@@ -43,6 +43,8 @@ import {
 	type FillRule,
 	type Graphics,
 	type Handler,
+	type MeshPicture,
+	meshUse,
 	opacityAttribute,
 	type OpenRun,
 	PAGE_LIMITS,
@@ -83,9 +85,9 @@ export { PAGE_LIMITS, type PageContent, type PageObjects, type PageRun } from '.
  * opacity mask, is a `<mask>` its group is walked into, and a picture used as
  * a stencil is a mask of its bits over the fill (`masks.ts`). A tiling
  * pattern is an SVG `<pattern>` whose cell is walked as the page is
- * (`tiling.ts`, `tile`). What the walk cannot write, a mesh gradient, is
- * left out and said (`effectsDropped`). The walk's state, and how it
- * writes, is `walk.ts`.
+ * (`tiling.ts`, `tile`). A mesh or function shading, which no browser draws
+ * as SVG, is painted as a picture where it sits, clipped to the shape it
+ * fills (`mesh.ts`). The walk's state, and how it writes, is `walk.ts`.
  *
  * Pure: everything pdf.js answers asynchronously, pictures, shadings and
  * fonts, is read first and handed in (`PageObjects`).
@@ -231,6 +233,10 @@ const marks: Handler = (walk, args, index, context) => {
 const shadingFill: Handler = (walk, args, _index, context) => {
 	const shading =
 		typeof args[0] === 'string' ? shadingOf(context.objects.shadings.get(args[0])) : undefined;
+	const mesh = typeof args[0] === 'string' ? context.objects.meshes?.get(args[0]) : undefined;
+	if (shading === undefined && mesh !== undefined && typeof args[0] === 'string') {
+		return paintMesh(walk, args[0], mesh, context);
+	}
 	const toShading = inverse(walk.graphics.ctm);
 	if (shading === undefined || toShading === undefined) return { ...walk, effectsDropped: true };
 	// The whole page, or the cell's box, in the shading's space: the clip is what bounds it.
@@ -251,6 +257,18 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 	const id = named.id;
 	const markup = `<rect x="${num(left)}" y="${num(top)}" width="${num(Math.max(...xs) - left)}" height="${num(Math.max(...ys) - top)}" transform="${matrixText(graphics.ctm)}" fill="url(#${id})"${opacityAttribute('fill-opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}/>`;
 	return emit(named.walk, markup, gradientMarkup(id, shading, IDENTITY), context);
+};
+
+/**
+ * A mesh painted where it sits, as a picture of the box it covers in user
+ * space, inside the clip, which is what bounds it, as a `sh` is.
+ */
+const paintMesh = (walk: Walk, key: string, mesh: MeshPicture, context: Context): Walk => {
+	const graphics = walk.graphics;
+	if (!isFiniteMatrix(graphics.ctm)) return walk;
+	const look = `${opacityAttribute('opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}`;
+	const { use, defs } = meshUse(walk, key, mesh, graphics.ctm, context, look);
+	return emit(walk, use, defs, context);
 };
 
 const dropped: Handler = (walk) => ({ ...walk, effectsDropped: true });

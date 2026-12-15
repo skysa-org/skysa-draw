@@ -173,7 +173,7 @@ describe('a PDF page as SVG', () => {
 		);
 	});
 
-	it('says what it leaves out: a soft mask it was not given, a tiling pattern, a mesh', () => {
+	it('says what it leaves out: a soft mask it was not given, a pattern it cannot read, a mesh it has no picture of', () => {
 		const dropped = (operators: Operators) =>
 			pageContent(operators, FLIP, SIZE, NOTHING).effectsDropped;
 		expect(dropped(list(path(OPS.fill)))).toBe(false);
@@ -558,5 +558,63 @@ describe('a tiling pattern', () => {
 			dot
 		);
 		expect(pageContent(nested, FLIP, SIZE, NOTHING).effectsDropped).toBe(true);
+	});
+});
+
+describe('a mesh or function shading', () => {
+	const MESH = 'data:image/png;base64,bWVzaA==';
+	const shaded: PageObjects = {
+		...NOTHING,
+		shadings: new Map([['pattern_1', ['Mesh', 4]]]),
+		meshes: new Map([['pattern_1', { href: MESH, box: [0, 0, 20, 10] }]]),
+	};
+
+	it('is painted as its picture where it sits, inside the clip that bounds it', () => {
+		const content = pageContent(
+			list(
+				[OPS.clip],
+				path(OPS.endPath),
+				[OPS.setGState, [['ca', 0.5]]],
+				[OPS.shadingFill, 'pattern_1']
+			),
+			FLIP,
+			SIZE,
+			shaded
+		);
+		expect(content.effectsDropped).toBe(false);
+		expect(content.runs[0]?.body).toBe(
+			'<clipPath id="pdf-clip-1-0"><path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)"/></clipPath>' +
+				`<defs><image id="pdf-mesh-pattern_1-0" href="${MESH}" width="20" height="10" preserveAspectRatio="none"/></defs>` +
+				'<g clip-path="url(#pdf-clip-1-0)"><use href="#pdf-mesh-pattern_1-0" transform="matrix(1 0 0 -1 0 100)" opacity="0.5"/></g>'
+		);
+	});
+
+	it('fills a shape as a pattern of its picture, one tile over the shape and the picture both', () => {
+		const [body] = bodies(
+			list(
+				[OPS.setFillColorN, 'Shading', 'pattern_1', [1, 0, 0, 1, 5, 5]],
+				path(OPS.fill, square(40))
+			),
+			shaded
+		);
+		// The shape, 40 square at the origin, is from -5 to 35 in the pattern's space, the picture from 0 to 20.
+		expect(body).toBe(
+			`<defs><image id="pdf-mesh-pattern_1-0" href="${MESH}" width="20" height="10" preserveAspectRatio="none"/></defs>` +
+				'<pattern id="pdf-paint-1" patternUnits="userSpaceOnUse" x="-5" y="-5" width="40" height="40" patternTransform="matrix(1 0 0 1 5 5)"><use href="#pdf-mesh-pattern_1-0" transform="matrix(1 0 0 1 5 5)"/></pattern>' +
+				'<path d="M 0 0 L 40 0 L 40 40 L 0 40 Z" transform="matrix(1 0 0 -1 0 100)" fill="url(#pdf-paint-1)"/>'
+		);
+	});
+
+	it('is left out, and said, where it has no picture', () => {
+		const unpainted = { ...shaded, meshes: new Map() };
+		const painted = (objects: PageObjects, operators: Operators) =>
+			pageContent(operators, FLIP, SIZE, objects);
+		expect(painted(unpainted, list([OPS.shadingFill, 'pattern_1'])).effectsDropped).toBe(true);
+		const filled = painted(
+			unpainted,
+			list([OPS.setFillColorN, 'Shading', 'pattern_1', null], path(OPS.fill))
+		);
+		expect(filled.effectsDropped).toBe(true);
+		expect(filled.runs).toEqual([]);
 	});
 });

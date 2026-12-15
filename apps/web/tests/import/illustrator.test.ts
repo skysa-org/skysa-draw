@@ -1,4 +1,4 @@
-import { AnnotationMode, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { AnnotationMode, ImageKind, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 
 import { openDocument } from '../../src/drawing/document/openDocument.js';
@@ -7,12 +7,14 @@ import { drawingText } from '../../src/import/layers.js';
 import {
 	type ObjectStore,
 	objectWhenSent,
+	type PdfImage,
 	type PdfPlatform,
 	readIllustrator,
 } from '../../src/import/pdf/read.js';
 import {
 	ILLUSTRATOR,
 	MASKED_AND_LETTERED,
+	MESHED,
 	PATTERNED,
 	pictureOf,
 	plainPdf,
@@ -264,6 +266,56 @@ describe('an Illustrator file', () => {
 		const pattern = opened.root.querySelector('pattern');
 		expect(pattern?.getAttribute('patternUnits')).toBe('userSpaceOnUse');
 		expect(pattern?.getAttribute('patternTransform')).toBe('matrix(1 0 0 1 5 5)');
+	});
+
+	it('paints a mesh and a function shading as pictures, through the clip and in the shape they fill', async () => {
+		const encoded: PdfImage[] = [];
+		const meshes: PdfPlatform = {
+			...platform,
+			encodeImage: (image) => {
+				encoded.push(image);
+				return Promise.resolve(`data:image/png;base64,${String(encoded.length)}`);
+			},
+		};
+		const drawing = await readIllustrator(input(MESHED), meshes);
+		expect(drawing.lost).toBeUndefined();
+		// The triangle's box, 100 units square, and the function's, 80 × 40: RGBA, red at their first corner.
+		expect(encoded.map(({ width, height, kind }) => [width, height, kind])).toEqual([
+			[256, 256, ImageKind.RGBA_32BPP],
+			[256, 128, ImageKind.RGBA_32BPP],
+		]);
+		expect([...(encoded[0]?.data?.slice(0, 4) ?? [])]).toEqual([254, 0, 0, 255]);
+		const shapes = drawing.layers[0];
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		expect(shapes.body).toMatch(
+			/<g clip-path="url\(#pdf-clip-\d+-0\)"><use href="#pdf-mesh-[\w-]+-0" transform="matrix\(1 0 0 -1 0 100\)"\/><\/g>/
+		);
+		expect(shapes.body).toMatch(
+			/<pattern id="(pdf-paint-\d+)" patternUnits="userSpaceOnUse" x="110" y="10" width="80" height="40" patternTransform="matrix\(1 0 0 1 0 0\)"><use href="#pdf-mesh-[\w-]+-0" transform="matrix\(1 0 0 1 0 0\)"\/><\/pattern><path d="M 110 10 L 190 10 L 190 50 L 110 50 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="url\(#\1\)"\/>/
+		);
+	});
+
+	it('comes through the sanitizer with its meshes’ pictures and their uses', async () => {
+		const text = drawingText(await readIllustrator(input(MESHED), platform), 'Meshes');
+		// The platform here encodes no picture of that size: nothing is painted, and that is said.
+		expect(text).not.toContain('pdf-mesh-');
+		const encoding: PdfPlatform = {
+			...platform,
+			encodeImage: () => Promise.resolve('data:image/png;base64,bWVzaA=='),
+		};
+		const opened = openDocument(
+			drawingText(await readIllustrator(input(MESHED), encoding), 'Meshes')
+		);
+		if (opened === undefined) throw new Error('did not open');
+		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
+		expect(kept('defs > image[id^="pdf-mesh-"][href^="data:image/png"]')).toBe(2);
+		expect(kept('use[href^="#pdf-mesh-"]')).toBe(2);
+		expect(kept('pattern > use[href^="#pdf-mesh-"]')).toBe(1);
+		expect(kept('path[fill^="url(#pdf-paint-"]')).toBe(1);
+	});
+
+	it('says a mesh it could not paint was left out', async () => {
+		expect((await readIllustrator(input(MESHED), platform)).lost).toEqual(['effectsDropped']);
 	});
 
 	it('keeps the first page alone, and says so', async () => {

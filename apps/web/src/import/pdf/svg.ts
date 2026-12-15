@@ -16,7 +16,7 @@ export type Paint =
 	| Readonly<{ kind: 'unsupported' }>;
 
 /** A box, its least corner first: `[x0, y0, x1, y1]`. */
-type Box = readonly [number, number, number, number];
+export type Box = readonly [number, number, number, number];
 
 /**
  * A tiling pattern as pdf.js hands it over: its cell's own operator list,

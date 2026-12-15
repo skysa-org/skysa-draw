@@ -3,6 +3,7 @@ import { cell } from '@skysa/storage';
 import {
 	AnnotationMode,
 	getDocument,
+	ImageKind,
 	OPS,
 	type PDFDocumentProxy,
 	type PDFPageProxy,
@@ -12,10 +13,12 @@ import {
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
+import { meshPixels } from './mesh.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
-import { asMatrix, shadingIdOf } from './svg.js';
+import { asMatrix, shadingIdOf, shadingOf } from './svg.js';
 import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
 import { cellsOf } from './tiling.js';
+import type { MeshPicture } from './walk.js';
 
 /**
  * An Illustrator file read through pdf.js (§7, "Import"). Since Illustrator 9
@@ -26,7 +29,8 @@ import { cellsOf } from './tiling.js';
  * Illustrator layer, an optional content group, a layer of its own, its paths,
  * pictures and masks as SVG, its text as its glyphs' outlines, which pdf.js
  * reads from the fonts the file embeds; text in a font it has none for is
- * painted as a picture above them. Pages past the first, other artboards, are
+ * painted as a picture above them. A mesh or function shading is painted as
+ * a picture where it sits (`mesh.ts`). Pages past the first, other artboards, are
  * left out and said to be.
  *
  * What is drawn on a canvas, the pictures pdf.js decodes and the text it
@@ -296,6 +300,28 @@ const shadingsOf = async (
 	return new Map(read);
 };
 
+/**
+ * The meshes and function shadings among the page's shadings, each painted
+ * as a picture (`meshPixels`) and encoded as one is, in turn, by object id.
+ * One that cannot be is not there, and the walk says it was left out.
+ */
+const meshesOf = async (
+	shadings: ReadonlyMap<string, unknown>,
+	platform: PdfPlatform,
+	reading: Reading
+): Promise<ReadonlyMap<string, MeshPicture>> => {
+	const painted = await inTurn(reading, [...shadings], async ([id, shading]) => {
+		const pixels = shadingOf(shading) === undefined ? meshPixels(shading) : undefined;
+		if (pixels === undefined) return [];
+		const { width, height, data, box } = pixels;
+		const href = await platform
+			.encodeImage({ width, height, kind: ImageKind.RGBA_32BPP, data })
+			.catch(() => undefined);
+		return href === undefined ? [] : [[id, { href, box }] as const];
+	});
+	return new Map(painted.flat());
+};
+
 /** A glyph's outline, as pdf.js sends it: its path codes, under `path`. */
 const outlineOf = (value: unknown): ArrayLike<number> | undefined => {
 	const path: unknown =
@@ -441,11 +467,13 @@ const readPage = async (
 	const groups = groupsOf(optionalContent);
 	const images = await imagesOf(page, operators, platform, reading);
 	const shadings = await shadingsOf(page, operators, reading);
+	const meshes = await meshesOf(shadings, platform, reading);
 	const fonts = await fontsOf(page, operators, reading);
 	goOn(reading);
 	const content = pageContent(operators, viewport.transform as unknown as Matrix, size, {
 		images,
 		shadings,
+		meshes,
 		groups,
 		fonts,
 	});
