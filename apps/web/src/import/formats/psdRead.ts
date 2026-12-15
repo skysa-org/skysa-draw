@@ -164,14 +164,30 @@ const styledOf = (layer: Layer, context: Context): Styled =>
  */
 type Clip = 'none' | 'clipped' | 'lost';
 
+/** The layer a clipped one at `index` is clipped to, where it is clipped. */
+const clipBaseOf = (layers: readonly Layer[], index: number): Layer | undefined =>
+	layers[index]?.clipping === true
+		? layers
+				.slice(0, index)
+				.reverse()
+				.find((each) => each.clipping !== true)
+		: undefined;
+
 const clipOf = (layers: readonly Layer[], index: number): Clip => {
-	if (layers[index]?.clipping !== true) return 'none';
-	const base = layers
-		.slice(0, index)
-		.reverse()
-		.find((each) => each.clipping !== true);
+	const base = clipBaseOf(layers, index);
 	if (base === undefined) return 'none';
 	return isAdjustment(base) ? 'lost' : 'clipped';
+};
+
+/**
+ * Whether the clip shows more of the layer than Photoshop does: the editor's
+ * clip is the layer under it as drawn (`drawing/document/clip.ts`), its
+ * styles included, where Photoshop's is its pixels alone, so a clipped layer
+ * also shows over a shadow, a glow or a stroke outside its base, which is said.
+ */
+const clipWidened = (layers: readonly Layer[], index: number, context: Context): boolean => {
+	const base = clipBaseOf(layers, index);
+	return base !== undefined && !isAdjustment(base) && styledOf(base, context).outside;
 };
 
 const planOf = (layer: Layer, clip: Clip): MaskPlan =>
@@ -190,6 +206,7 @@ const effectsLostIn = (layers: readonly Layer[], context: Context): boolean =>
 		(layer, index) =>
 			!isAdjustment(layer) &&
 			(layerLost(layer, clipOf(layers, index), context) ||
+				clipWidened(layers, index, context) ||
 				effectsLostIn(layer.children ?? [], context))
 	);
 

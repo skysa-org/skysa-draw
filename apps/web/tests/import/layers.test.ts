@@ -132,10 +132,10 @@ describe('drawingText', () => {
 				'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask>'
 			);
 			expect(text).toContain(
-				'<mask id="mask-layer-2" maskUnits="userSpaceOnUse" x="-100%" y="-100%" width="300%" height="300%"><image href="data:image/png;base64,AAAA" x="2" y="0" width="10" height="10" preserveAspectRatio="none"/></mask>'
+				'<mask id="mask-layer-2" maskUnits="userSpaceOnUse" x="-20" y="-20" width="60" height="50"><image href="data:image/png;base64,AAAA" x="2" y="0" width="10" height="10" preserveAspectRatio="none"/></mask>'
 			);
 			expect(text).toContain(
-				'<mask id="mask-layer-4" maskUnits="userSpaceOnUse" x="-100%" y="-100%" width="300%" height="300%"><rect x="-100%" y="-100%" width="300%" height="300%" fill="#808080"/></mask>'
+				'<mask id="mask-layer-4" maskUnits="userSpaceOnUse" x="-20" y="-20" width="60" height="50"><rect x="-20" y="-20" width="60" height="50" fill="#808080"/></mask>'
 			);
 			expect(text).toContain(
 				'<g id="layer-4" draw:kind="group" draw:name="Group" mask="url(#mask-layer-4)" clip-path="url(#vector-mask-layer-4)" filter="url(#style-layer-4)">'
@@ -143,12 +143,13 @@ describe('drawingText', () => {
 			expect(text).toContain(
 				'<clipPath id="vector-mask-layer-4"><path d="M0 0 L10 0 L5 8Z" clip-rule="evenodd"/></clipPath>'
 			);
-			// The filter's region is the layer's pictures and its margin, its group's the children's too.
+			// The filter's region is the layer's box and its margin as a share of it, so it
+			// follows the box as it grows; its group's the reach of its layers' filters too.
 			expect(text).toContain(
-				'<filter id="style-layer-5" filterUnits="userSpaceOnUse" x="-4" y="-4" width="28" height="18" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
+				'<filter id="style-layer-5" x="-0.2" y="-0.4" width="1.4" height="1.8" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
 			);
 			expect(text).toContain(
-				'<filter id="style-layer-4" filterUnits="userSpaceOnUse" x="-8" y="-8" width="36" height="26"'
+				'<filter id="style-layer-4" x="-0.4" y="-0.8" width="1.8" height="2.6"'
 			);
 			expect(text).toContain(
 				'<g id="layer-5" draw:kind="raster" filter="url(#style-layer-5)"><image href="data:image/png;base64,AAAA" x="0" y="0" width="20" height="10" preserveAspectRatio="none" clip-path="url(#vector-mask-layer-5)"/></g>'
@@ -186,12 +187,35 @@ describe('drawingText', () => {
 			expect(root.querySelector('#vector-mask-layer-4 path')?.getAttribute('clip-rule')).toBe(
 				'evenodd'
 			);
-			expect(root.querySelector('#style-layer-4')?.getAttribute('filterUnits')).toBe(
-				'userSpaceOnUse'
-			);
+			expect(root.querySelector('#style-layer-4')?.getAttribute('height')).toBe('2.6');
 			expect(over.querySelector('image')?.getAttribute('mask')).toBe('url(#mask-layer-2)');
 			expect(group.getAttribute('clip-path')).toBe('url(#vector-mask-layer-4)');
 			expect(document.text()).toBe(text);
+		});
+
+		it('reads a mask in user units around the canvas and the layer, wherever a crop puts the view', () => {
+			const far = { ...IMAGE, x: 800, width: 200, height: 200 };
+			const written = drawingText({
+				size: { width: 1000, height: 200 },
+				layers: [{ kind: 'raster', image: far, mask: { image: far, outside: 1 } }],
+			});
+
+			// Not percentages, which are of the viewport's size from the user space's origin:
+			// a crop to `viewBox="800 0 200 200"` would leave them short of the layer.
+			expect(written).toContain(
+				'<mask id="mask-layer-1" maskUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="2200"><rect x="-1000" y="-1000" width="3000" height="2200" fill="#ffffff"/>'
+			);
+		});
+
+		it('gives a filter on a layer of no size SVG’s own region', () => {
+			const written = drawingText({
+				size: { width: 20, height: 10 },
+				layers: [{ kind: 'raster', image: { ...IMAGE, width: 0 }, filter: FILTER }],
+			});
+
+			expect(written).toContain(
+				'<filter id="style-layer-1" color-interpolation-filters="sRGB">'
+			);
 		});
 
 		it('leaves out a clip with no layer under it, and a group’s mask where the group is clipped', () => {

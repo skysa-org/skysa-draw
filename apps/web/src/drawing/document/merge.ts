@@ -302,7 +302,19 @@ const staysVector = (below: Element, upper: Element): boolean =>
 	!upper.hasAttribute('mask');
 
 /**
- * The filters and clips of the app's own that the layers use, which a render
+ * What the app writes in the `<defs>` for a layer, by the attribute that
+ * names it: its adjustments and an imported layer's styles, its clip and an
+ * imported layer's mask, and an imported layer's vector mask
+ * (`import/layers.ts`).
+ */
+const OWN_DEFINITIONS = [
+	{ attribute: 'filter', localName: 'filter', prefixes: ['adjust-', 'style-'] },
+	{ attribute: 'mask', localName: 'mask', prefixes: ['clip-', 'mask-'] },
+	{ attribute: 'clip-path', localName: 'clipPath', prefixes: ['vector-mask-'] },
+] as const;
+
+/**
+ * The definitions of the app's own that the layers use, which a render
  * draws into the pixels, and which go once nothing else uses them.
  */
 const ownDefinitionsOf = (
@@ -310,11 +322,11 @@ const ownDefinitionsOf = (
 	layers: readonly Element[]
 ): readonly Readonly<{ id: string; localName: string }>[] =>
 	layers.flatMap((layer) =>
-		[layer, ...layer.querySelectorAll('[filter], [mask]')].flatMap((element) =>
-			(['filter', 'mask'] as const).flatMap((localName) => {
-				const id = soleReference(element.getAttribute(localName));
-				const own = localName === 'filter' ? 'adjust-' : 'clip-';
-				return id?.startsWith(own) === true &&
+		[layer, ...layer.querySelectorAll('[filter], [mask], [clip-path]')].flatMap((element) =>
+			OWN_DEFINITIONS.flatMap(({ attribute, localName, prefixes }) => {
+				const id = soleReference(element.getAttribute(attribute));
+				return id !== undefined &&
+					prefixes.some((prefix) => id.startsWith(prefix)) &&
 					definitionById(root, id, localName) !== undefined
 					? [{ id, localName }]
 					: [];

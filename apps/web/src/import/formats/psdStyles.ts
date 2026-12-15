@@ -49,7 +49,12 @@ import type { ImportedFilter } from '../layers.js';
  */
 
 /** What of the layer's styles this filter draws, and whether any of them is not as Photoshop drew it. */
-export type Styled = Readonly<{ filter: ImportedFilter | undefined; lost: boolean }>;
+export type Styled = Readonly<{
+	filter: ImportedFilter | undefined;
+	lost: boolean;
+	/** Whether any style it draws paints past the layer's own shape: a shadow, a glow, a stroke not inside it. */
+	outside: boolean;
+}>;
 
 /** Each style's own figures held to what Photoshop's dialog allows, so a hostile file asks no filter for millions of pixels. */
 const MOST_SIZE = 250;
@@ -68,7 +73,13 @@ type Context = Readonly<{
 }>;
 
 /** One style drawn: its primitives, the result to merge, and how far past the layer it reaches. */
-type Drawn = Readonly<{ markup: string; result: string; reach: number; exact: boolean }>;
+type Drawn = Readonly<{
+	markup: string;
+	result: string;
+	reach: number;
+	exact: boolean;
+	outside: boolean;
+}>;
 
 /** A primitive's result to the next. */
 type Step = Readonly<{ markup: string; out: string }>;
@@ -84,7 +95,8 @@ const chain = (input: string, steps: readonly ((input: string) => Step)[]): Step
 	);
 
 /** A number as an attribute, a few places at most. */
-const num = (value: number): string => String(Math.round(value * 1000) / 1000 + 0);
+const num = (value: number): string =>
+	Number.isFinite(value) ? String(Math.round(value * 1000) / 1000 + 0) : '0';
 
 const morph =
 	(result: string, operator: 'dilate' | 'erode', radius: number) =>
@@ -151,7 +163,7 @@ const faded =
 				};
 
 const hex = (value: number): string =>
-	Math.round(Math.min(255, Math.max(0, value)))
+	Math.round(Number.isFinite(value) ? Math.min(255, Math.max(0, value)) : 0)
 		.toString(16)
 		.padStart(2, '0');
 
@@ -220,6 +232,7 @@ const dropShadow = (style: Shadow, name: string, context: Context, scale: number
 		result: drawn.out,
 		reach: distance + reachOf(size, spread),
 		exact: blendsAsNormal(style.blendMode, color) && isLinear(style.contour),
+		outside: true,
 	};
 };
 
@@ -241,6 +254,7 @@ const innerShadow = (style: Shadow, name: string, context: Context, scale: numbe
 		result: drawn.out,
 		reach: distance + reachOf(size, choke),
 		exact: blendsAsNormal(style.blendMode, color) && isLinear(style.contour),
+		outside: false,
 	};
 };
 
@@ -254,7 +268,7 @@ const plainGlow = (style: LayerEffectsOuterGlow | LayerEffectInnerGlow): boolean
  * half there, and fades to nothing where it is.
  */
 const rangeOf = (style: LayerEffectsOuterGlow | LayerEffectInnerGlow): number =>
-	Math.min(1, Math.max(0.01, style.range ?? 0.5));
+	Number.isFinite(style.range) ? Math.min(1, Math.max(0.01, style.range ?? 0.5)) : 0.5;
 
 const outerGlow = (
 	style: LayerEffectsOuterGlow,
@@ -276,6 +290,7 @@ const outerGlow = (
 		result: drawn.out,
 		reach: reachOf(size, spread),
 		exact: blendsAsNormal(style.blendMode, color) && plainGlow(style),
+		outside: true,
 	};
 };
 
@@ -311,22 +326,16 @@ const innerGlow = (
 		result: drawn.out,
 		reach: reachOf(size, choke),
 		exact: blendsAsNormal(style.blendMode, color) && plainGlow(style),
+		outside: false,
 	};
 };
 
 /**
- * A stroke of one colour, outside, inside or centred on the shape's edge.
- * Outside a layer painted whole, it is drawn under the layer's paint, so the
- * two meet at the edge as one; under a fill that lets it through, it is cut
- * to outside the shape and drawn over it, as Photoshop draws it.
+ * A stroke of one colour, outside, inside or centred on the shape's edge,
+ * each only where Photoshop draws it: one outside is cut to outside the
+ * shape, so it shows through no pixel of the layer that is less than opaque.
  */
-const stroke = (
-	style: LayerEffectStroke,
-	color: string,
-	name: string,
-	scale: number,
-	under: boolean
-): Drawn & Readonly<{ under: boolean }> => {
+const stroke = (style: LayerEffectStroke, color: string, name: string, scale: number): Drawn => {
 	const size = pixels(style.size, scale, MOST_SIZE);
 	const position = style.position ?? 'outside';
 	const ring =
@@ -346,7 +355,7 @@ const stroke = (
 					])
 				: chain('SourceAlpha', [
 						morph(`${name}-out`, 'dilate', size),
-						...(under ? [] : [composite(`${name}-ring`, 'out', 'SourceAlpha')]),
+						composite(`${name}-ring`, 'out', 'SourceAlpha'),
 					]);
 	const painted = paint(name, color, style.opacity ?? 1)(ring.out);
 	return {
@@ -354,7 +363,7 @@ const stroke = (
 		result: painted.out,
 		reach: position === 'inside' ? 0 : position === 'center' ? size / 2 : size,
 		exact: blendsAsNormal(style.blendMode, color),
-		under: position === 'outside' && under,
+		outside: position !== 'inside',
 	};
 };
 
@@ -375,7 +384,7 @@ const merge = (results: readonly string[], result?: string): string =>
 export const stylesOf = (layer: Layer, context: Context): Styled => {
 	const effects = layer.effects;
 	if (effects === undefined || effects.disabled === true)
-		return { filter: undefined, lost: false };
+		return { filter: undefined, lost: false, outside: false };
 	const scale = clamp(effects.scale ?? 1, 10);
 	const glowOuter = on(one(effects.outerGlow)).map((style) => ({
 		style,
@@ -409,9 +418,7 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 	const lines = [...strokes]
 		.reverse()
 		.filter(drawsStroke)
-		.map((each, index) =>
-			stroke(each.style, each.color ?? '', `stroke-${index + 1}`, scale, fill >= 1)
-		);
+		.map((each, index) => stroke(each.style, each.color ?? '', `stroke-${index + 1}`, scale));
 	const drawn = [...shadows, ...glows, ...insides, ...lines];
 	const left =
 		on(one(effects.bevel)).length > 0 ||
@@ -422,7 +429,7 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 		glowOuter.some(({ color }) => color === undefined) ||
 		glowInner.some(({ color }) => color === undefined) ||
 		!strokes.every(drawsStroke);
-	if (drawn.length === 0) return { filter: undefined, lost: left };
+	if (drawn.length === 0) return { filter: undefined, lost: left, outside: false };
 
 	// The layer's own paint at its fill's opacity, and the styles inside it
 	// with it where they blend with it as a group.
@@ -436,19 +443,17 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 				return { markup: together + fade.markup, out: fade.out };
 			})()
 		: faded('content', fill)('SourceGraphic');
-	const under = lines.filter((line) => line.under);
-	const over = lines.filter((line) => !line.under);
 	const order = [
 		...shadows.map((each) => each.result),
 		...glows.map((each) => each.result),
-		...under.map((each) => each.result),
 		paintStep.out,
 		...(blendsInside ? [] : insides.map((each) => each.result)),
-		...over.map((each) => each.result),
+		...lines.map((each) => each.result),
 	];
 	const body = [...drawn.map((each) => each.markup), paintStep.markup, merge(order)].join('');
 	return {
 		filter: { body, margin: Math.ceil(Math.max(...drawn.map((each) => each.reach)) + 2) },
 		lost: left || drawn.some((each) => !each.exact),
+		outside: drawn.some((each) => each.outside),
 	};
 };

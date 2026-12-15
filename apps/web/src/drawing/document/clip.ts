@@ -16,7 +16,7 @@ import {
 	SMALL_COMMAND_BYTES,
 	soleReference,
 } from './dom.js';
-import { idsIn, layerById, layerElementsOf, styleValue } from './layers.js';
+import { idsIn, isLayerElement, layerById, layerElementsOf, styleValue } from './layers.js';
 import type { Command } from './model.js';
 
 /**
@@ -92,18 +92,30 @@ export const layerBelow = (root: Element, id: string): Element | undefined => {
 	return layer === undefined ? undefined : previousLayerSibling(layer);
 };
 
+/** The layers before this one among its siblings, nearest first: those it is painted over. */
+const layersUnder = (layer: Element): readonly Element[] => {
+	const siblings = [...(layer.parentElement?.children ?? [])];
+	return siblings.slice(0, siblings.indexOf(layer)).reverse();
+};
+
 /**
  * The layer a clipped layer is shown through: the one its clip's `<use>`
  * names, which is the layer below it for a clip the app made, and the layer
  * under a run of clipped layers for one imported from Photoshop, which clips
- * each of a run to that one (`import/layers.ts`). Nothing for a layer the
- * app does not clip, or one whose clip names no layer.
+ * each of a run to that one (`import/layers.ts`). Only a layer under it among
+ * its siblings is taken, so that following clips down always ends: one that
+ * names a layer above it, or a group it is in, as a reorder or a hand-made
+ * file can leave, is shown through the layer directly below it, as the app's
+ * own clip always was. Nothing for a layer the app does not clip.
  */
 export const clipBaseOf = (root: Element, layer: Element): Element | undefined => {
 	const maskId = ownClipId(root, layer);
-	const use = maskId === undefined ? undefined : clipUseOf(root, maskId);
-	const href = use?.getAttribute('href') ?? '';
-	return href.startsWith('#') ? layerById(root, href.slice(1)) : undefined;
+	if (maskId === undefined) return undefined;
+	const href = clipUseOf(root, maskId)?.getAttribute('href') ?? '';
+	const named = layersUnder(layer)
+		.filter(isLayerElement)
+		.find((each) => `#${each.getAttribute('id') ?? ''}` === href);
+	return named ?? previousLayerSibling(layer);
 };
 
 /** The one `<use>` of the app's clip mask `maskId`. */

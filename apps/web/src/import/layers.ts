@@ -155,31 +155,47 @@ const unionOf = (boxes: readonly (Box | undefined)[]): Box | undefined =>
 		};
 	}, undefined);
 
-/** What the layer's pictures cover, its filter's margin around them included: none for a layer with none. */
-const boxOf = (layer: ImportedLayer): Box | undefined => {
-	const own =
-		layer.kind === 'raster'
-			? layer.image
-			: layer.kind === 'group'
-				? unionOf(layer.children.map(boxOf))
-				: undefined;
-	const margin = Math.max(0, layer.filter?.margin ?? 0);
-	return own === undefined || !Number.isFinite(margin)
-		? own
-		: {
-				x: own.x - margin,
-				y: own.y - margin,
-				width: own.width + 2 * margin,
-				height: own.height + 2 * margin,
-			};
+/**
+ * What the layer's pictures cover, as a browser takes its bounding box: its
+ * picture, or its layers' together; none for a layer with none.
+ */
+const contentBoxOf = (layer: ImportedLayer): Box | undefined =>
+	layer.kind === 'raster'
+		? layer.image
+		: layer.kind === 'group'
+			? unionOf(layer.children.map(contentBoxOf))
+			: undefined;
+
+const marginOf = (layer: ImportedLayer): number => {
+	const margin = layer.filter?.margin ?? 0;
+	return Number.isFinite(margin) ? Math.max(0, margin) : 0;
 };
 
+/** How far past its pictures the layer's filters draw: its own, and the farthest of its layers' inside it. */
+const reachOf = (layer: ImportedLayer): number =>
+	marginOf(layer) + (layer.kind === 'group' ? Math.max(0, ...layer.children.map(reachOf)) : 0);
+
+const grown = (box: Box, by: number): Box => ({
+	x: box.x - by,
+	y: box.y - by,
+	width: box.width + 2 * by,
+	height: box.height + 2 * by,
+});
+
 /**
- * Where a mask is read: the canvas and as much again on every side, in the
- * user space of what it masks, so that a grey past the mask's picture holds
- * wherever the layer is likely to be drawn, moved or not.
+ * Where a mask is read, in user units: the canvas, and whatever the layer
+ * covers, and the larger of the canvas's sides again on every side, so that
+ * a grey past the mask's picture holds wherever the layer is drawn, moved or
+ * cropped. In numbers rather than percentages, which would be of the
+ * viewport's size and start at the user space's origin, not the `viewBox`'s.
  */
-const AROUND = 'x="-100%" y="-100%" width="300%" height="300%"';
+const aroundOf = (layer: ImportedLayer, canvas: DrawingSize): string => {
+	const box = grown(
+		unionOf([{ x: 0, y: 0, ...canvas }, contentBoxOf(layer)]) ?? { x: 0, y: 0, ...canvas },
+		Math.max(canvas.width, canvas.height)
+	);
+	return `x="${tidy(box.x)}" y="${tidy(box.y)}" width="${tidy(box.width)}" height="${tidy(box.height)}"`;
+};
 
 const greyOf = (value: number): string => {
 	const byte = Math.round(Math.min(1, Math.max(0, value)) * 255);
@@ -187,11 +203,11 @@ const greyOf = (value: number): string => {
 	return `#${hex}${hex}${hex}`;
 };
 
-const maskDefinition = (id: string, mask: ImportedMask): string => {
+const maskDefinition = (id: string, mask: ImportedMask, around: string): string => {
 	const outside = Number.isFinite(mask.outside) ? mask.outside : 0;
-	const around = outside > 0 ? `<rect ${AROUND} fill="${greyOf(outside)}"/>` : '';
+	const rect = outside > 0 ? `<rect ${around} fill="${greyOf(outside)}"/>` : '';
 	const picture = mask.image === undefined ? '' : imageOf(mask.image);
-	return `<mask id="${id}" maskUnits="userSpaceOnUse" ${AROUND}>${around}${picture}</mask>`;
+	return `<mask id="${id}" maskUnits="userSpaceOnUse" ${around}>${rect}${picture}</mask>`;
 };
 
 const clipPathDefinition = (id: string, clip: ImportedClipPath): string =>
@@ -199,11 +215,28 @@ const clipPathDefinition = (id: string, clip: ImportedClipPath): string =>
 		.map((path) => `<path d="${escape(path.d)}" clip-rule="${path.rule}"/>`)
 		.join('')}</clipPath>`;
 
-const filterDefinition = (id: string, filter: ImportedFilter, box: Box | undefined): string => {
+/** The default share of a box a filter draws past it, SVG's own: a tenth. */
+const LEAST_SHARE = 0.1;
+
+/** A share of a box as an attribute, to a ten-thousandth, rounded up. */
+const share = (value: number): string => String(Math.ceil(value * 10000) / 10000);
+
+/**
+ * The filter, its region its layer's bounding box and as much past it as
+ * its styles reach, as a share of the box, so that the region follows the
+ * layer when its pixels grow past where they were or its layers move.
+ */
+const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLayer): string => {
+	const box = contentBoxOf(layer);
+	const reach = reachOf(layer);
 	const region =
-		box === undefined
+		box === undefined || !(box.width > 0) || !(box.height > 0)
 			? ''
-			: ` filterUnits="userSpaceOnUse" x="${tidy(box.x)}" y="${tidy(box.y)}" width="${tidy(box.width)}" height="${tidy(box.height)}"`;
+			: (() => {
+					const across = Math.max(LEAST_SHARE, reach / box.width);
+					const down = Math.max(LEAST_SHARE, reach / box.height);
+					return ` x="-${share(across)}" y="-${share(down)}" width="${share(1 + 2 * across)}" height="${share(1 + 2 * down)}"`;
+				})();
 	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;
 };
 
@@ -236,7 +269,12 @@ const wantedOf = (layer: ImportedLayer, base: string | undefined) => {
 	};
 };
 
-const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined): References => {
+const referencesOf = (
+	layer: ImportedLayer,
+	id: string,
+	base: string | undefined,
+	canvas: DrawingSize
+): References => {
 	const wanted = wantedOf(layer, base);
 	const ids = {
 		clip: `clip-${id}`,
@@ -251,11 +289,11 @@ const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined
 	return {
 		defs: [
 			wanted.clipBase === undefined ? '' : clipDefinition(ids.clip, wanted.clipBase),
-			wanted.mask === undefined ? '' : maskDefinition(ids.mask, wanted.mask),
-			wanted.clipPath === undefined ? '' : clipPathDefinition(ids.path, wanted.clipPath),
-			wanted.filter === undefined
+			wanted.mask === undefined
 				? ''
-				: filterDefinition(ids.filter, wanted.filter, boxOf(layer)),
+				: maskDefinition(ids.mask, wanted.mask, aroundOf(layer, canvas)),
+			wanted.clipPath === undefined ? '' : clipPathDefinition(ids.path, wanted.clipPath),
+			wanted.filter === undefined ? '' : filterDefinition(ids.filter, wanted.filter, layer),
 		].filter((each) => each !== ''),
 		layer: [
 			wanted.clipBase === undefined ? '' : ` mask="url(#${ids.clip})"`,
@@ -278,15 +316,20 @@ type Written = Readonly<{
  * Each layer written, numbered depth first from `first`; answers the markup,
  * the next number free and what the layers put in the root's `<defs>`.
  */
-const written = (layers: readonly ImportedLayer[], first: number, indent: string): Written =>
+const written = (
+	layers: readonly ImportedLayer[],
+	first: number,
+	indent: string,
+	canvas: DrawingSize
+): Written =>
 	layers.reduce<Written>(
 		(sofar, layer) => {
 			const id = layerId(sofar.next);
-			const refs = referencesOf(layer, id, sofar.base);
+			const refs = referencesOf(layer, id, sofar.base, canvas);
 			const base = layer.clipped === true ? sofar.base : id;
 			const open = `${indent}<g id="${id}" ${PREFIX}:${LAYER_ATTRIBUTES.kind}="${layer.kind}"${lookOf(layer)}${refs.layer}`;
 			if (layer.kind === 'group') {
-				const inner = written(layer.children, sofar.next + 1, `${indent}  `);
+				const inner = written(layer.children, sofar.next + 1, `${indent}  `, canvas);
 				return {
 					markup: `${sofar.markup}\n${open}>${inner.markup}\n${indent}</g>`,
 					next: inner.next,
@@ -328,7 +371,7 @@ export const drawingText = (drawing: ImportedDrawing, title?: string): string =>
 	const titled = named === '' ? '' : `\n  <title>${escape(named)}</title>`;
 	const layers: readonly ImportedLayer[] =
 		drawing.layers.length === 0 ? [{ kind: 'vector', body: '' }] : drawing.layers;
-	const all = written(layers, 1, '  ');
+	const all = written(layers, 1, '  ', drawing.size);
 	const defs =
 		all.defs.length === 0
 			? ''

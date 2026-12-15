@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { type ImportedText, refusalOf } from '../../src/import/formats.js';
 import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
+import { stylesOf } from '../../src/import/formats/psdStyles.js';
 import { drawingText, type ImportedDrawing, type ImportedLayer } from '../../src/import/layers.js';
 
 /**
@@ -1029,7 +1030,11 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		expect(body).not.toContain('inner-glow-inverse');
 		expect(
 			[...body.matchAll(/<feMergeNode in="([^"]+)"\/>/g)].map(([, result]) => result)
-		).toEqual(['outer-glow', 'stroke-1', 'SourceGraphic', 'inner-glow', 'inner-shadow-1']);
+		).toEqual(['outer-glow', 'SourceGraphic', 'inner-glow', 'inner-shadow-1', 'stroke-1']);
+		// An outside stroke is cut to outside the shape, so it shows through no pixel of it.
+		expect(body).toContain(
+			'<feComposite in="stroke-1-out" in2="SourceAlpha" operator="out" result="stroke-1-ring"/>'
+		);
 		expect(filterOf(dodged)).toContain('flood-color="#ff0000"');
 		expect(drawing.lost).toEqual(['effectsDropped']);
 		// The editor's sanitizer keeps every primitive, and every attribute of each.
@@ -1101,7 +1106,63 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		expect(filterOf(boats)).toContain('drop-shadow-1');
 		expect(drawing.lost).toEqual(['effectsDropped']);
 		expect(drawingText(drawing)).toContain(
-			'filterUnits="userSpaceOnUse" x="-4" y="-4" width="12" height="12"'
+			'<filter id="style-layer-2" x="-2.5" y="-2.5" width="6" height="6"'
 		);
+	});
+});
+
+describe('a Photoshop file’s styles, read with care', () => {
+	it('says a clip over a base whose styles reach past it is not as it was, since the clip takes them in', async () => {
+		const base = (effects: Layer['effects']) =>
+			drawingOf({
+				width: 4,
+				height: 4,
+				children: [
+					pixelLayer('Card', 1, 1, 2, 2, [255, 255, 255, 255], { effects }),
+					pixelLayer('Photo', 0, 0, 4, 4, [0, 0, 255, 255], { clipping: true }),
+				],
+			});
+		const shadowed = await base({
+			dropShadow: [{ enabled: true, size: pixels(2), color: { r: 0, g: 0, b: 0 } }],
+		});
+		const inside = await base({
+			innerShadow: [{ enabled: true, size: pixels(2), color: { r: 0, g: 0, b: 0 } }],
+		});
+
+		expect(shadowed.layers[1]?.clipped).toBe(true);
+		expect(shadowed.lost).toEqual(['effectsDropped']);
+		expect(inside.layers[1]?.clipped).toBe(true);
+		expect(inside.lost).toBe(undefined);
+	});
+
+	it('writes no number that is not one, whatever the file’s figures', () => {
+		const styled = stylesOf(
+			{
+				effects: {
+					dropShadow: [
+						{
+							enabled: true,
+							angle: Number.NaN,
+							opacity: Number.NaN,
+							distance: pixels(Number.NaN),
+							size: pixels(4),
+							color: { r: Number.NaN, g: 0, b: 0 },
+						},
+					],
+					outerGlow: {
+						enabled: true,
+						range: Number.NaN,
+						size: pixels(4),
+						color: { fr: Number.NaN, fg: 1, fb: 1 },
+					},
+				},
+			},
+			{ angle: Number.NaN, fill: 1, overlaid: false }
+		);
+
+		expect(styled.filter?.body).toContain('drop-shadow-1');
+		expect(styled.filter?.body).toContain('slope="2"');
+		expect(styled.filter?.body).not.toContain('NaN');
+		expect(styled.filter?.margin).toBeGreaterThan(0);
 	});
 });
