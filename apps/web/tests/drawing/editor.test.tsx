@@ -2264,6 +2264,35 @@ describe('the drawing open as another source comes to show', () => {
 		expect(await liveRows(db)).toHaveLength(2);
 	});
 
+	it('says which drawing went, where the route asks, so that only that one closes', async () => {
+		stubWindowWidth('expanded');
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Harbor' });
+		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox' });
+		await showConnection(db, LOCAL_CONNECTION_ID);
+		const onBack = vi.fn();
+		const onElsewhere = vi.fn();
+		render(
+			<DatabaseProvider database={db}>
+				<Editor
+					id={made.id}
+					onBack={onBack}
+					onReplaced={vi.fn()}
+					onElsewhere={onElsewhere}
+					library={<p>The library</p>}
+				/>
+			</DatabaseProvider>
+		);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+
+		await showConnection(db, 'c1');
+
+		await waitFor(() => expect(onElsewhere).toHaveBeenCalledExactlyOnceWith(made.id));
+		expect(onBack).not.toHaveBeenCalled();
+		// Not found in the source now showing, and not said so: the editor is going.
+		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+
 	it('takes its own drawing with the user’s delete, and leaves the other source’s', async () => {
 		const { db, made, theirs } = await openBesideAnother();
 		await showConnection(db, 'c1');

@@ -470,11 +470,18 @@ type EditorProps = Readonly<{
 	 * in when this one was deleted elsewhere.
 	 */
 	onReplaced: (id: string) => void;
+	/**
+	 * Another source came to show, and the drawing `id` is not in it: the
+	 * editor goes, as `onBack` takes it where this is not given. Told which
+	 * drawing goes, so that one the user opened from the new source meanwhile
+	 * is not closed with it.
+	 */
+	onElsewhere?: (id: string) => void;
 	/** The folders and the drawings, in a drawer on medium and expanded. */
 	library: ReactNode;
 }>;
 
-const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
+const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorProps) => {
 	const sizeClass = useSizeClass();
 	const db = useDb();
 	const {
@@ -538,7 +545,10 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	// Another source shows now: the drawing is not in the library beside it,
 	// so the editor goes, as Back takes it, and writes what it holds into the
 	// drawing's own source as it closes (#18).
-	const leave = useEffectEvent(onBack);
+	const leave = useEffectEvent(() => {
+		if (onElsewhere === undefined) onBack();
+		else onElsewhere(id);
+	});
 	useEffect(() => {
 		if (elsewhere) leave();
 	}, [elsewhere]);
@@ -624,7 +634,9 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	);
 	const tool = toolById(state.toolId);
 
-	if (missing) return <NotFound onBack={onBack} />;
+	// Not said of a drawing whose source has gone from showing, let go of, say:
+	// the editor is on its way back to the library.
+	if (missing && !elsewhere) return <NotFound onBack={onBack} />;
 
 	if (
 		row === undefined ||
