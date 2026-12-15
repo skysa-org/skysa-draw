@@ -1,5 +1,14 @@
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
+import { ImportRefused } from '../formats.js';
+import {
+	type ContentGroup,
+	type Marking,
+	markingAfter,
+	MAX_DEPTH,
+	NO_MARKING,
+	type Operators,
+} from './marked.js';
 import {
 	apply,
 	asMatrix,
@@ -8,6 +17,7 @@ import {
 	gradientMarkup,
 	IDENTITY,
 	inverse,
+	isFiniteMatrix,
 	isNumber,
 	type Matrix,
 	matrixText,
@@ -41,11 +51,21 @@ export type { Matrix } from './svg.js';
  * read first and handed in (`PageObjects`).
  */
 
-/** The operator list as pdf.js answers it: what each operator is, and its arguments. */
-export type Operators = Readonly<{ fnArray: readonly number[]; argsArray: readonly unknown[] }>;
-
-/** An optional content group: its name and whether it shows. */
-export type ContentGroup = Readonly<{ name: string; visible: boolean }>;
+/**
+ * The most a page may hold before it is refused as too large rather than
+ * written: limits on what a file asks of the walk, each well past anything
+ * Illustrator writes, so that a file made to be costly ends in a refusal and
+ * not in a page out of memory. Operators: a dense illustration is some tens
+ * of thousands, and each costs the walk a few objects. Runs: one a layer, and
+ * a document of a thousand layers is not one anybody draws. Markup: the
+ * drawing is one string, its pictures inline, held in memory and in the store,
+ * and a JavaScript string is at most about 512 Mi characters.
+ */
+export const PAGE_LIMITS = {
+	operators: 2_000_000,
+	runs: 1_000,
+	markup: 256 * 1024 * 1024,
+} as const;
 
 export type PageObjects = Readonly<{
 	/** A picture's `data:` URL by its object id, or by `inline:<operator index>` for one in the content itself. */
@@ -63,11 +83,18 @@ export type PageRun = Readonly<{
 	hidden?: boolean;
 	/** SVG markup: the run's paths and pictures, in the page's own units. */
 	body: string;
-	/** The operators that show the run's text, first to past the last, where it has any. */
-	text?: Readonly<{ from: number; to: number }>;
+	/** The run's count among every run of the page, empty ones too: which run its text is, when it is painted (`textFilters`). */
+	ordinal: number;
+	/** Whether the run shows text, which is painted as a picture. */
+	text?: true;
 }>;
 
-export type PageContent = Readonly<{ runs: readonly PageRun[]; effectsDropped: boolean }>;
+export type PageContent = Readonly<{
+	runs: readonly PageRun[];
+	effectsDropped: boolean;
+	/** A picture the page paints that could not be read, or was past pdf.js's limit. */
+	picturesDropped: boolean;
+}>;
 
 type FillRule = 'nonzero' | 'evenodd';
 
@@ -77,6 +104,8 @@ type Clip = Readonly<{
 	transform: Matrix;
 	rule: FillRule;
 	parent: Clip | undefined;
+	/** How many clips this one is inside, itself included. */
+	depth: number;
 }>;
 
 type Graphics = Readonly<{
@@ -104,7 +133,8 @@ type OpenRun = Readonly<{
 	name?: string;
 	hidden?: boolean;
 	body: string;
-	text: Readonly<{ from: number; to: number }> | undefined;
+	ordinal: number;
+	text: boolean;
 }>;
 
 type Walk = Readonly<{
@@ -114,14 +144,17 @@ type Walk = Readonly<{
 	pendingClip: FillRule | undefined;
 	/** The next number free for a clip or a gradient. */
 	serial: number;
-	/** The marked content open, innermost last: whether each opened a run. */
-	marked: readonly boolean[];
+	marking: Marking;
 	run: OpenRun;
 	runs: readonly PageRun[];
+	/** How many characters of markup the runs hold, ended and open. */
+	written: number;
 	effectsDropped: boolean;
+	picturesDropped: boolean;
 }>;
 
 type Context = Readonly<{
+	operators: Operators;
 	objects: PageObjects;
 	size: Readonly<{ width: number; height: number }>;
 	/** The definitions already written in a run, by `<run>:<serial>`: written once each. */
@@ -153,12 +186,17 @@ const BLENDS: ReadonlySet<string> = new Set([
 const LINE_CAPS = ['butt', 'round', 'square'];
 const LINE_JOINS = ['miter', 'round', 'bevel'];
 
+/** `markup` added to the open run, within the page's limit. */
+const written = (walk: Walk, markup: string): Walk => {
+	const total = walk.written + markup.length;
+	if (total > PAGE_LIMITS.markup) throw new ImportRefused('too-large');
+	return { ...walk, written: total, run: { ...walk.run, body: `${walk.run.body}${markup}` } };
+};
+
 /** Writes `markup` into the run, wrapped in the clip the graphics state has, defining that clip where the run has not. */
 const emit = (walk: Walk, markup: string, defs: string, context: Context): Walk => {
 	const clip = walk.graphics.clip;
-	if (clip === undefined) {
-		return { ...walk, run: { ...walk.run, body: `${walk.run.body}${defs}${markup}` } };
-	}
+	if (clip === undefined) return written(walk, `${defs}${markup}`);
 	const runIndex = walk.runs.length;
 	const clipId = (each: Clip): string => `pdf-clip-${each.serial}-${runIndex}`;
 	// The chain from the outermost clip in: each refers to the one outside it.
@@ -171,14 +209,10 @@ const emit = (walk: Walk, markup: string, defs: string, context: Context): Walk 
 		const rule = each.rule === 'evenodd' ? ' clip-rule="evenodd"' : '';
 		return `${outer}<clipPath id="${clipId(each)}"${parent}><path d="${each.d}" transform="${matrixText(each.transform)}"${rule}/></clipPath>`;
 	};
-	const clips = define(clip);
-	return {
-		...walk,
-		run: {
-			...walk.run,
-			body: `${walk.run.body}${clips}${defs}<g clip-path="url(#${clipId(clip)})">${markup}</g>`,
-		},
-	};
+	return written(
+		walk,
+		`${define(clip)}${defs}<g clip-path="url(#${clipId(clip)})">${markup}</g>`
+	);
 };
 
 /** A paint as an attribute's value, with the gradient it needs; `undefined` where it paints nothing. */
@@ -197,8 +231,9 @@ const paintOf = (
 	if (paint.kind === 'unsupported' || shading === undefined || toElement === undefined) {
 		return undefined;
 	}
-	const id = `pdf-paint-${walk.serial}`;
 	const space = times(toElement, times(walk.graphics.base, paint.matrix));
+	if (!isFiniteMatrix(space)) return undefined;
+	const id = `pdf-paint-${walk.serial}`;
 	return {
 		value: `url(#${id})`,
 		defs: gradientMarkup(id, shading, space),
@@ -229,9 +264,10 @@ const strokeAttributes = (graphics: Graphics, value: string): string => {
 	const dashed = dash.some((length) => length > 0);
 	return [
 		` stroke="${escape(value)}"`,
-		lineWidth === 1 ? '' : ` stroke-width="${num(lineWidth)}"`,
-		// A width of nothing is the thinnest line the device can draw.
-		lineWidth === 0 ? ' vector-effect="non-scaling-stroke"' : '',
+		// A width of nothing is the thinnest line the device can draw: one
+		// pixel, whatever the transform.
+		lineWidth === 0 ? ' stroke-width="1" vector-effect="non-scaling-stroke"' : '',
+		lineWidth === 0 || lineWidth === 1 ? '' : ` stroke-width="${num(lineWidth)}"`,
 		lineCap === 0 ? '' : ` stroke-linecap="${LINE_CAPS[lineCap] ?? 'butt'}"`,
 		lineJoin === 0 ? '' : ` stroke-linejoin="${LINE_JOINS[lineJoin] ?? 'miter'}"`,
 		miterLimit === 4 ? '' : ` stroke-miterlimit="${num(miterLimit)}"`,
@@ -240,6 +276,15 @@ const strokeAttributes = (graphics: Graphics, value: string): string => {
 		opacityAttribute('stroke-opacity', graphics.strokeAlpha * graphics.groupAlpha),
 	].join('');
 };
+
+/** Whether the path is painted with what SVG cannot be told here: a tiling pattern, a mesh. */
+const paintsUnsupported = (
+	graphics: Graphics,
+	fill: FillRule | undefined,
+	stroke: boolean
+): boolean =>
+	(fill !== undefined && graphics.fill.kind === 'unsupported') ||
+	(stroke && graphics.stroke.kind === 'unsupported');
 
 /** A path painted: filled by `rule`, stroked, or both; nothing where neither paints. */
 const paintPath = (
@@ -250,10 +295,10 @@ const paintPath = (
 	context: Context
 ): Walk => {
 	const graphics = start.graphics;
-	const unsupported =
-		(fill !== undefined && graphics.fill.kind === 'unsupported') ||
-		(stroke && graphics.stroke.kind === 'unsupported');
-	const dropped: Walk = unsupported ? { ...start, effectsDropped: true } : start;
+	if (!isFiniteMatrix(graphics.ctm)) return start;
+	const dropped: Walk = paintsUnsupported(graphics, fill, stroke)
+		? { ...start, effectsDropped: true }
+		: start;
 	const filled = fill === undefined ? undefined : paintOf(dropped, graphics.fill, context);
 	const afterFill = filled?.walk ?? dropped;
 	const stroked = stroke ? paintOf(afterFill, graphics.stroke, context) : undefined;
@@ -270,36 +315,45 @@ const paintPath = (
 
 /** A picture of the unit square, the way PDF places one: upside down in user space. */
 const paintImage = (walk: Walk, href: string | undefined, context: Context): Walk => {
-	if (href === undefined) return { ...walk, effectsDropped: true };
+	if (href === undefined) return { ...walk, picturesDropped: true };
 	const graphics = walk.graphics;
 	const placed = times(graphics.ctm, [1, 0, 0, -1, 0, 1]);
+	if (!isFiniteMatrix(placed)) return walk;
 	const markup = `<image href="${escape(href)}" width="1" height="1" preserveAspectRatio="none" transform="${matrixText(placed)}"${opacityAttribute('opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}/>`;
 	return emit(walk, markup, '', context);
 };
 
 // ---- Runs ------------------------------------------------------------------
 
-const EMPTY_RUN: OpenRun = { body: '', text: undefined };
-
-/** The open run ended, kept where it holds anything, and `next` opened. */
-const nextRun = (walk: Walk, next: OpenRun): Walk => {
+/** The open run ended, kept where it holds anything, and the run `opened`, numbered `ordinal`, opened. */
+const nextRun = (walk: Walk, opened: ContentGroup | 'outside', ordinal: number): Walk => {
 	const { run } = walk;
-	const kept =
-		run.body === '' && run.text === undefined
-			? walk.runs
-			: [
-					...walk.runs,
-					{
-						...(run.name === undefined ? {} : { name: run.name }),
-						...(run.hidden === true ? { hidden: true } : {}),
-						body: run.body,
-						...(run.text === undefined ? {} : { text: run.text }),
-					},
-				];
+	const keep = run.body !== '' || run.text;
+	if (keep && walk.runs.length >= PAGE_LIMITS.runs) throw new ImportRefused('too-large');
+	const kept = keep
+		? [
+				...walk.runs,
+				{
+					...(run.name === undefined ? {} : { name: run.name }),
+					...(run.hidden === true ? { hidden: true } : {}),
+					body: run.body,
+					ordinal: run.ordinal,
+					...(run.text ? { text: true as const } : {}),
+				},
+			]
+		: walk.runs;
+	const next: OpenRun =
+		opened === 'outside'
+			? { body: '', ordinal, text: false }
+			: {
+					name: opened.name,
+					...(opened.visible ? {} : { hidden: true }),
+					body: '',
+					ordinal,
+					text: false,
+				};
 	return { ...walk, runs: kept, run: next };
 };
-
-const isRunOpen = (walk: Walk): boolean => walk.marked.includes(true);
 
 // ---- The operators ---------------------------------------------------------
 
@@ -308,7 +362,10 @@ const withGraphics = (walk: Walk, change: Partial<Graphics>): Walk => ({
 	graphics: { ...walk.graphics, ...change },
 });
 
-const save = (walk: Walk): Walk => ({ ...walk, saved: [...walk.saved, walk.graphics] });
+const save = (walk: Walk): Walk => {
+	if (walk.saved.length >= MAX_DEPTH) throw new ImportRefused('too-large');
+	return { ...walk, saved: [...walk.saved, walk.graphics] };
+};
 
 const restore = (walk: Walk): Walk => {
 	const graphics = walk.saved.at(-1);
@@ -318,21 +375,26 @@ const restore = (walk: Walk): Walk => {
 const transform = (walk: Walk, by: Matrix | undefined): Walk =>
 	by === undefined ? walk : withGraphics(walk, { ctm: times(walk.graphics.ctm, by) });
 
-const setClip = (walk: Walk, d: string, rule: FillRule): Walk =>
-	d === ''
-		? walk
-		: {
-				...withGraphics(walk, {
-					clip: {
-						serial: walk.serial,
-						d,
-						transform: walk.graphics.ctm,
-						rule,
-						parent: walk.graphics.clip,
-					},
-				}),
-				serial: walk.serial + 1,
-			};
+/** A clip inside the one there is. A path that is not one, or not finite, clips nothing. */
+const setClip = (walk: Walk, d: string | undefined, rule: FillRule, transform?: Matrix): Walk => {
+	const space = transform ?? walk.graphics.ctm;
+	if (d === undefined || d === '' || !isFiniteMatrix(space)) return walk;
+	const parent = walk.graphics.clip;
+	const depth = (parent?.depth ?? 0) + 1;
+	if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
+	return {
+		...withGraphics(walk, {
+			clip: { serial: walk.serial, d, transform: space, rule, parent, depth },
+		}),
+		serial: walk.serial + 1,
+	};
+};
+
+const rectangle = (box: readonly number[]): string | undefined => {
+	if (box.length !== 4) return undefined;
+	const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = box;
+	return `M ${num(x0)} ${num(y0)} L ${num(x1)} ${num(y0)} L ${num(x1)} ${num(y1)} L ${num(x0)} ${num(y1)} Z`;
+};
 
 /** How a `constructPath` paints: its fill rule, whether it strokes, whether it closes first. */
 const PAINTS: ReadonlyMap<
@@ -355,9 +417,11 @@ const constructPath: Handler = (walk, args, _index, context) => {
 	const traced = data === undefined ? '' : pathData(data);
 	const how = isNumber(args[0]) ? PAINTS.get(args[0]) : undefined;
 	const d =
-		how?.close === true && traced !== '' && !traced.endsWith('Z') ? `${traced} Z` : traced;
+		how?.close === true && traced !== undefined && traced !== '' && !traced.endsWith('Z')
+			? `${traced} Z`
+			: traced;
 	const painted =
-		how === undefined || d === ''
+		how === undefined || d === undefined || d === ''
 			? walk
 			: paintPath(walk, d, how.fill, how.stroke === true, context);
 	return painted.pendingClip === undefined
@@ -365,13 +429,8 @@ const constructPath: Handler = (walk, args, _index, context) => {
 		: { ...setClip(painted, d, painted.pendingClip), pendingClip: undefined };
 };
 
-const showsText: Handler = (walk, _args, index) => ({
-	...walk,
-	run: {
-		...walk.run,
-		text: { from: walk.run.text?.from ?? index, to: index + 1 },
-	},
-});
+const showsText: Handler = (walk) =>
+	walk.run.text ? walk : { ...walk, run: { ...walk.run, text: true } };
 
 /** The graphics state's parameters that are a number each (`gs`), by their key in the dictionary. */
 const NUMBER_STATES: ReadonlyMap<string, keyof Graphics> = new Map([
@@ -412,33 +471,12 @@ const setGState: Handler = (walk, args) => {
 	}, walk);
 };
 
-const beginMarked =
-	(withProperties: boolean): Handler =>
-	(walk, args, _index, context) => {
-		const properties: unknown = withProperties ? args[1] : undefined;
-		const id =
-			args[0] === 'OC' &&
-			typeof properties === 'object' &&
-			properties !== null &&
-			(properties as Readonly<{ type?: unknown }>).type === 'OCG'
-				? (properties as Readonly<{ id?: unknown }>).id
-				: undefined;
-		const group = typeof id === 'string' ? context.objects.groups.get(id) : undefined;
-		if (group === undefined || isRunOpen(walk))
-			return { ...walk, marked: [...walk.marked, false] };
-		const opened = nextRun(walk, {
-			name: group.name,
-			...(group.visible ? {} : { hidden: true }),
-			body: '',
-			text: undefined,
-		});
-		return { ...opened, marked: [...walk.marked, true] };
-	};
-
-const endMarked: Handler = (walk) => {
-	const ended = walk.marked.at(-1) === true;
-	const popped = { ...walk, marked: walk.marked.slice(0, -1) };
-	return ended ? nextRun(popped, EMPTY_RUN) : popped;
+/** `BMC`, `BDC` and `EMC`: an optional content group opens a run, and its end opens the one outside. */
+const marks: Handler = (walk, args, index, context) => {
+	const fn = context.operators.fnArray[index] ?? 0;
+	const { marking, opened } = markingAfter(walk.marking, fn, args, context.objects.groups);
+	const moved = { ...walk, marking };
+	return opened === undefined ? moved : nextRun(moved, opened, marking.ordinal);
 };
 
 const shadingFill: Handler = (walk, args, _index, context) => {
@@ -457,8 +495,10 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 	const xs = corners.map(([x]) => x);
 	const ys = corners.map(([, y]) => y);
 	const [left, top] = [Math.min(...xs), Math.min(...ys)];
-	const id = `pdf-paint-${walk.serial}`;
 	const graphics = walk.graphics;
+	const box = [left, top, Math.max(...xs), Math.max(...ys)];
+	if (!box.every((value) => Number.isFinite(value)) || !isFiniteMatrix(graphics.ctm)) return walk;
+	const id = `pdf-paint-${walk.serial}`;
 	const markup = `<rect x="${num(left)}" y="${num(top)}" width="${num(Math.max(...xs) - left)}" height="${num(Math.max(...ys) - top)}" transform="${matrixText(graphics.ctm)}" fill="url(#${id})"${opacityAttribute('fill-opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}/>`;
 	return emit(
 		{ ...walk, serial: walk.serial + 1 },
@@ -537,14 +577,7 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 		(walk, args) => {
 			const entered = transform(save(walk), asMatrix(args[0]));
 			const based = withGraphics(entered, { base: entered.graphics.ctm });
-			const box = numbersOf(args[1]);
-			if (box.length !== 4) return based;
-			const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = box;
-			return setClip(
-				based,
-				`M ${num(x0)} ${num(y0)} L ${num(x1)} ${num(y0)} L ${num(x1)} ${num(y1)} L ${num(x0)} ${num(y1)} Z`,
-				'nonzero'
-			);
+			return setClip(based, rectangle(numbersOf(args[1])), 'nonzero');
 		},
 	],
 	[OPS.paintFormXObjectEnd, restore],
@@ -552,25 +585,31 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 		OPS.beginGroup,
 		(walk, args) => {
 			const group: unknown = args[0];
-			const masked =
-				typeof group === 'object' &&
-				group !== null &&
-				Boolean((group as Readonly<{ smask?: unknown }>).smask);
-			const saved = save(masked ? { ...walk, effectsDropped: true } : walk);
+			const options: Readonly<{ smask?: unknown; matrix?: unknown; bbox?: unknown }> =
+				typeof group === 'object' && group !== null ? group : {};
+			const saved = save(options.smask ? { ...walk, effectsDropped: true } : walk);
 			// A transparency group is composited with the alpha it was painted
 			// with, and its content starts opaque: carried here into each
 			// element's own opacity, which is the same where they do not overlap.
-			return withGraphics(saved, {
+			const opaque = withGraphics(saved, {
 				groupAlpha: walk.graphics.groupAlpha * walk.graphics.fillAlpha,
 				fillAlpha: 1,
 				strokeAlpha: 1,
 			});
+			// Its box, in the form's space, which the form's matrix, applied
+			// next, takes to the page's, clips it.
+			return setClip(
+				opaque,
+				rectangle(numbersOf(options.bbox)),
+				'nonzero',
+				times(walk.graphics.ctm, asMatrix(options.matrix) ?? IDENTITY)
+			);
 		},
 	],
 	[OPS.endGroup, restore],
-	[OPS.beginMarkedContent, beginMarked(false)],
-	[OPS.beginMarkedContentProps, beginMarked(true)],
-	[OPS.endMarkedContent, endMarked],
+	[OPS.beginMarkedContent, marks],
+	[OPS.beginMarkedContentProps, marks],
+	[OPS.endMarkedContent, marks],
 	[OPS.showText, showsText],
 	[OPS.showSpacedText, showsText],
 	[OPS.nextLineShowText, showsText],
@@ -595,7 +634,8 @@ const INITIAL: Omit<Graphics, 'ctm' | 'base'> = {
 
 /**
  * The page's content as runs, bottom first. `viewport` takes PDF's space,
- * whose y grows upward, to the drawing's, of `size`.
+ * whose y grows upward, to the drawing's, of `size`. Throws
+ * `ImportRefused('too-large')` past `PAGE_LIMITS` or `MAX_DEPTH`.
  */
 export const pageContent = (
 	operators: Operators,
@@ -603,16 +643,19 @@ export const pageContent = (
 	size: Readonly<{ width: number; height: number }>,
 	objects: PageObjects
 ): PageContent => {
-	const context: Context = { objects, size, defined: new Set() };
+	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
+	const context: Context = { operators, objects, size, defined: new Set() };
 	const start: Walk = {
 		graphics: { ...INITIAL, ctm: viewport, base: viewport },
 		saved: [],
 		pendingClip: undefined,
 		serial: 1,
-		marked: [],
-		run: EMPTY_RUN,
+		marking: NO_MARKING,
+		run: { body: '', ordinal: NO_MARKING.ordinal, text: false },
 		runs: [],
+		written: 0,
 		effectsDropped: false,
+		picturesDropped: false,
 	};
 	const walked = operators.fnArray.reduce<Walk>((walk, fn, index) => {
 		const handler = HANDLERS.get(fn);
@@ -621,44 +664,10 @@ export const pageContent = (
 		const args: readonly unknown[] = Array.isArray(raw) ? raw : [];
 		return handler(walk, args, index, context);
 	}, start);
-	const ended = nextRun(walked, EMPTY_RUN);
-	return { runs: ended.runs, effectsDropped: ended.effectsDropped };
-};
-
-/** The operators that paint something other than text: what is left out when a run's text is painted alone. */
-const PAINTING: ReadonlySet<number> = new Set([
-	OPS.shadingFill,
-	OPS.paintImageXObject,
-	OPS.paintInlineImageXObject,
-	OPS.paintImageMaskXObject,
-	OPS.paintImageMaskXObjectGroup,
-	OPS.paintImageMaskXObjectRepeat,
-	OPS.paintImageXObjectRepeat,
-	OPS.paintInlineImageXObjectGroup,
-	OPS.paintSolidColorImageMask,
-	OPS.rawFillPath,
-]);
-
-const TEXT_SHOWING: ReadonlySet<number> = new Set([
-	OPS.showText,
-	OPS.showSpacedText,
-	OPS.nextLineShowText,
-	OPS.nextLineSetSpacingShowText,
-]);
-
-/**
- * Whether the operator at `index` runs when a run's text, `from` to `to`, is
- * painted alone (pdf.js's `operationsFilter`): every operator that sets the
- * state, the text of the run and none other, and of the paths only those
- * that clip, which paint nothing.
- */
-export const paintsTextOf =
-	(text: Readonly<{ from: number; to: number }>) =>
-	(index: number, operators: Operators): boolean => {
-		const fn = operators.fnArray[index];
-		if (fn === undefined || PAINTING.has(fn)) return false;
-		if (TEXT_SHOWING.has(fn)) return index >= text.from && index < text.to;
-		if (fn !== OPS.constructPath) return true;
-		const args = operators.argsArray[index];
-		return Array.isArray(args) && args[0] === OPS.endPath;
+	const ended = nextRun(walked, 'outside', walked.marking.ordinal + 1);
+	return {
+		runs: ended.runs,
+		effectsDropped: ended.effectsDropped,
+		picturesDropped: ended.picturesDropped,
 	};
+};

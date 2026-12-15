@@ -27,6 +27,8 @@ export const importing = {
 	lost: {
 		textRasterized:
 			'Text in “{title}” was turned into pictures, and can no longer be edited as text.',
+		textDropped: 'Some text in “{title}” could not be imported and was left out.',
+		picturesDropped: 'Some pictures in “{title}” could not be imported and were left out.',
 		effectsDropped: 'Some layer effects in “{title}” were left out.',
 		adjustmentsDropped: 'Some adjustment layers in “{title}” were left out.',
 		pagesDropped: 'Only the first page or artboard was imported into “{title}”.',

@@ -1,4 +1,5 @@
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 import {
 	AnnotationMode,
 	getDocument,
@@ -10,14 +11,8 @@ import {
 
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
-import {
-	type ContentGroup,
-	type Matrix,
-	type Operators,
-	pageContent,
-	type PageRun,
-	paintsTextOf,
-} from './page.js';
+import { type ContentGroup, type Operators, textFilters } from './marked.js';
+import { type Matrix, pageContent, type PageRun } from './page.js';
 
 /**
  * An Illustrator file read through pdf.js (§7, "Import"). Since Illustrator 9
@@ -78,21 +73,63 @@ const POSTSCRIPT = [...encoder.encode('%!PS')];
  */
 const NO_PDF_CONTENT = /saved without PDF content/i;
 
+/**
+ * How long, and how much, a read may take before the file is refused as too
+ * large. A deadline for the whole read, past which pdf.js is stopped: an
+ * Illustrator file of hundreds of megabytes reads in seconds, and one that
+ * takes minutes is built to. A wait for each object pdf.js sends after the
+ * operator list, a picture decoded or a shading: long enough for a large
+ * photo decoded off the page's thread. The pictures, encoded one at a time,
+ * each a canvas of its own: a thousand is past any artwork. And the most
+ * pixels a picture pdf.js decodes may have, 2^25, a 7,000 × 4,700 photo,
+ * past which it is left out, as a phone could not hold it as a canvas.
+ */
+const READ_LIMITS = {
+	deadline: 120_000,
+	objectWait: 20_000,
+	pictures: 1_000,
+	picturePixels: 2 ** 25,
+} as const;
+
+type Limits = Readonly<{ deadline: number; objectWait: number }>;
+
 const isImage = (value: unknown): value is PdfImage =>
 	typeof value === 'object' &&
 	value !== null &&
 	typeof (value as Readonly<{ width?: unknown }>).width === 'number' &&
 	typeof (value as Readonly<{ height?: unknown }>).height === 'number';
 
-/** An object pdf.js has resolved for the page, from its own store or the document's (`g_…`). */
-const objectOf = (page: PDFPageProxy, id: string): unknown => {
-	try {
-		const store = id.startsWith('g_') ? page.commonObjs : page.objs;
-		return store.has(id) ? (store.get(id) as unknown) : undefined;
-	} catch {
-		return undefined;
-	}
-};
+/** A store of pdf.js's objects (`PDFObjects`), as far as it is read here. */
+export type ObjectStore = Readonly<{
+	get: (
+		id: string,
+		callback: (data: unknown) => void,
+		failed: (reason: unknown) => void
+	) => unknown;
+}>;
+
+/**
+ * An object pdf.js sends for the page, once it has come: the operator list
+ * names it before its data arrives, a picture's decoded on pdf.js's own time.
+ * `undefined` where it fails, comes as nothing, or has not come in `wait`.
+ */
+export const objectWhenSent = (store: ObjectStore, id: string, wait: number): Promise<unknown> =>
+	new Promise((resolve) => {
+		const timer = setTimeout(() => resolve(undefined), wait);
+		const settle = (value: unknown): void => {
+			clearTimeout(timer);
+			resolve(value ?? undefined);
+		};
+		try {
+			store.get(id, settle, () => settle(undefined));
+		} catch {
+			settle(undefined);
+		}
+	});
+
+/** The page's own store of objects, or the document's for one it shares (`g_…`). */
+const storeOf = (page: PDFPageProxy, id: string): ObjectStore =>
+	id.startsWith('g_') ? page.commonObjs : page.objs;
 
 /** Every argument list in the operator list, with its operator and where it is. */
 const operations = (
@@ -103,46 +140,67 @@ const operations = (
 		return { fn, args: Array.isArray(args) ? args : [], index };
 	});
 
-/** The pictures the page paints, as `data:` URLs, by object id or `inline:<index>`. */
+/** Each of `items` made into a value in turn, one finished before the next is begun. */
+const inTurn = <T, U>(items: readonly T[], make: (item: T) => Promise<U>): Promise<readonly U[]> =>
+	items.reduce<Promise<readonly U[]>>(
+		async (sofar, item) => [...(await sofar), await make(item)],
+		Promise.resolve([])
+	);
+
+/** The pictures the page paints, as `data:` URLs, by object id or `inline:<index>`, each read and encoded in turn. */
 const imagesOf = async (
 	page: PDFPageProxy,
 	operators: Operators,
-	platform: PdfPlatform
+	platform: PdfPlatform,
+	limits: Limits
 ): Promise<ReadonlyMap<string, string>> => {
 	const wanted = operations(operators).flatMap(({ fn, args, index }) => {
 		if (fn === OPS.paintImageXObject && typeof args[0] === 'string') {
-			return [{ key: args[0], image: objectOf(page, args[0]) }];
+			const id = args[0];
+			return [
+				{ key: id, image: () => objectWhenSent(storeOf(page, id), id, limits.objectWait) },
+			];
 		}
-		if (fn === OPS.paintInlineImageXObject) return [{ key: `inline:${index}`, image: args[0] }];
+		if (fn === OPS.paintInlineImageXObject) {
+			return [{ key: `inline:${index}`, image: () => Promise.resolve(args[0]) }];
+		}
 		return [];
 	});
 	const unique = [...new Map(wanted.map((each) => [each.key, each.image])).entries()];
-	const encoded = await Promise.all(
-		unique.map(async ([key, image]) =>
-			isImage(image)
-				? ([key, await platform.encodeImage(image).catch(() => undefined)] as const)
-				: ([key, undefined] as const)
-		)
-	);
+	if (unique.length > READ_LIMITS.pictures) throw new ImportRefused('too-large');
+	const encoded = await inTurn(unique, async ([key, read]) => {
+		const image = await read();
+		const href = isImage(image)
+			? await platform.encodeImage(image).catch(() => undefined)
+			: undefined;
+		return [key, href] as const;
+	});
 	return new Map(
 		encoded.flatMap(([key, href]) => (href === undefined ? [] : [[key, href] as const]))
 	);
 };
 
 /** The shadings the page paints with, by object id. */
-const shadingsOf = (page: PDFPageProxy, operators: Operators): ReadonlyMap<string, unknown> =>
-	new Map(
-		operations(operators).flatMap(({ fn, args }) => {
-			const id =
-				fn === OPS.shadingFill
-					? args[0]
-					: (fn === OPS.setFillColorN || fn === OPS.setStrokeColorN) &&
-						  args[0] === 'Shading'
-						? args[1]
-						: undefined;
-			return typeof id === 'string' ? [[id, objectOf(page, id)] as const] : [];
-		})
-	);
+const shadingsOf = async (
+	page: PDFPageProxy,
+	operators: Operators,
+	limits: Limits
+): Promise<ReadonlyMap<string, unknown>> => {
+	const ids = operations(operators).flatMap(({ fn, args }) => {
+		const id =
+			fn === OPS.shadingFill
+				? args[0]
+				: (fn === OPS.setFillColorN || fn === OPS.setStrokeColorN) && args[0] === 'Shading'
+					? args[1]
+					: undefined;
+		return typeof id === 'string' ? [id] : [];
+	});
+	const read = await inTurn([...new Set(ids)], async (id) => {
+		const shading = await objectWhenSent(storeOf(page, id), id, limits.objectWait);
+		return [id, shading] as const;
+	});
+	return new Map(read);
+};
 
 /** The document's optional content groups, Illustrator's layers, by id. */
 const groupsOf = (config: OptionalContentConfig): ReadonlyMap<string, ContentGroup> =>
@@ -207,7 +265,8 @@ type Size = Readonly<{ width: number; height: number }>;
 
 const readPage = async (
 	document: PDFDocumentProxy,
-	platform: PdfPlatform
+	platform: PdfPlatform,
+	limits: Limits
 ): Promise<ImportedDrawing> => {
 	const page = await document.getPage(1);
 	const viewport = page.getViewport({ scale: 1 });
@@ -216,11 +275,11 @@ const readPage = async (
 	const optionalContent = await document.getOptionalContentConfig();
 	const groups = groupsOf(optionalContent);
 	const content = pageContent(operators, viewport.transform as unknown as Matrix, size, {
-		images: await imagesOf(page, operators, platform),
-		shadings: shadingsOf(page, operators),
+		images: await imagesOf(page, operators, platform, limits),
+		shadings: await shadingsOf(page, operators, limits),
 		groups,
 	});
-	const hasText = content.runs.some((run) => run.text !== undefined);
+	const hasText = content.runs.some((run) => run.text === true);
 	const hasShapes = content.runs.some((run) => run.body !== '');
 	if (!hasShapes && hasText && (await isSavedWithoutPdfContent(page))) {
 		throw new ImportRefused('unsupported-version');
@@ -230,18 +289,27 @@ const readPage = async (
 	[...groups.keys()].forEach((id) => optionalContent.setVisibility(id, true));
 	// One pixel a point, as a raster layer has one a user unit (§3, "Layers").
 	const scale = Math.min(1, RASTER_MAX_SIDE / Math.max(size.width, size.height));
-	const texts = await Promise.all(
-		content.runs.map((run) =>
-			run.text === undefined
-				? Promise.resolve(undefined)
-				: platform
-						.paintPage(page, { scale, filter: paintsTextOf(run.text), optionalContent })
-						.catch(() => undefined)
-		)
+	// Which run each operator is in, read from the list pdf.js paints from,
+	// which is not the one the runs were read from (`marked.ts`).
+	const textOf = textFilters(groups);
+	// In turn: each a canvas the page's size.
+	const texts = await inTurn(content.runs, (run) =>
+		run.text === true
+			? platform
+					.paintPage(page, { scale, filter: textOf(run.ordinal), optionalContent })
+					.catch(() => undefined)
+			: Promise.resolve(undefined)
+	);
+	const textDropped = content.runs.some(
+		(run, at) => run.text === true && texts[at] === undefined
 	);
 	const layers = content.runs.flatMap((run, at) => layersOf(run, texts[at], size));
 	const lost: readonly ImportLoss[] = [
-		...(hasText ? (['textRasterized'] as const) : []),
+		...(textDropped ? (['textDropped'] as const) : []),
+		...(hasText && content.runs.some((_, at) => texts[at] !== undefined)
+			? (['textRasterized'] as const)
+			: []),
+		...(content.picturesDropped ? (['picturesDropped'] as const) : []),
 		...(content.effectsDropped ? (['effectsDropped'] as const) : []),
 		...(document.numPages > 1 ? (['pagesDropped'] as const) : []),
 	];
@@ -254,10 +322,20 @@ const readPage = async (
 	};
 };
 
+/** `work`, or a refusal as too large once `wait` has passed without it. */
+const beforeDeadline = <T>(work: Promise<T>, wait: number): Promise<T> => {
+	const timer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const late = new Promise<never>((_, reject) => {
+		timer.current = setTimeout(() => reject(new ImportRefused('too-large')), wait);
+	});
+	return Promise.race([work, late]).finally(() => clearTimeout(timer.current));
+};
+
 const readWith = async (
 	bytes: Uint8Array,
 	platform: PdfPlatform,
-	worker: PDFWorker | undefined
+	worker: PDFWorker | undefined,
+	limits: Limits
 ): Promise<ImportedDrawing> => {
 	const task = getDocument({
 		...(worker === undefined ? {} : { worker }),
@@ -266,14 +344,19 @@ const readWith = async (
 		// WebAssembly is compiled code the page's policy does not let in
 		// (`script-src 'self'`): pdf.js decodes in JavaScript instead.
 		useWasm: false,
+		maxImageSize: READ_LIMITS.picturePixels,
 		verbosity: 0,
 	});
-	try {
+	const read = async (): Promise<ImportedDrawing> => {
 		const document = await task.promise.catch(() => {
 			throw new ImportRefused('unreadable');
 		});
-		return await readPage(document, platform);
+		return readPage(document, platform, limits);
+	};
+	try {
+		return await beforeDeadline(read(), limits.deadline);
 	} finally {
+		// Stops whatever pdf.js is still doing, past the deadline too.
 		await task.destroy();
 	}
 };
@@ -281,17 +364,20 @@ const readWith = async (
 /**
  * The drawing an Illustrator file's first page is. Refuses one from before
  * Illustrator 9, which is PostScript, or one saved without PDF content, as a
- * version the app cannot read; and anything pdf.js cannot open as unreadable.
+ * version the app cannot read; one past the limits (`READ_LIMITS`,
+ * `PAGE_LIMITS`) as too large; and anything pdf.js cannot open as unreadable.
  */
 export const readIllustrator = async (
 	input: ImportInput,
-	platform: PdfPlatform
+	platform: PdfPlatform,
+	/** `READ_LIMITS`' times, but in a test. */
+	limits: Limits = READ_LIMITS
 ): Promise<ImportedDrawing> => {
 	if (startsWith(input.bytes, POSTSCRIPT)) throw new ImportRefused('unsupported-version');
 	if (!startsWith(input.bytes, PDF)) throw new ImportRefused('unreadable');
 	const started = platform.worker?.();
 	try {
-		return await readWith(input.bytes, platform, started?.worker);
+		return await readWith(input.bytes, platform, started?.worker, limits);
 	} finally {
 		started?.end();
 	}

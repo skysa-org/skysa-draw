@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { refusalOf } from '../../src/import/formats.js';
 import { drawingText } from '../../src/import/layers.js';
-import { type PdfPlatform, readIllustrator } from '../../src/import/pdf/read.js';
+import {
+	type ObjectStore,
+	objectWhenSent,
+	type PdfPlatform,
+	readIllustrator,
+} from '../../src/import/pdf/read.js';
 import { ILLUSTRATOR, plainPdf, WITHOUT_PDF_CONTENT } from './pdf.js';
 
 /**
@@ -137,5 +142,52 @@ describe('an Illustrator file', () => {
 			'unreadable'
 		);
 		expect(await refusal(new TextEncoder().encode('not a PDF at all'))).toBe('unreadable');
+	});
+
+	it('says text it could not paint was left out, and makes no layer of it', async () => {
+		const failing: PdfPlatform = {
+			...platform,
+			paintPage: () => Promise.reject(new Error('no canvas')),
+		};
+		const drawing = await readIllustrator(input(ILLUSTRATOR), failing);
+		expect(drawing.lost).toEqual(['textDropped']);
+		const ink = drawing.layers[1];
+		expect(ink).toMatchObject({ kind: 'vector', name: 'Ink' });
+	});
+
+	it('is refused as too large where it takes past the deadline, and pdf.js is stopped', async () => {
+		const stuck: PdfPlatform = { ...platform, paintPage: () => new Promise(() => undefined) };
+		const outcome = await readIllustrator(input(ILLUSTRATOR), stuck, {
+			deadline: 200,
+			objectWait: 100,
+		}).then(() => 'opened', refusalOf);
+		expect(outcome).toBe('too-large');
+	});
+});
+
+describe('an object pdf.js sends after the operator list', () => {
+	/** A store that sends `value` after `after` milliseconds, or never; or says it failed. */
+	const storeOf = (
+		after: number | 'never' | 'fails',
+		value: unknown = { width: 1 }
+	): ObjectStore => ({
+		get: (_id, callback, failed) => {
+			if (after === 'fails') {
+				setTimeout(() => failed(new Error('lost')), 0);
+				return undefined;
+			}
+			if (after !== 'never') setTimeout(() => callback(value), after);
+			return undefined;
+		},
+	});
+
+	it('is waited for', async () => {
+		expect(await objectWhenSent(storeOf(30), 'img_1', 1_000)).toEqual({ width: 1 });
+	});
+
+	it('is nothing where it fails, comes as nothing, or does not come in time', async () => {
+		expect(await objectWhenSent(storeOf('fails'), 'img_1', 1_000)).toBeUndefined();
+		expect(await objectWhenSent(storeOf(0, null), 'img_1', 1_000)).toBeUndefined();
+		expect(await objectWhenSent(storeOf('never'), 'img_1', 30)).toBeUndefined();
 	});
 });

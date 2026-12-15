@@ -1,12 +1,12 @@
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 
+import { MAX_DEPTH, type Operators, textFilters } from '../../src/import/pdf/marked.js';
 import {
 	type Matrix,
-	type Operators,
+	PAGE_LIMITS,
 	pageContent,
 	type PageObjects,
-	paintsTextOf,
 } from '../../src/import/pdf/page.js';
 import { pathData } from '../../src/import/pdf/svg.js';
 
@@ -38,6 +38,7 @@ describe('a PDF page as SVG', () => {
 			'M 1 2 C 3.5 4 5 6 7 8 Q 1 1 2 2 Z'
 		);
 		expect(pathData(new Float32Array([0, 1, 2, 9, 3, 4]))).toBe('M 1 2');
+		expect(pathData(new Float32Array([0, 1, 2, 1, Infinity, 4]))).toBeUndefined();
 	});
 
 	it('paints in the colour, opacity and blend the state has, through every transform', () => {
@@ -124,9 +125,9 @@ describe('a PDF page as SVG', () => {
 			{ ...NOTHING, groups }
 		);
 		expect(content.runs.map(({ body, ...run }) => ({ ...run, painted: body !== '' }))).toEqual([
-			{ painted: true },
-			{ name: 'Sky', painted: true },
-			{ name: 'Notes', hidden: true, painted: false, text: { from: 8, to: 9 } },
+			{ ordinal: 0, painted: true },
+			{ name: 'Sky', ordinal: 1, painted: true },
+			{ name: 'Notes', hidden: true, ordinal: 3, painted: false, text: true },
 		]);
 	});
 
@@ -179,19 +180,181 @@ describe('a PDF page as SVG', () => {
 		expect(dropped(list([OPS.paintImageMaskXObject, {}]))).toBe(true);
 	});
 
-	it('paints a run’s text alone: its own words, the state, the clips, and no shapes', () => {
-		const operators = list(
-			[OPS.setFillRGBColor, '#000000'],
-			path(OPS.fill),
-			[OPS.clip],
-			path(OPS.endPath),
-			[OPS.showText, []],
-			[OPS.paintImageXObject, 'img_1'],
-			[OPS.showText, []]
+	it('says a picture it could not read was left out', () => {
+		const content = pageContent(
+			list([OPS.paintImageXObject, 'img_1', 4, 2]),
+			FLIP,
+			SIZE,
+			NOTHING
 		);
-		const kept = operators.fnArray
-			.map((_, index) => index)
-			.filter((index) => paintsTextOf({ from: 4, to: 5 })(index, operators));
-		expect(kept).toEqual([0, 2, 3, 4]);
+		expect(content.picturesDropped).toBe(true);
+		expect(content.runs).toEqual([]);
+	});
+
+	it('draws a line of no width as the thinnest the screen has, not as nothing', () => {
+		const [body] = bodies(list([OPS.setLineWidth, 0], path(OPS.stroke)));
+		expect(body).toContain(
+			' stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke"'
+		);
+		expect(body).not.toContain('stroke-width="0"');
+	});
+
+	it('writes nothing whose numbers are not numbers: a path, a transform, a shading’s box', () => {
+		const shading = [
+			'RadialAxial',
+			'axial',
+			null,
+			[
+				[0, '#ffffff'],
+				[1, '#000000'],
+			],
+			[0, 0],
+			[1, 0],
+			null,
+			null,
+		];
+		const content = pageContent(
+			list(
+				path(OPS.fill, new Float32Array([0, 0, 0, 1, Infinity, 0])),
+				[OPS.save],
+				[OPS.transform, 1e300, 0, 0, 1e300, 0, 0],
+				[OPS.transform, 1e300, 0, 0, 1e300, 0, 0],
+				path(OPS.fill),
+				[OPS.paintImageXObject, 'img_1'],
+				[OPS.shadingFill, 'axial'],
+				[OPS.restore],
+				[OPS.clip],
+				path(OPS.endPath, new Float32Array([0, NaN, 0, 1, 1, 1])),
+				path(OPS.fill)
+			),
+			FLIP,
+			SIZE,
+			{
+				...NOTHING,
+				images: new Map([['img_1', 'data:image/png;base64,AA==']]),
+				shadings: new Map([['axial', shading]]),
+			}
+		);
+		// The one square drawn, unclipped: the clip that was not a path clips nothing.
+		expect(content.runs.map((run) => run.body)).toEqual([
+			'<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)"/>',
+		]);
+		expect(content.runs[0]?.body).not.toMatch(/Infinity|NaN/);
+	});
+
+	it('clips a transparency group to its box, in its own space', () => {
+		const [body] = bodies(
+			list(
+				[OPS.beginGroup, { matrix: [2, 0, 0, 2, 0, 0], bbox: [0, 0, 5, 5], smask: null }],
+				[OPS.paintFormXObjectBegin, [2, 0, 0, 2, 0, 0], null],
+				path(OPS.fill),
+				[OPS.paintFormXObjectEnd],
+				[OPS.endGroup]
+			)
+		);
+		expect(body).toBe(
+			'<clipPath id="pdf-clip-1-0"><path d="M 0 0 L 5 0 L 5 5 L 0 5 Z" transform="matrix(2 0 0 -2 0 100)"/></clipPath>' +
+				'<g clip-path="url(#pdf-clip-1-0)"><path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(2 0 0 -2 0 100)"/></g>'
+		);
+	});
+
+	it('refuses as too large a page past its limits: operators, nesting, clips, runs, markup', () => {
+		const refused = (operators: Operators, objects = NOTHING) => {
+			try {
+				pageContent(operators, FLIP, SIZE, objects);
+				return 'walked';
+			} catch (error) {
+				return error instanceof Error ? error.message : 'thrown';
+			}
+		};
+		const many = <T>(count: number, each: T): readonly T[] =>
+			Array.from({ length: count }, () => each);
+		expect(refused({ fnArray: many(PAGE_LIMITS.operators + 1, OPS.save), argsArray: [] })).toBe(
+			'too-large'
+		);
+		expect(refused(list(...many(MAX_DEPTH, [OPS.save] as const)))).toBe('walked');
+		expect(refused(list(...many(MAX_DEPTH + 1, [OPS.save] as const)))).toBe('too-large');
+		expect(
+			refused(list(...many(MAX_DEPTH + 1, [OPS.beginMarkedContent, 'Tag'] as const)))
+		).toBe('too-large');
+		const clip = [[OPS.clip], path(OPS.endPath)] as const;
+		expect(refused(list(...many(MAX_DEPTH + 1, clip).flat()))).toBe('too-large');
+		const groups = new Map([['1R', { name: 'Layer', visible: true }]]);
+		const layer = [
+			[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id: '1R' }],
+			path(OPS.fill),
+			[OPS.endMarkedContent],
+		] as const;
+		expect(refused(list(...many(PAGE_LIMITS.runs, layer).flat()), { ...NOTHING, groups })).toBe(
+			'walked'
+		);
+		expect(
+			refused(list(...many(PAGE_LIMITS.runs + 1, layer).flat()), { ...NOTHING, groups })
+		).toBe('too-large');
+		const huge = `data:image/png;base64,${'A'.repeat(PAGE_LIMITS.markup / 4)}`;
+		const pictures = { ...NOTHING, images: new Map([['img_1', huge]]) };
+		expect(refused(list(...many(3, [OPS.paintImageXObject, 'img_1'] as const)), pictures)).toBe(
+			'walked'
+		);
+		expect(refused(list(...many(5, [OPS.paintImageXObject, 'img_1'] as const)), pictures)).toBe(
+			'too-large'
+		);
+	});
+
+	it('paints a run’s text alone: its own words, the state, the clips, and no shapes', () => {
+		const groups = new Map([
+			['1R', { name: 'A', visible: true }],
+			['2R', { name: 'B', visible: true }],
+		]);
+		const text = [[OPS.beginText], [OPS.showText, []], [OPS.endText]] as const;
+		const layer = (id: string, ...inside: ReadonlyArray<readonly [number, ...unknown[]]>) => [
+			[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id }] as const,
+			...inside,
+			[OPS.endMarkedContent] as const,
+		];
+		// Shapes and a word in A, a word in B: as the walk reads them, and as
+		// pdf.js paints them, where five `q cm path Q` are each one path.
+		const shapes = Array.from(
+			{ length: 5 },
+			() =>
+				[
+					[OPS.save],
+					[OPS.transform, 1, 0, 0, 1, 5, 5],
+					path(OPS.fill),
+					[OPS.restore],
+				] as const
+		).flat();
+		const read = list(
+			...layer('1R', [OPS.clip], path(OPS.endPath), ...shapes, ...text),
+			...layer('2R', ...text)
+		);
+		const painted = list(
+			...layer(
+				'1R',
+				[OPS.clip],
+				path(OPS.endPath),
+				...Array.from({ length: 5 }, () => path(OPS.fill)),
+				...text
+			),
+			...layer('2R', ...text)
+		);
+		const runs = pageContent(read, FLIP, SIZE, { ...NOTHING, groups }).runs;
+		expect(runs.map((run) => [run.name, run.ordinal, run.text])).toEqual([
+			['A', 1, true],
+			['B', 3, true],
+		]);
+		const textOf = textFilters(groups);
+		const kept = (ordinal: number) =>
+			painted.fnArray.flatMap((fn, index) => (textOf(ordinal)(index, painted) ? [fn] : []));
+		const [a, b] = runs;
+		// A's word and none of its shapes; its clip, which paints nothing.
+		expect(kept(a?.ordinal ?? -1).filter((fn) => fn === OPS.showText)).toHaveLength(1);
+		expect(kept(a?.ordinal ?? -1).filter((fn) => fn === OPS.constructPath)).toHaveLength(1);
+		const shown = (ordinal: number) =>
+			painted.fnArray.flatMap((fn, index) =>
+				fn === OPS.showText && textOf(ordinal)(index, painted) ? [index] : []
+			);
+		expect(shown(a?.ordinal ?? -1)).toEqual([9]);
+		expect(shown(b?.ordinal ?? -1)).toEqual([14]);
 	});
 });

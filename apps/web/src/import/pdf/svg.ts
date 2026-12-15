@@ -50,6 +50,9 @@ export const num = (value: number): string => {
 	return Object.is(rounded, -0) ? '0' : String(rounded);
 };
 
+/** Every number of the matrix is one: a transform that overflowed, or came in as infinite, writes nothing. */
+export const isFiniteMatrix = (m: Matrix): boolean => m.every((value) => Number.isFinite(value));
+
 export const matrixText = (m: Matrix): string => `matrix(${m.map(num).join(' ')})`;
 
 export const isNumber = (value: unknown): value is number =>
@@ -89,25 +92,32 @@ const PATH_CODES: readonly (readonly [string, number])[] = [
 
 /**
  * A pdf.js path, a flat run of codes each followed by its coordinates, as
- * SVG path data. A code it does not know ends the path where it is.
+ * SVG path data. A code it does not know ends the path where it is; a
+ * coordinate that is not a finite number makes it no path at all.
  */
-export const pathData = (data: ArrayLike<number>): string =>
-	Array.from(data).reduce<Readonly<{ d: string; left: number; done: boolean }>>(
+export const pathData = (data: ArrayLike<number>): string | undefined => {
+	const traced = Array.from(data).reduce<
+		Readonly<{ d: string; left: number; done: boolean; finite: boolean }>
+	>(
 		(path, value) => {
 			if (path.done) return path;
 			if (path.left > 0) {
-				return { d: `${path.d} ${num(value)}`, left: path.left - 1, done: false };
+				return Number.isFinite(value)
+					? { ...path, d: `${path.d} ${num(value)}`, left: path.left - 1 }
+					: { ...path, done: true, finite: false };
 			}
 			const code = PATH_CODES[value];
 			if (code === undefined) return { ...path, done: true };
 			return {
+				...path,
 				d: path.d === '' ? code[0] : `${path.d} ${code[0]}`,
 				left: code[1],
-				done: false,
 			};
 		},
-		{ d: '', left: 0, done: false }
-	).d;
+		{ d: '', left: 0, done: false, finite: true }
+	);
+	return traced.finite ? traced.d : undefined;
+};
 
 /** The first path of a `constructPath`'s arguments. */
 export const pathArgument = (value: unknown): ArrayLike<number> | undefined => {
