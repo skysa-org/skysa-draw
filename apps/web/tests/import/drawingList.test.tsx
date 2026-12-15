@@ -71,7 +71,7 @@ describe('the library’s Import', () => {
 		});
 
 		expect((await screen.findByRole('status')).textContent).toBe(
-			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, SVG, or Illustrator.'
+			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.'
 		);
 		expect(onOpen).not.toHaveBeenCalled();
 		expect(await liveDrawings(db)).toEqual([]);
@@ -105,7 +105,7 @@ describe('the library’s Import', () => {
 
 		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
 		expect([...screen.getByRole('status').children].map((each) => each.textContent)).toEqual([
-			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, SVG, or Illustrator.',
+			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.',
 			'“Torn.png” could not be read as PNG. It may be damaged.',
 		]);
 	});

@@ -19,6 +19,7 @@
 		"@skysa/storage": "1.1.0",
 		"@skysa/sync": "1.1.0",
 		"@tanstack/react-router": "^1.170.42",
+		"ag-psd": "^34.2.6",
 		"dexie": "^4.4.6",
 		"dexie-react-hooks": "^4.4.0",
 		"dompurify": "^3.5.0",
