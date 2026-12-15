@@ -249,8 +249,8 @@ const innerShadow = (style: Shadow, name: string, context: Context, scale: numbe
 		morph(`${name}-choke`, 'dilate', size * choke),
 		blur(`${name}-blur`, (size * (1 - choke)) / 2),
 		offset(`${name}-offset`, dx, dy),
-		paint(`${name}-paint`, color, style.opacity ?? 1),
-		composite(name, 'in', 'SourceAlpha'),
+		// Not yet kept to the shape: `interiorOf` keeps it there with the paint.
+		paint(name, color, style.opacity ?? 1),
 	]);
 	return {
 		markup: drawn.markup,
@@ -321,8 +321,8 @@ const innerGlow = (
 	const drawn = chain('SourceAlpha', [
 		...steps,
 		faded(`${name}-range`, 1 / rangeOf(style)),
-		paint(`${name}-paint`, color, style.opacity ?? 1),
-		composite(name, 'in', 'SourceAlpha'),
+		// Not yet kept to the shape: `interiorOf` keeps it there with the paint.
+		paint(name, color, style.opacity ?? 1),
 	]);
 	return {
 		markup: drawn.markup,
@@ -378,35 +378,78 @@ const merge = (results: readonly string[], result?: string): string =>
 	`<feMerge${result === undefined ? '' : ` result="${result}"`}>${results.map((each) => `<feMergeNode in="${each}"/>`).join('')}</feMerge>`;
 
 /**
+ * The layer's paint at its fill's opacity, and the styles inside it, kept to
+ * the layer's shape once, together, as Photoshop keeps them: the paint made
+ * opaque wherever it has any alpha (`feComponentTransfer` works on colours
+ * not premultiplied, so the colour stays), faded by the fill, the inner glow
+ * and shadows merged over it, and the whole cut `in` the layer's alpha, so
+ * the result's alpha is at most the layer's at every pixel. Each style cut
+ * to the shape on its own and merged over the paint would make a part
+ * transparent edge more opaque than the layer is there. With the interior
+ * blended as a group, the fill fades the styles inside it too. Without
+ * styles inside, the paint faded by the fill alone.
+ */
+const interiorOf = (insides: readonly string[], fill: number, together: boolean): Step => {
+	if (insides.length === 0) return faded('content', fill)('SourceGraphic');
+	const opaque = `<feComponentTransfer in="SourceGraphic" result="opaque"><feFuncA type="linear" slope="255"/></feComponentTransfer>`;
+	if (together) {
+		const kept = composite('interior', 'in', 'SourceAlpha')('merged');
+		const fade = faded('content', fill)(kept.out);
+		return {
+			markup: opaque + merge(['opaque', ...insides], 'merged') + kept.markup + fade.markup,
+			out: fade.out,
+		};
+	}
+	const fade = faded('paint', fill)('opaque');
+	const kept = composite('content', 'in', 'SourceAlpha')('merged');
+	return {
+		markup: opaque + fade.markup + merge([fade.out, ...insides], 'merged') + kept.markup,
+		out: kept.out,
+	};
+};
+
+/**
  * The layer's paint, and the styles inside it, with its outside strokes:
  * Photoshop draws an outside stroke only past the layer's edge, so a fill
  * made fainter does not show it through the shape, and it meets the paint
  * with no seam where an edge pixel is part transparent. The strokes, each
  * the whole grown shape, are merged, kept to where the layer is not opaque
  * by `out`, which leaves 1 − a of them at a pixel of alpha a, and added to
- * the paint, whose alpha there is at most a, with `arithmetic`, which adds
- * premultiplied colours: at an edge pixel of alpha ½ under a fill of 100%
- * the two make it opaque, as the stroke drawn under the paint would, where
- * one drawn over it would leave ¾. The results to merge in their place.
+ * the interior, whose alpha there is at most a (`interiorOf`), with
+ * `arithmetic`, which adds premultiplied colours: at an edge pixel of alpha
+ * ½ under a fill of 100% the two make it opaque, as the stroke drawn under
+ * the paint would, where one drawn over it would leave ¾.
  */
-const withOutsideStrokes = (
-	content: readonly string[],
-	strokes: readonly string[]
-): Readonly<{ markup: string; results: readonly string[] }> => {
-	if (strokes.length === 0) return { markup: '', results: content };
+const withOutsideStrokes = (content: string, strokes: readonly string[]): Step => {
+	if (strokes.length === 0) return { markup: '', out: content };
 	const together = strokes.length === 1 ? '' : merge(strokes, 'outside-strokes');
 	const ring = composite(
 		'outside-ring',
 		'out',
 		'SourceAlpha'
 	)(strokes.length === 1 ? (strokes[0] ?? '') : 'outside-strokes');
-	const inner = content.length === 1 ? '' : merge(content, 'inner');
-	const paintIn = content.length === 1 ? (content[0] ?? '') : 'inner';
 	return {
-		markup: `${together}${ring.markup}${inner}<feComposite in="${ring.out}" in2="${paintIn}" operator="arithmetic" k2="1" k3="1" result="edged"/>`,
-		results: ['edged'],
+		markup: `${together}${ring.markup}<feComposite in="${ring.out}" in2="${content}" operator="arithmetic" k2="1" k3="1" result="edged"/>`,
+		out: 'edged',
 	};
 };
+
+/**
+ * Whether the outside strokes are all under the others, in the file's
+ * order, bottom first, so that adding them to the paint under the others
+ * keeps that order.
+ */
+const outsidesUnder = (lines: readonly Drawn[]): boolean =>
+	lines.every(
+		(each, index) =>
+			each.added === true || lines.slice(index).every((above) => above.added !== true)
+	);
+
+/** A stroke as it is laid over the rest: an outside one cut to outside the layer, as it is when added. */
+const laidOver = (line: Drawn): Step =>
+	line.added === true
+		? composite(`${line.result}-ring`, 'out', 'SourceAlpha')(line.result)
+		: { markup: '', out: line.result };
 
 /**
  * The layer's styles as a filter, with whether any is left out or not drawn
@@ -463,33 +506,32 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 		!strokes.every(drawsStroke);
 	if (drawn.length === 0) return { filter: undefined, lost: left, outside: false };
 
-	// The layer's own paint at its fill's opacity, and the styles inside it
-	// with it where they blend with it as a group.
-	const paintStep = blendsInside
-		? (() => {
-				const together = merge(
-					['SourceGraphic', ...insides.map((each) => each.result)],
-					'interior'
-				);
-				const fade = faded('content', fill)('interior');
-				return { markup: together + fade.markup, out: fade.out };
-			})()
-		: faded('content', fill)('SourceGraphic');
-	const content = [paintStep.out, ...(blendsInside ? [] : insides.map((each) => each.result))];
-	const edged = withOutsideStrokes(
-		content,
-		lines.filter((each) => each.added === true).map((each) => each.result)
+	const interior = interiorOf(
+		insides.map((each) => each.result),
+		fill,
+		blendsInside
 	);
+	// The outside strokes added to the interior where they are under the
+	// others in the file's order; else each laid over in that order, an
+	// outside one cut to outside the layer, its seam at a part transparent
+	// edge kept for the order's sake.
+	const adding = outsidesUnder(lines);
+	const edged = withOutsideStrokes(
+		interior.out,
+		adding ? lines.filter((each) => each.added === true).map((each) => each.result) : []
+	);
+	const over = (adding ? lines.filter((each) => each.added !== true) : lines).map(laidOver);
 	const order = [
 		...shadows.map((each) => each.result),
 		...glows.map((each) => each.result),
-		...edged.results,
-		...lines.filter((each) => each.added !== true).map((each) => each.result),
+		edged.out,
+		...over.map((each) => each.out),
 	];
 	const body = [
 		...drawn.map((each) => each.markup),
-		paintStep.markup,
+		interior.markup,
 		edged.markup,
+		...over.map((each) => each.markup),
 		merge(order),
 	].join('');
 	return {

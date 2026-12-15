@@ -193,19 +193,18 @@ const descendantsOf = (layer: ImportedLayer): readonly ImportedLayer[] =>
 		: [];
 
 /**
- * The shortest side of the pictures the layer draws, its own or its
- * layers': the least its bounding box can be across or down while it still
- * draws any of them, turned or not. None for a layer with none, or with one
- * of no size.
+ * The narrowest and the shortest of the pictures the layer draws, its own or
+ * its layers', each way on its own: the least its bounding box can be across
+ * and down while it still draws any of them. None for a layer with none, or
+ * with one of no size.
  */
-const leastSideOf = (layer: ImportedLayer): number | undefined => {
-	const sides = [layer, ...descendantsOf(layer)].flatMap((each) =>
-		each.kind === 'raster' && each.image !== undefined
-			? [Math.min(each.image.width, each.image.height)]
-			: []
+const leastOf = (layer: ImportedLayer): Readonly<{ width: number; height: number }> | undefined => {
+	const boxes = [layer, ...descendantsOf(layer)].flatMap((each) =>
+		each.kind === 'raster' && each.image !== undefined ? [each.image] : []
 	);
-	const least = Math.min(...sides);
-	return sides.length > 0 && least > 0 ? least : undefined;
+	const width = Math.min(...boxes.map((box) => box.width));
+	const height = Math.min(...boxes.map((box) => box.height));
+	return boxes.length > 0 && width > 0 && height > 0 ? { width, height } : undefined;
 };
 
 /** A share of a box as an attribute, to a ten-thousandth, rounded up. */
@@ -218,25 +217,37 @@ const share = (value: number): string => String(Math.ceil(value * 10000) / 10000
  *
  * A share is of the box as it is when drawn, not as it was imported, and a
  * group's box shrinks when its larger layers go: a margin that was a tenth
- * of a box a thousand units wide is two units of one twenty wide. So the
- * share is the reach over the least the box can shrink to while the layer
- * draws any of its pictures, the shortest side among them: a group's
- * bounding box holds each of its layers', a raster layer's picture grows
- * with what is painted on it and is never made smaller, and a turn or a
- * flip leaves a box at least as wide and as tall as the picture's shorter
- * side, so the share of any box the layer is drawn at is at least its reach.
- * Only a group that has lost every picture it was imported with can be
- * smaller. The share is the reach's alone, without SVG's default tenth,
- * which would draw a canvas-sized layer's filter over nearly half as many
- * pixels again.
+ * of a box a thousand units wide is two units of one twenty wide. So each
+ * way the share is the reach over the least the box can shrink to while the
+ * layer draws any of its pictures, the narrowest of them across and the
+ * shortest down: a group's bounding box holds each of its layers', and a
+ * raster layer's picture grows with what is painted on it and is never made
+ * smaller, so the share of any box the layer is drawn at reaches as far as
+ * its styles. But that least is never taken as less than the reach itself,
+ * so a share is at most 1 and the region at most three times the box each
+ * way: a picture a pixel tall, a rule in a card, would otherwise make a
+ * card's region dozens of times its size, which WebKit draws at a lower
+ * resolution past some 4096 pixels square, and `feFlood` paints all of.
+ * The limit accepted for it: a group shrunk to less than its styles' reach,
+ * by losing every larger layer, has them cut at its own size past its box.
+ * A layer turned or scaled down inside its group can make the group's box
+ * smaller than its picture, too; nothing the app does today is the one
+ * without the other, Image Size and the turns of Image Rotation transforming
+ * the group with it, but a layer turned by the move tool inside its group is.
+ * The share is the reach's alone, without SVG's default tenth, which would
+ * draw a canvas-sized layer's filter over nearly half as many pixels again.
  */
 const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLayer): string => {
-	const least = leastSideOf(layer);
-	const each = least === undefined ? undefined : share(reachOf(layer) / least);
+	const least = leastOf(layer);
+	const reach = reachOf(layer);
 	const region =
-		each === undefined
+		least === undefined || !(reach > 0)
 			? ''
-			: ` x="-${each}" y="-${each}" width="${share(1 + 2 * Number(each))}" height="${share(1 + 2 * Number(each))}"`;
+			: (() => {
+					const across = share(reach / Math.max(reach, least.width));
+					const down = share(reach / Math.max(reach, least.height));
+					return ` x="-${across}" y="-${down}" width="${share(1 + 2 * Number(across))}" height="${share(1 + 2 * Number(down))}"`;
+				})();
 	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;
 };
 

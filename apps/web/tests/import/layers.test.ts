@@ -145,13 +145,13 @@ describe('drawingText', () => {
 				'<clipPath id="vector-mask-layer-4"><path d="M0 0 L10 0 L5 8Z" clip-rule="evenodd"/></clipPath>'
 			);
 			// The filter's region is the layer's box and its margin as a share of the
-			// picture's shorter side, so it follows the box as it grows, and as it turns;
+			// picture's width across and height down, so it follows the box as it grows;
 			// its group's the reach of its layers' filters too.
 			expect(text).toContain(
-				'<filter id="style-layer-5" x="-0.4" y="-0.4" width="1.8" height="1.8" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
+				'<filter id="style-layer-5" x="-0.2" y="-0.4" width="1.4" height="1.8" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
 			);
 			expect(text).toContain(
-				'<filter id="style-layer-4" x="-0.8" y="-0.8" width="2.6" height="2.6"'
+				'<filter id="style-layer-4" x="-0.4" y="-0.8" width="1.8" height="2.6"'
 			);
 			expect(text).toContain(
 				'<g id="layer-5" draw:kind="raster" filter="url(#style-layer-5)"><image href="data:image/png;base64,AAAA" x="0" y="0" width="20" height="10" preserveAspectRatio="none" clip-path="url(#vector-mask-layer-5)"/></g>'
@@ -224,31 +224,57 @@ describe('drawingText', () => {
 			expect(rect).toEqual(region);
 		});
 
+		const groupFilter = (children: readonly ImportedLayer[]) =>
+			openDocument(
+				drawingText({
+					size: { width: 1000, height: 1000 },
+					layers: [
+						{
+							kind: 'group',
+							filter: { body: '<feOffset dx="50" dy="0"/>', margin: 52 },
+							children,
+						},
+					],
+				})
+			)?.root.querySelector('filter#style-layer-1');
+
 		it('gives a filter a region its styles reach past for any box its group can shrink to', () => {
 			const big = { ...IMAGE, width: 1000, height: 1000 };
-			const small = { ...IMAGE, x: 500, y: 500, width: 20, height: 20 };
-			const written = drawingText({
-				size: { width: 1000, height: 1000 },
-				layers: [
-					{
-						kind: 'group',
-						filter: { body: '<feOffset dx="50" dy="0"/>', margin: 52 },
-						children: [
-							{ kind: 'raster', image: big },
-							{ kind: 'raster', image: small },
-						],
-					},
-				],
-			});
-			const filter = openDocument(written)?.root.querySelector('filter#style-layer-1');
+			const small = { ...IMAGE, x: 500, y: 500, width: 60, height: 60 };
+			const filter = groupFilter([
+				{ kind: 'raster', image: big },
+				{ kind: 'raster', image: small },
+			]);
 			const across = -Number(filter?.getAttribute('x'));
 			const down = -Number(filter?.getAttribute('y'));
 
-			// Deleting the big layer leaves the group's box the small one's, 20 wide:
-			// a share of the box imported, 1000 wide, would leave 1 unit of the 52.
+			// Deleting the big layer leaves the group's box the small one's, 60 wide:
+			// a share of the box imported, 1000 wide, would leave 6 units of the 52.
 			expect(across * small.width).toBeGreaterThanOrEqual(52);
 			expect(down * small.height).toBeGreaterThanOrEqual(52);
 			expect(Number(filter?.getAttribute('width'))).toBeCloseTo(1 + 2 * across, 4);
+		});
+
+		it('holds a filter’s region to three times its box each way, whatever thin picture its group holds', () => {
+			const card = { ...IMAGE, width: 1000, height: 800 };
+			const rule = { ...IMAGE, x: 20, y: 400, width: 960, height: 1 };
+			const dot = { ...IMAGE, x: 10, y: 10, width: 1, height: 1 };
+			const divided = groupFilter([
+				{ kind: 'raster', image: card },
+				{ kind: 'raster', image: rule },
+			]);
+			const dotted = groupFilter([
+				{ kind: 'raster', image: card },
+				{ kind: 'raster', image: dot },
+			]);
+
+			// The rule is narrow only down: across the share is of the narrowest width.
+			expect(divided?.getAttribute('x')).toBe('-0.0542');
+			expect(divided?.getAttribute('y')).toBe('-1');
+			expect(divided?.getAttribute('height')).toBe('3');
+			// Never past the box's own size, where a 1-unit picture would make it 52.
+			expect(dotted?.getAttribute('width')).toBe('3');
+			expect(dotted?.getAttribute('height')).toBe('3');
 		});
 
 		it('gives a filter on a layer of no size SVG’s own region', () => {

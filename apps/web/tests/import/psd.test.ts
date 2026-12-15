@@ -1034,13 +1034,19 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 					body.match(new RegExp(`<feMerge${result}>(.*?)</feMerge>`))?.[1] ?? ''
 				).matchAll(/<feMergeNode in="([^"]+)"\/>/g),
 			].map(([, each]) => each ?? '');
-		// The paint with the styles inside it, then the outside stroke added to
-		// it, over the outer glow.
-		expect(merged(' result="inner"')).toEqual([
-			'SourceGraphic',
-			'inner-glow',
-			'inner-shadow-1',
-		]);
+		// The paint made opaque, the styles inside it merged over it, and the whole
+		// kept to the layer's alpha once, so its alpha is at most the layer's: each
+		// style cut on its own and merged over the paint would make an edge pixel of
+		// alpha ½ three quarters opaque, and the stroke added to it more than whole.
+		expect(body).toContain(
+			'<feComponentTransfer in="SourceGraphic" result="opaque"><feFuncA type="linear" slope="255"/></feComponentTransfer>'
+		);
+		expect(merged(' result="merged"')).toEqual(['opaque', 'inner-glow', 'inner-shadow-1']);
+		expect(body).toContain(
+			'<feComposite in="merged" in2="SourceAlpha" operator="in" result="content"/>'
+		);
+		expect(body).not.toMatch(/in="inner-(glow|shadow-1)" in2="SourceAlpha"/);
+		// Then the outside stroke added to it, over the outer glow.
 		expect(merged('')).toEqual(['outer-glow', 'edged']);
 		// An outside stroke is the grown shape cut to outside the layer's, so it
 		// shows through no pixel of it, and added to the paint rather than laid
@@ -1050,7 +1056,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 			'<feComposite in="stroke-1" in2="SourceAlpha" operator="out" result="outside-ring"/>'
 		);
 		expect(body).toContain(
-			'<feComposite in="outside-ring" in2="inner" operator="arithmetic" k2="1" k3="1" result="edged"/>'
+			'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
 		);
 		expect(filterOf(dodged)).toContain('flood-color="#ff0000"');
 		expect(drawing.lost).toEqual(['effectsDropped']);
@@ -1067,7 +1073,32 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		);
 	});
 
-	it('cuts outside strokes together and adds them to the paint faded by its fill, and lays one centred over it', async () => {
+	it('keeps the styles inside a layer blended with it as a group to its alpha once, and fades them with its fill', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Grouped', 0, 0, 2, 2, [255, 0, 0, 255], {
+					fillOpacity: 0.5,
+					blendInteriorElements: true,
+					effects: {
+						innerGlow: {
+							enabled: true,
+							color: { r: 255, g: 255, b: 255 },
+							size: pixels(2),
+						},
+					},
+				}),
+			],
+		});
+
+		const body = filterOf(drawing.layers[0]);
+		expect(body).toContain(
+			'<feMerge result="merged"><feMergeNode in="opaque"/><feMergeNode in="inner-glow"/></feMerge><feComposite in="merged" in2="SourceAlpha" operator="in" result="interior"/><feComponentTransfer in="interior" result="content"><feFuncA type="linear" slope="0.502"/></feComponentTransfer>'
+		);
+	});
+
+	describe('with several strokes', () => {
 		const line = (position: 'outside' | 'center', size: number, r: number) => ({
 			enabled: true,
 			opacity: 1,
@@ -1075,37 +1106,59 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 			position,
 			color: { r, g: 0, b: 0 },
 		});
-		const drawing = await drawingOf({
-			width: 8,
-			height: 8,
-			children: [
-				pixelLayer('Ringed', 2, 2, 4, 4, [0, 0, 255, 255], {
-					fillOpacity: 0.5,
-					effects: {
-						stroke: [
-							line('outside', 1, 255),
-							line('center', 2, 128),
-							line('outside', 2, 0),
+		const bodyOf = async (stroke: readonly ReturnType<typeof line>[]) =>
+			filterOf(
+				(
+					await drawingOf({
+						width: 8,
+						height: 8,
+						children: [
+							pixelLayer('Ringed', 2, 2, 4, 4, [0, 0, 255, 255], {
+								fillOpacity: 0.5,
+								effects: { stroke: [...stroke] },
+							}),
 						],
-					},
-				}),
-			],
+					})
+				).layers[0]
+			);
+
+		it('cuts the outside ones together and adds them to the paint faded by its fill, where they are under the others', async () => {
+			// Photoshop lists the top first: the centred one is over both outside ones.
+			const body = await bodyOf([
+				line('center', 2, 128),
+				line('outside', 1, 255),
+				line('outside', 2, 0),
+			]);
+
+			// Merged first and cut once, so where two overlap they are no more than
+			// the 1 − a a pixel of the layer leaves them.
+			expect(body).toContain(
+				'<feMerge result="outside-strokes"><feMergeNode in="stroke-1"/><feMergeNode in="stroke-2"/></feMerge><feComposite in="outside-strokes" in2="SourceAlpha" operator="out" result="outside-ring"/>'
+			);
+			// Added to the paint at half its fill, not to the paint as it is in the file.
+			expect(body).toContain(
+				'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
+			);
+			expect(body).toContain(
+				'<feMerge><feMergeNode in="edged"/><feMergeNode in="stroke-3"/></feMerge>'
+			);
 		});
 
-		const body = filterOf(drawing.layers[0]);
-		// Merged first and cut once, so where two overlap they are no more than
-		// the 1 − a a pixel of the layer leaves them.
-		expect(body).toContain(
-			'<feMerge result="outside-strokes"><feMergeNode in="stroke-1"/><feMergeNode in="stroke-3"/></feMerge><feComposite in="outside-strokes" in2="SourceAlpha" operator="out" result="outside-ring"/>'
-		);
-		// Added to the paint at half its fill, not to the paint as it is in the file.
-		expect(body).toContain(
-			'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
-		);
-		// The centred one covers the edge, so it is laid over the rest.
-		expect(body).toContain(
-			'<feMerge><feMergeNode in="edged"/><feMergeNode in="stroke-2"/></feMerge>'
-		);
+		it('lays each over the rest in the file’s order where an outside one is over another', async () => {
+			const body = await bodyOf([
+				line('outside', 1, 255),
+				line('center', 2, 128),
+				line('outside', 2, 0),
+			]);
+
+			expect(body).not.toContain('arithmetic');
+			expect(body).toContain(
+				'<feComposite in="stroke-1" in2="SourceAlpha" operator="out" result="stroke-1-ring"/>'
+			);
+			expect(body).toMatch(
+				/<feMerge><feMergeNode in="content"\/><feMergeNode in="stroke-1-ring"\/><feMergeNode in="stroke-2"\/><feMergeNode in="stroke-3-ring"\/><\/feMerge>$/
+			);
+		});
 	});
 
 	it('draws no style that is off, and none on a layer whose styles are all off', async () => {
@@ -1164,7 +1217,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		expect(filterOf(boats)).toContain('drop-shadow-1');
 		expect(drawing.lost).toEqual(['effectsDropped']);
 		expect(drawingText(drawing)).toContain(
-			'<filter id="style-layer-2" x="-2.5" y="-2.5" width="6" height="6"'
+			'<filter id="style-layer-2" x="-1" y="-1" width="3" height="3"'
 		);
 	});
 });
