@@ -100,6 +100,7 @@ export type ImportedDrawing = Readonly<{
 /** Something of the file that did not come through as it was, by kind: the importer's words are the catalog's. */
 export type ImportLoss =
 	| 'textRasterized'
+	| 'textOutlined'
 	| 'textDropped'
 	| 'picturesDropped'
 	| 'effectsDropped'

@@ -1,3 +1,5 @@
+import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
 /**
  * The pieces of SVG a PDF page is written in (`page.ts`): numbers, matrices,
  * path data, colours and gradients, each from what pdf.js answers.
@@ -92,19 +94,38 @@ const PATH_CODES: readonly (readonly [string, number])[] = [
 
 /**
  * A pdf.js path, a flat run of codes each followed by its coordinates, as
- * SVG path data. A code it does not know ends the path where it is; a
- * coordinate that is not a finite number makes it no path at all.
+ * SVG path data, each point taken through `transform` where one is given. A
+ * code it does not know ends the path where it is; a coordinate that is not a
+ * finite number makes it no path at all.
  */
-export const pathData = (data: ArrayLike<number>): string | undefined => {
+export const pathData = (data: ArrayLike<number>, transform?: Matrix): string | undefined => {
 	const traced = Array.from(data).reduce<
-		Readonly<{ d: string; left: number; done: boolean; finite: boolean }>
+		Readonly<{
+			d: string;
+			left: number;
+			/** A point's x, until its y comes. */
+			x: number | undefined;
+			done: boolean;
+			finite: boolean;
+		}>
 	>(
 		(path, value) => {
 			if (path.done) return path;
 			if (path.left > 0) {
-				return Number.isFinite(value)
-					? { ...path, d: `${path.d} ${num(value)}`, left: path.left - 1 }
-					: { ...path, done: true, finite: false };
+				if (!Number.isFinite(value)) return { ...path, done: true, finite: false };
+				if (path.x === undefined) return { ...path, x: value, left: path.left - 1 };
+				const [x, y] =
+					transform === undefined ? [path.x, value] : apply(transform, path.x, value);
+				// A point a transform took past any number is no path either.
+				if (!Number.isFinite(x) || !Number.isFinite(y)) {
+					return { ...path, done: true, finite: false };
+				}
+				return {
+					...path,
+					d: `${path.d} ${num(x)} ${num(y)}`,
+					x: undefined,
+					left: path.left - 1,
+				};
 			}
 			const code = PATH_CODES[value];
 			if (code === undefined) return { ...path, done: true };
@@ -114,7 +135,7 @@ export const pathData = (data: ArrayLike<number>): string | undefined => {
 				left: code[1],
 			};
 		},
-		{ d: '', left: 0, done: false, finite: true }
+		{ d: '', left: 0, x: undefined, done: false, finite: true }
 	);
 	return traced.finite ? traced.d : undefined;
 };
@@ -191,11 +212,58 @@ export const gradientMarkup = (id: string, shading: Shading, transform: Matrix):
 };
 
 /** A colour operator's paint: pdf.js has made every colour space a CSS colour by now. */
-export const colorPaint = (args: readonly unknown[]): Paint =>
+const colorPaint = (args: readonly unknown[]): Paint =>
 	typeof args[0] === 'string' ? { kind: 'color', color: args[0] } : { kind: 'none' };
 
 /** `scn` with a pattern: a shading pattern is a gradient; a tiling pattern is not one SVG can be told here. */
-export const patternPaint = (args: readonly unknown[]): Paint => {
+const patternPaint = (args: readonly unknown[]): Paint => {
 	if (args[0] !== 'Shading' || typeof args[1] !== 'string') return { kind: 'unsupported' };
 	return { kind: 'shading', id: args[1], matrix: asMatrix(args[2]) ?? IDENTITY };
 };
+
+/** The shading an operator paints with, by pdf.js's id for it: a `sh`'s, or a shading pattern's set as a paint. */
+export const shadingIdOf = (fn: number, args: readonly unknown[]): string | undefined => {
+	const id =
+		fn === OPS.shadingFill
+			? args[0]
+			: (fn === OPS.setFillColorN || fn === OPS.setStrokeColorN) && args[0] === 'Shading'
+				? args[1]
+				: undefined;
+	return typeof id === 'string' ? id : undefined;
+};
+
+/** The paints the graphics state has, the fill's and the stroke's. */
+export type Paints = Readonly<{ fill: Paint; stroke: Paint }>;
+
+const NONE: Paint = { kind: 'none' };
+
+/** Black, the paint a graphics state starts with. */
+export const BLACK: Paint = { kind: 'color', color: '#000000' };
+
+/** The paints a graphics state starts with. */
+export const INITIAL_PAINTS: Paints = { fill: BLACK, stroke: BLACK };
+
+/** The operators that set a paint, each the paints after it. */
+const PAINT_OPERATORS: ReadonlyMap<number, (paints: Paints, args: readonly unknown[]) => Paints> =
+	new Map<number, (paints: Paints, args: readonly unknown[]) => Paints>([
+		[OPS.setFillRGBColor, (paints, args) => ({ ...paints, fill: colorPaint(args) })],
+		[OPS.setStrokeRGBColor, (paints, args) => ({ ...paints, stroke: colorPaint(args) })],
+		[OPS.setFillTransparent, (paints) => ({ ...paints, fill: NONE })],
+		[OPS.setStrokeTransparent, (paints) => ({ ...paints, stroke: NONE })],
+		[OPS.setFillColorN, (paints, args) => ({ ...paints, fill: patternPaint(args) })],
+		[OPS.setStrokeColorN, (paints, args) => ({ ...paints, stroke: patternPaint(args) })],
+	]);
+
+/** The paints after an operator that sets one; any other leaves them as they are. */
+export const paintsAfter = (paints: Paints, fn: number, args: readonly unknown[]): Paints =>
+	PAINT_OPERATORS.get(fn)?.(paints, args) ?? paints;
+
+/**
+ * Whether a paint is one the walk can write: a colour, none, or a shading it
+ * has, axial or radial. A tiling pattern, a mesh or a shading it could not
+ * read is not.
+ */
+export const isWritablePaint = (paint: Paint, shadings: ReadonlyMap<string, unknown>): boolean =>
+	paint.kind === 'shading'
+		? shadingOf(shadings.get(paint.id)) !== undefined
+		: paint.kind !== 'unsupported';

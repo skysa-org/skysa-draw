@@ -1,4 +1,4 @@
-import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { AnnotationMode, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 
 import { openDocument } from '../../src/drawing/document/openDocument.js';
@@ -10,7 +10,14 @@ import {
 	type PdfPlatform,
 	readIllustrator,
 } from '../../src/import/pdf/read.js';
-import { ILLUSTRATOR, pictureOf, plainPdf, WITHOUT_PDF_CONTENT } from './pdf.js';
+import {
+	ILLUSTRATOR,
+	MASKED_AND_LETTERED,
+	pictureOf,
+	plainPdf,
+	SHADED_TEXT,
+	WITHOUT_PDF_CONTENT,
+} from './pdf.js';
 
 /**
  * An Illustrator file read by pdf.js itself, which runs here on this thread
@@ -19,11 +26,18 @@ import { ILLUSTRATOR, pictureOf, plainPdf, WITHOUT_PDF_CONTENT } from './pdf.js'
  */
 
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
+const STENCIL = 'data:image/png;base64,c3RlbmNpbA==';
 const TEXT = 'data:image/png;base64,dGV4dA==';
 
 const platform: PdfPlatform = {
 	encodeImage: (image) =>
-		Promise.resolve(image.width === 2 && image.height === 1 ? PICTURE : undefined),
+		Promise.resolve(
+			image.stencil === true && image.width === 4 && image.height === 4
+				? STENCIL
+				: image.width === 2 && image.height === 1
+					? PICTURE
+					: undefined
+		),
 	// Painted at a point a pixel, with the word and none of the shapes.
 	paintPage: async (page, { scale, filter }) => {
 		const operators = await page.getOperatorList();
@@ -112,6 +126,107 @@ describe('an Illustrator file', () => {
 		expect(kept('linearGradient stop')).toBeGreaterThan(1);
 		expect(kept('image[href^="data:image/png"]')).toBe(2);
 		expect(kept('path[stroke-width="3"]')).toBe(1);
+	});
+
+	it('writes text in a font it embeds as the glyphs’ outlines, and paints the rest', async () => {
+		const drawing = await readIllustrator(input(MASKED_AND_LETTERED), platform);
+		expect(drawing.lost).toEqual(['textRasterized', 'textOutlined']);
+		const [shapes, text] = drawing.layers;
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		// "Hi", 20 points at (10, 60) from the bottom: its glyphs once each, and used.
+		expect(shapes.body).toMatch(
+			/<defs><path id="pdf-glyph-[\w-]+-0" d="M [^"]+"\/><path id="pdf-glyph-[\w-]+-0" d="M [^"]+"\/><\/defs>/
+		);
+		expect(shapes.body).toContain(
+			'<g transform="matrix(1 0 0 -1 0 100)"><title>Hi</title><use href="#pdf-glyph-'
+		);
+		expect(shapes.body).toMatch(
+			/<use href="#pdf-glyph-[\w-]+" transform="matrix\(20 0 0 20 10 60\)"\/>/
+		);
+		// "Lo", in a font the file does not embed, is painted, as it was.
+		expect(text).toMatchObject({ kind: 'raster', image: { href: TEXT } });
+	});
+
+	it('writes an opacity mask as a mask, and a stencil as a mask of its bits over the fill', async () => {
+		const drawing = await readIllustrator(input(MASKED_AND_LETTERED), platform);
+		const shapes = drawing.layers[0];
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		// Its transfer function inverts it: its luminosity, over black, made its alpha, and mapped.
+		expect(shapes.body).toMatch(
+			/<filter id="(pdf-mask-\d+-\d+)-transfer" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="100" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.59 0.11 0 0"\/><feComponentTransfer><feFuncA type="discrete" tableValues="1 0.996078 [\d. ]+ 0"\/><\/feComponentTransfer><\/filter><mask id="\1" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="100" mask-type="alpha"><g filter="url\(#\1-transfer\)"><rect width="200" height="100" fill="#000000"\/>.*<linearGradient .*<\/g><\/mask><g mask="url\(#\1\)"><path d="M 10 10 L 90 10 L 90 40 L 10 40 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="#ff0000"\/><\/g>/
+		);
+		const stencil =
+			/<mask id="(pdf-stencil-[\w-]+)" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"><image href="([^"]+)" width="1" height="1" preserveAspectRatio="none"\/><\/mask>/.exec(
+				shapes.body
+			);
+		expect(stencil?.[2]).toBe(STENCIL);
+		expect(shapes.body).toContain(
+			`<path d="M 0 0 L 1 0 L 1 1 L 0 1 Z" transform="matrix(40 0 0 20 120 70)" fill="#008000" mask="url(#${stencil?.[1] ?? ''})"/>`
+		);
+	});
+
+	it('paints its text once, as shapes or a picture, though the list painted from names its shadings afresh', async () => {
+		const shown: string[] = [];
+		// As `page.render` does, the page parsed again, not the list the walk had:
+		// pdf.js names a shading pattern by a counter it starts again each parse.
+		const reparsed: PdfPlatform = {
+			...platform,
+			paintPage: async (page, { filter }) => {
+				const operators = await page.getOperatorList({ intent: 'print' });
+				const ids = (
+					await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE })
+				).argsArray.flatMap((args: unknown) =>
+					Array.isArray(args) && args[0] === 'Shading' ? [String(args[1])] : []
+				);
+				const kept = operators.fnArray.flatMap((fn, index) => {
+					const args: unknown = operators.argsArray[index];
+					if (fn === OPS.setFillColorN && Array.isArray(args)) {
+						expect(ids).not.toContain(args[1]);
+					}
+					return fn === OPS.showText && filter(index, operators) ? ['text'] : [];
+				});
+				shown.push(...kept);
+				return kept.length === 1 ? TEXT : undefined;
+			},
+		};
+		const drawing = await readIllustrator(input(SHADED_TEXT), reparsed);
+		// "Lo", in a font the file does not embed, alone is in the picture.
+		expect(shown).toEqual(['text']);
+		const shapes = drawing.layers[0];
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		expect(shapes.body).toMatch(/<linearGradient id="pdf-paint-\d+".*<title>Hi<\/title>/);
+		expect(drawing.lost).toEqual(['textRasterized', 'textOutlined']);
+	});
+
+	it('comes through the sanitizer with its masks, its glyphs and their uses', async () => {
+		const text = drawingText(
+			await readIllustrator(input(MASKED_AND_LETTERED), platform),
+			'Marks'
+		);
+		const opened = openDocument(text);
+		if (opened === undefined) throw new Error('did not open');
+		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
+		expect(kept('mask')).toBe(2);
+		expect(kept('[mask]')).toBe(2);
+		expect(kept('mask image[href^="data:image/png"]')).toBe(1);
+		expect(kept('mask linearGradient')).toBe(1);
+		expect(kept('mask > g[filter] > rect')).toBe(1);
+		expect(
+			opened.root
+				.querySelector('filter feComponentTransfer > feFuncA')
+				?.getAttribute('tableValues')
+		).toMatch(/^1 0.996078 [\d. ]+ 0$/);
+		expect(kept('filter > feColorMatrix[values]')).toBe(1);
+		expect(opened.root.querySelector('filter')?.getAttribute('filterUnits')).toBe(
+			'userSpaceOnUse'
+		);
+		expect(
+			opened.root.querySelector('filter')?.getAttribute('color-interpolation-filters')
+		).toBe('sRGB');
+		expect(kept('defs path[id^="pdf-glyph-"]')).toBe(2);
+		expect(kept('use[href^="#pdf-glyph-"]')).toBe(2);
+		expect(kept('g > title')).toBe(1);
+		expect(opened.root.querySelector('mask')?.getAttribute('maskUnits')).toBe('userSpaceOnUse');
 	});
 
 	it('keeps the first page alone, and says so', async () => {

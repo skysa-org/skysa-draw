@@ -13,6 +13,8 @@ import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
+import { asMatrix, shadingIdOf } from './svg.js';
+import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
 
 /**
  * An Illustrator file read through pdf.js (§7, "Import"). Since Illustrator 9
@@ -20,22 +22,30 @@ import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
  * default, its first page is the artwork as any PDF reader draws it; the rest,
  * Illustrator's own data, is private and undocumented. So the first page is
  * read into an operator list and written as layers (`pageContent`): each
- * Illustrator layer, an optional content group, a layer of its own, its paths
- * and pictures as SVG, its text painted as a picture above them. Pages past
- * the first, other artboards, are left out and said to be.
+ * Illustrator layer, an optional content group, a layer of its own, its paths,
+ * pictures and masks as SVG, its text as its glyphs' outlines, which pdf.js
+ * reads from the fonts the file embeds; text in a font it has none for is
+ * painted as a picture above them. Pages past the first, other artboards, are
+ * left out and said to be.
  *
  * What is drawn on a canvas, the pictures pdf.js decodes and the text it
  * paints, is the platform's (`PdfPlatform`), so that the rest runs where
  * there is no canvas, as the tests do.
  */
 
-/** A picture as pdf.js hands it over: its pixels (`ImageKind`) or a bitmap. */
+/**
+ * A picture as pdf.js hands it over: its pixels (`ImageKind`) or a bitmap. A
+ * stencil's are one bit a pixel, rows whole bytes, clear where it paints, or
+ * a bitmap opaque where it paints.
+ */
 export type PdfImage = Readonly<{
 	width: number;
 	height: number;
 	kind?: number;
 	data?: Uint8Array | Uint8ClampedArray;
 	bitmap?: ImageBitmap;
+	/** A picture used as a stencil, to be encoded white where it paints and clear where it does not. */
+	stencil?: true;
 }>;
 
 export type PdfPlatform = Readonly<{
@@ -179,6 +189,24 @@ const inTurn = <T, U>(
 const isHoldable = (image: PdfImage): boolean =>
 	image.width * image.height <= READ_LIMITS.picturePixels;
 
+/** The object ids of the stencils an operator paints. */
+const stencilIds = (fn: number, args: readonly unknown[]): readonly string[] => {
+	const dataOf = (value: unknown): readonly string[] => {
+		const data: unknown =
+			typeof value === 'object' && value !== null
+				? (value as Readonly<{ data?: unknown }>).data
+				: undefined;
+		return typeof data === 'string' ? [data] : [];
+	};
+	if (fn === OPS.paintImageMaskXObject || fn === OPS.paintImageMaskXObjectRepeat) {
+		return dataOf(args[0]);
+	}
+	if (fn === OPS.paintImageMaskXObjectGroup && Array.isArray(args[0])) {
+		return (args[0] as readonly unknown[]).flatMap(dataOf);
+	}
+	return [];
+};
+
 /** The pictures the page paints, as `data:` URLs, by object id or `inline:<index>`, each read and encoded in turn. */
 const imagesOf = async (
 	page: PDFPageProxy,
@@ -200,7 +228,18 @@ const imagesOf = async (
 		if (fn === OPS.paintInlineImageXObject) {
 			return [{ key: `inline:${index}`, image: () => Promise.resolve(args[0]) }];
 		}
-		return [];
+		return stencilIds(fn, args).map((id) => ({
+			key: id,
+			image: async () => {
+				const image = await objectWhenSent(
+					storeOf(page, id),
+					id,
+					reading.objectWait,
+					reading.stop
+				);
+				return isImage(image) ? { ...image, stencil: true as const } : undefined;
+			},
+		}));
 	});
 	const unique = [...new Map(wanted.map((each) => [each.key, each.image])).entries()];
 	if (unique.length > READ_LIMITS.pictures) throw new ImportRefused('too-large');
@@ -218,20 +257,15 @@ const imagesOf = async (
 	);
 };
 
-/** The shadings the page paints with, by object id. */
+/** The shadings the page paints with, by object id, in the order the page first paints with each. */
 const shadingsOf = async (
 	page: PDFPageProxy,
 	operators: Operators,
 	reading: Reading
 ): Promise<ReadonlyMap<string, unknown>> => {
 	const ids = operations(operators).flatMap(({ fn, args }) => {
-		const id =
-			fn === OPS.shadingFill
-				? args[0]
-				: (fn === OPS.setFillColorN || fn === OPS.setStrokeColorN) && args[0] === 'Shading'
-					? args[1]
-					: undefined;
-		return typeof id === 'string' ? [id] : [];
+		const id = shadingIdOf(fn, args);
+		return id === undefined ? [] : [id];
 	});
 	const read = await inTurn(reading, [...new Set(ids)], async (id) => {
 		const shading = await objectWhenSent(
@@ -243,6 +277,75 @@ const shadingsOf = async (
 		return [id, shading] as const;
 	});
 	return new Map(read);
+};
+
+/** A glyph's outline, as pdf.js sends it: its path codes, under `path`. */
+const outlineOf = (value: unknown): ArrayLike<number> | undefined => {
+	const path: unknown =
+		typeof value === 'object' && value !== null
+			? (value as Readonly<{ path?: unknown }>).path
+			: undefined;
+	return ArrayBuffer.isView(path) && !(path instanceof DataView)
+		? (path as unknown as ArrayLike<number>)
+		: undefined;
+};
+
+/**
+ * The fonts the page's text is shown in, by pdf.js's name for each, with
+ * their glyphs' outlines where pdf.js has them: for a font the file embeds,
+ * read with `disableFontFace`, it sends each glyph shown as a path of its own
+ * (`<font>_path_<character>`) before the operator list, and none for a Type 3
+ * font, one not embedded, or one it could not read.
+ */
+const fontsOf = async (
+	page: PDFPageProxy,
+	operators: Operators,
+	reading: Reading
+): Promise<ReadonlyMap<string, PdfFont>> => {
+	const listed = operations(operators);
+	const names = listed.flatMap(({ fn, args }) => {
+		if (fn === OPS.setFont) return typeof args[0] === 'string' ? [args[0]] : [];
+		if (fn !== OPS.setGState || !Array.isArray(args[0])) return [];
+		return (args[0] as readonly unknown[]).flatMap((state) =>
+			Array.isArray(state) &&
+			state[0] === 'Font' &&
+			Array.isArray(state[1]) &&
+			typeof state[1][0] === 'string'
+				? [state[1][0]]
+				: []
+		);
+	});
+	const characters = [
+		...new Set(
+			listed.flatMap(({ fn, args }) => (fn === OPS.showText ? fontCharsOf(args) : []))
+		),
+	];
+	const read = await inTurn(reading, [...new Set(names)], async (name) => {
+		const font = await objectWhenSent(page.commonObjs, name, reading.objectWait, reading.stop);
+		if (typeof font !== 'object' || font === null) return [];
+		const { fontMatrix, vertical, isType3Font, missingFile, isInvalidPDFjsFont } =
+			font as Readonly<Record<string, unknown>>;
+		const outlined =
+			isType3Font !== true && missingFile !== true && isInvalidPDFjsFont !== true;
+		const outlines = outlined
+			? new Map(
+					characters.flatMap((character) => {
+						const id = `${name}_path_${character}`;
+						const outline = page.commonObjs.has(id)
+							? outlineOf(page.commonObjs.get(id))
+							: undefined;
+						return outline === undefined ? [] : [[character, outline] as const];
+					})
+				)
+			: undefined;
+		const described: PdfFont = {
+			matrix: asMatrix(fontMatrix) ?? [0.001, 0, 0, 0.001, 0, 0],
+			vertical: vertical === true,
+			...(outlines === undefined ? {} : { outlines }),
+		};
+		return [[name, described] as const];
+	});
+	return new Map(read.flat());
 };
 
 /** The document's optional content groups, Illustrator's layers, by id. */
@@ -321,15 +424,16 @@ const readPage = async (
 	const groups = groupsOf(optionalContent);
 	const images = await imagesOf(page, operators, platform, reading);
 	const shadings = await shadingsOf(page, operators, reading);
+	const fonts = await fontsOf(page, operators, reading);
 	goOn(reading);
 	const content = pageContent(operators, viewport.transform as unknown as Matrix, size, {
 		images,
 		shadings,
 		groups,
+		fonts,
 	});
 	const hasText = content.runs.some((run) => run.text === true);
-	const hasShapes = content.runs.some((run) => run.body !== '');
-	if (!hasShapes && hasText && (await isSavedWithoutPdfContent(page))) {
+	if (!content.shapes && content.textShown && (await isSavedWithoutPdfContent(page))) {
 		throw new ImportRefused('unsupported-version');
 	}
 	// Every group shown while the text is painted: a hidden layer's text is
@@ -339,7 +443,15 @@ const readPage = async (
 	const scale = Math.min(1, RASTER_MAX_SIDE / Math.max(size.width, size.height));
 	// Which run each operator is in, read from the list pdf.js paints from,
 	// which is not the one the runs were read from (`marked.ts`).
-	const textOf = textFilters(groups);
+	// The list painted from is parsed again, and pdf.js names its shadings
+	// afresh: the filter knows each by the order the page first paints with
+	// it, which is the same in both lists (`marked.ts`).
+	const shadingsInOrder = new Map(
+		[...shadings.values()].map((shading, at) => [String(at), shading] as const)
+	);
+	const textOf = textFilters(groups, (text, paints, args) =>
+		writesOutlines({ fonts, shadings: shadingsInOrder }, text, paints, args)
+	);
 	// In turn: each a canvas the page's size.
 	const texts = await inTurn(reading, content.runs, (run) =>
 		run.text === true
@@ -357,6 +469,7 @@ const readPage = async (
 		...(hasText && content.runs.some((_, at) => texts[at] !== undefined)
 			? (['textRasterized'] as const)
 			: []),
+		...(content.textOutlined ? (['textOutlined'] as const) : []),
 		...(content.picturesDropped ? (['picturesDropped'] as const) : []),
 		...(content.effectsDropped ? (['effectsDropped'] as const) : []),
 		...(document.numPages > 1 ? (['pagesDropped'] as const) : []),
@@ -393,6 +506,9 @@ const readWith = async (
 		// WebAssembly is compiled code the page's policy does not let in
 		// (`script-src 'self'`): pdf.js decodes in JavaScript instead.
 		useWasm: false,
+		// A glyph's outline is sent as a path, rather than its font loaded
+		// into the page: the text is written as outlines (`fontsOf`).
+		disableFontFace: true,
 		verbosity: 0,
 	});
 	const read = async (): Promise<ImportedDrawing> => {
