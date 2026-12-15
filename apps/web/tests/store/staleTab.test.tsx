@@ -4,6 +4,7 @@ import type Dexie from 'dexie';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { StaleTabGate } from '../../src/components/shell/StaleTabGate.js';
+import { offerUpdate } from '../../src/components/shell/updateWaiting.js';
 import { createDatabase, type DrawDatabase, watchTab } from '../../src/store/db.js';
 import { beforeClosing } from '../../src/store/heldEdits.js';
 import { CLOSE_GRACE_MS, tabState } from '../../src/store/staleTab.js';
@@ -233,6 +234,24 @@ describe('a window whose database a newer build has asked for', { shuffle: false
 		await user.click(screen.getByRole('button', { name: 'Reload' }));
 		expect(reload).toHaveBeenCalledTimes(1);
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reload' }));
+	});
+
+	it("reloads through the new build's worker where one is waiting, so as not to come back out of date", async () => {
+		const user = userEvent.setup();
+		await outOfDate();
+		// Left waiting by the window that loaded the new build past it.
+		const take = vi.fn();
+		onTestFinished(offerUpdate(take));
+		const reload = gate();
+
+		await user.click(screen.getByRole('button', { name: 'Reload' }));
+		expect(take).toHaveBeenCalledOnce();
+		expect(reload).not.toHaveBeenCalled();
+		// And from the bar, once the notice is put aside.
+		await user.click(screen.getByRole('button', { name: 'Not yet' }));
+		await user.click(screen.getByRole('button', { name: 'Reload' }));
+		expect(take).toHaveBeenCalledTimes(2);
+		expect(reload).not.toHaveBeenCalled();
 	});
 
 	it('blocks what the app has put in the page outside itself, a sheet or a drawer, and only while it shows', async () => {

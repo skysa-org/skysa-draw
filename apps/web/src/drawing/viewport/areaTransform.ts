@@ -1,6 +1,7 @@
 import { cell } from '@skysa/storage';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
+import { covered } from '../../components/ui/Cover.js';
 import { editActionFor, isCommitKey, isTyping, nudgeFor } from '../keys.js';
 import type { SelectionActionId } from '../selectionActions.js';
 import { areaPolygons } from '../tools/raster/area.js';
@@ -54,7 +55,10 @@ import type { View } from './transform.js';
  * nudges, and Shift with it, or Y, forward again, as Photoshop's does
  * during a transform, and never reaches the drawing's history while the
  * transform is on; nor does a two-finger tap. Those two keys are read on the
- * window's capture phase, before the frame's own undo and redo hear them.
+ * window's capture phase, before the frame's own undo and redo hear them,
+ * and so before a cover that comes later holds them (`Cover`): while one is
+ * up, a window out of date's or work under way's, they are let go, and step
+ * nothing behind it.
  * An area is never a step of the history, so neither is a transform of it.
  *
  * Anything else that would change the area applies the transform first, as
@@ -328,7 +332,7 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 			if (session.current !== undefined) draw();
 		});
 		const onKey = (event: KeyboardEvent) => {
-			if (session.current === undefined || event.defaultPrevented) return;
+			if (session.current === undefined || event.defaultPrevented || covered()) return;
 			const step = STEPS[editActionFor(event, MAC) ?? ''];
 			if (step?.() === true) event.preventDefault();
 		};

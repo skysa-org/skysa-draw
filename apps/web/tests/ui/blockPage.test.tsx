@@ -1,28 +1,24 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { useBlockedPage } from '../../src/components/shell/blockPage.js';
+import { Cover } from '../../src/components/ui/Cover.js';
 
 /**
- * A cover over the page, with a button of its own that takes the focus, as
- * the gate's notice does.
+ * A cover that blocks the page, with a button of its own that takes the
+ * focus, as the gate's notice does.
  */
-const Cover = ({ name }: { name: string }) => {
-	const cover = useRef<HTMLDivElement>(null);
+const Blocking = ({ name }: { name: string }) => {
 	const button = useRef<HTMLButtonElement>(null);
-	useBlockedPage(cover);
 	useEffect(() => {
 		button.current?.focus();
 	}, []);
-	return createPortal(
-		<div ref={cover}>
+	return (
+		<Cover className="cover" blocks>
 			<button ref={button} type="button">
 				{name}
 			</button>
-		</div>,
-		document.body
+		</Cover>
 	);
 };
 
@@ -30,7 +26,7 @@ const Page = ({ covers }: { covers: readonly string[] }) => (
 	<>
 		<button type="button">the drawing</button>
 		{covers.map((name) => (
-			<Cover key={name} name={name} />
+			<Blocking key={name} name={name} />
 		))}
 	</>
 );

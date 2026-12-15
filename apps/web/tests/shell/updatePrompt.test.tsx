@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { UpdatePrompt } from '../../src/components/shell/UpdatePrompt.js';
+import { updateWaiting } from '../../src/components/shell/updateWaiting.js';
 import type * as HeldEdits from '../../src/store/heldEdits.js';
 import { beforeClosing } from '../../src/store/heldEdits.js';
 import { holdLeaving, letLeave } from '../../src/store/leaving.js';
@@ -102,6 +103,33 @@ describe("the new build's bar", () => {
 		expect(worker.update).toHaveBeenCalledWith(true);
 	});
 
+	it("offers its Reload to the out-of-date window's notice while the new worker waits, put aside or not", async () => {
+		const user = userEvent.setup();
+		const beforeUpdate = vi.fn(() => Promise.resolve());
+		const view = render(<UpdatePrompt beforeUpdate={beforeUpdate} />);
+		await user.click(screen.getByRole('button', { name: 'Later' }));
+		expect(screen.queryByRole('status')).toBeNull();
+
+		const take = updateWaiting();
+		expect(take).toBeDefined();
+		act(() => {
+			take?.();
+		});
+
+		await vi.waitFor(() => expect(worker.update).toHaveBeenCalledWith(true));
+		expect(beforeUpdate).toHaveBeenCalledOnce();
+		// And says it is updating, as where its own Reload was pressed.
+		expect(screen.getByRole('status').textContent).toBe('Updating…');
+		view.unmount();
+		expect(updateWaiting()).toBeUndefined();
+	});
+
+	it('offers nothing where no new worker waits', () => {
+		bar.shown = false;
+		render(<UpdatePrompt />);
+		expect(updateWaiting()).toBeUndefined();
+	});
+
 	it('has the open drawing write what it holds before the new build reloads the window', async () => {
 		const editor = heldEditor();
 		try {
@@ -148,10 +176,11 @@ describe("the new build's bar", () => {
 	);
 
 	it('says it is updating while the drawing is written in a window whose bar was put aside', async () => {
-		bar.shown = false;
+		const user = userEvent.setup();
 		const editor = heldEditor();
 		try {
 			render(<UpdatePrompt reload={vi.fn()} />);
+			await user.click(screen.getByRole('button', { name: 'Later' }));
 			expect(screen.queryByRole('status')).toBeNull();
 
 			takeOver();
