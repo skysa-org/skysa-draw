@@ -91,6 +91,14 @@ const Home = () => {
 				onBack={() => {
 					void navigate({ search: ({ d: _gone, ...rest }) => rest });
 				}}
+				onElsewhere={(id) => {
+					// Only the drawing that went: one opened from the new
+					// source meanwhile stays open.
+					void navigate({
+						search: ({ d: open, ...rest }) =>
+							open === id ? rest : { ...rest, d: open },
+					});
+				}}
 				onReplaced={(id) => {
 					// In place of the drawing deleted from under its edits, which
 					// a step back would only find not here.
