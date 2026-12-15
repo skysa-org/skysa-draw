@@ -119,6 +119,28 @@ const drawingOf = async (psd: Psd, options: WriteOptions = {}): Promise<Imported
 	return result;
 };
 
+/** A big-endian unsigned number of `size` bytes at `at`. */
+const uint = (bytes: Uint8Array, at: number, size: number): number =>
+	Array.from(bytes.subarray(at, at + size)).reduce((sum, byte) => sum * 256 + byte, 0);
+
+/**
+ * The name in a PSD's first layer record, read from its bytes as the
+ * specification lays them out, not by `ag-psd`, so that the order the
+ * converter keeps is checked against the file's own and not only against
+ * the library's.
+ */
+const firstRecordName = (bytes: Uint8Array): string => {
+	const resources = 26 + 4 + uint(bytes, 26, 4);
+	const layerInfo = resources + 4 + uint(bytes, resources, 4) + 4;
+	const record = layerInfo + 4 + 2;
+	const channels = uint(bytes, record + 16, 2);
+	const extra = record + 18 + channels * 6 + 12;
+	const mask = extra + 4;
+	const ranges = mask + 4 + uint(bytes, mask, 4);
+	const name = ranges + 4 + uint(bytes, ranges, 4);
+	return new TextDecoder().decode(bytes.subarray(name + 1, name + 1 + uint(bytes, name, 1)));
+};
+
 const refusalFor = (bytes: Uint8Array) => convert(bytes).then(() => undefined, refusalOf);
 
 /** The file, its byte at `at` changed: the header's fields are big-endian. */
@@ -136,10 +158,10 @@ describe('a Photoshop file', () => {
 		const drawing = await drawingOf({
 			width: 6,
 			height: 4,
-			// Top first, as Photoshop and `ag-psd` have them.
+			// Bottom first, as `ag-psd` has them: the file's first layer record.
 			children: [
-				pixelLayer('Boat', 2, 1, 3, 2, [255, 0, 0, 255]),
 				pixelLayer('Sea', 0, 0, 6, 4, [0, 0, 255, 255]),
+				pixelLayer('Boat', 2, 1, 3, 2, [255, 0, 0, 255]),
 			],
 		});
 
@@ -157,18 +179,40 @@ describe('a Photoshop file', () => {
 		expect(decoded(boat.image?.href).pixelAt(2, 1)).toEqual([255, 0, 0, 255]);
 	});
 
+	it('puts the file’s first layer record at the bottom, as Photoshop paints it', async () => {
+		const bytes = writePsdUint8Array(
+			{
+				width: 4,
+				height: 4,
+				children: [
+					pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
+					pixelLayer('Boat', 1, 1, 2, 2, [255, 0, 0, 255]),
+				],
+			},
+			{ noBackground: true }
+		);
+
+		const result = await convert(bytes);
+
+		expect(firstRecordName(bytes)).toBe('Sea');
+		expect(isDrawing(result) && result.layers.map((layer) => layer.name)).toEqual([
+			'Sea',
+			'Boat',
+		]);
+	});
+
 	it('keeps a layer hidden, its opacity and fill opacity as one, its blend mode and its lock', async () => {
 		const drawing = await drawingOf({
 			width: 4,
 			height: 4,
 			children: [
+				pixelLayer('Hidden', 0, 0, 2, 2, [1, 2, 3, 255], { hidden: true }),
+				pixelLayer('Locked', 0, 0, 2, 2, [1, 2, 3, 255], { protected: { all: true } }),
 				pixelLayer('Glaze', 0, 0, 2, 2, [1, 2, 3, 255], {
 					opacity: 0.5,
 					fillOpacity: 0.5,
 					blendMode: 'color burn',
 				}),
-				pixelLayer('Locked', 0, 0, 2, 2, [1, 2, 3, 255], { protected: { all: true } }),
-				pixelLayer('Hidden', 0, 0, 2, 2, [1, 2, 3, 255], { hidden: true }),
 			],
 		});
 
@@ -188,16 +232,16 @@ describe('a Photoshop file', () => {
 			width: 4,
 			height: 4,
 			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
 				{
 					name: 'Boats',
 					opened: true,
 					blendMode: 'pass through',
 					children: [
-						pixelLayer('Sail', 1, 0, 1, 2, [255, 255, 255, 255]),
 						pixelLayer('Hull', 0, 2, 3, 1, [90, 60, 30, 255]),
+						pixelLayer('Sail', 1, 0, 1, 2, [255, 255, 255, 255]),
 					],
 				},
-				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
 			],
 		});
 
@@ -215,7 +259,7 @@ describe('a Photoshop file', () => {
 		const drawing = await drawingOf({
 			width: 4,
 			height: 4,
-			children: [{ name: 'Nothing yet' }, pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255])],
+			children: [pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]), { name: 'Nothing yet' }],
 		});
 
 		expect(drawing.layers[1]).toEqual({
@@ -269,6 +313,16 @@ describe('a Photoshop file', () => {
 			},
 		],
 		['clipping', { clipping: true }],
+		[
+			'a colour overlay in a blend other than normal',
+			{
+				effects: {
+					solidFill: [
+						{ enabled: true, blendMode: 'multiply', color: { r: 255, g: 0, b: 0 } },
+					],
+				},
+			},
+		],
 	])('leaves out %s, and says so', async (_, more) => {
 		const drawing = await drawingOf({
 			width: 4,
@@ -281,6 +335,118 @@ describe('a Photoshop file', () => {
 
 		expect(drawing.layers[1]?.blend).toBe(undefined);
 		expect(drawing.lost).toEqual(['effectsDropped']);
+	});
+
+	it('paints a colour overlay into the pixels it covers, as Photoshop draws it', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Panel', 0, 0, 2, 2, [0, 0, 0, 128], {
+					effects: {
+						scale: 1,
+						solidFill: [
+							{
+								enabled: true,
+								blendMode: 'normal',
+								opacity: 1,
+								color: { r: 217, g: 214, b: 225 },
+							},
+						],
+					},
+				}),
+			],
+		});
+
+		const [panel] = drawing.layers;
+		expect(panel?.kind === 'raster' && seen(panel.image?.href).rgba).toEqual([
+			217, 214, 225, 128,
+		]);
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	it('paints an overlay at its own opacity over the pixels at the fill’s, and leaves the layer at its own', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Faded', 0, 0, 2, 2, [0, 0, 200, 255], {
+					opacity: 0.5,
+					fillOpacity: 0,
+					effects: {
+						solidFill: [{ enabled: true, opacity: 0.5, color: { r: 200, g: 0, b: 0 } }],
+					},
+				}),
+			],
+		});
+
+		const [faded] = drawing.layers;
+		// Only the overlay shows, at half: the fill's opacity is in the pixels, not the layer's.
+		expect(faded?.opacity).toBeCloseTo(0.5, 2);
+		expect(faded?.kind === 'raster' && seen(faded.image?.href).rgba).toEqual([200, 0, 0, 128]);
+	});
+
+	it('paints the overlay beside a style it does not paint, and says that one is left out', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Glowing', 0, 0, 2, 2, [0, 0, 0, 255], {
+					effects: {
+						solidFill: [{ enabled: true, color: { r: 255, g: 255, b: 255 } }],
+						outerGlow: { enabled: true, color: { r: 255, g: 255, b: 255 } },
+					},
+				}),
+			],
+		});
+
+		const [glowing] = drawing.layers;
+		expect(glowing?.kind === 'raster' && seen(glowing.image?.href).rgba).toEqual([
+			255, 255, 255, 255,
+		]);
+		expect(drawing.lost).toEqual(['effectsDropped']);
+	});
+
+	it.each<[string, Partial<Layer>]>([
+		[
+			'a group',
+			{ imageData: undefined, children: [pixelLayer('Inside', 0, 0, 2, 2, [1, 2, 3, 255])] },
+		],
+		['a layer whose styles blend with it as a group', { blendInteriorElements: true }],
+	])('leaves out the overlay of %s, keeps its fill opacity, and says so', async (_, more) => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Styled', 0, 0, 2, 2, [1, 2, 3, 255], {
+					fillOpacity: 0.5,
+					effects: { solidFill: [{ enabled: true, color: { r: 255, g: 0, b: 0 } }] },
+					...more,
+				}),
+			],
+		});
+
+		const [styled] = drawing.layers;
+		expect(styled?.opacity).toBeCloseTo(0.5, 2);
+		expect(drawing.lost).toEqual(['effectsDropped']);
+		if (styled?.kind === 'raster')
+			expect(seen(styled.image?.href).rgba).toEqual([1, 2, 3, 255]);
+	});
+
+	it('paints nothing of an overlay that is off', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Plain', 0, 0, 2, 2, [1, 2, 3, 255], {
+					effects: { solidFill: [{ enabled: false, color: { r: 255, g: 0, b: 0 } }] },
+				}),
+			],
+		});
+
+		const [plain] = drawing.layers;
+		expect(plain?.kind === 'raster' && seen(plain.image?.href).rgba).toEqual([1, 2, 3, 255]);
+		expect(drawing.lost).toBe(undefined);
 	});
 
 	it('opens a file with no layers as its composite picture, named after the file', async () => {
@@ -440,8 +606,8 @@ describe('a Photoshop file', () => {
 			width: 4,
 			height: 4,
 			children: [
-				pixelLayer('Off the edge', 10, 0, 2, 2, [255, 0, 0, 255]),
 				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
+				pixelLayer('Off the edge', 10, 0, 2, 2, [255, 0, 0, 255]),
 			],
 		});
 
