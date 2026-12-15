@@ -89,6 +89,16 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
 		load: picture,
 	},
 	{
+		id: 'psd',
+		label: 'importing.formats.psd',
+		extensions: ['psd', 'psb'],
+		types: ['image/vnd.adobe.photoshop'],
+		// `8BPS`; the version after it, 1 for a PSD and 2 for a PSB, is the
+		// converter's to read, so that a later one is refused as one.
+		detects: (head) => startsWith(head, [0x38, 0x42, 0x50, 0x53]),
+		load: () => import('./formats/psd.js').then((module) => module.convertPsd),
+	},
+	{
 		id: 'svg',
 		label: 'importing.formats.svg',
 		extensions: ['svg'],

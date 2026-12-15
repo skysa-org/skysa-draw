@@ -22,6 +22,15 @@ describe('the import formats', () => {
 		expect(formatOf(input(WEBP))?.id).toBe('webp');
 	});
 
+	it('know a Photoshop file, PSD or PSB, by its signature', () => {
+		const header = (version: number) =>
+			new Uint8Array([0x38, 0x42, 0x50, 0x53, 0, version, 0, 0, 0, 0, 0, 0]);
+		expect(formatOf(input(header(1), 'a.png'))?.id).toBe('psd');
+		expect(formatOf(input(header(2), 'a.psb'))?.id).toBe('psd');
+		// A later version is still Photoshop's, for its converter to refuse.
+		expect(formatOf(input(header(3)))?.id).toBe('psd');
+	});
+
 	it('know an SVG by its text, or by what the file says it is', () => {
 		expect(formatOf(input(new TextEncoder().encode(SVG), 'a.txt'))?.id).toBe('svg');
 		expect(formatOf(input(new TextEncoder().encode('﻿  <svg/>')))?.id).toBe('svg');
@@ -79,6 +88,8 @@ describe('the import formats', () => {
 				'.jpeg',
 				'.gif',
 				'.webp',
+				'.psd',
+				'.psb',
 				'.svg',
 				'.ai',
 				'image/png',

@@ -13,6 +13,7 @@ export const importing = {
 		jpeg: 'JPEG',
 		gif: 'GIF',
 		webp: 'WebP',
+		psd: 'Photoshop',
 		svg: 'SVG',
 		ai: 'Illustrator',
 	},
