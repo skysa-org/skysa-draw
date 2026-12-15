@@ -113,12 +113,19 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 	const held = read?.search === search ? read : undefined;
 
 	// Refreshed for the read React holds, not whichever finished last, and
-	// answering only once that refresh is done.
+	// answering once every drawing is indexed, by name at least; asked again
+	// as the big drawings' words come in after (`onWords`), a new object so
+	// the answers are worked out again.
 	const [built, setBuilt] = useState<Readonly<{ search: DrawingSearch }>>();
 	if (built !== undefined && built.search !== search) setBuilt(undefined);
 	useEffect(() => {
 		if (held === undefined) return;
-		void held.search.refresh(held.rows).then(
+		const withWords = () => {
+			startTransition(() => {
+				setBuilt({ search: held.search });
+			});
+		};
+		void held.search.refresh(held.rows, withWords).then(
 			(agrees) => {
 				if (!agrees) return;
 				// As a transition, so the answers are drawn where a key can cut in.

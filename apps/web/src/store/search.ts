@@ -77,10 +77,15 @@ export interface DrawingSearch {
 	/**
 	 * Make the index agree with these drawings: whatever is not among them is
 	 * forgotten, whatever has changed is indexed again, a slice at a time.
-	 * True once the index agrees with them; false where another refresh, or
-	 * `stop`, came first. Until it settles `find` answers from what it has.
+	 * True once every drawing is indexed, a big one whose words are not known
+	 * yet by its name and folder; false where another refresh, or `stop`, came
+	 * first. Until it settles `find` answers from what it has.
+	 *
+	 * The big drawings' words are read after that, in the worker, and
+	 * `onWords` is told once they are all in, where there were any and no
+	 * later refresh or `stop` came first: the answers are worth asking again.
 	 */
-	readonly refresh: (rows: readonly SearchRow[]) => Promise<boolean>;
+	readonly refresh: (rows: readonly SearchRow[], onWords?: () => void) => Promise<boolean>;
 	/** Let go of any refresh still going, at its next slice. */
 	readonly stop: () => void;
 	/** Best first, at most `SEARCH_LIMIT + 1`. An empty or all-punctuation query matches nothing. */
@@ -271,7 +276,7 @@ export const createDrawingSearch = (): DrawingSearch => {
 		return readLater(rest, mine);
 	};
 
-	const refresh = async (list: readonly SearchRow[]): Promise<boolean> => {
+	const refresh = async (list: readonly SearchRow[], onWords?: () => void): Promise<boolean> => {
 		generation.current += 1;
 		const mine = generation.current;
 		const live = new Set(list.map((row) => drawingRef(row.drawing)));
@@ -284,7 +289,19 @@ export const createDrawingSearch = (): DrawingSearch => {
 				words.delete(ref);
 			});
 		const later: SearchRow[] = [];
-		return (await takeFrom(list, 0, mine, later)) && readLater(later, mine);
+		const indexed = await takeFrom(list, 0, mine, later);
+		// Not waited for: a name is found while the words of every big drawing
+		// are read, and a save that refreshes again does not hold it back.
+		if (indexed && later.length > 0)
+			void readLater(later, mine).then(
+				(read) => {
+					if (read) onWords?.();
+				},
+				// The worker's words or the page's: a failure here leaves the
+				// drawing found by its name, as it is until its words come.
+				() => undefined
+			);
+		return indexed;
 	};
 
 	const stop = (): void => {

@@ -1,7 +1,9 @@
+import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '../../src/store/db.js';
+import type * as Digest from '../../src/store/digest.js';
 import { createDrawing, renameDrawing } from '../../src/store/drawings.js';
 import { useDrawingSearch } from '../../src/store/hooks.js';
 import type * as Search from '../../src/store/search.js';
@@ -14,6 +16,20 @@ import type * as Search from '../../src/store/search.js';
  */
 
 const made = vi.hoisted(() => ({ indexes: 0, stops: 0 }));
+
+/** Where set, a big drawing's words are not read until it is let through. */
+const gate = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined }));
+
+vi.mock('../../src/store/digest.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof Digest>();
+	return {
+		...actual,
+		readWords: async (text: string) => {
+			await gate.held;
+			return actual.readWords(text);
+		},
+	};
+});
 
 vi.mock('../../src/store/search.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof Search>();
@@ -31,6 +47,10 @@ vi.mock('../../src/store/search.js', async (importOriginal) => {
 			};
 		},
 	};
+});
+
+afterEach(() => {
+	gate.held = undefined;
 });
 
 const titles = (hits: readonly Search.DrawingHit[] | undefined) =>
@@ -103,6 +123,30 @@ describe('the index behind a search', () => {
 		rerender({ query: '', focused: true });
 		await waitFor(() => {
 			expect(made.indexes).toBe(2);
+		});
+	});
+
+	it('finds a drawing by its name while a big drawing’s words are still being read, and by them after', async () => {
+		const release = Promise.withResolvers<void>();
+		gate.held = release.promise;
+		const picture = 'A'.repeat(100 * 1024);
+		await createDrawing(db, {
+			text: `<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}"><title>Holiday</title><image href="data:image/png;base64,${picture}"/><text>Beach</text></svg>`,
+		});
+		await createDrawing(db, { title: 'Small' });
+		const { result, rerender } = searching({ query: 'holiday', focused: true });
+		await waitFor(() => {
+			expect(titles(result.current)).toEqual(['Holiday']);
+		});
+		rerender({ query: 'small', focused: true });
+		await waitFor(() => {
+			expect(titles(result.current)).toEqual(['Small']);
+		});
+		rerender({ query: 'beach', focused: true });
+		expect(titles(result.current)).toEqual([]);
+		release.resolve();
+		await waitFor(() => {
+			expect(titles(result.current)).toEqual(['Holiday']);
 		});
 	});
 });

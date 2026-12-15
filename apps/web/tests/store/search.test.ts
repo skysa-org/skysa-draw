@@ -202,12 +202,37 @@ describe('a drawing search', () => {
 			svgOf('Holiday', `<image href="data:image/png;base64,${picture}"/><text>Beach</text>`)
 		);
 		const search = createDrawingSearch();
-		const refreshed = search.refresh([big]);
+		const onWords = vi.fn();
+		const refreshed = search.refresh([big], onWords);
 		// The first slice is taken before the refresh hands the thread back.
 		expect(names(search.find('holiday'))).toEqual(['Holiday']);
+		// Settled once it is indexed by its name, its words still to come.
 		expect(await refreshed).toBe(true);
+		expect(names(search.find('holiday'))).toEqual(['Holiday']);
+		await vi.waitFor(() => {
+			expect(onWords).toHaveBeenCalledTimes(1);
+		});
 		expect(names(search.find('beach'))).toEqual(['Holiday']);
 		expect(knownWords(big.drawing.contentHash)).toBe('Holiday Beach');
+	});
+
+	it('tells no one of words where there were none to read, or a later refresh took over', async () => {
+		const picture = 'A'.repeat(100 * 1024);
+		const big = await rowOf('big.svg', svgOf('Big', `<image href="data:,${picture}"/>`));
+		const search = createDrawingSearch();
+		const small = vi.fn();
+		expect(await search.refresh([await rowOf('a.svg', svgOf('Small'))], small)).toBe(true);
+		const other = await rowOf('b.svg', svgOf('Later'));
+		const overtaken = vi.fn();
+		const later = vi.fn();
+		const first = search.refresh([big], overtaken);
+		const second = search.refresh([other], later);
+		expect(await first).toBe(true);
+		expect(await second).toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(small).not.toHaveBeenCalled();
+		expect(overtaken).not.toHaveBeenCalled();
+		expect(later).not.toHaveBeenCalled();
 	});
 
 	it('reads no text whose words it already has', async () => {
@@ -354,7 +379,7 @@ describe('a search whose words come from the worker', () => {
 			}
 		);
 		try {
-			const [fresh, words] = await freshSearch();
+			const [fresh, kept] = await freshSearch();
 			const picture = 'A'.repeat(100 * 1024);
 			const rows = await Promise.all(
 				['One', 'Two'].map((title) =>
@@ -362,7 +387,9 @@ describe('a search whose words come from the worker', () => {
 				)
 			);
 			const search = fresh.createDrawingSearch();
-			expect(await search.refresh(rows)).toBe(true);
+			const words = Promise.withResolvers<void>();
+			expect(await search.refresh(rows, words.resolve)).toBe(true);
+			await words.promise;
 			expect(posted).toEqual([1, 2]);
 			expect(
 				search
@@ -370,7 +397,7 @@ describe('a search whose words come from the worker', () => {
 					.map((hit) => hit.drawing.title)
 					.sort()
 			).toEqual(['One', 'Two']);
-			expect(words.knownWords(rows[0]?.drawing.contentHash ?? '')).toBe('From the worker');
+			expect(kept.knownWords(rows[0]?.drawing.contentHash ?? '')).toBe('From the worker');
 		} finally {
 			vi.unstubAllGlobals();
 		}
