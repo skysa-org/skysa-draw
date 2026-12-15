@@ -30,7 +30,7 @@ It is lenient where `document.ts` is exact: a malformed file gives some of its w
 
 **A big drawing's words are read off the page's thread, and kept by their text's hash.**
 A drawing of 64 KB or more is read in the worker that digests a drawing's text on save (`store/digest.ts`), one at a time, after every other drawing is indexed, so its name is found at once and its words a moment later, and typing waits for none of it; a smaller one is read on the page, which costs less than posting it.
-The words are kept on the page by the `contentHash` of the text they came from (`store/words.ts`), up to two million characters, the oldest let go first, so a search opened again over a library nobody has changed reads no drawing's text, and the rows handed to the search carry a text only where its words are not known.
+The words are kept on the page by the `contentHash` of the text they came from (`store/words.ts`), up to two million characters, the oldest let go first, so a search opened again over a library nobody has changed reads no drawing's text, and the rows handed to the search carry a text only where its words are not known, and the words, taken as the row is read, where they are, so words let go while other drawings are read are not lost to the search.
 The index's entry for a drawing is refreshed when its `contentHash`, its path or its title moves.
 
 **Built when a search opens, and let go when it closes.**

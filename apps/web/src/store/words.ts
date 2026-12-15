@@ -23,13 +23,17 @@ import { isLive } from './rowStates.js';
 export type FoundDrawing = Omit<DrawingRecord, 'text'>;
 
 /**
- * A drawing handed to the search: the row less its text, and the text only
- * where its words are not already known here, so that a search held open
- * holds no drawing's text once it has read it.
+ * A drawing handed to the search: the row less its text, and either its
+ * words, where they were known here as it was read, or its text, to read them
+ * from, so that a search held open holds no drawing's text once it has read
+ * it. The words are taken as the row is read, not looked up later: by then
+ * reading other drawings may have let them go (`KEPT_CHARACTERS`), and a row
+ * with neither would be indexed with no words until its text changed.
  */
 export interface SearchRow {
 	readonly drawing: FoundDrawing;
 	readonly text?: string;
+	readonly words?: string;
 }
 
 /**
@@ -75,7 +79,7 @@ export const forgetWords = (): void => {
  * one whose words were let go between the read and this.
  */
 export const wordsNow = (row: SearchRow): string | undefined => {
-	const kept = knownWords(row.drawing.contentHash);
+	const kept = row.words ?? knownWords(row.drawing.contentHash);
 	if (kept !== undefined) return kept;
 	if (row.text === undefined) return '';
 	if (offThread(row.text)) return undefined;
@@ -84,7 +88,7 @@ export const wordsNow = (row: SearchRow): string | undefined => {
 
 /** A big drawing's words, read in the worker where there is one, and kept. */
 export const wordsLater = async (row: SearchRow): Promise<string> => {
-	const kept = knownWords(row.drawing.contentHash);
+	const kept = row.words ?? knownWords(row.drawing.contentHash);
 	if (kept !== undefined || row.text === undefined) return kept ?? '';
 	return wordsRead(row.drawing.contentHash, await readWords(row.text));
 };
@@ -98,11 +102,11 @@ const wordsRead = (hash: string, words: string): string => {
 /**
  * Every live drawing on the device, in every source, as the search is handed
  * them (`SearchRow`): the rows read whole, as IndexedDB has no way to read
- * part of one, and each text let go here unless its words are still to be read.
+ * part of one, and each text let go here unless its words are still to be
+ * read, the words known taken in its place (`SearchRow`).
  */
 export const searchRows = async (db: Pick<DrawDatabase, 'drawings'>): Promise<SearchRow[]> =>
-	(await db.drawings.toArray())
-		.filter(isLive)
-		.map(({ text, ...drawing }) =>
-			knownWords(drawing.contentHash) === undefined ? { drawing, text } : { drawing }
-		);
+	(await db.drawings.toArray()).filter(isLive).map(({ text, ...drawing }) => {
+		const words = knownWords(drawing.contentHash);
+		return words === undefined ? { drawing, text } : { drawing, words };
+	});

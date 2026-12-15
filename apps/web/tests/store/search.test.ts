@@ -252,6 +252,43 @@ describe('the words kept', () => {
 	});
 });
 
+describe('a search opened again over more words than are kept', () => {
+	it('finds every drawing by its words, however many were let go meanwhile', async () => {
+		const db = freshDatabase();
+		// Each drawing's words near core's most, 300 of them past what is kept.
+		const count = 300;
+		const rows = await Promise.all(
+			Array.from({ length: count }, (_, n) =>
+				rowOf(
+					`d${String(n)}.svg`,
+					svgOf(
+						`D${String(n)}`,
+						`<text>only${String(n)}here ${'lorem '.repeat(1300)}</text>`
+					),
+					{ id: `d${String(n)}` }
+				)
+			)
+		);
+		await db.drawings.bulkPut(rows.map((row) => ({ ...row.drawing, text: row.text ?? '' })));
+		const lost = (search: ReturnType<typeof createDrawingSearch>) =>
+			rows.filter(
+				(row, n) =>
+					!search
+						.find(`only${String(n)}here`)
+						.some((hit) => hit.drawing.id === row.drawing.id)
+			).length;
+		const opened = await Promise.all(
+			[1, 2, 3].map(() => Promise.resolve(createDrawingSearch()))
+		);
+		const counts = await opened.reduce<Promise<number[]>>(async (before, search) => {
+			const earlier = await before;
+			expect(await search.refresh(await searchRows(db))).toBe(true);
+			return [...earlier, lost(search)];
+		}, Promise.resolve([]));
+		expect(counts).toEqual([0, 0, 0]);
+	});
+});
+
 describe('the drawings a search is handed', () => {
 	it('are every live drawing in every source, each text only where its words are unknown', async () => {
 		const db = freshDatabase();
@@ -265,11 +302,16 @@ describe('the drawings a search is handed', () => {
 		const rows = await searchRows(db);
 		expect(
 			rows
-				.map((row) => [row.drawing.id, row.text !== undefined, 'text' in row.drawing])
+				.map((row) => [
+					row.drawing.id,
+					row.text !== undefined,
+					'text' in row.drawing,
+					row.words,
+				])
 				.sort()
 		).toEqual([
-			['k', false, false],
-			['n', true, false],
+			['k', false, false, 'Known'],
+			['n', true, false, undefined],
 		]);
 	});
 });
