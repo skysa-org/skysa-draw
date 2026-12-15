@@ -59,6 +59,7 @@ const SURFACE = [
 	'readDrawingSize',
 	'readDrawingTitle',
 	'sanitizeFolderName',
+	'searchableText',
 	'slugify',
 	'syncsHidden',
 	'titleFromFilename',

@@ -28,6 +28,7 @@ export {
 	withDrawingViewport,
 } from './drawing/document.js';
 export { conflictContent, DRAW_FORMAT } from './drawing/format.js';
+export { searchableText } from './drawing/searchable.js';
 export {
 	BLEND_MODES,
 	type BlendMode,
