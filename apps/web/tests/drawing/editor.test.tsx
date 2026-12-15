@@ -41,8 +41,11 @@ const BROKEN = 'Broken';
 
 const fake = vi.hoisted(() => {
 	type Fake = EditorDocument & {
-		/** Changes the text as a command would, telling the subscribers unless `quietly`. */
-		edit: (text: string, quietly?: boolean) => void;
+		/**
+		 * Changes the text as a command would, telling the subscribers unless
+		 * `quietly`; not `dirty` for an undo back to the text it opened.
+		 */
+		edit: (text: string, quietly?: boolean, dirty?: boolean) => void;
 	};
 	const undo = vi.fn();
 	const redo = vi.fn();
@@ -101,9 +104,9 @@ const fake = vi.hoisted(() => {
 				onPending?.(job);
 			},
 			settle: () => Promise.resolve(),
-			edit: (next, quietly = false) => {
+			edit: (next, quietly = false, dirty = true) => {
 				state.text = next;
-				state.dirty = true;
+				state.dirty = dirty;
 				state.version += 1;
 				if (!quietly) listeners.forEach((listener) => listener());
 			},
@@ -2495,6 +2498,109 @@ describe('the drawing open deleted under unsaved edits', () => {
 		expect(onReplaced).not.toHaveBeenCalled();
 	});
 });
+
+/** Back at the origin, the document is clean again. */
+const toTheOpened = {
+	back: 'to the text it opened with',
+	undone: (opened: string) => opened,
+	dirty: false,
+};
+const toAnEarlierSave = {
+	back: 'to an earlier save',
+	undone: (_opened: string, earlier: string) => earlier,
+	dirty: true,
+};
+
+/**
+ * An undo back to an earlier text, under a later save of this session's: the
+ * row holds the later one, so the undo is unsaved until its own save goes in,
+ * though the text was in the row once (#13). The store refuses the undo's
+ * save here, and takes everything else; a quiet undo is one whose save is
+ * still waiting on the pause.
+ */
+describe.each([
+	{ ...toTheOpened, quietly: false, save: 'refused' },
+	{ ...toTheOpened, quietly: true, save: 'pending' },
+	{ ...toAnEarlierSave, quietly: false, save: 'refused' },
+	{ ...toAnEarlierSave, quietly: true, save: 'pending' },
+])(
+	'an undo $back, its save $save, under a later save the store took',
+	({ undone: undoneOf, dirty, quietly }) => {
+		/** The editor open on a drawing saved twice, and undone, its save not in. */
+		const undoneUnderALaterSave = async () => {
+			const opened = await renderEditor('expanded');
+			const { db, made } = opened;
+			const earlier = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+			const later = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+			act(() => lastOpened().edit(earlier));
+			await waitFor(async () => expect(await rowText(db, made.id)).toBe(earlier));
+			act(() => lastOpened().edit(later));
+			await waitFor(async () => expect(await rowText(db, made.id)).toBe(later));
+			const undone = undoneOf(made.text, earlier);
+			const refuse = (changes: object) => {
+				if ('text' in changes && changes.text === undone) {
+					throw new Error('the store refused');
+				}
+			};
+			db.drawings.hook('updating', refuse);
+			const allow = () => {
+				db.drawings.hook('updating').unsubscribe(refuse);
+			};
+			act(() => lastOpened().edit(undone, quietly, dirty));
+			await pastTheSave();
+			expect(await rowText(db, made.id)).toBe(later);
+			return { ...opened, undone, allow };
+		};
+
+		it('is unsaved while the store refuses it: named when settling, asked about, and written once it is taken', async () => {
+			const { db, made, undone, allow } = await undoneUnderALaterSave();
+			try {
+				expect(await settleEditors()).toEqual({ failing: [drawingRef(made)], rejected: 0 });
+				expect(asksBeforeLeaving()).toBe(true);
+			} finally {
+				allow();
+			}
+			expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
+			expect(await rowText(db, made.id)).toBe(undone);
+			await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+		});
+
+		it('is kept in a copy beside a change from elsewhere, and the change opens', async () => {
+			const { db, made, undone, allow } = await undoneUnderALaterSave();
+			const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+			try {
+				await saveDrawing(db, made.id, theirs);
+				await screen.findByText(/your edits were kept in a copy/);
+			} finally {
+				allow();
+			}
+			await waitFor(() =>
+				expect(fake.open).toHaveBeenLastCalledWith(theirs, expect.any(Function))
+			);
+			expect(await rowText(db, made.id)).toBe(theirs);
+			const copy = (await liveRows(db)).find((row) => row.id !== made.id);
+			if (copy === undefined) throw new Error('no copy was kept');
+			expect(copy.text).toBe(withDrawingId(withDrawingTitle(undone, copy.title), copy.id));
+		});
+
+		it('is kept as a drawing in its place when it is deleted elsewhere, and the editor moves to it', async () => {
+			const { db, made, undone, allow, onReplaced } = await undoneUnderALaterSave();
+			try {
+				await deleteDrawing(db, made.id);
+				await screen.findByText(/This drawing was deleted elsewhere/);
+			} finally {
+				allow();
+			}
+			const rows = await liveRows(db);
+			expect(rows).toHaveLength(1);
+			const [kept] = rows;
+			if (kept === undefined) throw new Error('nothing was kept');
+			expect(kept.id).not.toBe(made.id);
+			expect(kept.text).toBe(withDrawingId(undone, kept.id));
+			expect(onReplaced).toHaveBeenCalledExactlyOnceWith(kept.id);
+		});
+	}
+);
 
 describe('placing a picture and exporting', () => {
 	const PICTURE = new File(['png'], 'boat.png', { type: 'image/png' });
