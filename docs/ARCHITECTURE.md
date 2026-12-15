@@ -566,6 +566,15 @@ Every word the user reads is in the English catalog, `apps/web/src/i18n/en/`, as
 `tests/i18n.test.tsx` holds every message to what a translation has to keep.
 The catalog, the code and the docs are US English; British English, if it is wanted, is a catalog of its own (`en-GB`), not a change to this one.
 
+### Search
+
+Decided 2026-12-15; see [`decisions/0008-search.md`](decisions/0008-search.md), which lists what came from skysa-notes and what changed.
+One field asks every drawing on the device, in every source, by its name, the path of its folder and the words inside it: the text of its `<title>`, `<desc>`, `<text>`, `<tspan>` and `<textPath>` elements and its layers' names, read by `searchableText` (`packages/core/src/drawing/searchable.ts`), a scanner linear in the text and at most 8,000 characters back.
+It is answered here, by MiniSearch over an index in memory (`store/search.ts`), built a slice at a time as the field takes the cursor, following the drawings while it is open, and let go when the field has neither the cursor nor a query; the module and MiniSearch are fetched only then.
+A big drawing's words are read in the digest worker (`store/digest.ts`), and every drawing's are kept on the page by its `contentHash` (`store/words.ts`).
+An empty field lists the drawings opened lately on this device (`store/recentDrawings.ts`, in `prefs`, never synced); a drawing chosen from another source shows that source and opens there.
+`SearchField` (`components/search/`) is a combobox over a listbox, and `Mod+Shift+F` puts the cursor in it (`appActionFor` in `drawing/keys.ts`); the sources bar places it.
+
 ## 8. PWA specifics
 
 The service worker and the manifest are built by the kit's `@skysa/pwa` from what this app hands it (`PwaApp`, made in `apps/web/pwaApp.ts`) and from its brand (below).
