@@ -6,10 +6,11 @@ import { useDb } from './database.js';
 import { activeConnectionId, type DrawingRecord, type FolderRecord } from './db.js';
 import { drawingsIn, getDrawing } from './drawings.js';
 import { foldersOf } from './folders.js';
+import { listRecentDrawings } from './recentDrawings.js';
 import { foundOf } from './rowStates.js';
 import type * as Search from './search.js';
 import type { DrawingHit, DrawingSearch } from './search.js';
-import { searchRows } from './words.js';
+import { type FoundDrawing, searchRows } from './words.js';
 
 /**
  * The store as the screens read it: live queries, re-run when the rows they
@@ -145,4 +146,22 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 	// saying "Searching…" for ever.
 	if (failed !== undefined) throw failed;
 	return answers;
+};
+
+/**
+ * The drawings opened lately on this device, newest first, for the search
+ * field to list before anything is typed in it (`store/recentDrawings.ts`),
+ * less `skip`, the drawing on screen, as a `drawingRef`. Read only while
+ * `open`, while the field has the cursor, as the search's own drawings are.
+ * `undefined` while not, and until first read.
+ */
+export const useRecentDrawings = (
+	open: boolean,
+	skip: string | undefined
+): FoundDrawing[] | undefined => {
+	const db = useDb();
+	return useLiveQuery(
+		() => (open ? listRecentDrawings(db, skip) : Promise.resolve(undefined)),
+		[open, skip, db]
+	);
 };
