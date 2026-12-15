@@ -1,8 +1,9 @@
 import { type Layer, type Psd, type WriteOptions, writePsdUint8Array } from 'ag-psd';
+import { inflate } from 'pako';
 import { describe, expect, it } from 'vitest';
 
 import { type ImportedText, refusalOf } from '../../src/import/formats.js';
-import { type EncodePng, psdConverter } from '../../src/import/formats/psd.js';
+import { convertPsd } from '../../src/import/formats/psd.js';
 import { drawingText, type ImportedDrawing } from '../../src/import/layers.js';
 
 /**
@@ -39,25 +40,69 @@ const pixelLayer = (
 	...more,
 });
 
-/**
- * An encoder that writes what it was given in a few bytes, its size and its
- * first pixel, so a test can see which pixels a layer's image holds: jsdom
- * has no canvas to make a PNG.
- */
-const encode: EncodePng = (pixels) =>
-	Promise.resolve(new Uint8Array([pixels.width, pixels.height, ...pixels.data.subarray(0, 4)]));
-
-/** What `encode` was given for an image, read back from its `data:` URL. */
-const seen = (href: string | undefined) => {
-	const base64 = href?.replace('data:image/png;base64,', '') ?? '';
-	const [width, height, ...rgba] = Array.from(atob(base64), (character) =>
+/** The bytes of a `data:image/png;base64,` URL. */
+const bytesOf = (href: string | undefined): Uint8Array => {
+	expect(href?.startsWith('data:image/png;base64,')).toBe(true);
+	return Uint8Array.from(atob(href?.slice('data:image/png;base64,'.length) ?? ''), (character) =>
 		character.charCodeAt(0)
 	);
-	return { width, height, rgba };
+};
+
+/** CRC-32, as PNG has it, computed the slow way, to check the converter's own. */
+const crc32 = (bytes: Uint8Array): number => {
+	let crc = 0xffffffff;
+	for (const byte of bytes) {
+		crc ^= byte;
+		for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+	}
+	return (crc ^ 0xffffffff) >>> 0;
+};
+
+/**
+ * A PNG the converter wrote, read back as any reader would: its signature,
+ * each chunk's CRC, its header (8-bit RGBA, no interlace) and its rows, each
+ * filtered with None, as RGBA.
+ */
+const decoded = (href: string | undefined) => {
+	const bytes = bytesOf(href);
+	expect(Array.from(bytes.subarray(0, 8))).toEqual([
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	]);
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const chunks: { type: string; data: Uint8Array }[] = [];
+	for (let at = 8; at < bytes.length;) {
+		const length = view.getUint32(at);
+		const typed = bytes.subarray(at + 4, at + 8 + length);
+		expect(view.getUint32(at + 8 + length)).toBe(crc32(typed));
+		chunks.push({
+			type: String.fromCharCode(...typed.subarray(0, 4)),
+			data: typed.subarray(4),
+		});
+		at += 12 + length;
+	}
+	expect(chunks.map((chunk) => chunk.type)).toEqual(['IHDR', 'IDAT', 'IEND']);
+	const header = new DataView(chunks[0]!.data.buffer, chunks[0]!.data.byteOffset, 13);
+	const width = header.getUint32(0);
+	const height = header.getUint32(4);
+	expect(Array.from(chunks[0]!.data.subarray(8))).toEqual([8, 6, 0, 0, 0]);
+	const raw = inflate(chunks[1]!.data);
+	expect(raw.length).toBe(height * (width * 4 + 1));
+	const pixelAt = (x: number, y: number) => {
+		const row = y * (width * 4 + 1);
+		expect(raw[row]).toBe(0);
+		return Array.from(raw.subarray(row + 1 + x * 4, row + 5 + x * 4));
+	};
+	return { width, height, pixelAt };
+};
+
+/** An image's size and its first pixel. */
+const seen = (href: string | undefined) => {
+	const png = decoded(href);
+	return { width: png.width, height: png.height, rgba: png.pixelAt(0, 0) };
 };
 
 const convert = (bytes: Uint8Array, stem = 'Harbor') =>
-	psdConverter(encode)({ bytes, name: `${stem}.psd`, stem, declared: '' });
+	convertPsd({ bytes, name: `${stem}.psd`, stem, declared: '' });
 
 const isDrawing = (result: ImportedDrawing | ImportedText): result is ImportedDrawing =>
 	'layers' in result;
@@ -103,7 +148,7 @@ describe('a Photoshop file', () => {
 		expect(boat.image).toMatchObject({ x: 2, y: 1, width: 3, height: 2 });
 		expect(seen(boat.image?.href)).toEqual({ width: 3, height: 2, rgba: [255, 0, 0, 255] });
 		expect(seen(sea.image?.href)).toEqual({ width: 6, height: 4, rgba: [0, 0, 255, 255] });
-		expect(boat.image?.href.startsWith('data:image/png;base64,')).toBe(true);
+		expect(decoded(boat.image?.href).pixelAt(2, 1)).toEqual([255, 0, 0, 255]);
 	});
 
 	it('keeps a layer hidden, its opacity and fill opacity as one, its blend mode and its lock', async () => {
@@ -247,33 +292,59 @@ describe('a Photoshop file', () => {
 		expect(seen(only.image?.href)).toEqual({ width: 3, height: 2, rgba: [9, 8, 7, 255] });
 	});
 
-	it('takes a 16-bit or a 32-bit file’s pixels to 8 bits', async () => {
-		const deep = (bitsPerChannel: number, data: Uint16Array | Float32Array): Psd => ({
-			width: 1,
-			height: 1,
+	it('takes a 16-bit or a 32-bit file’s pixels to 8 bits, row by row', async () => {
+		/** A 3 × 2 layer, every pixel `first` but the last, which is `last`. */
+		const deep = (
+			bitsPerChannel: number,
+			make: (values: readonly number[]) => Uint16Array | Float32Array,
+			first: readonly number[],
+			last: readonly number[]
+		): Psd => ({
+			width: 3,
+			height: 2,
 			bitsPerChannel,
 			children: [
 				{
 					name: 'Deep',
 					left: 0,
 					top: 0,
-					right: 1,
-					bottom: 1,
-					imageData: { width: 1, height: 1, data },
+					right: 3,
+					bottom: 2,
+					imageData: {
+						width: 3,
+						height: 2,
+						data: make([...Array.from({ length: 5 }, () => first).flat(), ...last]),
+					},
 				},
 			],
 		});
-		const firstPixel = async (psd: Psd) => {
+		const pixels = async (psd: Psd) => {
 			const [only] = (await drawingOf(psd)).layers;
-			return only?.kind === 'raster' ? seen(only.image?.href).rgba : undefined;
+			const png = decoded(only?.kind === 'raster' ? only.image?.href : undefined);
+			return [png.pixelAt(0, 0), png.pixelAt(2, 1)];
 		};
 
-		expect(await firstPixel(deep(16, Uint16Array.from([0xffff, 0x8000, 0, 0xffff])))).toEqual([
-			255, 128, 0, 255,
+		expect(
+			await pixels(
+				deep(
+					16,
+					(values) => Uint16Array.from(values),
+					[0xffff, 0x8000, 0, 0xffff],
+					[0x100, 0, 0x7fff, 0x8000]
+				)
+			)
+		).toEqual([
+			[255, 128, 0, 255],
+			[1, 0, 127, 128],
 		]);
 		// Linear light, given the gamma a screen's pixels have.
-		expect(await firstPixel(deep(32, Float32Array.from([1, 0.5, 0, 1])))).toEqual([
-			255, 186, 0, 255,
+		expect(
+			await pixels(
+				deep(32, (values) => Float32Array.from(values), [1, 0.5, 0, 1], [0, 0, 1, 0.5])
+			)
+		).toEqual([
+			[255, 186, 0, 255],
+			[0, 0, 255, 128],
 		]);
 	});
 
@@ -324,5 +395,69 @@ describe('a Photoshop file', () => {
 		);
 
 		expect(await refusalFor(huge)).toBe('too-large');
+	});
+
+	it('is refused as too large where its layers together say they are more than a drawing holds', async () => {
+		// Three layers of one pixel, each then made to say it is 8192 × 8192:
+		// each within what one layer may be, 768 MiB of pixels together.
+		const one = (name: string) => pixelLayer(name, 0, 0, 1, 1, [1, 2, 3, 255]);
+		const bytes = writePsdUint8Array(
+			{ width: 16, height: 16, children: [one('A'), one('B'), one('C')] },
+			{ noBackground: true }
+		);
+		const bounds = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1];
+		const starts = Array.from(bytes.keys()).filter((index) =>
+			bounds.every((byte, offset) => bytes[index + offset] === byte)
+		);
+		expect(starts).toHaveLength(3);
+		// Each bottom and right, the low half of its 32 bits, made 0x2000.
+		const claiming = starts
+			.flatMap((at) => [at + 10, at + 11, at + 14, at + 15])
+			.reduce((sofar, at, index) => patched(sofar, at, index % 2 === 0 ? 0x20 : 0), bytes);
+
+		expect(await refusalFor(claiming)).toBe('too-large');
+	});
+
+	it('is refused as too large where its canvas is, layers or none', async () => {
+		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
+		// The canvas's height and width, at 14 and 18: 9000 each.
+		const huge = [16, 20].reduce(
+			(sofar, at) => patched(patched(sofar, at, 0x23), at + 1, 0x28),
+			bytes
+		);
+
+		expect(await refusalFor(huge)).toBe('too-large');
+	});
+
+	it('keeps a layer wholly past the canvas’s edge as an empty one', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Off the edge', 10, 0, 2, 2, [255, 0, 0, 255]),
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
+			],
+		});
+
+		expect(drawing.layers[1]).toEqual({
+			kind: 'raster',
+			name: 'Off the edge',
+			image: undefined,
+		});
+	});
+
+	it('opens a file whose layers show nothing of their own as its composite picture', async () => {
+		const drawing = await drawingOf({
+			width: 3,
+			height: 2,
+			imageData: filled(3, 2, [9, 8, 7, 255]),
+			children: [
+				{ name: 'Brighter', adjustment: { type: 'brightness/contrast', brightness: 20 } },
+				{ name: 'Nothing yet' },
+			],
+		});
+
+		expect(drawing.layers.map((layer) => layer.name)).toEqual(['Harbor']);
+		expect(drawing.lost).toBe(undefined);
 	});
 });

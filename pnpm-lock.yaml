@@ -91,7 +91,7 @@ importers:
         specifier: ^1.170.42
         version: 1.170.42(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       ag-psd:
-        specifier: ^34.2.6
+        specifier: 34.2.6
         version: 34.2.6
       dexie:
         specifier: ^4.4.6
@@ -102,6 +102,9 @@ importers:
       dompurify:
         specifier: ^3.5.0
         version: 3.5.0
+      pako:
+        specifier: 2.1.0
+        version: 2.1.0
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
@@ -133,6 +136,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.5
+      '@types/pako':
+        specifier: 2.0.4
+        version: 2.0.4
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.0
@@ -2166,6 +2172,9 @@ packages:
 
   '@types/node@26.6.5':
     resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
+
+  '@types/pako@2.0.4':
+    resolution: {integrity: sha512-VWDCbrLeVXJM9fihYodcLiIv0ku+AlOa/TQ1SvYOaBuyrSKgEcro95LJyIsJ4vSo6BXIxOKxiJAat04CmST9Fw==}
 
   '@types/react-dom@19.3.0':
     resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
@@ -6233,6 +6242,8 @@ snapshots:
   '@types/node@26.6.5':
     dependencies:
       undici-types: 8.9.0
+
+  '@types/pako@2.0.4': {}
 
   '@types/react-dom@19.3.0(@types/react@19.3.0)':
     dependencies:
