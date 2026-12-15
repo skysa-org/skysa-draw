@@ -1,0 +1,218 @@
+import { conflictPath, withDrawingId } from '@skysa/draw-core';
+import { basename, joinPath, parentPath, ROOT } from '@skysa/storage';
+
+import {
+	type DrawDatabase,
+	drawingKey,
+	type DrawingRecord,
+	type FolderRecord,
+	LOCAL_CONNECTION_ID,
+} from './db.js';
+import { deletedHere } from './deletedHere.js';
+import { createDrawing } from './drawings.js';
+import { type DeletedFolder, ensureFolder, storedSpelling } from './folders.js';
+import { movedRows } from './movedRows.js';
+import { foldPath, freePath } from './naming.js';
+import { queueMkdir, queueMove, queueRestore, queueWrite } from './queue.js';
+import { rowsOf } from './rows.js';
+import { isLive, isTombstone } from './rowStates.js';
+import { writerTables } from './scopes.js';
+
+/**
+ * Taking a delete back, from the notice that offers it for a few seconds
+ * (docs/ARCHITECTURE.md §7, "Folders"; skysa-notes' `undeleteNote`, at
+ * 2e8d6a3528b203d7825576c53fbf1d581af22325). There is no trash: a deleted
+ * drawing is a tombstone until its delete is sent, and gone from the device
+ * after, so the notice holds the drawing as it was deleted and is the only way
+ * back. Each undo is one transaction.
+ */
+
+/** The source a drawing was deleted from has gone from the device since. */
+export class SourceGoneError extends Error {
+	override readonly name = 'SourceGoneError';
+
+	constructor(readonly connectionId: string) {
+		super(`The source ${connectionId} is no longer on this device`);
+	}
+}
+
+/** Every step in order, each after the one before, inside the caller's transaction. */
+const inTurn = <T>(items: readonly T[], step: (item: T) => Promise<unknown>) =>
+	items.reduce<Promise<void>>(async (pending, item) => {
+		await pending;
+		await step(item);
+	}, Promise.resolve());
+
+/**
+ * The row a deleted drawing has now: under its own key, or where a move of
+ * its source took it (`movedRows`), live or a tombstone; none once the delete
+ * has been sent and the tombstone purged.
+ */
+const rowNow = async (
+	db: DrawDatabase,
+	deleted: DrawingRecord
+): Promise<DrawingRecord | undefined> => {
+	const forwarded = movedRows.whereNow(deleted);
+	return (
+		(forwarded === undefined ? undefined : await db.drawings.get(forwarded)) ??
+		db.drawings.get(drawingKey(deleted))
+	);
+};
+
+/**
+ * Whatever has taken a restored drawing's path since moves to a free name
+ * beside it, compared folded: a deleted drawing's name is free at once, so
+ * deleting `plan.svg`, making a new drawing and undoing is all it takes, and
+ * two live drawings at one path are one file on the remote. The restored one
+ * keeps the path, since the remote still has its file there.
+ */
+const makeRoomFor = async (db: DrawDatabase, restored: DrawingRecord): Promise<void> => {
+	const rows = await rowsOf(db.drawings, restored.connectionId).toArray();
+	const at = foldPath(restored.path);
+	const inTheWay = rows.filter(
+		(row) => row.id !== restored.id && isLive(row) && foldPath(row.path) === at
+	);
+	const taken = rows.filter(isLive).map((row) => row.path);
+	await inTurn(inTheWay, async (row) => {
+		const moved = { ...row, path: freePath(row.path, taken) };
+		await db.drawings.put(moved);
+		await queueMove(db, moved, row.path);
+	});
+};
+
+/**
+ * The drawing back, inside the caller's transaction. A tombstone is restored,
+ * which withdraws a delete still queued and owes the remote a write either way.
+ * Once it has gone the drawing is made again from `deleted`: the same id, cut
+ * loose from the file that was removed, dirty, a write queued, at its path or
+ * a free one beside it, in the source it was deleted from. Never into another
+ * source: one that has gone from the device meanwhile is refused.
+ */
+const bringBack = async (
+	db: DrawDatabase,
+	deleted: DrawingRecord,
+	at: number
+): Promise<DrawingRecord> => {
+	deletedHere.delete(deleted);
+	const row = await rowNow(db, deleted);
+	if (row !== undefined && isLive(row)) return row;
+	if (row !== undefined && isTombstone(row)) {
+		const restored: DrawingRecord = { ...row, deletedLocally: 0, dirty: 1, updatedAt: at };
+		await db.drawings.put(restored);
+		await queueRestore(db, restored);
+		await makeRoomFor(db, restored);
+		return restored;
+	}
+	const source = deleted.connectionId;
+	if (source !== LOCAL_CONNECTION_ID && (await db.syncState.get(source)) === undefined) {
+		throw new SourceGoneError(source);
+	}
+	const folder = await storedSpelling(db, source, parentPath(deleted.path));
+	const taken = (await rowsOf(db.drawings, source).toArray())
+		.filter(isLive)
+		.map((each) => each.path);
+	const {
+		remoteId: _remoteId,
+		remoteVersion: _remoteVersion,
+		syncedHash: _syncedHash,
+		...kept
+	} = deleted;
+	const made: DrawingRecord = {
+		...kept,
+		path: freePath(joinPath(folder, basename(deleted.path)), taken),
+		dirty: 1,
+		deletedLocally: 0,
+		updatedAt: at,
+	};
+	if (folder !== ROOT) await ensureFolder(db, folder, { connectionId: source });
+	await db.drawings.put(made);
+	await queueWrite(db, made);
+	return made;
+};
+
+/**
+ * The text the drawing was deleted holding, beside the restored drawing as a
+ * conflict copy, where a pull put other text into its tombstone meanwhile and
+ * that text was the user's edit, never sent. The restored drawing is what the
+ * remote has; the copy is what only this device had.
+ */
+const keepBeside = async (
+	db: DrawDatabase,
+	restored: DrawingRecord,
+	deleted: DrawingRecord,
+	now: () => number
+): Promise<void> => {
+	if (restored.contentHash === deleted.contentHash || deleted.dirty === 0) return;
+	const at = new Date(now());
+	await createDrawing(db, {
+		text: withDrawingId(deleted.text, crypto.randomUUID()),
+		folderPath: parentPath(restored.path),
+		connectionId: restored.connectionId,
+		filename: (taken) => basename(conflictPath(restored.path, at, taken)),
+		now,
+	});
+};
+
+/**
+ * Undo a drawing's delete. `deleted` is the drawing as it was when the user
+ * deleted it. Answers the drawing back. If the undo fails nothing has changed,
+ * and the drawing is as deleted as it was.
+ */
+export const undeleteDrawing = async (
+	db: DrawDatabase,
+	deleted: DrawingRecord,
+	{ now = Date.now }: { now?: () => number } = {}
+): Promise<DrawingRecord> => {
+	const restored = await db
+		.transaction('rw', writerTables(db), () => bringBack(db, deleted, now()))
+		.catch(async (error: unknown) => {
+			await deletedHere.add(db, deleted);
+			throw error;
+		});
+	await keepBeside(db, restored, deleted, now);
+	return restored;
+};
+
+/**
+ * Undo a folder's delete: its folders made again, each owed a `mkdir`, which
+ * withdraws an `rmdir` still queued for it, and every drawing it deleted
+ * brought back as `undeleteDrawing` brings one back. A folder made again
+ * meanwhile at one of the paths, however it is cased, is the one they go into.
+ * Answers the drawings back.
+ */
+export const undeleteFolder = async (
+	db: DrawDatabase,
+	deleted: DeletedFolder,
+	{ now = Date.now }: { now?: () => number } = {}
+): Promise<DrawingRecord[]> => {
+	const at = now();
+	const restored = await db
+		.transaction('rw', writerTables(db), async () => {
+			const source = deleted.connectionId;
+			if (source !== LOCAL_CONNECTION_ID && (await db.syncState.get(source)) === undefined) {
+				throw new SourceGoneError(source);
+			}
+			const there = new Set(
+				(await rowsOf(db.folders, source).toArray()).map((folder) => foldPath(folder.path))
+			);
+			const missing = deleted.folders.filter((folder) => !there.has(foldPath(folder.path)));
+			const rows = missing.map(({ remoteId: _remoteId, ...folder }): FolderRecord => ({
+				...folder,
+			}));
+			if (rows.length > 0) await db.folders.bulkPut(rows);
+			await inTurn(rows, (folder) => queueMkdir(db, source, folder.path));
+			return deleted.drawings.reduce<Promise<readonly DrawingRecord[]>>(
+				async (sofar, drawing) => [...(await sofar), await bringBack(db, drawing, at)],
+				Promise.resolve([])
+			);
+		})
+		.catch(async (error: unknown) => {
+			await inTurn(deleted.drawings, (drawing) => deletedHere.add(db, drawing));
+			throw error;
+		});
+	await inTurn(deleted.drawings, async (drawing) => {
+		const row = restored.find((each) => each.id === drawing.id);
+		if (row !== undefined) await keepBeside(db, row, drawing, now);
+	});
+	return [...restored];
+};

@@ -1,0 +1,159 @@
+import { readDrawingId } from '@skysa/draw-core';
+import { describe, expect, it } from 'vitest';
+
+import type { DrawDatabase } from '../../src/store/db.js';
+import { deletedHere } from '../../src/store/deletedHere.js';
+import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
+import { createFolder, deleteFolder } from '../../src/store/folders.js';
+import { SourceGoneError, undeleteDrawing, undeleteFolder } from '../../src/store/undelete.js';
+import { freshDatabase } from '../support/db.js';
+import { folderTree, listDrawings, svgOf, updateDrawing } from '../support/drawingRows.js';
+
+const ops = async (db: DrawDatabase) =>
+	(await db.opQueue.orderBy('seq').toArray()).map((op) => [op.op, op.path]);
+
+/** A drawing deleted as the editor deletes one: the row as it was, then the delete. */
+const deleted = async (db: DrawDatabase, id: string) => {
+	const row = await getDrawing(db, id);
+	if (row === undefined) throw new Error('no row');
+	await deleteDrawing(db, id);
+	return row;
+};
+
+/** What a push of the delete leaves: no row at all. */
+const purged = (db: DrawDatabase, id: string) => db.drawings.where('id').equals(id).delete();
+
+describe('undeleteDrawing', () => {
+	it('restores the tombstone, withdrawing its delete and owing a write', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		await updateDrawing(db, made.id, { remoteId: 'r-plan', dirty: 0 });
+		await db.opQueue.clear();
+		const row = await deleted(db, made.id);
+
+		const back = await undeleteDrawing(db, row);
+
+		expect(back.deletedLocally).toBe(0);
+		expect(back.remoteId).toBe('r-plan');
+		expect((await getDrawing(db, made.id))?.deletedLocally).toBe(0);
+		expect(await ops(db)).toEqual([['write', 'plan.svg']]);
+		expect(await deletedHere.has(db, made)).toBe(false);
+	});
+
+	it('makes it again once the delete has been sent, the same id, cut loose from the file', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		await updateDrawing(db, made.id, { remoteId: 'r-plan', remoteVersion: 'v1', dirty: 0 });
+		const row = await deleted(db, made.id);
+		await purged(db, made.id);
+		await db.folders.clear();
+		await db.opQueue.clear();
+
+		const back = await undeleteDrawing(db, row);
+
+		expect(back).toMatchObject({ id: made.id, path: 'Work/plan.svg', dirty: 1 });
+		expect(back.remoteId).toBeUndefined();
+		expect(back.remoteVersion).toBeUndefined();
+		expect(back.createdAt).toBe(made.createdAt);
+		expect(await folderTree(db)).toEqual(['Work']);
+		expect(await ops(db)).toEqual([['write', 'Work/plan.svg']]);
+	});
+
+	it('moves whatever took the name meanwhile to a free one beside it', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const row = await deleted(db, made.id);
+		const newcomer = await createDrawing(db, { title: 'Plan' });
+		expect(newcomer.path).toBe('plan.svg');
+
+		await undeleteDrawing(db, row);
+
+		expect((await getDrawing(db, made.id))?.path).toBe('plan.svg');
+		expect((await getDrawing(db, newcomer.id))?.path).toBe('plan-2.svg');
+	});
+
+	it('makes one purged again under a free name where its own is taken', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const row = await deleted(db, made.id);
+		await purged(db, made.id);
+		await createDrawing(db, { title: 'Plan' });
+
+		const back = await undeleteDrawing(db, row);
+
+		expect(back.path).toBe('plan-2.svg');
+	});
+
+	it('keeps an unsent edit beside the drawing where a pull changed the tombstone meanwhile', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		await saveDrawing(db, made.id, svgOf('mine'));
+		const row = await deleted(db, made.id);
+		await updateDrawing(db, made.id, { text: svgOf('theirs', made.id), contentHash: 'other' });
+
+		await undeleteDrawing(db, row);
+
+		const all = await listDrawings(db);
+		expect(all).toHaveLength(2);
+		const copy = all.find((each) => each.id !== made.id);
+		expect(copy?.text).toContain('mine');
+		expect(readDrawingId(copy?.text ?? '')).toBe(copy?.id);
+		expect(copy?.path).toMatch(/^plan \(conflict .*\)\.svg$/);
+		expect((await getDrawing(db, made.id))?.text).toContain('theirs');
+	});
+
+	it('refuses a source gone from the device, and leaves the drawing as deleted as it was', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const row = { ...(await deleted(db, made.id)), connectionId: 'gone' };
+		await purged(db, made.id);
+
+		await expect(undeleteDrawing(db, row)).rejects.toThrow(SourceGoneError);
+		expect(await listDrawings(db)).toEqual([]);
+	});
+});
+
+describe('undeleteFolder', () => {
+	it('puts the folders back and brings every drawing back into them', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Empty', { parentPath: 'Work' });
+		const outer = await createDrawing(db, { title: 'Outer', folderPath: 'Work' });
+		const inner = await createDrawing(db, { title: 'Inner', folderPath: 'Work/Deep' });
+		await updateDrawing(db, inner.id, { remoteId: 'r-inner', dirty: 0 });
+		await db.folders.where('path').equals('Work').modify({ remoteId: 'dir-work' });
+		await db.opQueue.clear();
+		const gone = await deleteFolder(db, 'Work');
+		// The inner one's delete has been sent and its tombstone purged.
+		await purged(db, inner.id);
+
+		const back = await undeleteFolder(db, gone);
+
+		expect(back.map((each) => each.id).sort()).toEqual([outer.id, inner.id].sort());
+		expect(await folderTree(db)).toEqual(['Work', 'Work/Deep', 'Work/Empty']);
+		expect((await listDrawings(db)).map((each) => each.path).sort()).toEqual([
+			'Work/Deep/inner.svg',
+			'Work/outer.svg',
+		]);
+		const queued = await ops(db);
+		// The rmdir withdrawn by the mkdir that makes the folder again.
+		expect(queued.filter(([op]) => op === 'rmdir')).toEqual([]);
+		expect(queued.filter(([op]) => op === 'mkdir')).toEqual([
+			['mkdir', 'Work'],
+			['mkdir', 'Work/Deep'],
+			['mkdir', 'Work/Empty'],
+		]);
+	});
+
+	it('goes into a folder made again meanwhile, however it is cased', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		const gone = await deleteFolder(db, 'Work');
+		await purged(db, made.id);
+		await createFolder(db, 'work');
+
+		await undeleteFolder(db, gone);
+
+		expect(await folderTree(db)).toEqual(['work']);
+		expect((await getDrawing(db, made.id))?.path).toBe('work/plan.svg');
+	});
+});

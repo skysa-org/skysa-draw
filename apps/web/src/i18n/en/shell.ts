@@ -28,6 +28,25 @@ export const shell = {
 		waiting:
 			'Waiting for an older window of this app to finish. If this does not go away, close the other windows.',
 	},
+	/** The notice that offers a delete back, for a few seconds (`DeletedNotice`). */
+	deleted: {
+		/** `{title}` is the drawing's. */
+		drawing: '“{title}” deleted.',
+		/** `{name}` is the folder's; `{count}` the drawings that went with it. */
+		folder: {
+			one: 'Folder “{name}” and {count} drawing deleted.',
+			other: 'Folder “{name}” and {count} drawings deleted.',
+		},
+		/** A folder that held no drawings. */
+		emptyFolder: 'Folder “{name}” deleted.',
+		undo: 'Undo',
+		dismiss: 'Dismiss',
+		/** The undo did not go through; the notice stays until it is dismissed. */
+		notBack: 'It could not be brought back. Try again, or dismiss this to leave it deleted.',
+		/** The source it was in is no longer on this device. */
+		sourceGone:
+			'It could not be brought back: the storage it was in is no longer connected on this device.',
+	},
 	sync: {
 		/** A provider request given up on: the words reach the storage panel. */
 		timedOut: 'The storage provider did not answer in time.',

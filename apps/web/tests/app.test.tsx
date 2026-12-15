@@ -209,6 +209,18 @@ describe('the app', () => {
 		// Kept as a tombstone, for the delete to reach the source's storage.
 		expect(await liveDrawings(db)).toBe(0);
 		expect(router.state.location.search).toEqual({});
+
+		// And offered back, for a few seconds: Undo brings it back, open.
+		const notice = await screen.findByText('“After” deleted.');
+		await user.click(
+			within(notice.closest('.deleted-notice') as HTMLElement).getByRole('button', {
+				name: 'Undo',
+			})
+		);
+		expect(await opened('After')).toBeDefined();
+		expect(await liveDrawings(db)).toBe(1);
+		expect(router.state.location.search).toEqual({ d: made.id });
+		expect(screen.queryByText('“After” deleted.')).toBeNull();
 	});
 });
 

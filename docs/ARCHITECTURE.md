@@ -242,6 +242,7 @@ fileBytes    [connectionId+id], connectionId, [pinned+lastUsedAt]
 - `moveFolder` and `renameFolder`: a `move` for each drawing in the folder and a `move-file` for each file, a `mkdir` where each folder lands, and an `rmdir` behind them for each directory left; refused onto a folder that is there however it is cased (`FolderExistsError`).
 - `deleteFolder`: each drawing in it a tombstone, owed its `delete`, and each folder in it removed, an `rmdir` behind the deletes; a file that is not a drawing is kept, with the folders that hold it.
 - `moveDrawing`: into another folder under its filename or a free one beside it, a `move` queued where the provider has the file.
+- `undeleteDrawing` and `undeleteFolder` (`store/undelete.ts`): the undo the notice after a delete offers for ten seconds; a tombstone restored, or a drawing whose delete has been sent made again from the notice's copy, under its id, in the source it was deleted from.
   Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
 
@@ -670,6 +671,7 @@ Known gaps in what is built, each for an issue:
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
 - A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
 - Per-source preferences (skysa-notes' `sourcePrefs`) are not kept.
+- An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
 - A save, or a new drawing, the store refuses for any reason but a delete says nothing on screen (`drawing/useOpenDrawing.ts`); a refused save is tried again at the next change, or when the editor is asked to settle, and is counted as held until it goes in, or until the editor closes, when it is tried once more and then goes with it.
 - Saves go one at a time, so a save the store never answers holds every later one back; nothing goes with it, since the drawing is counted as held, but its edits reach the store only once that save answers (#33).
 - Strokes still waiting on the autosave's pause are lost when the user closes the tab or reloads it and leaves at the browser's prompt, or where the browser does not ask, as a phone's seldom does: the save started at `pagehide` opens no transaction before the page is gone, since it hashes the text first (#16).

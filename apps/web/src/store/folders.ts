@@ -8,6 +8,7 @@ import {
 	rebasePath,
 	ROOT,
 } from '@skysa/storage';
+import type { PromiseExtended } from 'dexie';
 
 import {
 	activeConnectionId,
@@ -58,16 +59,21 @@ const ancestorsOf = (path: string): string[] =>
  * folder: counted, it would keep its folder's name reserved until the delete
  * reaches the remote.
  */
-const folderPaths = async (db: DrawDatabase, connectionId: string): Promise<string[]> => {
-	const [folders, drawings] = await Promise.all([
-		rowsOf(db.folders, connectionId).toArray(),
-		rowsOf(db.drawings, connectionId).toArray(),
-	]);
-	const implied = drawings
-		.filter(isLive)
-		.flatMap((drawing) => ancestorsOf(parentPath(drawing.path)));
-	return [...new Set([...folders.map((folder) => folder.path), ...implied])];
-};
+const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExtended<string[]> =>
+	// Dexie's own promises, which it follows through a transaction however
+	// deep the caller is (`queue.ts` says why).
+	rowsOf(db.folders, connectionId)
+		.toArray()
+		.then((folders) =>
+			rowsOf(db.drawings, connectionId)
+				.toArray()
+				.then((drawings) => {
+					const implied = drawings
+						.filter(isLive)
+						.flatMap((drawing) => ancestorsOf(parentPath(drawing.path)));
+					return [...new Set([...folders.map((folder) => folder.path), ...implied])];
+				})
+		);
 
 /**
  * The spelling `existing` already uses for `path`, or `path` unchanged when it
@@ -85,17 +91,17 @@ const spellingOf = (path: string, existing: readonly string[]): string => {
  * a folder: so a drawing moved into `work` where the store holds `Work` lands
  * in `Work`, not in a second row beside it. Inside the caller's transaction.
  */
-export const storedSpelling = async (
+export const storedSpelling = (
 	db: DrawDatabase,
 	connectionId: string,
 	path: string
-): Promise<string> => {
-	const existing = await folderPaths(db, connectionId);
-	return ancestorsOf(path).reduce(
-		(spelled, each) => spellingOf(joinPath(spelled, basename(each)), existing),
-		ROOT
+): PromiseExtended<string> =>
+	folderPaths(db, connectionId).then((existing) =>
+		ancestorsOf(path).reduce(
+			(spelled, each) => spellingOf(joinPath(spelled, basename(each)), existing),
+			ROOT
+		)
 	);
-};
 
 /** A folder's row, as every writer makes one. */
 export const folderRow = (connectionId: string, path: string, createdAt: number): FolderRecord => ({

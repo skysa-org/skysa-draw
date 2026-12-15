@@ -24,7 +24,8 @@ import {
 import { ToolBar } from '../components/ui/ToolBar.js';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
-import { renameDrawing } from '../store/drawings.js';
+import type { DrawingRecord } from '../store/db.js';
+import { getDrawing, renameDrawing } from '../store/drawings.js';
 import { canvasBoxOf } from './document/crop.js';
 import type { DocumentSnapshot, EditorDocument } from './document/model.js';
 import { useDocumentSnapshot } from './document/useDocument.js';
@@ -479,9 +480,14 @@ type EditorProps = Readonly<{
 	onElsewhere?: (id: string) => void;
 	/** The folders and the drawings, in a drawer on medium and expanded. */
 	library: ReactNode;
+	/**
+	 * The drawing has been deleted, as it was before, with what the editor
+	 * held: for the notice that offers it back (`useUndoDelete`).
+	 */
+	onDeleted?: (drawing: DrawingRecord) => void;
 }>;
 
-const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorProps) => {
+const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted }: EditorProps) => {
 	const sizeClass = useSizeClass();
 	const db = useDb();
 	const {
@@ -610,9 +616,14 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorPr
 				await renameDrawing(db, id, next, { connectionId });
 			}}
 			onDelete={async () => {
-				// Through the open drawing, so that the edits not yet saved go
-				// with it rather than being kept as a drawing of their own.
+				// The drawing as the store has it, for the notice that offers it
+				// back; then through the open drawing, so that the edits not yet
+				// saved go with it rather than being kept as a drawing of their
+				// own. Those edits are not offered back: the delete does not wait
+				// for a stroke still being encoded.
+				const before = await getDrawing(db, id, { connectionId });
 				await remove();
+				if (before !== undefined) onDeleted?.(before);
 				onBack();
 			}}
 			{...fileActions}

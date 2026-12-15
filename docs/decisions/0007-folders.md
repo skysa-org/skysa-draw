@@ -21,3 +21,18 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
   Unlike skysa-notes, a file in it that is not a drawing is kept, and so is every folder that holds one: the app does not show such a file, so it is not the app's to delete, and a drawing's delete can be undone where a file's could not.
 - **A drawing moves between folders** by `moveDrawing` in `store/drawings.ts`, under the filename it has or a free one beside it, into the folder as the source spells it; a `move` is queued where the provider has the file, and a drawing it never had goes wherever its write finds it.
 - Each of these is one transaction over the rows and the queue, as every writer in `store/` is (§7, "What the app does to drawings"), so a change made offline waits in the queue and a change from elsewhere meets it under the rules the sync store already has for a remote folder's move or delete.
+
+## Undo, and no trash
+
+- **A delete is offered back by a notice for ten seconds** (`DeletedNotice`, `UNDO_WINDOW_MS`), as skysa-notes offers a note's: a status that takes no focus, held while a mouse rests on it or the focus is in it, a second delete taking it over and the first staying deleted.
+  The owner chose this over a trash in the app: a drawing deleted is gone from every device once its delete is sent, and the notice is the way back.
+- **The notice holds what was deleted, as it was** (`useUndoDelete` in `routes/-home/`): the drawing's row as the store had it when the editor deleted it, or what a folder's delete answers (`DeletedFolder`).
+  Edits the editor had not saved yet go with the delete and are not offered back, since the delete does not wait for a stroke still being encoded.
+- **The undo is one transaction** (`store/undelete.ts`).
+  A tombstone still there is restored, its `delete` withdrawn and a `write` owed, and whatever took its name meanwhile moves to a free one beside it.
+  One already gone, its delete sent, is made again from the notice's copy: the same id, cut loose from the remote file, dirty, a `write` queued, at its path or a free one beside it, in the source it was deleted from.
+  Where a pull put other text into the tombstone meanwhile and the drawing held an edit never sent, the edit is kept beside it as a conflict copy.
+  A folder's undo puts its folder rows back, each owed a `mkdir`, which withdraws an `rmdir` not yet sent, and brings each of its drawings back the same way, into a folder made again meanwhile at the path however it is cased.
+- **Never into another source.**
+  Undo brings a drawing back to the source it was deleted from, and opens it there only if that source is the one showing.
+  Where that source has gone from the device meanwhile, the undo is refused and the notice stays, saying so, until it is dismissed; skysa-notes would make the source again detached to hold it, which this app does not yet (§10).

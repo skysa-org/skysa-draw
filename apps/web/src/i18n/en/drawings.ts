@@ -16,8 +16,8 @@ export const drawings = {
 	title: 'Title',
 	save: 'Save',
 	delete: 'Delete',
-	/** Asked before a drawing is deleted. */
-	confirmDelete: 'Delete “{title}”? This cannot be undone on this device.',
+	/** Asked before a drawing is deleted, which a notice then offers back for a few seconds. */
+	confirmDelete: 'Delete “{title}”?',
 	/** A list row, for a screen reader: the title and when it last changed. */
 	changed: 'Changed {when}',
 } as const;

@@ -282,3 +282,22 @@ button:not(.primary):hover {
 .tab-gate-actions button {
 	min-height: var(--target);
 }
+
+/*
+ * The undo of a delete (`DeletedNotice`): the connect notice's card
+ * (`account.css`), along the foot as a snackbar is, clear of the home
+ * indicator, with its Undo a full-size target and the plain border while it
+ * says nothing went wrong.
+ */
+.deleted-notice {
+	border-inline-start-color: var(--border);
+	inset-block: auto calc(var(--space-s) + env(safe-area-inset-bottom));
+}
+
+.deleted-notice.connect-notice-error {
+	border-inline-start-color: var(--bad);
+}
+
+.deleted-notice > button:not(.icon-button) {
+	min-height: var(--target);
+}
