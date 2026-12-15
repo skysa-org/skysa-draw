@@ -13,6 +13,7 @@ import {
 import {
 	ILLUSTRATOR,
 	MASKED_AND_LETTERED,
+	PATTERNED,
 	pictureOf,
 	plainPdf,
 	SHADED_TEXT,
@@ -227,6 +228,42 @@ describe('an Illustrator file', () => {
 		expect(kept('use[href^="#pdf-glyph-"]')).toBe(2);
 		expect(kept('g > title')).toBe(1);
 		expect(opened.root.querySelector('mask')?.getAttribute('maskUnits')).toBe('userSpaceOnUse');
+	});
+
+	it('writes a tiling pattern as an SVG pattern of its cell, walked as the page is', async () => {
+		const drawing = await readIllustrator(input(PATTERNED), platform);
+		expect(drawing.lost).toBeUndefined();
+		const shapes = drawing.layers[0];
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		// The coloured cell once, its red square clipped to its box, for both shapes it fills.
+		expect(shapes.body.match(/<g id="pdf-cell-0-0"/g)).toHaveLength(1);
+		expect(shapes.body).toContain(
+			'<clipPath id="pdf-cell-0-0-box"><path d="M 0 0 L 10 0 L 10 10 L 0 10 Z"/></clipPath><g id="pdf-cell-0-0" clip-path="url(#pdf-cell-0-0-box)"><path d="M 0 0 L 5 0 L 5 5 L 0 5 Z" transform="matrix(1 0 0 1 0 0)" fill="#ff0000"/></g>'
+		);
+		// Its tile its steps, in the pattern's space, which its matrix moves.
+		expect(shapes.body).toMatch(
+			/<pattern id="(pdf-paint-\d+)" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="matrix\(1 0 0 1 5 5\)"><use href="#pdf-cell-0-0"\/><\/pattern><path d="M 10 10 L 90 10 L 90 50 L 10 50 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="url\(#\1\)"\/>/
+		);
+		// The uncoloured cell paints in the colour it is set with.
+		expect(shapes.body).toContain(
+			'<path d="M 0 0 L 4 0 L 4 4 L 0 4 Z" transform="matrix(1 0 0 1 0 0)" fill="currentColor"/>'
+		);
+		expect(shapes.body).toContain('<use href="#pdf-cell-1-0" color="#0000ff"/>');
+	});
+
+	it('comes through the sanitizer with its patterns, their cells and their colour', async () => {
+		const text = drawingText(await readIllustrator(input(PATTERNED), platform), 'Tiles');
+		const opened = openDocument(text);
+		if (opened === undefined) throw new Error('did not open');
+		const kept = (selector: string) => opened.root.querySelectorAll(selector).length;
+		expect(kept('pattern')).toBe(3);
+		expect(kept('pattern > use[href^="#pdf-cell-"]')).toBe(3);
+		expect(kept('path[fill^="url(#pdf-paint-"]')).toBe(3);
+		expect(kept('defs > g[id^="pdf-cell-"][clip-path]')).toBe(2);
+		expect(kept('use[color="#0000ff"]')).toBe(1);
+		const pattern = opened.root.querySelector('pattern');
+		expect(pattern?.getAttribute('patternUnits')).toBe('userSpaceOnUse');
+		expect(pattern?.getAttribute('patternTransform')).toBe('matrix(1 0 0 1 5 5)');
 	});
 
 	it('keeps the first page alone, and says so', async () => {

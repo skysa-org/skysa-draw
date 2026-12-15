@@ -185,3 +185,28 @@ export const SHADED_TEXT = pdfOf([
 	streamOf(`/Length1 ${EMBEDDED_FONT.length} /Length2 0 /Length3 0`, EMBEDDED_FONT),
 	'<< >>',
 ]);
+
+/**
+ * Two shapes filled with tiling patterns: a coloured one, a red square in
+ * each cell, its matrix moving it, filling two shapes; and an uncoloured one,
+ * a square in each cell in the blue it is set with.
+ */
+export const PATTERNED = pdfOf([
+	...pageObjects(
+		[
+			'/Pattern cs /P0 scn 10 10 80 40 re f',
+			'10 60 30 30 re f',
+			'/CS0 cs 0 0 1 /P1 scn 110 10 80 40 re f',
+		].join('\n'),
+		'/Pattern << /P0 6 0 R /P1 7 0 R >> /ColorSpace << /CS0 [/Pattern /DeviceRGB] >>'
+	),
+	streamOf(
+		'/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Matrix [1 0 0 1 5 5] /Resources << >>',
+		'1 0 0 rg 0 0 5 5 re f'
+	),
+	streamOf(
+		'/PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 8 8] /XStep 8 /YStep 8 /Resources << >>',
+		'0 0 4 4 re f'
+	),
+	'<< >>',
+]);

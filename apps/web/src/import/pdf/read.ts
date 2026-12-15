@@ -15,6 +15,7 @@ import { type ContentGroup, type Operators, textFilters } from './marked.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
 import { asMatrix, shadingIdOf } from './svg.js';
 import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
+import { cellsOf } from './tiling.js';
 
 /**
  * An Illustrator file read through pdf.js (§7, "Import"). Since Illustrator 9
@@ -164,14 +165,26 @@ export const objectWhenSent = (
 const storeOf = (page: PDFPageProxy, id: string): ObjectStore =>
 	id.startsWith('g_') ? page.commonObjs : page.objs;
 
-/** Every argument list in the operator list, with its operator and where it is. */
-const operations = (
-	operators: Operators
-): readonly Readonly<{ fn: number; args: readonly unknown[]; index: number }>[] =>
+/** An operator, its arguments, and the key a picture in the content itself is known by there. */
+type Operation = Readonly<{ fn: number; args: readonly unknown[]; inline: string }>;
+
+const listed = (operators: Operators, prefix: string): readonly Operation[] =>
 	operators.fnArray.map((fn, index) => {
 		const args: unknown = operators.argsArray[index];
-		return { fn, args: Array.isArray(args) ? args : [], index };
+		return { fn, args: Array.isArray(args) ? args : [], inline: `inline:${prefix}${index}` };
 	});
+
+/**
+ * Every argument list in the operator list, with its operator, and then
+ * every one in its patterns' cells (`cellsOf`), each cell once, a picture in
+ * a cell's content known by its cell's number as the walk knows it.
+ */
+const operations = (operators: Operators): readonly Operation[] => [
+	...listed(operators, ''),
+	...[...cellsOf(operators).values()].flatMap((cell) =>
+		listed(cell.operators, `c${cell.number}:`)
+	),
+];
 
 /** Each of `items` made into a value in turn, one finished before the next is begun, and none once the read is given up. */
 const inTurn = <T, U>(
@@ -214,7 +227,7 @@ const imagesOf = async (
 	platform: PdfPlatform,
 	reading: Reading
 ): Promise<ReadonlyMap<string, string>> => {
-	const wanted = operations(operators).flatMap(({ fn, args, index }) => {
+	const wanted = operations(operators).flatMap(({ fn, args, inline }) => {
 		if (fn === OPS.paintImageXObject && typeof args[0] === 'string') {
 			const id = args[0];
 			return [
@@ -226,7 +239,7 @@ const imagesOf = async (
 			];
 		}
 		if (fn === OPS.paintInlineImageXObject) {
-			return [{ key: `inline:${index}`, image: () => Promise.resolve(args[0]) }];
+			return [{ key: inline, image: () => Promise.resolve(args[0]) }];
 		}
 		return stencilIds(fn, args).map((id) => ({
 			key: id,
@@ -257,7 +270,11 @@ const imagesOf = async (
 	);
 };
 
-/** The shadings the page paints with, by object id, in the order the page first paints with each. */
+/**
+ * The shadings the page paints with, by object id, in the order the page
+ * first paints with each, and then those only its patterns' cells paint
+ * with: the page's own are known by that order (`marked.ts`).
+ */
 const shadingsOf = async (
 	page: PDFPageProxy,
 	operators: Operators,
@@ -465,7 +482,7 @@ const readPage = async (
 	);
 	const layers = content.runs.flatMap((run, at) => layersOf(run, texts[at], size));
 	const lost: readonly ImportLoss[] = [
-		...(textDropped ? (['textDropped'] as const) : []),
+		...(textDropped || content.textDropped ? (['textDropped'] as const) : []),
 		...(hasText && content.runs.some((_, at) => texts[at] !== undefined)
 			? (['textRasterized'] as const)
 			: []),

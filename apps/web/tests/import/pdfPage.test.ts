@@ -429,3 +429,134 @@ describe('a PDF page as SVG', () => {
 		expect(reads.count).toBeLessThan(whole.fnArray.length * 2);
 	});
 });
+
+describe('a tiling pattern', () => {
+	/** A pattern as pdf.js's `scn` lists it: its cell's operators, its matrix, box and steps, coloured or not. */
+	const tiling = (
+		cell: Operators,
+		{
+			box = [0, 0, 10, 10],
+			step = [10, 10],
+			uncoloured = false,
+			color = null as string | null,
+			matrix = [1, 0, 0, 1, 0, 0],
+		} = {}
+	) =>
+		[
+			OPS.setFillColorN,
+			'TilingPattern',
+			color,
+			{ ...cell, length: cell.fnArray.length },
+			matrix,
+			box,
+			step[0],
+			step[1],
+			uncoloured ? 2 : 1,
+			1,
+			true,
+		] as const;
+	const dot = list([OPS.setFillRGBColor, '#ff0000'], path(OPS.fill, square(4)));
+
+	it('is an SVG pattern of its cell, walked as the page is and defined once in the run', () => {
+		const [body] = bodies(list(tiling(dot), path(OPS.fill), tiling(dot), path(OPS.fill)));
+		expect(body).toBe(
+			'<defs><clipPath id="pdf-cell-0-0-box"><path d="M 0 0 L 10 0 L 10 10 L 0 10 Z"/></clipPath>' +
+				'<g id="pdf-cell-0-0" clip-path="url(#pdf-cell-0-0-box)"><path d="M 0 0 L 4 0 L 4 4 L 0 4 Z" transform="matrix(1 0 0 1 0 0)" fill="#ff0000"/></g></defs>' +
+				'<pattern id="pdf-paint-2" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="matrix(1 0 0 1 0 0)"><use href="#pdf-cell-0-0"/></pattern>' +
+				'<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)" fill="url(#pdf-paint-2)"/>' +
+				'<pattern id="pdf-paint-3" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="matrix(1 0 0 1 0 0)"><use href="#pdf-cell-0-0"/></pattern>' +
+				'<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)" fill="url(#pdf-paint-3)"/>'
+		);
+		expect(
+			pageContent(list(tiling(dot), path(OPS.fill)), FLIP, SIZE, NOTHING).effectsDropped
+		).toBe(false);
+	});
+
+	it('is in the page’s space, or the form’s it is set in, and its matrix, not the shape’s', () => {
+		const [body] = bodies(
+			list(
+				[OPS.transform, 2, 0, 0, 2, 0, 0],
+				tiling(dot, { matrix: [1, 0, 0, 1, 3, 4] }),
+				path(OPS.fill)
+			)
+		);
+		// The shape's space is twice the page's: the pattern is back to the page's, then moved.
+		expect(body).toContain('patternTransform="matrix(0.5 0 0 0.5 1.5 2)"');
+	});
+
+	it('paints an uncoloured cell in the colour it is set with, whatever colours the cell sets', () => {
+		const [body] = bodies(
+			list(tiling(dot, { uncoloured: true, color: '#00ff00' }), path(OPS.fill))
+		);
+		expect(body).toContain('fill="currentColor"/></g>');
+		expect(body).not.toContain('#ff0000');
+		expect(body).toContain('<use href="#pdf-cell-0-0" color="#00ff00"/>');
+		expect(body).toContain('fill="url(#pdf-paint-2)"');
+	});
+
+	it('draws the copies of a cell whose box reaches past its steps into each tile', () => {
+		const [body] = bodies(
+			list(tiling(dot, { box: [-2, 0, 12, 10], step: [10, 10] }), path(OPS.fill))
+		);
+		expect(body).toContain(
+			'<use href="#pdf-cell-0-0" transform="translate(-10 0)"/><use href="#pdf-cell-0-0"/><use href="#pdf-cell-0-0" transform="translate(10 0)"/>'
+		);
+	});
+
+	it('writes its cell again in each layer that paints with it, named for the layer', () => {
+		const groups = new Map([['1R', { name: 'A', visible: true }]]);
+		const content = pageContent(
+			list(
+				tiling(dot),
+				path(OPS.fill),
+				[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id: '1R' }],
+				path(OPS.fill),
+				[OPS.endMarkedContent]
+			),
+			FLIP,
+			SIZE,
+			{ ...NOTHING, groups }
+		);
+		const [outside, layer] = content.runs.map((run) => run.body);
+		expect(outside).toContain('<g id="pdf-cell-0-0" ');
+		expect(layer).toContain('<g id="pdf-cell-0-1" ');
+		expect(layer).toContain('<use href="#pdf-cell-0-1"/>');
+	});
+
+	it('walks a pattern in its cell, and a picture in its content by the cell it is in', () => {
+		const inner = tiling(dot, { box: [0, 0, 5, 5], step: [5, 5] });
+		const outer = list(inner, path(OPS.fill, square(5)), [
+			OPS.paintInlineImageXObject,
+			{ width: 1, height: 1 },
+		]);
+		const [body] = bodies(list(tiling(outer), path(OPS.fill)), {
+			...NOTHING,
+			images: new Map([['inline:c0:2', 'data:image/png;base64,AA==']]),
+		});
+		// The inner cell is defined in the outer's own scope, and used there.
+		expect(body).toMatch(/<g id="pdf-cell-1-c\d+-0" clip-path=/);
+		expect(body).toMatch(/<use href="#pdf-cell-1-c\d+-0"\/>/);
+		expect(body).toContain('<image href="data:image/png;base64,AA=="');
+	});
+
+	it('says what it leaves out: text in a cell it cannot write as shapes, patterns nested too deep', () => {
+		const words = list(
+			[OPS.beginText],
+			[OPS.setFont, 'F1', 10],
+			[OPS.showText, []],
+			[OPS.endText]
+		);
+		const lettered = pageContent(list(tiling(words), path(OPS.fill)), FLIP, SIZE, NOTHING);
+		expect(lettered.textDropped).toBe(true);
+		expect(lettered.runs[0]?.text).toBeUndefined();
+		const nested = Array.from({ length: 10 }).reduce<Operators>(
+			(cell, _, at) =>
+				list(
+					tiling(cell, { box: [0, 0, 10 + at, 10], step: [10 + at, 10] }),
+					path(OPS.fill)
+				),
+			dot
+		);
+		expect(pageContent(nested, FLIP, SIZE, NOTHING).effectsDropped).toBe(true);
+	});
+});
