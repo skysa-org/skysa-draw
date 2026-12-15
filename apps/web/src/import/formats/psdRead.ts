@@ -23,6 +23,7 @@ import type {
 } from '../layers.js';
 import { dataUrlOf } from '../picture.js';
 import { pngOf, type RowOf } from '../png.js';
+import { type Box, gradientPaintOf, type Paint } from './psdGradient.js';
 import { densityOf, maskDataOf, type MaskPlan, maskPlanOf } from './psdMasks.js';
 import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
 
@@ -31,7 +32,7 @@ import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
  * canvas's size (§7, "Import"), read by `ag-psd`: each pixel layer a raster
  * layer holding its pixels as a PNG at its bounds, each group a group, with
  * its name, visibility, opacity, blend mode and lock, a pixel layer's colour
- * overlay painted into the pixels it covers, a clipping mask as the editor's
+ * and gradient overlays painted into the pixels they cover (`psdGradient.ts`), a clipping mask as the editor's
  * own clip, a layer mask as an SVG `<mask>`, a vector mask as a `<clipPath>`
  * (`psdMasks.ts`), and the drop shadows, glows, strokes and inner shadows of
  * its styles as a filter of its own (`psdStyles.ts`). What a drawing cannot
@@ -106,28 +107,66 @@ const isGroup = (layer: Layer): boolean => layer.children !== undefined;
 
 const isAdjustment = (layer: Layer): boolean => layer.adjustment !== undefined;
 
-type Overlay = Readonly<{ red: number; green: number; blue: number; opacity: number }>;
+/**
+ * Whether the layer's overlays can be painted into its pixels: a layer of
+ * pixels, not a group, which has none to paint them into, and not blended
+ * with them as a group, where the fill's opacity fades the overlays too.
+ */
+const paintable = (layer: Layer): boolean =>
+	!isGroup(layer) && layer.blendInteriorElements !== true && layer.effects?.disabled !== true;
 
 /**
  * The layer's colour overlay where it has one the app paints: one, in
  * normal blend, of a colour given as red, green and blue, as an RGB file's
- * are, on a layer of pixels, not a group, which has none to paint it into,
- * and not blended with them as a group, where the fill's opacity fades the
- * overlay too; a style that is off is none.
+ * are; a style that is off is none.
  */
-const overlayOf = (layer: Layer): Overlay | undefined => {
+const colourOverlayOf = (layer: Layer): Paint | undefined => {
 	const fills = (layer.effects?.solidFill ?? []).filter((fill) => fill.enabled !== false);
 	const [fill] = fills;
 	const color = fill?.color;
-	return isGroup(layer) ||
-		layer.blendInteriorElements === true ||
-		layer.effects?.disabled === true ||
+	if (
 		fills.length !== 1 ||
 		(fill?.blendMode ?? 'normal') !== 'normal' ||
 		color === undefined ||
 		!('r' in color)
-		? undefined
-		: { red: color.r, green: color.g, blue: color.b, opacity: fill?.opacity ?? 1 };
+	)
+		return undefined;
+	const opacity = fill?.opacity ?? 1;
+	const tint = { red: color.r, green: color.g, blue: color.b, opacity };
+	return { tintAt: () => tint, opacity, even: true };
+};
+
+/**
+ * The overlays the app paints into the layer's pixels, bottom first, as
+ * Photoshop lays them: its gradient overlays, the first it lists on top, and
+ * its colour overlay over them; with whether the colour overlay and every
+ * gradient overlay that is on are among them, and whether any is painted
+ * not quite as Photoshop draws it.
+ */
+type Overlays = Readonly<{
+	paints: readonly Paint[];
+	colour: boolean;
+	gradients: boolean;
+	near: boolean;
+}>;
+
+const NO_OVERLAYS: Overlays = { paints: [], colour: false, gradients: false, near: false };
+
+const overlaysOf = (layer: Layer, canvas: Canvas): Overlays => {
+	if (!paintable(layer)) return NO_OVERLAYS;
+	const colour = colourOverlayOf(layer);
+	const on = (layer.effects?.gradientOverlay ?? []).filter((style) => style.enabled !== false);
+	const canvasBox = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+	const gradients = [...on].reverse().flatMap((style) => {
+		const painted = gradientPaintOf(style, boundsOf(layer), canvasBox);
+		return painted === undefined ? [] : [painted];
+	});
+	return {
+		paints: [...gradients.map((each) => each.paint), ...(colour === undefined ? [] : [colour])],
+		colour: colour !== undefined,
+		gradients: gradients.length === on.length,
+		near: gradients.some((each) => each.near),
+	};
 };
 
 /** The blend mode a layer keeps, where CSS has a name for it. */
@@ -141,20 +180,41 @@ type Context = Readonly<{ canvas: Canvas; angle: number }>;
 
 /**
  * How opaque the layer's own paint is under its styles: its fill's opacity,
- * or, with the overlay painted into it, the overlay over its pixels at that.
+ * or, with overlays painted into it, the overlays over its pixels at that,
+ * each at the most opaque it is anywhere.
  */
-const paintAlphaOf = (layer: Layer): number => {
-	const fill = layer.fillOpacity ?? 1;
-	const overlay = overlayOf(layer);
-	return overlay === undefined ? fill : overlay.opacity + fill * (1 - overlay.opacity);
+const paintAlphaOf = (layer: Layer, canvas: Canvas): number =>
+	1 -
+	overlaysOf(layer, canvas).paints.reduce(
+		(clear, paint) => clear * (1 - paint.opacity),
+		1 - (layer.fillOpacity ?? 1)
+	);
+
+const styledOf = (layer: Layer, context: Context): Styled => {
+	const overlays = overlaysOf(layer, context.canvas);
+	return stylesOf(layer, {
+		angle: context.angle,
+		fill: paintAlphaOf(layer, context.canvas),
+		overlaid: overlays.colour,
+		graded: overlays.gradients,
+	});
 };
 
-const styledOf = (layer: Layer, context: Context): Styled =>
-	stylesOf(layer, {
-		angle: context.angle,
-		fill: paintAlphaOf(layer),
-		overlaid: overlayOf(layer) !== undefined,
-	});
+/**
+ * Whether the overlays painted into the layer are not as Photoshop draws
+ * them: one painted near, or, under a filter that fades the paint by one
+ * opacity everywhere, an overlay not as opaque everywhere over a fill that
+ * shows through it.
+ */
+const overlaysLost = (layer: Layer, context: Context): boolean => {
+	const overlays = overlaysOf(layer, context.canvas);
+	return (
+		overlays.near ||
+		(styledOf(layer, context).filter !== undefined &&
+			(layer.fillOpacity ?? 1) < 1 &&
+			overlays.paints.some((paint) => !paint.even))
+	);
+};
 
 /**
  * Whether a layer is clipped to the one under it, and to what: to the
@@ -199,7 +259,8 @@ const layerLost = (layer: Layer, clip: Clip, context: Context): boolean =>
 	blendLost(layer) ||
 	clip === 'lost' ||
 	planOf(layer, clip).lost ||
-	styledOf(layer, context).lost;
+	styledOf(layer, context).lost ||
+	overlaysLost(layer, context);
 
 /** Whether any layer kept, or any inside it, loses something of itself. */
 const effectsLostIn = (layers: readonly Layer[], context: Context): boolean =>
@@ -279,41 +340,72 @@ const pngUrlOf = (png: Uint8Array<ArrayBuffer>): string => {
 };
 
 /**
- * The rows with the overlay painted over the layer's own pixels, as
+ * The overlays laid over a pixel of the layer's paint at the fill's
+ * opacity, bottom first: how opaque the whole is, and, for each channel,
+ * the overlays' colour, premultiplied, and how much of the pixel's own
+ * shows through them.
+ */
+type Mix = Readonly<{ opacity: number; painted: readonly number[]; kept: number }>;
+
+const mixAt = (paints: readonly Paint[], fill: number, x: number, y: number): Mix =>
+	paints.reduce<Mix>(
+		(below, paint) => {
+			const tint = paint.tintAt(x, y);
+			const colors = [tint.red, tint.green, tint.blue];
+			return {
+				opacity: tint.opacity + below.opacity * (1 - tint.opacity),
+				painted: colors.map(
+					(color, channel) =>
+						color * tint.opacity + (below.painted[channel] ?? 0) * (1 - tint.opacity)
+				),
+				kept: below.kept * (1 - tint.opacity),
+			};
+		},
+		{ opacity: fill, painted: [0, 0, 0], kept: fill }
+	);
+
+/** What is painted over a layer's pixels, and where they are on the canvas. */
+type Painting = Readonly<{
+	paints: readonly Paint[];
+	fill: number;
+	faded: boolean;
+	at: Box;
+}>;
+
+/**
+ * The rows with the overlays painted over the layer's own pixels, as
  * Photoshop paints a style: over the pixels at the fill's opacity, in the
  * shape of the pixels at their own, so that a fill of none leaves the
- * overlay alone. Where the layer has a filter, which fades its paint itself
+ * overlays alone. Where the layer has a filter, which fades its paint itself
  * (`paintAlphaOf`), only the colour is painted, and the alpha left whole for
  * the filter to draw the styles from.
  */
 const overlaid =
-	(rowOf: RowOf, overlay: Overlay, fill: number, faded: boolean): RowOf =>
+	(rowOf: RowOf, { paints, fill, faded, at }: Painting): RowOf =>
 	(y) => {
 		const row = rowOf(y);
-		const colors = [overlay.red, overlay.green, overlay.blue];
-		const alphaOf = (index: number) => (row[index - (index % 4) + 3] ?? 0) / 255;
+		const mixes = Array.from({ length: at.width }, (_, column) =>
+			mixAt(paints, fill, at.x + column, at.y + y)
+		);
 		return Uint8ClampedArray.from(row, (value, index) => {
-			const alpha = alphaOf(index);
-			const shown = alpha * (overlay.opacity + fill * (1 - overlay.opacity));
+			const pixel = Math.floor(index / 4);
+			const alpha = (row[pixel * 4 + 3] ?? 0) / 255;
+			const mix = mixes[pixel] ?? { opacity: fill, painted: [0, 0, 0], kept: fill };
+			const shown = alpha * mix.opacity;
 			if (index % 4 === 3) return Math.round((faded ? shown : alpha) * 255);
 			if (shown === 0) return 0;
-			const color = colors[index % 4] ?? 0;
-			return Math.round(
-				(color * alpha * overlay.opacity + value * alpha * fill * (1 - overlay.opacity)) /
-					shown
-			);
+			return Math.round(((mix.painted[index % 4] ?? 0) + value * mix.kept) / mix.opacity);
 		});
 	};
 
-/** The pixels as a PNG `data:` URL, the layer's overlay painted where it has one, faded or not (`overlaid`). */
-const hrefOf = (pixels: PixelData, layer?: Layer, faded = true): string => {
-	const overlay = layer === undefined ? undefined : overlayOf(layer);
+/** The pixels as a PNG `data:` URL, the layer's overlays painted where it has any (`overlaid`). */
+const hrefOf = (pixels: PixelData, painting?: Painting): string => {
 	const rows = rowsOf(pixels);
 	return pngUrlOf(
 		pngOf(
 			pixels.width,
 			pixels.height,
-			overlay === undefined ? rows : overlaid(rows, overlay, layer?.fillOpacity ?? 1, faded)
+			painting === undefined || painting.paints.length === 0 ? rows : overlaid(rows, painting)
 		)
 	);
 };
@@ -344,9 +436,14 @@ const showsPixels = (layer: Layer, canvas: Canvas): boolean => {
 const imageOf = (layer: Layer, canvas: Canvas, faded: boolean): ImportedImage | undefined => {
 	if (!showsPixels(layer, canvas)) return undefined;
 	const pixels = getLayerImageData(layer);
-	return pixels === undefined
-		? undefined
-		: { ...boundsOf(layer), href: hrefOf(pixels, layer, faded) };
+	const at = boundsOf(layer);
+	const painting = {
+		paints: overlaysOf(layer, canvas).paints,
+		fill: layer.fillOpacity ?? 1,
+		faded,
+		at: { ...at, width: pixels?.width ?? 0 },
+	};
+	return pixels === undefined ? undefined : { ...at, href: hrefOf(pixels, painting) };
 };
 
 /**
@@ -357,13 +454,13 @@ const imageOf = (layer: Layer, canvas: Canvas, faded: boolean): ImportedImage | 
  * filter, the filter fades the layer's paint by its fill and not its styles
  * (`psdStyles.ts`), and the layer keeps its own opacity alone.
  */
-const opacityOf = (layer: Layer, filtered: boolean): number =>
+const opacityOf = (layer: Layer, filtered: boolean, canvas: Canvas): number =>
 	(layer.opacity ?? 1) *
-	(filtered || overlayOf(layer) !== undefined ? 1 : (layer.fillOpacity ?? 1));
+	(filtered || overlaysOf(layer, canvas).paints.length > 0 ? 1 : (layer.fillOpacity ?? 1));
 
-const lookOf = (layer: Layer, filtered: boolean) => {
+const lookOf = (layer: Layer, filtered: boolean, canvas: Canvas) => {
 	const blend = layer.blendMode === undefined ? undefined : BLENDS[layer.blendMode];
-	const opacity = opacityOf(layer, filtered);
+	const opacity = opacityOf(layer, filtered, canvas);
 	return {
 		...(layer.name === undefined ? {} : { name: layer.name }),
 		...(layer.hidden === true ? { hidden: true } : {}),
@@ -372,8 +469,6 @@ const lookOf = (layer: Layer, filtered: boolean) => {
 		...(layer.protected?.all === true ? { locked: true } : {}),
 	};
 };
-
-type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
 
 const maskBoxOf = (mask: LayerMaskData): Box => {
 	const x = mask.left ?? 0;
@@ -460,7 +555,7 @@ const layerOf = (layer: Layer, clip: Clip, context: Context): ImportedLayer => {
 	const { filter } = styledOf(layer, context);
 	const plan = planOf(layer, clip);
 	const look = {
-		...lookOf(layer, filter !== undefined),
+		...lookOf(layer, filter !== undefined, context.canvas),
 		...(clip === 'clipped' ? { clipped: true } : {}),
 		...(plan.clipPath === undefined ? {} : { clipPath: plan.clipPath }),
 		...(filter === undefined ? {} : { filter }),

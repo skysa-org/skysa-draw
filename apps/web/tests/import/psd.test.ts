@@ -1,4 +1,12 @@
-import { type Layer, type Psd, type WriteOptions, writePsdUint8Array } from 'ag-psd';
+import {
+	type Color,
+	type EffectSolidGradient,
+	type Layer,
+	type LayerEffectGradientOverlay,
+	type Psd,
+	type WriteOptions,
+	writePsdUint8Array,
+} from 'ag-psd';
 import { inflate } from 'pako';
 import { describe, expect, it } from 'vitest';
 
@@ -1293,5 +1301,303 @@ describe('a Photoshop file’s styles, read with care', () => {
 		expect(styled.filter?.body).toContain('slope="2"');
 		expect(styled.filter?.body).not.toContain('NaN');
 		expect(styled.filter?.margin).toBeGreaterThan(0);
+	});
+});
+
+describe('a Photoshop file’s gradient overlays', () => {
+	const BLACK = { r: 0, g: 0, b: 0 };
+	const WHITE = { r: 255, g: 255, b: 255 };
+
+	/** A gradient of colour stops at their locations, opaque unless opacity stops are given. */
+	const gradient = (
+		colors: readonly Readonly<{ color: Color; location: number; midpoint?: number }>[],
+		opacities: readonly Readonly<{ opacity: number; location: number }>[] = [
+			{ opacity: 1, location: 0 },
+			{ opacity: 1, location: 1 },
+		]
+	): EffectSolidGradient => ({
+		name: 'Custom',
+		type: 'solid',
+		smoothness: 0,
+		colorStops: colors.map((stop) => ({ midpoint: 0.5, ...stop })),
+		opacityStops: opacities.map((stop) => ({ midpoint: 0.5, ...stop })),
+	});
+
+	const BLACK_TO_WHITE = gradient([
+		{ color: BLACK, location: 0 },
+		{ color: WHITE, location: 1 },
+	]);
+
+	const overlay = (more: LayerEffectGradientOverlay = {}): LayerEffectGradientOverlay => ({
+		enabled: true,
+		blendMode: 'normal',
+		opacity: 1,
+		type: 'linear',
+		angle: 0,
+		scale: 1,
+		align: true,
+		interpolationMethod: 'classic',
+		gradient: BLACK_TO_WHITE,
+		...more,
+	});
+
+	/** One layer of `width` by `height` at `left`, `top`, with gradient overlays, as the app paints it. */
+	const painted = async (
+		styles: readonly LayerEffectGradientOverlay[],
+		{
+			width = 100,
+			height = 1,
+			left = 0,
+			top = 0,
+			canvas = { width: width + left, height: height + top },
+			rgba = [0, 0, 255, 255],
+			more = {},
+		}: Readonly<{
+			width?: number;
+			height?: number;
+			left?: number;
+			top?: number;
+			canvas?: Readonly<{ width: number; height: number }>;
+			rgba?: readonly number[];
+			more?: Partial<Layer>;
+		}> = {}
+	) => {
+		const drawing = await drawingOf({
+			...canvas,
+			children: [
+				pixelLayer('Ramp', left, top, width, height, rgba, {
+					...more,
+					effects: { ...more.effects, gradientOverlay: [...styles] },
+				}),
+			],
+		});
+		const [layer] = drawing.layers;
+		const png = decoded(layer?.kind === 'raster' ? layer.image?.href : undefined);
+		return { drawing, layer, at: png.pixelAt };
+	};
+
+	/** A grey's channel, the gradient's place times 255, within a step. */
+	const grey = (value: number) => [value, value, value, 255];
+	const near = (pixel: readonly number[], expected: readonly number[]) =>
+		pixel.forEach((channel, index) =>
+			expect(Math.abs(channel - (expected[index] ?? 0))).toBeLessThanOrEqual(2)
+		);
+
+	it('paints a linear gradient into the pixels it covers, from its start to its end across the layer', async () => {
+		const { drawing, at } = await painted([overlay()]);
+
+		// Each pixel takes the gradient at its centre: the 26th pixel is a quarter along.
+		near(at(0, 0), grey(1));
+		near(at(25, 0), grey(65));
+		near(at(75, 0), grey(192));
+		near(at(99, 0), grey(254));
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	it('turns the gradient to its angle, upward at 90°, and reverses it', async () => {
+		const upward = await painted([overlay({ angle: 90 })], { width: 1, height: 100 });
+		const reversed = await painted([overlay({ angle: 90, reverse: true })], {
+			width: 1,
+			height: 100,
+		});
+
+		// At 90° the gradient starts at the bottom, as Photoshop's does.
+		near(upward.at(0, 99), grey(1));
+		near(upward.at(0, 0), grey(254));
+		near(reversed.at(0, 0), grey(1));
+		near(reversed.at(0, 99), grey(254));
+	});
+
+	it('scales the gradient about its centre, and moves it by its offset', async () => {
+		const half = await painted([overlay({ scale: 0.5 })]);
+		const moved = await painted([overlay({ offset: { x: 0.25, y: 0 } })]);
+
+		// Half as long: from a quarter of the way to three quarters.
+		near(half.at(10, 0), grey(0));
+		near(half.at(50, 0), grey(130));
+		near(half.at(90, 0), grey(255));
+		// Moved a quarter of the layer's width on: still a ramp the layer's width long.
+		near(moved.at(20, 0), grey(0));
+		near(moved.at(75, 0), grey(130));
+	});
+
+	it('lays the gradient over the canvas where it is not aligned with the layer', async () => {
+		const { at } = await painted([overlay({ align: false })], {
+			width: 50,
+			left: 50,
+			canvas: { width: 100, height: 1 },
+		});
+
+		// The layer's first pixel is the canvas's 51st, half along the canvas's gradient.
+		near(at(0, 0), grey(129));
+		near(at(49, 0), grey(254));
+	});
+
+	it('paints a radial, a reflected and a diamond gradient from the centre out', async () => {
+		const box = { width: 101, height: 101 };
+		const radial = await painted([overlay({ type: 'radial' })], box);
+		const reflected = await painted([overlay({ type: 'reflected' })], box);
+		const diamond = await painted([overlay({ type: 'diamond' })], box);
+
+		// The start at the centre; the end half the gradient's length out, the box's half width.
+		near(radial.at(50, 50), grey(0));
+		near(radial.at(75, 50), grey(126));
+		near(radial.at(90, 90), grey(255));
+		near(reflected.at(25, 30), grey(126));
+		near(reflected.at(75, 90), grey(126));
+		// The diamond's edge is as far as its corners, along the axes, are.
+		near(diamond.at(75, 50), grey(126));
+		near(diamond.at(62, 62), grey(121));
+		expect(radial.drawing.lost).toBe(undefined);
+	});
+
+	it('mixes the colours as the gradient says: in sRGB, in linear light or perceptually, about each midpoint', async () => {
+		// The 50th pixel's centre half way along, with the gradient moved back half a pixel.
+		const at = async (method: LayerEffectGradientOverlay['interpolationMethod']) =>
+			(
+				await painted([
+					overlay({ interpolationMethod: method, offset: { x: -0.005, y: 0 } }),
+				])
+			).at(49, 0);
+		// Half way, 0.5 of each channel in sRGB; 0.5 in linear light is sRGB's 188; Oklab's
+		// lightness half way is a linear 0.125, sRGB's 99.
+		near(await at('classic'), grey(128));
+		near(await at('linear'), grey(188));
+		near(await at('perceptual'), grey(99));
+
+		// A midpoint a quarter of the way along puts half and half there.
+		const { at: early } = await painted([
+			overlay({
+				gradient: gradient([
+					{ color: BLACK, location: 0 },
+					{ color: WHITE, location: 1, midpoint: 0.25 },
+				]),
+			}),
+		]);
+		near(early(24, 0), grey(126));
+		near(early(62, 0), grey(191));
+	});
+
+	it('lays the gradient at its opacity stops and its own opacity over the pixels', async () => {
+		const { at, drawing } = await painted(
+			[
+				overlay({
+					opacity: 0.5,
+					gradient: gradient(
+						[
+							{ color: { r: 255, g: 0, b: 0 }, location: 0 },
+							{ color: { r: 255, g: 0, b: 0 }, location: 1 },
+						],
+						[
+							{ opacity: 0, location: 0 },
+							{ opacity: 1, location: 1 },
+						]
+					),
+				}),
+			],
+			{ rgba: [0, 0, 255, 255] }
+		);
+
+		near(at(0, 0), [1, 0, 254, 255]);
+		// Half way, a quarter of red over the blue.
+		near(at(49, 0), [63, 0, 192, 255]);
+		near(at(99, 0), [127, 0, 128, 255]);
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	it('paints its colour overlay over its gradient overlay, as Photoshop lays them', async () => {
+		const { at } = await painted([overlay()], {
+			more: {
+				effects: {
+					solidFill: [{ enabled: true, opacity: 0.5, color: { r: 255, g: 0, b: 0 } }],
+				},
+			},
+		});
+
+		near(at(0, 0), [128, 0, 0, 255]);
+		near(at(99, 0), [255, 127, 127, 255]);
+	});
+
+	it('paints over the pixels at the fill’s opacity, leaving the layer its own', async () => {
+		const { at, layer } = await painted([overlay({ opacity: 0.5 })], {
+			rgba: [0, 0, 255, 255],
+			more: { fillOpacity: 0, opacity: 0.5 },
+		});
+
+		expect(layer?.opacity).toBeCloseTo(0.5, 2);
+		// Only the gradient shows, at half: its alpha, and its own colour.
+		near(at(0, 0), [1, 1, 1, 128]);
+		near(at(99, 0), [254, 254, 254, 128]);
+	});
+
+	it.each<[string, LayerEffectGradientOverlay]>([
+		['an angle gradient', overlay({ type: 'angle' })],
+		['a gradient overlay in a blend other than normal', overlay({ blendMode: 'multiply' })],
+		[
+			'a noise gradient',
+			overlay({
+				gradient: {
+					name: 'Noise',
+					type: 'noise',
+					roughness: 0.5,
+					colorModel: 'rgb',
+					min: [0, 0, 0, 0],
+					max: [1, 1, 1, 1],
+				},
+			}),
+		],
+	])('leaves out %s, and says so', async (_, style) => {
+		const { at, drawing } = await painted([style], { rgba: [0, 0, 255, 255] });
+
+		expect(at(50, 0)).toEqual([0, 0, 255, 255]);
+		expect(drawing.lost).toEqual(['effectsDropped']);
+	});
+
+	it('leaves out a group’s gradient overlay, and says so', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				{
+					name: 'Group',
+					effects: { gradientOverlay: [overlay()] },
+					children: [pixelLayer('Inside', 0, 0, 2, 2, [1, 2, 3, 255])],
+				},
+			],
+		});
+
+		expect(drawing.lost).toEqual(['effectsDropped']);
+	});
+
+	it('says an overlay not as opaque everywhere is not as it was under a filter that fades a fill showing through it', async () => {
+		const stroked = {
+			stroke: [
+				{
+					enabled: true,
+					size: pixels(1),
+					position: 'inside' as const,
+					color: { r: 0, g: 0, b: 0 },
+				},
+			],
+		};
+		const uneven = overlay({
+			gradient: gradient(
+				[
+					{ color: WHITE, location: 0 },
+					{ color: WHITE, location: 1 },
+				],
+				[
+					{ opacity: 0, location: 0 },
+					{ opacity: 1, location: 1 },
+				]
+			),
+		});
+		const faded = await painted([uneven], { more: { fillOpacity: 0.5, effects: stroked } });
+		const full = await painted([uneven], { more: { effects: stroked } });
+
+		expect(faded.drawing.lost).toEqual(['effectsDropped']);
+		// With the fill whole, the paint is opaque wherever the layer is, as the filter takes it.
+		expect(full.drawing.lost).toBe(undefined);
+		near(full.at(99, 0), [254, 254, 255, 255]);
 	});
 });
