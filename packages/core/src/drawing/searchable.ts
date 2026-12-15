@@ -48,8 +48,6 @@ const PASSED_OVER: ReadonlySet<string> = new Set(['style', 'script', 'image']);
  * the pattern is set: whitespace, quotes, `<`, `>`, `/` and `=` end it.
  */
 const NAME = /[^\s"'<>/=]+/y;
-/** Whitespace, then `=` and whitespace where they follow: what is between a name and its value. */
-const EQUALS = /\s*=\s*/y;
 const SPACES = /\s*/y;
 /** A value with no quotes, as HTML reads one: up to whitespace or `>`. */
 const BARE = /[^\s>]*/y;
@@ -111,8 +109,10 @@ const attributeEnd = (
 	if (closesAt(text, start)) return start;
 	const nameEnd = matchedTo(NAME, text, start);
 	if (nameEnd === start) return start + 1;
-	const valueStart = matchedTo(EQUALS, text, nameEnd);
-	if (valueStart === nameEnd) return nameEnd;
+	// Whitespace, `=` and whitespace again, each read on its own so no pattern has two runs to share a space between.
+	const equals = matchedTo(SPACES, text, nameEnd);
+	if (text.charAt(equals) !== '=') return equals;
+	const valueStart = matchedTo(SPACES, text, equals + 1);
 	const quote = text.charAt(valueStart);
 	const quoted = quote === '"' || quote === "'";
 	const from = quoted ? valueStart + 1 : valueStart;

@@ -160,6 +160,14 @@ describe('searchableText', () => {
 			['a great many references', svg(`<text>${'&#x'.repeat(500_000)}</text>`)],
 			['a long run of whitespace', svg(`<text>${' '.repeat(2_000_000)}x</text>`)],
 			['a long name', `<svg ${'n'.repeat(2_000_000)}="x">`],
+			[
+				'long runs of whitespace after names with no `=`',
+				`<svg><g ${`a${' '.repeat(10_000)}`.repeat(200)}>`,
+			],
+			[
+				'long runs of whitespace around `=`',
+				`<svg><g ${`a${' '.repeat(5_000)}=${' '.repeat(5_000)}b `.repeat(200)}>`,
+			],
 			['an unclosed value', `<svg a="${'x'.repeat(2_000_000)}`],
 			['nested pictures never closed', svg('<image>'.repeat(200_000))],
 		];
