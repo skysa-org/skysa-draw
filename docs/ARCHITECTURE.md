@@ -23,6 +23,7 @@ The repository started as a copy of the content-agnostic layers of [skysa-notes]
 | Layers | A layer is a direct child of the root that draws, `vector`, `raster` or `group`; what SVG can say about it is said SVG's way, what it cannot is a `draw:*` attribute (§3, "Layers"; `decisions/0003-layers.md`) | What Inkscape and Illustrator already do, so a file from either has layers here and a file from here has layers there |
 | The editor | SVG in the DOM, through a sanitizer, edited with pointer events; one tool is one tool on a vector layer and on a raster one (§7, "The editor") | The file is the document; the editor is a view over it |
 | The interface | One set of components, placed by the window's size class, `compact`, `medium` or `expanded`; the tools users know, under the keys they know (§7, "The interface"; `decisions/0004-the-interface.md`) | A phone, a tablet with a pen and a desktop are one app, not three |
+| Import | A file opened as a drawing by the format its bytes are, from one registry of formats each loaded when used (§7, "Import") | Formats added side by side, and none adds to the first load |
 | Files from elsewhere | Shown as the browser renders them; given an id on the way in, otherwise untouched (§3) | What the editor does not know is kept, never dropped |
 | Deployment | One Cloudflare Worker serves the SPA and `/api`; D1 for the database; self-hostable end to end (`self-hosting.md`) | One origin, first-party cookies, free tier enough for one person |
 | What an operator can change | The `EntitlementProvider`, `RateLimiter` and relay seams of `createApp`, the env flags, and the `DRAW_BRAND` build input (§8, §13) | No deployment-specific code in the repository |
@@ -462,6 +463,10 @@ A press that finds no red pupil, or red only outside the area, writes nothing an
 
 **Export** (`drawing/export/`) is a render of the SVG onto a canvas (`<img>` of a `blob:` URL drawn with `drawImage`, the root given the export's pixels as its size) for PNG, JPEG and WebP from 0.5× to 4×, the longer side kept to 16,384 px (`EXPORT_MAX_SIDE`), a JPEG on white unless another background is chosen; and the file itself for SVG.
 A picture placed from a file, a paste or a drop is a new raster layer holding the file's bytes as they came, of the type its header says, fitted inside the canvas and never enlarged (`placePicture`); an SVG is placed the same way, as `data:image/svg+xml`, which a browser draws as a picture with no script.
+
+**Import** (`import/`, decided 2026-12-15; see [`decisions/0006-import.md`](decisions/0006-import.md)) opens a file from elsewhere as a drawing of its own, by the format its bytes are: one registry, `IMPORT_FORMATS`, whose converters are loaded only when a file of theirs is opened, each answering layers that `drawingText` writes as the app's file.
+PNG, JPEG, GIF and WebP open as one raster layer holding the file's bytes, at the picture's size; SVG is kept as it came.
+The library offers Import beside New drawing and takes files dropped on its list; what a file held that the drawing could not keep is said once it is made, and a file the app cannot read is refused with a reason and makes nothing.
 
 **Still an image.**
 A drawing that is not open in the editor, in the list, as a thumbnail, or one the sanitizer could not parse at all, is shown through an `<img>` of a `blob:` URL (`DrawingView`), which renders any SVG with no script running and no reach into the page.
