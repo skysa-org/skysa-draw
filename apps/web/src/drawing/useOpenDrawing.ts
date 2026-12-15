@@ -1,13 +1,13 @@
 import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
 import { basename, cell, conflictStamp, parentPath } from '@skysa/storage';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
 import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
 import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../store/drawings.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
-import { useDrawing } from '../store/hooks.js';
+import { useDrawing, useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
 import { foundOf } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
@@ -100,7 +100,15 @@ interface Session {
 	readonly remove: () => Promise<void>;
 }
 
-const createSession = (db: DrawDatabase, id: string): Session => {
+/**
+ * A session over the drawing `id` in the source `source`: the one that was
+ * showing as it opened, kept for every read and write, whatever source shows
+ * later (#18). An id names a drawing only inside its source, so a session
+ * that followed the source showing would read another source's row by the
+ * same id, or none, and keep its edits there.
+ */
+const createSession = (db: DrawDatabase, id: string, source: string): Session => {
+	const scope = { connectionId: source };
 	const state = cell<Opened>(NOTHING_OPEN);
 	const listeners = new Set<() => void>();
 	const openedText = cell<string | undefined>(undefined);
@@ -251,7 +259,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 			const unwritten = () => {
 				saved.current = saved.current.filter((each) => each !== text);
 			};
-			const outcome = await saveDrawing(db, id, text, { expected })
+			const outcome = await saveDrawing(db, id, text, { expected, ...scope })
 				.then(
 					(answer) => {
 						if (answer === 'changed') unwritten();
@@ -361,7 +369,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 		await document.settle();
 		const text = document.text();
 		if (text === written) return;
-		await saveDrawing(db, copyId, copyText(text));
+		await saveDrawing(db, copyId, copyText(text), scope);
 		await keepUp(document, copyId, copyText, text);
 	};
 
@@ -537,7 +545,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 			vanish();
 			return;
 		}
-		if (row.id !== id) return;
+		if (row.id !== id || row.connectionId !== source) return;
 		latest.current = row;
 		known.current = drawingRef(row);
 		// Back after all, as a pull could bring it.
@@ -567,7 +575,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 	 * will. Offered twice, they are kept once.
 	 */
 	const offerStored = async (): Promise<void> => {
-		offer(foundOf(await getDrawing(db, id)));
+		offer(foundOf(await getDrawing(db, id, scope)));
 	};
 
 	const flush = (): Promise<void> => {
@@ -658,7 +666,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 	const remove = async (): Promise<void> => {
 		deleting.current = true;
 		stopTimer();
-		const work = deleteDrawing(db, id);
+		const work = deleteDrawing(db, id, scope);
 		removal.current = work;
 		try {
 			await work;
@@ -741,6 +749,18 @@ type OpenDrawing = Opened &
 		/** The store has answered that there is no such drawing: never was, or not any more. */
 		missing: boolean;
 		/**
+		 * The source the drawing is in: the one showing as it opened, which
+		 * every read and write of the session keeps to. Nothing until the store
+		 * has said which source is showing.
+		 */
+		connectionId: string | undefined;
+		/**
+		 * Another source shows now, switched to here or in another tab: the
+		 * drawing is not in the library beside it, and the editor goes, its
+		 * edits written into the drawing's own source as it closes (#18).
+		 */
+		elsewhere: boolean;
+		/**
 		 * Raster work still pending landed, and the pending save in, for an
 		 * action that reads the row after it: a rename, which would otherwise
 		 * meet a stroke landing after it as an edit under a change (#18).
@@ -750,22 +770,50 @@ type OpenDrawing = Opened &
 		remove: () => Promise<void>;
 	}>;
 
+/** No session yet, until the store has said which source is showing. */
+const NO_SESSION = {
+	subscribe: () => () => undefined,
+	getSnapshot: () => NOTHING_OPEN,
+	written: () => Promise.resolve(),
+	remove: () => Promise.reject(new Error('no drawing open')),
+} as const;
+
+/** The drawing `id` and the source it was opened in. */
+type Pin = Readonly<{ id: string; source: string }>;
+
 export const useOpenDrawing = (id: string): OpenDrawing => {
 	const db = useDb();
-	const found = useDrawing(id);
-	const session = useMemo(() => createSession(db, id), [db, id]);
-	useEffect(() => session.start(), [session]);
+	const showing = useShowing();
+	// Pinned once per drawing, from the source showing as it opens, and never
+	// moved by a later switch: set as the render that first knows it, as
+	// React has state adjusted to what a render is given.
+	const [pin, setPin] = useState<Pin | undefined>(undefined);
+	if (showing !== undefined && pin?.id !== id) setPin({ id, source: showing });
+	const source = pin?.id === id ? pin.source : undefined;
+	const found = useDrawing(id, source);
+	const session = useMemo(
+		() => (source === undefined ? undefined : createSession(db, id, source)),
+		[db, id, source]
+	);
+	useEffect(() => session?.start(), [session]);
 	useEffect(() => {
-		session.offer(found);
-	}, [session, found]);
-	const opened = useSyncExternalStore(session.subscribe, session.getSnapshot);
+		if (source !== undefined) session?.offer(found);
+	}, [session, source, found]);
+	const live = session ?? NO_SESSION;
+	const opened = useSyncExternalStore(live.subscribe, live.getSnapshot);
+	const row = source === undefined || typeof found === 'string' ? undefined : found;
 	return {
-		row: typeof found === 'string' ? undefined : found,
+		row,
 		// With a document open, the session says whether the row's going left
 		// anything to keep: until it has, the drawing is not yet missing.
-		missing: found === 'missing' && (opened.document === undefined || opened.gone),
+		missing:
+			source !== undefined &&
+			found === 'missing' &&
+			(opened.document === undefined || opened.gone),
 		...opened,
-		written: session.written,
-		remove: session.remove,
+		connectionId: source,
+		elsewhere: source !== undefined && showing !== undefined && showing !== source,
+		written: live.written,
+		remove: live.remove,
 	};
 };

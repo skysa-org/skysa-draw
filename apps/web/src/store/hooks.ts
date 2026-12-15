@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import { useDb } from './database.js';
-import type { DrawingRecord, FolderRecord } from './db.js';
+import { activeConnectionId, type DrawingRecord, type FolderRecord } from './db.js';
 import { drawingsIn, getDrawing } from './drawings.js';
 import { foldersOf } from './folders.js';
 import { foundOf } from './rowStates.js';
@@ -23,21 +23,30 @@ export const useDrawings = (folderPath: string): DrawingRecord[] | undefined => 
 	return useLiveQuery(() => drawingsIn(db, folderPath), [db, folderPath]);
 };
 
+/** The source the app is showing (`activeConnectionId`): `undefined` until the store has answered. */
+export const useShowing = (): string | undefined => {
+	const db = useDb();
+	return useLiveQuery(() => activeConnectionId(db), [db]);
+};
+
 /**
- * A drawing by its id, in the source showing: `loading` until the store has
- * answered for this id, then the row, or `missing` where there is none or it
- * is deleted here and only waiting for its delete to be sent. The answer
- * carries the id it is for, since a live query keeps its last answer while
- * the next one is asked: the drawing before this one is not this one, and
- * neither is its absence.
+ * A drawing by its id, in the source named, or the one showing where none is:
+ * `loading` until the store has answered for this id there, then the row, or
+ * `missing` where there is none or it is deleted here and only waiting for its
+ * delete to be sent. The answer carries the id and the source it is for, since
+ * a live query keeps its last answer while the next one is asked: the drawing
+ * before this one is not this one, and neither is its absence.
  */
-export const useDrawing = (id: string): DrawingRecord | 'loading' | 'missing' => {
+export const useDrawing = (
+	id: string,
+	connectionId?: string
+): DrawingRecord | 'loading' | 'missing' => {
 	const db = useDb();
 	const answer = useLiveQuery(
-		async () => ({ id, row: await getDrawing(db, id) }),
-		[db, id],
+		async () => ({ id, connectionId, row: await getDrawing(db, id, { connectionId }) }),
+		[db, id, connectionId],
 		undefined
 	);
-	if (answer?.id !== id) return 'loading';
+	if (answer?.id !== id || answer.connectionId !== connectionId) return 'loading';
 	return foundOf(answer.row);
 };

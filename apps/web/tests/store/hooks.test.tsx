@@ -5,7 +5,7 @@ import { bindConnection, showConnection } from '../../src/store/connection.js';
 import { db, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing, deleteDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
-import { useDrawing, useDrawings, useFolders } from '../../src/store/hooks.js';
+import { useDrawing, useDrawings, useFolders, useShowing } from '../../src/store/hooks.js';
 
 /**
  * The store as the screens read it, over the app's own database. Ported from
@@ -63,6 +63,38 @@ describe('useDrawing', () => {
 
 		await waitFor(() => {
 			expect(result.current).toMatchObject({ connectionId: 'c1', title: 'There' });
+		});
+	});
+
+	it('keeps to the source named, whichever source shows', async () => {
+		const here = await createDrawing(db, { title: 'Here' });
+		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox' });
+		await db.drawings.put({ ...here, connectionId: 'c1', title: 'There' });
+		await showConnection(db, 'c1');
+		const { result } = renderHook(() => useDrawing(here.id, LOCAL_CONNECTION_ID));
+
+		await waitFor(() => {
+			expect(result.current).toMatchObject({
+				connectionId: LOCAL_CONNECTION_ID,
+				title: 'Here',
+			});
+		});
+	});
+});
+
+describe('useShowing', () => {
+	it('answers the source showing, and follows a switch', async () => {
+		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox' });
+		await showConnection(db, LOCAL_CONNECTION_ID);
+		const { result } = renderHook(useShowing);
+		await waitFor(() => {
+			expect(result.current).toBe(LOCAL_CONNECTION_ID);
+		});
+
+		await showConnection(db, 'c1');
+
+		await waitFor(() => {
+			expect(result.current).toBe('c1');
 		});
 	});
 });
