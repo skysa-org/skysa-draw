@@ -341,7 +341,9 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 
 	/** A save started now, as the one on its way. */
 	const begin = (document: EditorDocument): Promise<void> => {
-		set({ saving: 'saving' });
+		// A save queued for a document since reopened past goes nowhere
+		// (`send`), and says nothing of the one now open.
+		if (state.current.document === document) set({ saving: 'saving' });
 		const work = send(document).catch(() => {
 			// The document would not settle, or the row could not be read.
 			if (state.current.document === document) set({ saving: 'idle' });
