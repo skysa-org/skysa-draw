@@ -15,7 +15,12 @@ import { pathData } from '../../src/import/pdf/svg.js';
 const FLIP: Matrix = [1, 0, 0, -1, 0, 100];
 const SIZE = { width: 100, height: 100 };
 
-const NOTHING: PageObjects = { images: new Map(), shadings: new Map(), groups: new Map() };
+const NOTHING: PageObjects = {
+	images: new Map(),
+	shadings: new Map(),
+	groups: new Map(),
+	fonts: new Map(),
+};
 
 const list = (...operations: ReadonlyArray<readonly [number, ...unknown[]]>): Operators => ({
 	fnArray: operations.map(([fn]) => fn),
@@ -168,7 +173,7 @@ describe('a PDF page as SVG', () => {
 		);
 	});
 
-	it('says what it leaves out: a soft mask, a tiling pattern, a mesh, a stencil', () => {
+	it('says what it leaves out: a soft mask it was not given, a tiling pattern, a mesh', () => {
 		const dropped = (operators: Operators) =>
 			pageContent(operators, FLIP, SIZE, NOTHING).effectsDropped;
 		expect(dropped(list(path(OPS.fill)))).toBe(false);
@@ -177,7 +182,6 @@ describe('a PDF page as SVG', () => {
 			true
 		);
 		expect(dropped(list([OPS.shadingFill, 'mesh']))).toBe(true);
-		expect(dropped(list([OPS.paintImageMaskXObject, {}]))).toBe(true);
 	});
 
 	it('says a picture it could not read was left out', () => {

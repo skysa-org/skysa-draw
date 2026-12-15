@@ -10,8 +10,8 @@ import { type PdfImage, type PdfPlatform, readIllustrator } from '../pdf/read.js
 
 /**
  * An Illustrator file opened as a drawing (§7, "Import"): `readIllustrator`
- * over pdf.js, with the browser's canvas to encode its pictures and paint its
- * text. The legacy build of pdf.js, which runs in the browsers a phone has
+ * over pdf.js, with the browser's canvas to encode its pictures and stencils
+ * and paint the text it cannot write as outlines. The legacy build of pdf.js, which runs in the browsers a phone has
  * rather than only the newest, and which, like the modern one, evaluates no
  * code at run time, as the page's policy requires (`script-src 'self'`).
  */
@@ -38,6 +38,21 @@ const rgbaOf = (
 	});
 };
 
+/** A stencil's pixels as RGBA: one bit a pixel, rows whole bytes, clear where it paints; white there, and clear elsewhere. */
+const stencilRgba = (
+	image: PdfImage,
+	data: Uint8Array | Uint8ClampedArray
+): Uint8ClampedArray<ArrayBuffer> => {
+	const { width, height } = image;
+	const rowBytes = Math.ceil(width / 8);
+	return Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) => {
+		const pixel = at >> 2;
+		const [x, y] = [pixel % width, Math.floor(pixel / width)];
+		const byte = data[y * rowBytes + (x >> 3)] ?? 0xff;
+		return byte & (0x80 >> (x & 7)) ? 0 : 255;
+	});
+};
+
 /** A canvas of `width` × `height` pixels as a PNG, once `draw` has drawn on it. */
 const pngOf = (
 	width: number,
@@ -52,12 +67,29 @@ const pngOf = (
 		}
 	);
 
+/** A stencil's bitmap, opaque where it paints, made white there and drawn. */
+const whitened = (ctx: CanvasRenderingContext2D, bitmap: ImageBitmap): Promise<void> => {
+	const { width, height } = bitmap;
+	ctx.drawImage(bitmap, 0, 0);
+	const { data } = ctx.getImageData(0, 0, width, height);
+	const white = Uint8ClampedArray.from(data, (value, at) => (at % 4 === 3 ? value : 255));
+	ctx.putImageData(new ImageData(white, width, height), 0, 0);
+	return Promise.resolve();
+};
+
 const encodeImage = (image: PdfImage): Promise<string | undefined> => {
-	const { bitmap, data, width, height } = image;
+	const { bitmap, data, width, height, stencil } = image;
 	if (bitmap !== undefined) {
-		return pngOf(width, height, (_, ctx) => Promise.resolve(ctx.drawImage(bitmap, 0, 0)));
+		return pngOf(width, height, (_, ctx) =>
+			stencil === true ? whitened(ctx, bitmap) : Promise.resolve(ctx.drawImage(bitmap, 0, 0))
+		);
 	}
-	const pixels = data === undefined ? undefined : rgbaOf(image, data);
+	const pixels =
+		data === undefined
+			? undefined
+			: stencil === true
+				? stencilRgba(image, data)
+				: rgbaOf(image, data);
 	if (pixels === undefined || width < 1 || pixels.length !== width * height * 4) {
 		return Promise.resolve(undefined);
 	}

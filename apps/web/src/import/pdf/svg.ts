@@ -92,19 +92,34 @@ const PATH_CODES: readonly (readonly [string, number])[] = [
 
 /**
  * A pdf.js path, a flat run of codes each followed by its coordinates, as
- * SVG path data. A code it does not know ends the path where it is; a
- * coordinate that is not a finite number makes it no path at all.
+ * SVG path data, each point taken through `transform` where one is given. A
+ * code it does not know ends the path where it is; a coordinate that is not a
+ * finite number makes it no path at all.
  */
-export const pathData = (data: ArrayLike<number>): string | undefined => {
+export const pathData = (data: ArrayLike<number>, transform?: Matrix): string | undefined => {
 	const traced = Array.from(data).reduce<
-		Readonly<{ d: string; left: number; done: boolean; finite: boolean }>
+		Readonly<{
+			d: string;
+			left: number;
+			/** A point's x, until its y comes. */
+			x: number | undefined;
+			done: boolean;
+			finite: boolean;
+		}>
 	>(
 		(path, value) => {
 			if (path.done) return path;
 			if (path.left > 0) {
-				return Number.isFinite(value)
-					? { ...path, d: `${path.d} ${num(value)}`, left: path.left - 1 }
-					: { ...path, done: true, finite: false };
+				if (!Number.isFinite(value)) return { ...path, done: true, finite: false };
+				if (path.x === undefined) return { ...path, x: value, left: path.left - 1 };
+				const [x, y] =
+					transform === undefined ? [path.x, value] : apply(transform, path.x, value);
+				return {
+					...path,
+					d: `${path.d} ${num(x)} ${num(y)}`,
+					x: undefined,
+					left: path.left - 1,
+				};
 			}
 			const code = PATH_CODES[value];
 			if (code === undefined) return { ...path, done: true };
@@ -114,7 +129,7 @@ export const pathData = (data: ArrayLike<number>): string | undefined => {
 				left: code[1],
 			};
 		},
-		{ d: '', left: 0, done: false, finite: true }
+		{ d: '', left: 0, x: undefined, done: false, finite: true }
 	);
 	return traced.finite ? traced.d : undefined;
 };

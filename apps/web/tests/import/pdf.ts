@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 /**
  * Small PDFs written here rather than kept as files: a PDF is objects and a
  * table of where each starts, which is little enough to write by hand. Every
@@ -119,3 +123,46 @@ export const pictureOf = (width: number, height: number): Uint8Array<ArrayBuffer
 		),
 		'<< >>',
 	]);
+
+/** A font pdf.js has outlines for, embedded: one of the standard fonts it ships, a Type 1 font, as the characters of its bytes. */
+const EMBEDDED_FONT = Array.from(
+	readFileSync(
+		join(
+			dirname(fileURLToPath(import.meta.url)),
+			'../../node_modules/pdfjs-dist/standard_fonts/FoxitSerif.pfb'
+		)
+	),
+	(byte) => String.fromCharCode(byte)
+).join('');
+
+/**
+ * A page of what Illustrator writes beyond paths and pictures: a word in an
+ * embedded font and one in a font it does not embed; a red square through an
+ * opacity mask, a soft mask of a gradient; and a picture used as a stencil,
+ * four pixels by four, painted green.
+ */
+export const MASKED_AND_LETTERED = pdfOf([
+	...pageObjects(
+		[
+			'BT /F2 20 Tf 10 60 Td (Hi) Tj ET',
+			'BT /F1 12 Tf 10 85 Td (Lo) Tj ET',
+			'q /GS1 gs 1 0 0 rg 10 10 80 30 re f Q',
+			'q 0 0.5 0 rg 40 0 0 20 120 10 cm /Im1 Do Q',
+		].join('\n'),
+		'/Font << /F1 5 0 R /F2 6 0 R >> /ExtGState << /GS1 8 0 R >> /XObject << /Im1 11 0 R >>'
+	),
+	'<< /Type /Font /Subtype /Type1 /BaseFont /FoxitSerif /FontDescriptor 7 0 R >>',
+	'<< /Type /FontDescriptor /FontName /FoxitSerif /Flags 34 /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile 12 0 R >>',
+	'<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 9 0 R >> >>',
+	streamOf(
+		'/Type /XObject /Subtype /Form /BBox [0 0 200 100] /Group << /S /Transparency /CS /DeviceRGB >> /Resources << /Shading << /Sh0 10 0 R >> >>',
+		'/Sh0 sh'
+	),
+	'<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [10 0 90 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> /Extend [true true] >>',
+	streamOf(
+		'/Type /XObject /Subtype /Image /Width 4 /Height 4 /ImageMask true /BitsPerComponent 1',
+		'\u00c3\u003c\u003c\u00c3'
+	),
+	streamOf(`/Length1 ${EMBEDDED_FONT.length} /Length2 0 /Length3 0`, EMBEDDED_FONT),
+	'<< >>',
+]);
