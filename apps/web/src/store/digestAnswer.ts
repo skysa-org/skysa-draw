@@ -1,4 +1,4 @@
-import { withDrawingId } from '@skysa/draw-core';
+import { searchableText, withDrawingId } from '@skysa/draw-core';
 import { bytesHash } from '@skysa/storage';
 
 /**
@@ -18,9 +18,13 @@ import { bytesHash } from '@skysa/storage';
  * rather than 5, and read back in 25 rather than 4. The copy is the very same
  * text, character for character, so what is stored is what it was; only the
  * way it is held changes.
+ *
+ * And a drawing's words, for a search to index (`searchableText`,
+ * `store/words.ts`), which is the same kind of work: a pass over a text that
+ * can be many megabytes, which typing in the search field must not wait for.
  */
 
-export interface DigestRequest {
+export interface DigestAsked {
 	/** Which request a reply answers: the page may have several waiting. */
 	readonly seq: number;
 	readonly text: string;
@@ -29,6 +33,15 @@ export interface DigestRequest {
 	/** Whether to send back a compact copy of the file, where there is one. */
 	readonly compact: boolean;
 }
+
+/** A drawing's words asked for, rather than its digest. */
+interface WordsAsked {
+	readonly seq: number;
+	readonly words: true;
+	readonly text: string;
+}
+
+export type DigestRequest = DigestAsked | WordsAsked;
 
 interface DigestDone {
 	readonly seq: number;
@@ -45,7 +58,12 @@ interface DigestFailed {
 	readonly error: string;
 }
 
-export type DigestReply = DigestDone | DigestFailed;
+interface WordsDone {
+	readonly seq: number;
+	readonly words: string;
+}
+
+export type DigestReply = DigestDone | DigestFailed | WordsDone;
 
 /** The file a text makes: itself, or itself with the drawing's id written in. */
 export const fileOf = (text: string, id: string | undefined): string =>
@@ -64,8 +82,8 @@ const compactCopy = (file: string, bytes: Uint8Array): string | undefined => {
 	return copy === file ? copy : undefined;
 };
 
-/** The worker's answer to a request: the hash, the file where it is new, or why there is neither. */
-export const answer = async ({ seq, text, id, compact }: DigestRequest): Promise<DigestReply> => {
+/** The digest's answer: the hash, the file where it is new, or why there is neither. */
+const digestAnswer = async ({ seq, text, id, compact }: DigestAsked): Promise<DigestReply> => {
 	try {
 		const file = fileOf(text, id);
 		const bytes = new TextEncoder().encode(file);
@@ -75,5 +93,15 @@ export const answer = async ({ seq, text, id, compact }: DigestRequest): Promise
 		return file === text ? { seq, hash } : { seq, hash, text: file };
 	} catch (error) {
 		return { seq, error: String(error) };
+	}
+};
+
+/** The worker's answer to a request: a digest, or a drawing's words. */
+export const answer = async (request: DigestRequest): Promise<DigestReply> => {
+	if (!('words' in request)) return digestAnswer(request);
+	try {
+		return { seq: request.seq, words: searchableText(request.text) };
+	} catch (error) {
+		return { seq: request.seq, error: String(error) };
 	}
 };

@@ -1,6 +1,7 @@
+import { searchableText } from '@skysa/draw-core';
 import { cell, contentHash } from '@skysa/storage';
 
-import { type DigestReply, type DigestRequest, fileOf } from './digestAnswer.js';
+import { type DigestAsked, type DigestReply, type DigestRequest, fileOf } from './digestAnswer.js';
 
 /**
  * A drawing's `contentHash`, worked out in a worker of its own rather than on
@@ -18,7 +19,13 @@ import { type DigestReply, type DigestRequest, fileOf } from './digestAnswer.js'
  * requests is terminated and dropped, every request it had is digested here,
  * and the next text starts another, until `MAX_FAILURES` have failed and
  * every digest stays here.
+ *
+ * The same worker reads a big drawing's words for a search (`readWords`), as
+ * the same kind of pass over the same texts, and on the same terms.
  */
+
+/** A request as it is asked for, before it is numbered: either kind. */
+type Unsent<T> = T extends unknown ? Omit<T, 'seq'> : never;
 
 /**
  * Texts shorter than this are digested here. Posting a text costs the page a
@@ -47,7 +54,7 @@ interface Digested {
 interface Digester {
 	readonly dropped: () => boolean;
 	/** The worker's reply, or nothing where the worker is gone. */
-	readonly ask: (request: Omit<DigestRequest, 'seq'>) => Promise<DigestReply | undefined>;
+	readonly ask: (request: Unsent<DigestRequest>) => Promise<DigestReply | undefined>;
 }
 
 const failures = cell(0);
@@ -126,10 +133,13 @@ const digester = (): Digester | undefined => {
 	return running.current;
 };
 
-const digest = async (asked: Omit<DigestRequest, 'seq'>): Promise<Digested> => {
+/** Whether a text is worked on in the worker, where there is one, rather than here. */
+export const offThread = (text: string): boolean => text.length >= OFF_THREAD_FROM;
+
+const digest = async (asked: Unsent<DigestAsked>): Promise<Digested> => {
 	const { text, id } = asked;
-	const reply = text.length < OFF_THREAD_FROM ? undefined : await digester()?.ask(asked);
-	if (reply !== undefined && !('error' in reply)) {
+	const reply = offThread(text) ? await digester()?.ask(asked) : undefined;
+	if (reply !== undefined && 'hash' in reply) {
 		return { hash: reply.hash, text: reply.text ?? text };
 	}
 	// Here, as core has it: a text that is no drawing, or an id that is none,
@@ -151,3 +161,13 @@ export const digestText = (text: string, id?: string): Promise<Digested> =>
 /** `contentHash(text)`, for a text that is only being compared. */
 export const hashText = async (text: string): Promise<string> =>
 	(await digest({ text, compact: false })).hash;
+
+/**
+ * A drawing's words, for a search (`searchableText`): read in the worker
+ * where the text is big enough to be worth posting there (`offThread`), and
+ * here where it is not, or the worker could not.
+ */
+export const readWords = async (text: string): Promise<string> => {
+	const reply = offThread(text) ? await digester()?.ask({ words: true, text }) : undefined;
+	return reply !== undefined && 'words' in reply ? reply.words : searchableText(text);
+};

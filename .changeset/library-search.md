@@ -3,4 +3,4 @@
 '@skysa/draw-web': minor
 ---
 
-Core reads the words in a drawing a search can find it by: its title, description, text and layer names.
+Search across every drawing on the device, in every source: by a drawing's name, the folder it is in, and the words inside it (its title, description, text and layer names).

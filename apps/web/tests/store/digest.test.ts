@@ -1,7 +1,7 @@
 // The worker's entry, loaded here as a worker loads it: it listens on `self`.
 import '../../src/store/digest.worker.js';
 
-import { withDrawingId, withDrawingTitle } from '@skysa/draw-core';
+import { searchableText, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
 import { contentHash } from '@skysa/storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -188,6 +188,42 @@ describe('the worker’s answer', () => {
 	});
 });
 
+describe('the worker’s words', () => {
+	it('are the drawing’s words, as core reads them', async () => {
+		const text = bigDrawing('Holiday');
+		expect(await answer({ seq: 8, words: true, text })).toEqual({
+			seq: 8,
+			words: searchableText(text),
+		});
+		expect(searchableText(text)).toBe('Holiday');
+	});
+});
+
+describe('reading a drawing’s words', () => {
+	beforeEach(() => {
+		vi.resetModules();
+	});
+
+	it('reads a big drawing’s in the worker, and a small one’s here', async () => {
+		vi.stubGlobal('Worker', fakeWorker('answer'));
+		const { readWords } = await fresh();
+		expect(await readWords(bigDrawing('Far away'))).toBe('Far away');
+		expect(await readWords(`<svg><title>Near</title></svg>`)).toBe('Near');
+		expect(fakes).toHaveLength(1);
+		expect(fakes[0]?.posted).toEqual([{ seq: 1, words: true, text: bigDrawing('Far away') }]);
+	});
+
+	it('reads them here where the worker could not, or there is none', async () => {
+		vi.stubGlobal('Worker', fakeWorker('cannot'));
+		const { readWords } = await fresh();
+		expect(await readWords(bigDrawing('Still read'))).toBe('Still read');
+		vi.unstubAllGlobals();
+		vi.resetModules();
+		const again = await fresh();
+		expect(await again.readWords(bigDrawing('No worker'))).toBe('No worker');
+	});
+});
+
 describe('the worker', () => {
 	it('answers each request with the answer, by its seq', async () => {
 		const posted = vi.spyOn(self, 'postMessage').mockImplementation(() => undefined);
@@ -246,10 +282,11 @@ describe('digesting in a worker', () => {
 		expect(fakes[0]?.options).toEqual({ type: 'module' });
 		expect(fakes[0]?.posted).toHaveLength(Object.keys(EDGES).length * 2);
 		// Only a text that is to be stored is offered back compacted.
-		expect(fakes[0]?.posted.map((request) => request.compact).slice(0, 2)).toEqual([
-			true,
-			false,
-		]);
+		expect(
+			fakes[0]?.posted
+				.map((request) => ('compact' in request ? request.compact : undefined))
+				.slice(0, 2)
+		).toEqual([true, false]);
 		expect(fakes[0]?.terminated).toBe(0);
 	});
 
@@ -405,7 +442,12 @@ describe('a drawing saved through the worker', () => {
 			);
 			expect((await getDrawing(db, made.id))?.dirty).toBe(0);
 			// Each of them through the worker, the drawing's id with it.
-			expect(sent.map((request) => request.id)).toEqual([made.id, made.id, made.id, made.id]);
+			expect(sent.map((request) => ('id' in request ? request.id : undefined))).toEqual([
+				made.id,
+				made.id,
+				made.id,
+				made.id,
+			]);
 		}
 	);
 
