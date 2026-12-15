@@ -1,7 +1,10 @@
 import { isDrawingText, readDrawingSize, readDrawingTitle } from '@skysa/draw-core';
 import { describe, expect, it } from 'vitest';
 
-import { drawingText } from '../../src/import/layers.js';
+import { adjustmentsOf } from '../../src/drawing/document/adjustments.js';
+import { clipStateOf } from '../../src/drawing/document/clip.js';
+import { openDocument } from '../../src/drawing/document/openDocument.js';
+import { drawingText, type ImportedLayer } from '../../src/import/layers.js';
 
 /**
  * The drawing an importer hands over, written as the app's own file
@@ -96,6 +99,119 @@ describe('drawingText', () => {
 		expect(text).toContain('draw:name="Fish &amp; &quot;chips&quot; &lt;1&gt;"');
 		expect(text).toContain('<title>A &lt; B</title>');
 		expect(isDrawingText(text)).toBe(true);
+	});
+
+	describe('with masks, clips and filters', () => {
+		const MASK = { image: { ...IMAGE, x: 2, width: 10 }, outside: 0 };
+		const PATH = { paths: [{ d: 'M0 0 L10 0 L5 8Z', rule: 'evenodd' as const }] };
+		const FILTER = { body: '<feOffset dx="2" dy="2"/>', margin: 4 };
+		const LAYERS: readonly ImportedLayer[] = [
+			{ kind: 'raster', name: 'Base', image: IMAGE },
+			{ kind: 'raster', name: 'Over', image: IMAGE, clipped: true, mask: MASK },
+			{ kind: 'raster', name: 'Over that', image: IMAGE, clipped: true },
+			{
+				kind: 'group',
+				name: 'Group',
+				mask: { image: undefined, outside: 0.5 },
+				clipPath: PATH,
+				filter: FILTER,
+				children: [{ kind: 'raster', image: IMAGE, clipPath: PATH, filter: FILTER }],
+			},
+		];
+		const text = drawingText({ size: { width: 20, height: 10 }, layers: LAYERS });
+
+		it('writes them in the root’s <defs>, each named after its layer', () => {
+			expect(text).toContain(
+				'<defs>\n    <mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1"/></mask>'
+			);
+			expect(text).toContain(
+				'<g id="layer-2" draw:kind="raster" draw:name="Over" mask="url(#clip-layer-2)"><image href="data:image/png;base64,AAAA" x="0" y="0" width="20" height="10" preserveAspectRatio="none" mask="url(#mask-layer-2)"/></g>'
+			);
+			// A run of clipped layers is clipped to the layer under the run, as in Photoshop.
+			expect(text).toContain(
+				'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask>'
+			);
+			expect(text).toContain(
+				'<mask id="mask-layer-2" maskUnits="userSpaceOnUse" x="-100%" y="-100%" width="300%" height="300%"><image href="data:image/png;base64,AAAA" x="2" y="0" width="10" height="10" preserveAspectRatio="none"/></mask>'
+			);
+			expect(text).toContain(
+				'<mask id="mask-layer-4" maskUnits="userSpaceOnUse" x="-100%" y="-100%" width="300%" height="300%"><rect x="-100%" y="-100%" width="300%" height="300%" fill="#808080"/></mask>'
+			);
+			expect(text).toContain(
+				'<g id="layer-4" draw:kind="group" draw:name="Group" mask="url(#mask-layer-4)" clip-path="url(#vector-mask-layer-4)" filter="url(#style-layer-4)">'
+			);
+			expect(text).toContain(
+				'<clipPath id="vector-mask-layer-4"><path d="M0 0 L10 0 L5 8Z" clip-rule="evenodd"/></clipPath>'
+			);
+			// The filter's region is the layer's pictures and its margin, its group's the children's too.
+			expect(text).toContain(
+				'<filter id="style-layer-5" filterUnits="userSpaceOnUse" x="-4" y="-4" width="28" height="18" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
+			);
+			expect(text).toContain(
+				'<filter id="style-layer-4" filterUnits="userSpaceOnUse" x="-8" y="-8" width="36" height="26"'
+			);
+			expect(text).toContain(
+				'<g id="layer-5" draw:kind="raster" filter="url(#style-layer-5)"><image href="data:image/png;base64,AAAA" x="0" y="0" width="20" height="10" preserveAspectRatio="none" clip-path="url(#vector-mask-layer-5)"/></g>'
+			);
+			expect(isDrawingText(text)).toBe(true);
+		});
+
+		it('opens in the editor as they were written, the clips as the editor’s own and the filters as another tool’s', () => {
+			const document = openDocument(text);
+			if (document === undefined) throw new Error('the drawing does not open');
+			const { root } = document;
+
+			expect(
+				document.snapshot().layers.map((layer) => [layer.name, layer.clipped === true])
+			).toEqual([
+				['Base', false],
+				['Over', true],
+				['Over that', true],
+				['Group', false],
+				[undefined, false],
+			]);
+			const over = document.layer('layer-2');
+			const group = document.layer('layer-4');
+			if (over === undefined || group === undefined) throw new Error('a layer is missing');
+			expect(clipStateOf(root, over)).toBe('clipped');
+			expect(clipStateOf(root, group)).toBe('foreign');
+			expect(adjustmentsOf(root, group)).toEqual({ own: false });
+			// The sanitizer leaves every one of them, and every attribute they need, as it was.
+			expect(root.querySelector('mask#mask-layer-2 image')?.getAttribute('href')).toBe(
+				IMAGE.href
+			);
+			expect(root.querySelector('mask#mask-layer-4 rect')?.getAttribute('fill')).toBe(
+				'#808080'
+			);
+			expect(root.querySelector('#vector-mask-layer-4 path')?.getAttribute('clip-rule')).toBe(
+				'evenodd'
+			);
+			expect(root.querySelector('#style-layer-4')?.getAttribute('filterUnits')).toBe(
+				'userSpaceOnUse'
+			);
+			expect(over.querySelector('image')?.getAttribute('mask')).toBe('url(#mask-layer-2)');
+			expect(group.getAttribute('clip-path')).toBe('url(#vector-mask-layer-4)');
+			expect(document.text()).toBe(text);
+		});
+
+		it('leaves out a clip with no layer under it, and a group’s mask where the group is clipped', () => {
+			const written = drawingText({
+				size: { width: 20, height: 10 },
+				layers: [
+					{ kind: 'raster', image: IMAGE, clipped: true },
+					{ kind: 'raster', image: IMAGE },
+					{ kind: 'group', clipped: true, mask: MASK, children: [] },
+					{ kind: 'raster', image: undefined, mask: MASK },
+				],
+			});
+
+			expect(written).not.toContain('clip-layer-1');
+			expect(written).toContain(
+				'<g id="layer-3" draw:kind="group" mask="url(#clip-layer-3)">'
+			);
+			expect(written).toContain('<use href="#layer-2"/>');
+			expect(written).not.toContain('"mask-layer-');
+		});
 	});
 
 	it('refuses a drawing of no size', () => {

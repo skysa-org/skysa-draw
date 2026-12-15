@@ -332,6 +332,22 @@ describe('Auto-Select’s pick', () => {
 		expect(pickedAt(editor, 70, 20)).toBeUndefined();
 	});
 
+	it('finds a layer of a run clipped to the layer under the run where that one has paint', () => {
+		// As a Photoshop file's clipping group is imported: each clipped to the
+		// base, so the top one shows where the one under it has none.
+		const editor = open(
+			[
+				'<defs><mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1"/></mask>',
+				'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask></defs>',
+				`<g id="layer-1" draw:kind="raster">${image(leftHalf())}</g>`,
+				'<g id="layer-2" draw:kind="vector" mask="url(#clip-layer-2)"><rect x="60" y="0" width="40" height="100"/></g>',
+				'<g id="layer-3" draw:kind="vector" mask="url(#clip-layer-3)"><rect x="0" y="0" width="100" height="100"/></g>',
+			].join('\n')
+		);
+		expect(pickedAt(editor, 20, 20)).toBe('layer-3');
+		expect(pickedAt(editor, 70, 20)).toBeUndefined();
+	});
+
 	it('leaves a press on a handle of the box around what is selected to resize it', () => {
 		const editor = open(
 			[

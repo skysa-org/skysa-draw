@@ -25,7 +25,48 @@ type LayerLook = Readonly<{
 	/** `normal`, or nothing, is not written. */
 	blend?: BlendMode;
 	locked?: boolean;
+	/**
+	 * Clipped to the layer below it, Photoshop's clipping mask: to the nearest
+	 * layer below it among its siblings that is not clipped itself, as each of
+	 * a run of clipped layers in Photoshop is clipped to the one under the run.
+	 * Written as the editor's own clip (`drawing/document/clip.ts`); nothing
+	 * for a layer with no such layer below it.
+	 */
+	clipped?: boolean;
+	/**
+	 * A mask of pixels, Photoshop's layer mask. On a raster layer it masks the
+	 * picture, inside the layer, so the layer's filter is drawn from what it
+	 * leaves and the layer's own `mask` is free for a clip; on a group it is
+	 * the group's `mask`, and is left out where the group is clipped too.
+	 */
+	mask?: ImportedMask;
+	/** A clip by a path, Photoshop's vector mask: on the picture of a raster layer, as `mask` is, and on a group the group's. */
+	clipPath?: ImportedClipPath;
+	/** A filter of the layer's own, its layer styles: on the layer, over what its masks leave. */
+	filter?: ImportedFilter;
 }>;
+
+/**
+ * A grey picture read by its luminance, white showing what it masks and
+ * black hiding it, and the grey that holds past its box, 0 to 1.
+ */
+export type ImportedMask = Readonly<{
+	/** None for a mask of one grey, `outside`, everywhere. */
+	image: ImportedImage | undefined;
+	outside: number;
+}>;
+
+/** Paths in user units, each a `d`, what is inside any of them kept. */
+export type ImportedClipPath = Readonly<{
+	paths: readonly Readonly<{ d: string; rule: 'nonzero' | 'evenodd' }>[];
+}>;
+
+/**
+ * SVG filter primitives, written as given inside the layer's `<filter>`, as
+ * a vector layer's `body` is, and how far past the layer's pictures they
+ * draw, in user units, which the filter's region is made from.
+ */
+export type ImportedFilter = Readonly<{ body: string; margin: number }>;
 
 /** A picture's place on the canvas, in user units, and its bytes as a `data:` URL. */
 export type ImportedImage = Readonly<{
@@ -96,37 +137,177 @@ const lookOf = (layer: ImportedLayer): string =>
 			: ` style="mix-blend-mode:${layer.blend}"`,
 	].join('');
 
-const imageOf = (image: ImportedImage): string =>
-	`<image href="${escape(image.href)}" x="${tidy(image.x)}" y="${tidy(image.y)}" width="${tidy(image.width)}" height="${tidy(image.height)}" preserveAspectRatio="none"/>`;
+const imageOf = (image: ImportedImage, more = ''): string =>
+	`<image href="${escape(image.href)}" x="${tidy(image.x)}" y="${tidy(image.y)}" width="${tidy(image.width)}" height="${tidy(image.height)}" preserveAspectRatio="none"${more}/>`;
 
-/** Each layer written, numbered depth first from `first`; answers the markup and the next number free. */
-const written = (
-	layers: readonly ImportedLayer[],
-	first: number,
-	indent: string
-): Readonly<{ markup: string; next: number }> =>
-	layers.reduce<Readonly<{ markup: string; next: number }>>(
+type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
+
+const unionOf = (boxes: readonly (Box | undefined)[]): Box | undefined =>
+	boxes.reduce<Box | undefined>((sofar, box) => {
+		if (box === undefined || sofar === undefined) return sofar ?? box;
+		const x = Math.min(sofar.x, box.x);
+		const y = Math.min(sofar.y, box.y);
+		return {
+			x,
+			y,
+			width: Math.max(sofar.x + sofar.width, box.x + box.width) - x,
+			height: Math.max(sofar.y + sofar.height, box.y + box.height) - y,
+		};
+	}, undefined);
+
+/** What the layer's pictures cover, its filter's margin around them included: none for a layer with none. */
+const boxOf = (layer: ImportedLayer): Box | undefined => {
+	const own =
+		layer.kind === 'raster'
+			? layer.image
+			: layer.kind === 'group'
+				? unionOf(layer.children.map(boxOf))
+				: undefined;
+	const margin = Math.max(0, layer.filter?.margin ?? 0);
+	return own === undefined || !Number.isFinite(margin)
+		? own
+		: {
+				x: own.x - margin,
+				y: own.y - margin,
+				width: own.width + 2 * margin,
+				height: own.height + 2 * margin,
+			};
+};
+
+/**
+ * Where a mask is read: the canvas and as much again on every side, in the
+ * user space of what it masks, so that a grey past the mask's picture holds
+ * wherever the layer is likely to be drawn, moved or not.
+ */
+const AROUND = 'x="-100%" y="-100%" width="300%" height="300%"';
+
+const greyOf = (value: number): string => {
+	const byte = Math.round(Math.min(1, Math.max(0, value)) * 255);
+	const hex = byte.toString(16).padStart(2, '0');
+	return `#${hex}${hex}${hex}`;
+};
+
+const maskDefinition = (id: string, mask: ImportedMask): string => {
+	const outside = Number.isFinite(mask.outside) ? mask.outside : 0;
+	const around = outside > 0 ? `<rect ${AROUND} fill="${greyOf(outside)}"/>` : '';
+	const picture = mask.image === undefined ? '' : imageOf(mask.image);
+	return `<mask id="${id}" maskUnits="userSpaceOnUse" ${AROUND}>${around}${picture}</mask>`;
+};
+
+const clipPathDefinition = (id: string, clip: ImportedClipPath): string =>
+	`<clipPath id="${id}">${clip.paths
+		.map((path) => `<path d="${escape(path.d)}" clip-rule="${path.rule}"/>`)
+		.join('')}</clipPath>`;
+
+const filterDefinition = (id: string, filter: ImportedFilter, box: Box | undefined): string => {
+	const region =
+		box === undefined
+			? ''
+			: ` filterUnits="userSpaceOnUse" x="${tidy(box.x)}" y="${tidy(box.y)}" width="${tidy(box.width)}" height="${tidy(box.height)}"`;
+	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;
+};
+
+/**
+ * The clip to the layer `base`, as the editor makes one (`clipToBelow` in
+ * `drawing/document/clip.ts`), so the editor reads the layer as clipped.
+ */
+const clipDefinition = (id: string, base: string): string =>
+	`<mask id="${id}" style="mask-type:alpha"><use href="#${base}"/></mask>`;
+
+/** What a layer refers to in the root's `<defs>`: its markup there, and the attributes on the layer and on its picture. */
+type References = Readonly<{ defs: readonly string[]; layer: string; picture: string }>;
+
+/** What of the layer's masks, clips and filter is written: what it has that its kind and place let it have. */
+const wantedOf = (layer: ImportedLayer, base: string | undefined) => {
+	const clipBase = layer.clipped === true ? base : undefined;
+	const onPicture = layer.kind === 'raster';
+	// A raster layer's masks are on its picture, and there is none to mask on an empty one.
+	const drawn = !onPicture || layer.image !== undefined;
+	// A group's mask is its `mask`, which its clip takes where it has one.
+	const free = onPicture || clipBase === undefined;
+	const mask = layer.mask;
+	return {
+		clipBase,
+		onPicture,
+		mask:
+			mask !== undefined && Number.isFinite(mask.outside) && drawn && free ? mask : undefined,
+		clipPath: drawn ? layer.clipPath : undefined,
+		filter: layer.filter?.body === '' ? undefined : layer.filter,
+	};
+};
+
+const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined): References => {
+	const wanted = wantedOf(layer, base);
+	const ids = {
+		clip: `clip-${id}`,
+		mask: `mask-${id}`,
+		path: `vector-mask-${id}`,
+		filter: `style-${id}`,
+	};
+	const masks = [
+		wanted.mask === undefined ? '' : ` mask="url(#${ids.mask})"`,
+		wanted.clipPath === undefined ? '' : ` clip-path="url(#${ids.path})"`,
+	].join('');
+	return {
+		defs: [
+			wanted.clipBase === undefined ? '' : clipDefinition(ids.clip, wanted.clipBase),
+			wanted.mask === undefined ? '' : maskDefinition(ids.mask, wanted.mask),
+			wanted.clipPath === undefined ? '' : clipPathDefinition(ids.path, wanted.clipPath),
+			wanted.filter === undefined
+				? ''
+				: filterDefinition(ids.filter, wanted.filter, boxOf(layer)),
+		].filter((each) => each !== ''),
+		layer: [
+			wanted.clipBase === undefined ? '' : ` mask="url(#${ids.clip})"`,
+			wanted.onPicture ? '' : masks,
+			wanted.filter === undefined ? '' : ` filter="url(#${ids.filter})"`,
+		].join(''),
+		picture: wanted.onPicture ? masks : '',
+	};
+};
+
+type Written = Readonly<{
+	markup: string;
+	next: number;
+	defs: readonly string[];
+	/** The id of the last layer written that is not clipped, which a clipped one above it is clipped to. */
+	base: string | undefined;
+}>;
+
+/**
+ * Each layer written, numbered depth first from `first`; answers the markup,
+ * the next number free and what the layers put in the root's `<defs>`.
+ */
+const written = (layers: readonly ImportedLayer[], first: number, indent: string): Written =>
+	layers.reduce<Written>(
 		(sofar, layer) => {
-			const open = `${indent}<g id="${layerId(sofar.next)}" ${PREFIX}:${LAYER_ATTRIBUTES.kind}="${layer.kind}"${lookOf(layer)}`;
+			const id = layerId(sofar.next);
+			const refs = referencesOf(layer, id, sofar.base);
+			const base = layer.clipped === true ? sofar.base : id;
+			const open = `${indent}<g id="${id}" ${PREFIX}:${LAYER_ATTRIBUTES.kind}="${layer.kind}"${lookOf(layer)}${refs.layer}`;
 			if (layer.kind === 'group') {
 				const inner = written(layer.children, sofar.next + 1, `${indent}  `);
 				return {
 					markup: `${sofar.markup}\n${open}>${inner.markup}\n${indent}</g>`,
 					next: inner.next,
+					defs: [...sofar.defs, ...refs.defs, ...inner.defs],
+					base,
 				};
 			}
 			const body =
 				layer.kind === 'raster'
 					? layer.image === undefined
 						? ''
-						: imageOf(layer.image)
+						: imageOf(layer.image, refs.picture)
 					: layer.body;
 			return {
 				markup: `${sofar.markup}\n${open}${body === '' ? '/>' : `>${body}</g>`}`,
 				next: sofar.next + 1,
+				defs: [...sofar.defs, ...refs.defs],
+				base,
 			};
 		},
-		{ markup: '', next: first }
+		{ markup: '', next: first, defs: [], base: undefined }
 	);
 
 const positive = (value: number): boolean => Number.isFinite(value) && value > 0;
@@ -147,9 +328,14 @@ export const drawingText = (drawing: ImportedDrawing, title?: string): string =>
 	const titled = named === '' ? '' : `\n  <title>${escape(named)}</title>`;
 	const layers: readonly ImportedLayer[] =
 		drawing.layers.length === 0 ? [{ kind: 'vector', body: '' }] : drawing.layers;
+	const all = written(layers, 1, '  ');
+	const defs =
+		all.defs.length === 0
+			? ''
+			: `\n  <defs>${all.defs.map((each) => `\n    ${each}`).join('')}\n  </defs>`;
 	return [
 		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:${PREFIX}="${DRAWING_NAMESPACE}" viewBox="0 0 ${tidy(width)} ${tidy(height)}" width="${tidy(width)}" height="${tidy(height)}">${titled}${written(layers, 1, '  ').markup}`,
+		`<svg xmlns="${SVG_NAMESPACE}" xmlns:${PREFIX}="${DRAWING_NAMESPACE}" viewBox="0 0 ${tidy(width)} ${tidy(height)}" width="${tidy(width)}" height="${tidy(height)}">${titled}${defs}${all.markup}`,
 		'</svg>',
 		'',
 	].join('\n');

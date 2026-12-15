@@ -92,6 +92,20 @@ export const layerBelow = (root: Element, id: string): Element | undefined => {
 	return layer === undefined ? undefined : previousLayerSibling(layer);
 };
 
+/**
+ * The layer a clipped layer is shown through: the one its clip's `<use>`
+ * names, which is the layer below it for a clip the app made, and the layer
+ * under a run of clipped layers for one imported from Photoshop, which clips
+ * each of a run to that one (`import/layers.ts`). Nothing for a layer the
+ * app does not clip, or one whose clip names no layer.
+ */
+export const clipBaseOf = (root: Element, layer: Element): Element | undefined => {
+	const maskId = ownClipId(root, layer);
+	const use = maskId === undefined ? undefined : clipUseOf(root, maskId);
+	const href = use?.getAttribute('href') ?? '';
+	return href.startsWith('#') ? layerById(root, href.slice(1)) : undefined;
+};
+
 /** The one `<use>` of the app's clip mask `maskId`. */
 const clipUseOf = (root: Element, maskId: string): Element | undefined => {
 	const mask = definitionById(root, maskId, 'mask');
