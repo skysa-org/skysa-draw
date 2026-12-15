@@ -20,8 +20,14 @@ import { AUTOSAVE_DEBOUNCE_MS } from '../../src/drawing/useOpenDrawing.js';
 import { bindConnection, showConnection } from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import { type DrawDatabase, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
+import type * as drawings from '../../src/store/drawings.js';
 import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
-import { FLUSH_WAIT_MS, flushEditors, settleEditors } from '../../src/store/heldEdits.js';
+import {
+	editorsRegistered,
+	FLUSH_WAIT_MS,
+	flushEditors,
+	settleEditors,
+} from '../../src/store/heldEdits.js';
 import { leavingHeld } from '../../src/store/leaving.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
@@ -131,6 +137,19 @@ vi.mock('../../src/drawing/tools/common/align.js', async (importOriginal) => {
 	const real = await importOriginal<typeof align>();
 	return { ...real, arrangeLayers: vi.fn(() => Promise.resolve(true)) };
 });
+
+// The real one, watched, so a test can count the saves the editor sends.
+vi.mock('../../src/store/drawings.js', async (importOriginal) => {
+	const real = await importOriginal<typeof drawings>();
+	return { ...real, saveDrawing: vi.fn(real.saveDrawing) };
+});
+
+/** The texts sent to the store for the drawing `id` since `vi.mocked(saveDrawing)` was last cleared. */
+const sent = (id: string): readonly string[] =>
+	vi
+		.mocked(saveDrawing)
+		.mock.calls.filter(([, each]) => each === id)
+		.map(([, , text]) => text);
 
 /**
  * The Image operations' own, mocked to what the frame asks of them, which
@@ -1150,9 +1169,12 @@ describe('the editor saving', () => {
 		const { db, made } = await renderEditor('expanded');
 		const stroke = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const document = lastOpened();
+		const encoding = Promise.withResolvers<void>();
+		act(() => document.pending(encoding.promise));
 		vi.spyOn(document, 'settle').mockImplementationOnce(() => {
 			document.edit(stroke);
-			return Promise.resolve();
+			encoding.resolve();
+			return encoding.promise;
 		});
 
 		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
@@ -1208,6 +1230,102 @@ describe('the editor saving', () => {
 		}
 	});
 
+	it('sends a stroke landing under a save that waits on it once, though a settle waited on the same work', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const first = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const stroke = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		// Raster work every save and the settle wait on, landing with the stroke.
+		const encoding = Promise.withResolvers<void>();
+		act(() => document.pending(encoding.promise));
+		const settle = vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
+		act(() => document.edit(first));
+		// The pause's save, waiting on the raster work.
+		await waitFor(() => expect(settle).toHaveBeenCalledTimes(1));
+		vi.mocked(saveDrawing).mockClear();
+		const settling = settleEditors();
+		await waitFor(() => expect(settle).toHaveBeenCalledTimes(2));
+
+		// The stroke lands: its pause is set, and the settle finds it.
+		act(() => {
+			document.edit(stroke);
+			encoding.resolve();
+		});
+
+		expect(await settling).toEqual({ failing: [], rejected: 0 });
+		expect(await rowText(db, made.id)).toBe(stroke);
+		expect(sent(made.id)).toHaveLength(1);
+	});
+
+	it('sends a stroke landing under a save that waits on it once, though a rename waited on the same work', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded');
+		const first = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const stroke = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		const encoding = Promise.withResolvers<void>();
+		act(() => document.pending(encoding.promise));
+		const settle = vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
+		act(() => document.edit(first));
+		await waitFor(() => expect(settle).toHaveBeenCalledTimes(1));
+		vi.mocked(saveDrawing).mockClear();
+
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+		await user.clear(screen.getByLabelText('Title'));
+		await user.type(screen.getByLabelText('Title'), 'Pier{Enter}');
+		await waitFor(() => expect(settle).toHaveBeenCalledTimes(2));
+		act(() => {
+			document.edit(stroke);
+			encoding.resolve();
+		});
+
+		expect(await screen.findByRole('heading', { name: 'Pier' })).toBeDefined();
+		await waitFor(() => expect(leavingHeld()).toBe(false));
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.text).toContain('<g id="layer-3"/>');
+		expect(sent(made.id)).toHaveLength(1);
+	});
+
+	it('reads the text once a save, and not again to tell that it went in, after the pause or settling', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const first = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const second = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		const reads = vi.spyOn(document, 'text');
+
+		act(() => document.edit(first));
+		await waitFor(async () => expect(await rowText(db, made.id)).toBe(first));
+		await waitFor(() => expect(leavingHeld()).toBe(false));
+		expect(reads).toHaveBeenCalledTimes(1);
+
+		act(() => document.edit(second));
+		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
+		expect(await rowText(db, made.id)).toBe(second);
+		await waitFor(() => expect(leavingHeld()).toBe(false));
+		expect(reads).toHaveBeenCalledTimes(2);
+	});
+
+	it('is in the registry only while it holds something, so that a tab can close at once with a clean drawing open', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const edited = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const document = lastOpened();
+		expect(editorsRegistered()).toBe(0);
+
+		act(() => document.edit(edited));
+		expect(editorsRegistered()).toBe(1);
+		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
+		await waitFor(() => expect(editorsRegistered()).toBe(0));
+
+		// Raster work, which may yet be an edit, until it lands.
+		const encoding = Promise.withResolvers<void>();
+		act(() => document.pending(encoding.promise));
+		expect(editorsRegistered()).toBe(1);
+		encoding.resolve();
+		await waitFor(() => expect(editorsRegistered()).toBe(0));
+	});
+
 	it('names the drawing when settling, while the store will not take what it holds', async () => {
 		const { db, made } = await renderEditor('expanded');
 		const refuse = () => {
@@ -1251,10 +1369,9 @@ describe('the editor saving', () => {
 		const { db, made } = await renderEditor('expanded', 'Harbor', ROOT, { strict: true });
 		const edited = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		act(() => lastOpened().edit(edited));
-		await pastTheSave();
 
 		expect(flushEditors()).toHaveLength(1);
-		expect(await rowText(db, made.id)).toBe(edited);
+		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
 	});
 
 	it('is asked to settle until the save it closed with is in, and not after', async () => {
@@ -1284,7 +1401,9 @@ describe('the editor saving', () => {
 
 	it('names the drawing when it has not settled in time, so that a source let go keeps its rows', async () => {
 		const { made, view } = await renderEditor('expanded');
-		// Raster work whose encoding never lands.
+		// Raster work whose encoding does not land until the test is over.
+		const encoding = Promise.withResolvers<void>();
+		act(() => lastOpened().pending(encoding.promise));
 		vi.spyOn(lastOpened(), 'settle').mockImplementation(() => new Promise(() => undefined));
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {
@@ -1298,12 +1417,15 @@ describe('the editor saving', () => {
 			expect(flushEditors()).toHaveLength(0);
 		} finally {
 			vi.useRealTimers();
+			encoding.resolve();
 		}
 	});
 
 	it('withdraws once closed, if settling as it closes has not answered in time', async () => {
 		const { view } = await renderEditor('expanded');
-		// Raster work whose encoding never lands.
+		// Raster work whose encoding does not land until the test is over.
+		const encoding = Promise.withResolvers<void>();
+		act(() => lastOpened().pending(encoding.promise));
 		vi.spyOn(lastOpened(), 'settle').mockImplementation(() => new Promise(() => undefined));
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {
@@ -1314,6 +1436,7 @@ describe('the editor saving', () => {
 			expect(flushEditors()).toHaveLength(0);
 		} finally {
 			vi.useRealTimers();
+			encoding.resolve();
 		}
 	});
 
@@ -1419,12 +1542,11 @@ describe('the editor saving', () => {
 			const document = lastOpened();
 			// A settle under way, held at raster work that has not landed.
 			const held: { release: () => void } = { release: () => undefined };
-			vi.spyOn(document, 'settle').mockImplementationOnce(
-				() =>
-					new Promise<void>((resolve) => {
-						held.release = resolve;
-					})
-			);
+			const encoding = new Promise<void>((resolve) => {
+				held.release = resolve;
+			});
+			act(() => document.pending(encoding));
+			vi.spyOn(document, 'settle').mockReturnValueOnce(encoding);
 			const settling = settleEditors();
 			const thaw = frozen();
 
@@ -1676,6 +1798,28 @@ describe('the editor saving', () => {
 		await waitFor(async () => expect(await rowText(db, made.id)).toBe(mine));
 		// And the bar says so, not left saying it is saving.
 		expect(await screen.findByText('Saved')).toBeDefined();
+	});
+
+	it('does not ask about raster work on a drawing reopened past, which goes with it', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const replaced = lastOpened();
+		// A stroke under way that the fake document's settle does not wait for,
+		// as one started once a copy has settled does not: nothing unsaved, and
+		// the change reopens past it.
+		const encoding = Promise.withResolvers<void>();
+		act(() => replaced.pending(encoding.promise));
+		expect(asksBeforeLeaving()).toBe(true);
+		await saveDrawing(db, made.id, theirs);
+		await waitFor(() =>
+			expect(fake.open).toHaveBeenLastCalledWith(theirs, expect.any(Function))
+		);
+
+		await waitFor(() => {
+			expect(asksBeforeLeaving()).toBe(false);
+			expect(leavingHeld()).toBe(false);
+		});
+		encoding.resolve();
 	});
 
 	it('keeps a stroke still being encoded as the drawing changes elsewhere, in a copy beside the change', async () => {
@@ -2555,6 +2699,9 @@ describe.each([
 		it('is unsaved while the store refuses it: named when settling, asked about, and written once it is taken', async () => {
 			const { db, made, undone, allow } = await undoneUnderALaterSave();
 			try {
+				// Told of, as every edit is, and so held, which a quiet one is not:
+				// settled before its pause is out.
+				act(() => lastOpened().edit(undone, false, dirty));
 				expect(await settleEditors()).toEqual({ failing: [drawingRef(made)], rejected: 0 });
 				expect(asksBeforeLeaving()).toBe(true);
 			} finally {

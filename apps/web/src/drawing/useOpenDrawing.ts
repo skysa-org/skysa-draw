@@ -1,5 +1,5 @@
 import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
-import { basename, cell, conflictStamp, parentPath } from '@skysa/storage';
+import { basename, type Cell, cell, conflictStamp, parentPath } from '@skysa/storage';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { t } from '../i18n/t.js';
@@ -140,34 +140,47 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	/** Our own saved texts, for telling them from a change elsewhere as the live query brings them back. */
 	const saved = cell<readonly string[]>([]);
 	/**
-	 * The last text of this session's the row took since the document opened:
-	 * what is saved, whatever `saved` remembers. Nothing until a save goes in,
-	 * while the row holds the text the document opened.
+	 * The last text of this session's the row took since the document opened,
+	 * and the document's version it was read at: what is saved, whatever
+	 * `saved` remembers. Nothing until a save goes in, while the row holds the
+	 * text the document opened.
 	 */
-	const stored = cell<string | undefined>(undefined);
+	const stored = cell<Readonly<{ text: string; version: number }> | undefined>(undefined);
 	/**
 	 * The text of a save still on its way, which the store may yet refuse
 	 * (`expected`): until it lands, it is not saved.
 	 */
 	const sending = cell<string | undefined>(undefined);
-	/**
-	 * Saves started and not over: from the pause's end, past raster work it
-	 * waits for and the store, to a copy it sets off (`offerStored`).
-	 */
-	const saves = cell(0);
 	const timer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
 	/** Stops the document opened last telling of its edits: called as another opens in its place. */
 	const unsubscribe = cell<(() => void) | undefined>(undefined);
 	const firstChangeAt = cell<number | undefined>(undefined);
+	/**
+	 * The save on its way, the one there is at a time: from the pause's end,
+	 * past raster work it waits for and the store, to a copy it sets off
+	 * (`offerStored`).
+	 */
 	const inFlight = cell<Promise<void> | undefined>(undefined);
+	/**
+	 * The one save asked for while another was on its way, however many were:
+	 * it starts as that one is over, and saves what the document holds then.
+	 */
+	const queued = cell<Promise<void> | undefined>(undefined);
+	/** The document the queued save is for: the one asked for last. */
+	const queuedFor = cell<EditorDocument | undefined>(undefined);
 	/**
 	 * The page's leave prompt (`store/leaving.ts`), held from an edit, a save,
 	 * raster work, or a keep, until nothing would be lost (`letGo`); whether
 	 * the page asks is `losing`'s, as it goes.
 	 */
 	const leaving = Symbol(id);
-	/** Raster work started and not landed yet: strokes that are edits only once they do. */
-	const encoding = cell(0);
+	/**
+	 * Raster work started on the document open, and not landed yet: strokes
+	 * that are edits only once they do. A count of its own for each document
+	 * opened, so that a stroke on one reopened past, which goes with it, is no
+	 * longer asked about (§10).
+	 */
+	const encoding = cell<Cell<number>>(cell(0));
 	/**
 	 * Starts whose close has not settled: none, and what the store still
 	 * refuses went with the editor (§10). A count, since React starts a session
@@ -176,6 +189,13 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const starts = cell(0);
 	/** Closed, as the editor is, though its settle may still be going. */
 	const closed = cell(false);
+	/**
+	 * Takes the session out of `beforeClosing` (`store/heldEdits.ts`): in it
+	 * only while it holds something, so that with nothing to write a tab
+	 * closing its database for a newer build closes it at once (`retire` in
+	 * `store/staleTab.ts`).
+	 */
+	const registered = cell<(() => void) | undefined>(undefined);
 
 	const set = (patch: Partial<Opened>) => {
 		state.current = { ...state.current, ...patch };
@@ -197,9 +217,10 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (deleting.current) return false;
 		if (
 			timer.current !== undefined ||
-			saves.current > 0 ||
+			inFlight.current !== undefined ||
+			queued.current !== undefined ||
 			kept.current !== undefined ||
-			encoding.current > 0
+			encoding.current.current > 0
 		) {
 			return true;
 		}
@@ -213,101 +234,150 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		}
 	};
 
-	/** Taken early, from anything that may leave edits out of the store: `losing` decides. */
+	/**
+	 * Taken early, from anything that may leave edits out of the store:
+	 * `losing` decides. Registered with `beforeClosing` too, while the editor
+	 * is open or its closing settle is going, and taken to hold its drawing
+	 * should a settle not answer in time (`named`), so that a source let go
+	 * meanwhile keeps its rows: settling is not over, and the edits may yet
+	 * need them.
+	 */
 	const hold = (): void => {
 		holdLeaving(leaving, losing);
+		if (starts.current > 0) registered.current ??= beforeClosing(settle, named);
 	};
 
-	/** Let go once things go quiet: after a save, a keep, raster work, opening, the user's delete or closing. */
+	/**
+	 * Let go once things go quiet: after a save, a keep, raster work, opening,
+	 * the user's delete or closing. Out of `beforeClosing` then, and once the
+	 * editor has closed and settled, whatever it holds: what the store
+	 * refused went with the editor, and work still going is asked about by
+	 * the page alone (§10).
+	 */
 	const letGo = (): void => {
-		if (!losing()) releaseLeaving(leaving);
+		const holding = losing();
+		if (!holding) releaseLeaving(leaving);
+		if (holding && starts.current > 0) return;
+		registered.current?.();
+		registered.current = undefined;
 	};
 
-	/** Raster work started: a stroke whose edit, once it lands, sets off the pause. */
-	const onPending = (work: Promise<unknown>): void => {
-		encoding.current += 1;
+	/** Raster work started on the document `count` is for: a stroke whose edit, once it lands, sets off the pause. */
+	const onPending = (count: Cell<number>, work: Promise<unknown>): void => {
+		count.current += 1;
 		hold();
 		const landed = () => {
-			encoding.current -= 1;
+			count.current -= 1;
 			letGo();
 		};
 		void work.then(landed, landed);
 	};
 
 	/**
+	 * One save: raster work waited for, then the text read and sent.
 	 * `saveDrawing` writes the text with the drawing's id in it, and that is
 	 * what comes back in the row, so that is what is remembered.
+	 */
+	const send = async (document: EditorDocument): Promise<void> => {
+		await document.settle();
+		// Reopened meanwhile: this document's text is no longer the drawing's.
+		if (state.current.document !== document) return;
+		const { version } = document.snapshot();
+		// Nothing since the last save went in: one asked for beside it, by a
+		// pause, a settle or a rename that waited on the same raster work,
+		// which would send the same text again (#33).
+		if (stored.current?.version === version) {
+			set({ saving: 'saved' });
+			return;
+		}
+		const text = withDrawingId(document.text(), id);
+		// What this session last had in the row: a row that is none of it
+		// was changed from elsewhere since, and is not written over.
+		const expected = [
+			...(openedText.current === undefined ? [] : [openedText.current]),
+			...saved.current,
+		];
+		saved.current = [...saved.current, text].slice(-REMEMBERED_SAVES);
+		sending.current = text;
+		// Not in the store, so not saved, and out of `saved` before `sending`
+		// lets go of it, so that it never counts as saved between the two: a
+		// delete that beat it still finds these edits unsaved (`keepDeleted`),
+		// and the page still asks before it goes (`losing`).
+		const unwritten = () => {
+			saved.current = saved.current.filter((each) => each !== text);
+		};
+		const outcome = await saveDrawing(db, id, text, { expected, ...scope })
+			.then(
+				(answer) => {
+					if (answer === 'changed') {
+						unwritten();
+						return answer;
+					}
+					// In, or there already: the row holds it now.
+					if (state.current.document === document) stored.current = { text, version };
+					return answer;
+				},
+				(): 'refused' => {
+					unwritten();
+					return 'refused';
+				}
+			)
+			.finally(() => {
+				if (sending.current === text) sending.current = undefined;
+			});
+		if (outcome === 'changed' || outcome === 'refused') {
+			// Nothing was written. The row as the store has it is handed to
+			// `offer`, as the live query would hand it (`offerStored`):
+			// changed from elsewhere, or deleted under the save, whose edits
+			// `keepDeleted` keeps, or the user's own delete takes. A store
+			// that refuses for another reason is a notice still to be built
+			// (§10).
+			if (state.current.document === document) set({ saving: 'idle' });
+			await offerStored();
+			return;
+		}
+		if (state.current.document === document) set({ saving: 'saved' });
+	};
+
+	/** A save started now, as the one on its way. */
+	const begin = (document: EditorDocument): Promise<void> => {
+		// A save queued for a document since reopened past goes nowhere
+		// (`send`), and says nothing of the one now open.
+		if (state.current.document === document) set({ saving: 'saving' });
+		const work = send(document).catch(() => {
+			// The document would not settle, or the row could not be read.
+			if (state.current.document === document) set({ saving: 'idle' });
+		});
+		inFlight.current = work;
+		void work.then(() => {
+			if (inFlight.current === work) inFlight.current = undefined;
+			letGo();
+		});
+		return work;
+	};
+
+	/**
+	 * The document saved: now, or, with a save on its way, once that one is
+	 * over, in the one save queued after it, which every save asked for
+	 * meanwhile joins (#33). Two saves never go at once, so none sends the
+	 * text another is sending. Held here too: a settle's retry of a refused
+	 * save can come once the editor has closed, and has let go of what the
+	 * store refused.
 	 */
 	const save = (document: EditorDocument): Promise<void> => {
 		timer.current = undefined;
 		firstChangeAt.current = undefined;
-		saves.current += 1;
-		// Held here too: a settle's retry of a refused save can come once the
-		// editor has closed, and has let go of what the store refused.
 		hold();
-		set({ saving: 'saving' });
-		const work = (async () => {
-			await document.settle();
-			// Reopened meanwhile: this document's text is no longer the drawing's.
-			if (state.current.document !== document) return;
-			const text = withDrawingId(document.text(), id);
-			// What this session last had in the row: a row that is none of it
-			// was changed from elsewhere since, and is not written over.
-			const expected = [
-				...(openedText.current === undefined ? [] : [openedText.current]),
-				...saved.current,
-			];
-			saved.current = [...saved.current, text].slice(-REMEMBERED_SAVES);
-			sending.current = text;
-			// Not in the store, so not saved, and out of `saved` before `sending`
-			// lets go of it, so that it never counts as saved between the two: a
-			// delete that beat it still finds these edits unsaved (`keepDeleted`),
-			// and the page still asks before it goes (`losing`).
-			const unwritten = () => {
-				saved.current = saved.current.filter((each) => each !== text);
-			};
-			const outcome = await saveDrawing(db, id, text, { expected, ...scope })
-				.then(
-					(answer) => {
-						if (answer === 'changed') {
-							unwritten();
-							return answer;
-						}
-						// In, or there already: the row holds it now.
-						if (state.current.document === document) stored.current = text;
-						return answer;
-					},
-					(): 'refused' => {
-						unwritten();
-						return 'refused';
-					}
-				)
-				.finally(() => {
-					if (sending.current === text) sending.current = undefined;
-				});
-			if (outcome === 'changed' || outcome === 'refused') {
-				// Nothing was written. The row as the store has it is handed to
-				// `offer`, as the live query would hand it (`offerStored`):
-				// changed from elsewhere, or deleted under the save, whose edits
-				// `keepDeleted` keeps, or the user's own delete takes. A store
-				// that refuses for another reason is a notice still to be built
-				// (§10).
-				if (state.current.document === document) set({ saving: 'idle' });
-				await offerStored();
-				return;
-			}
-			if (state.current.document === document) set({ saving: 'saved' });
-		})()
-			.catch(() => {
-				// The document would not settle, or the row could not be read.
-				if (state.current.document === document) set({ saving: 'idle' });
-			})
-			.finally(() => {
-				saves.current -= 1;
-			});
-		inFlight.current = work;
-		void work.then(letGo);
-		return work;
+		const going = inFlight.current;
+		if (going === undefined && queued.current === undefined) return begin(document);
+		queuedFor.current = document;
+		queued.current ??= Promise.allSettled([going]).then(() => {
+			const latest = queuedFor.current ?? document;
+			queued.current = undefined;
+			queuedFor.current = undefined;
+			return begin(latest);
+		});
+		return queued.current;
 	};
 
 	const stopTimer = () => {
@@ -347,7 +417,13 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		// text parsed for it would cost the main thread as the user moves on.
 		// The one it replaces goes all the same, so that a settle still going
 		// finds nothing left to write, its edits kept or none (#18).
-		const document = closed.current ? undefined : openDocument(text, onPending);
+		const count = cell(0);
+		const document = closed.current
+			? undefined
+			: openDocument(text, (work) => {
+					onPending(count, work);
+				});
+		encoding.current = count;
 		// Every save is scheduled, whatever the change was: the store ignores a
 		// save of the same text, and an undo back past the last save has to
 		// reach the row too. The document it replaces is heard no more: a
@@ -376,13 +452,18 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	 * on its way. Before any save has gone in, the row holds what was opened,
 	 * and only an edit is unsaved. An undo back to an earlier text is unsaved
 	 * until its own save goes in, though that text was saved once (#13).
+	 * Told by the version the stored text was read at where it can be, with
+	 * nothing on its way, since telling it by the text serializes the whole
+	 * drawing (#33).
 	 */
 	const hasUnsavedEdits = (): boolean => {
 		const document = state.current.document;
 		if (document === undefined) return false;
 		const row = stored.current;
 		if (row === undefined) return document.snapshot().dirty;
-		return !shows(document, row) || withDrawingId(document.text(), id) === sending.current;
+		if (sending.current === undefined && document.snapshot().version === row.version)
+			return false;
+		return !shows(document, row.text) || withDrawingId(document.text(), id) === sending.current;
 	};
 
 	/**
@@ -497,7 +578,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		keeping.current = true;
 		stopTimer();
 		try {
-			await inFlight.current;
+			await (queued.current ?? inFlight.current);
 			await document.settle();
 			if (deleting.current || !hasUnsavedEdits()) {
 				keeping.current = false;
@@ -587,7 +668,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		const document = state.current.document;
 		// Raster work still pending is a stroke that is an edit only once it
 		// lands: the change waits for it, and it is kept as edits are (`keepCopy`).
-		if (document !== undefined && (encoding.current > 0 || hasUnsavedEdits())) {
+		if (document !== undefined && (encoding.current.current > 0 || hasUnsavedEdits())) {
 			keep(keepCopy(document, row));
 			return;
 		}
@@ -605,24 +686,23 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		offer(foundOf(await getDrawing(db, id, scope)));
 	};
 
+	/** The pause's save started now, or joined to the one queued; or the last save there is. */
 	const flush = (): Promise<void> => {
 		const document = state.current.document;
 		if (timer.current !== undefined && document !== undefined) {
 			clearTimeout(timer.current);
 			return save(document);
 		}
-		return inFlight.current ?? Promise.resolve();
+		return queued.current ?? inFlight.current ?? Promise.resolve();
 	};
 
 	/**
 	 * The pending save made and in, and any save an edit's pause set off while
-	 * it was on its way: settling, finding that one's text not in yet, would
-	 * otherwise send the same text again beside it.
+	 * it was on its way, which settling would otherwise find not in yet.
 	 */
 	const flushed = async (): Promise<void> => {
-		const work = flush();
-		await work;
-		if ((inFlight.current ?? work) !== work) await flushed();
+		await flush();
+		if (queued.current !== undefined || inFlight.current !== undefined) await flushed();
 	};
 
 	/**
@@ -713,15 +793,12 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 
 	const start = () => {
 		// A newer build closing the database, a source let go, an export: each
-		// has the editor write what it holds first, and hears what it could not.
-		// A function of its own each start, since the registry is a set and
-		// React starts a session twice in development. Not answered by
-		// `FLUSH_WAIT_MS`, it is taken to hold its drawing all the same
-		// (`named`), so that a source let go meanwhile keeps its rows: settling
-		// is not over, and the edits may yet need them.
-		const withdraw = beforeClosing(settle.bind(undefined), named);
+		// has the editor write what it holds first, and hears what it could not
+		// (`hold`). Once for the session, though React starts it twice in
+		// development, and from the start where it holds something already.
 		starts.current += 1;
 		closed.current = false;
+		if (losing()) hold();
 		// A page going, or hidden, which a phone may freeze or end with no
 		// `pagehide`, starts the pending save once raster work still pending has
 		// landed, as every save waits for it, the stroke it makes among the
@@ -750,7 +827,6 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			void inTime(settle(), []).then(() => {
 				starts.current -= 1;
 				letGo();
-				withdraw();
 			});
 		};
 	};
