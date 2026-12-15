@@ -94,6 +94,11 @@ export const UpdatePrompt = ({
 		updateServiceWorker,
 		// Read once, as the worker is registered.
 	} = useRegisterSW({
+		// A newer build waiting is said again, though the one before was put
+		// aside: Later is for the build it was pressed for.
+		onNeedRefresh: () => {
+			setLater(false);
+		},
 		onNeedReload: () => {
 			// Blocked before the settle starts, which takes what the editor holds
 			// as it starts: a stroke drawn after that would go with the reload.

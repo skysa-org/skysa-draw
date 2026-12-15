@@ -11,7 +11,10 @@ import { asksBeforeLeaving } from '../support/leaving.js';
 
 const worker = vi.hoisted(() => ({ update: vi.fn(() => Promise.resolve()) }));
 const registration = vi.hoisted(
-	(): { registered: boolean; options: { onNeedReload?: () => void } } => ({
+	(): {
+		registered: boolean;
+		options: { onNeedReload?: () => void; onNeedRefresh?: () => void };
+	} => ({
 		registered: false,
 		options: {},
 	})
@@ -24,7 +27,7 @@ const bar = vi.hoisted(() => ({ shown: true }));
 // as a test says; and what the prompt asks of the registration, the first
 // render's alone, as the hook reads it once.
 vi.mock('virtual:pwa-register/react', () => ({
-	useRegisterSW: (options: { onNeedReload?: () => void } = {}) => {
+	useRegisterSW: (options: { onNeedReload?: () => void; onNeedRefresh?: () => void } = {}) => {
 		if (!registration.registered) {
 			registration.registered = true;
 			registration.options = options;
@@ -101,6 +104,21 @@ describe("the new build's bar", () => {
 		expect(await screen.findByText('Updating…')).toBeDefined();
 		await vi.waitFor(() => expect(order).toEqual(['sync paused', 'take-over asked']));
 		expect(worker.update).toHaveBeenCalledWith(true);
+	});
+
+	it('says a newer build waiting again, though the one before was put aside', async () => {
+		const user = userEvent.setup();
+		render(<UpdatePrompt />);
+		await user.click(screen.getByRole('button', { name: 'Later' }));
+		expect(screen.queryByRole('status')).toBeNull();
+
+		act(() => {
+			registration.options.onNeedRefresh?.();
+		});
+
+		expect(screen.getByRole('status').textContent).toContain(
+			screen.getByRole('button', { name: 'Reload' }).textContent
+		);
 	});
 
 	it("offers its Reload to the out-of-date window's notice while the new worker waits, put aside or not", async () => {
