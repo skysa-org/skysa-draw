@@ -71,7 +71,7 @@ describe('the library’s Import', () => {
 		});
 
 		expect((await screen.findByRole('status')).textContent).toBe(
-			'This file cannot be imported. The app opens PNG, JPEG, GIF, WebP, or SVG.'
+			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, or SVG.'
 		);
 		expect(onOpen).not.toHaveBeenCalled();
 		expect(await liveDrawings(db)).toEqual([]);
@@ -85,5 +85,28 @@ describe('the library’s Import', () => {
 		fireEvent.drop(list, { dataTransfer: { files, types: ['Files'] } });
 
 		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+	});
+
+	it('says what became of each file of several, by name, and opens the one made', async () => {
+		const { onOpen, picker } = renderList();
+
+		fireEvent.change(picker, {
+			target: {
+				files: [
+					fileOf('words', 'notes.txt', 'text/plain'),
+					fileOf(PNG, 'Harbor.png', 'image/png'),
+					fileOf(
+						new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+						'Torn.png'
+					),
+				],
+			},
+		});
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		expect([...screen.getByRole('status').children].map((each) => each.textContent)).toEqual([
+			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, or SVG.',
+			'“Torn.png” could not be read as PNG. It may be damaged.',
+		]);
 	});
 });

@@ -29,6 +29,17 @@ describe('the import formats', () => {
 		);
 	});
 
+	it('know an SVG behind a doctype, and take other markup for none', () => {
+		const encoded = (text: string) => new TextEncoder().encode(text);
+		expect(
+			formatOf(input(encoded('<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"><svg>')))?.id
+		).toBe('svg');
+		expect(formatOf(input(encoded('<?xml version="1.0"?><mxfile><diagram/></mxfile>')))).toBe(
+			undefined
+		);
+		expect(formatOf(input(encoded('<!-- a page --><html><body/></html>')))).toBe(undefined);
+	});
+
 	it('know nothing of other bytes', () => {
 		expect(formatOf(input(new TextEncoder().encode('just words'), 'a.txt', 'text/plain'))).toBe(
 			undefined

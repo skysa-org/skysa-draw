@@ -2,6 +2,7 @@ import {
 	type BlendMode,
 	DRAWING_NAMESPACE,
 	type DrawingSize,
+	isBlendMode,
 	LAYER_ATTRIBUTES,
 	layerId,
 	SVG_NAMESPACE,
@@ -80,10 +81,12 @@ const lookOf = (layer: ImportedLayer): string =>
 			: ` ${PREFIX}:${LAYER_ATTRIBUTES.name}="${escape(layer.name.trim())}"`,
 		layer.locked === true ? ` ${PREFIX}:${LAYER_ATTRIBUTES.locked}="true"` : '',
 		layer.hidden === true ? ' display="none"' : '',
-		layer.opacity === undefined || layer.opacity >= 1
+		// A converter's numbers and names are the file's: what is not one the
+		// layer can say is left out rather than written.
+		layer.opacity === undefined || !Number.isFinite(layer.opacity) || layer.opacity >= 1
 			? ''
 			: ` opacity="${tidy(Math.max(0, layer.opacity))}"`,
-		layer.blend === undefined || layer.blend === 'normal'
+		layer.blend === undefined || layer.blend === 'normal' || !isBlendMode(layer.blend)
 			? ''
 			: ` style="mix-blend-mode:${layer.blend}"`,
 	].join('');

@@ -1,6 +1,6 @@
-import { readDrawingTitle } from '@skysa/draw-core';
+import { readDrawingId, readDrawingTitle, withDrawingId } from '@skysa/draw-core';
 
-import type { DrawDatabase, DrawingRecord } from '../store/db.js';
+import { activeConnectionId, type DrawDatabase, type DrawingRecord } from '../store/db.js';
 import { createDrawing } from '../store/drawings.js';
 import {
 	HEAD_BYTES,
@@ -48,6 +48,25 @@ export const formatOf = (
 	return formats.find((format) => format.detects(head, named));
 };
 
+/**
+ * The text, given a new id where the id it claims is one the source already
+ * holds, live, deleted or with a delete still to push: a file imported twice,
+ * or exported from the app and brought back, is a second drawing, as a file
+ * that arrives from the provider with a taken id is.
+ */
+const ownedText = async (db: DrawDatabase, text: string, source: string): Promise<string> => {
+	const claimed = readDrawingId(text);
+	if (claimed === undefined) return text;
+	const held =
+		(await db.drawings.get([source, claimed])) !== undefined ||
+		(await db.opQueue
+			.where('drawingId')
+			.equals(claimed)
+			.filter((op) => op.connectionId === source)
+			.count()) > 0;
+	return held ? withDrawingId(text, crypto.randomUUID()) : text;
+};
+
 const isText = (result: ImportedDrawing | ImportedText): result is ImportedText => 'text' in result;
 
 export const importDrawing = async (
@@ -81,14 +100,17 @@ export const importDrawing = async (
 	if (format === undefined) return { refused: 'unknown-format' };
 	try {
 		const result = await (await format.load())(input);
-		const text = isText(result) ? result.text : drawingText(result, result.title ?? stem);
+		const source = connectionId ?? (await activeConnectionId(db));
+		const text = isText(result)
+			? await ownedText(db, result.text, source)
+			: drawingText(result, result.title ?? stem);
 		// The title the file gives, as a new drawing's is, or else the file's name.
 		const title = readDrawingTitle(text) ?? stem;
 		const made = await createDrawing(db, {
 			text,
 			...(title === undefined ? {} : { title }),
 			...(folderPath === undefined ? {} : { folderPath }),
-			...(connectionId === undefined ? {} : { connectionId }),
+			connectionId: source,
 		});
 		return { made, format: format.id, lost: result.lost ?? [] };
 	} catch (error) {

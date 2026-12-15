@@ -142,4 +142,21 @@ describe('importDrawing', () => {
 		expect(readDrawingSize(outcome.made.text)).toEqual({ width: 4, height: 3 });
 		expect(outcome.made.text).toContain('draw:name="Ink"><circle r="1"/></g>');
 	});
+
+	it('gives an SVG a new id where its own is held in the source, live or deleted', async () => {
+		const db = freshDatabase();
+		const owned = SVG.replace(
+			'<svg ',
+			'<svg xmlns:draw="https://skysa.org/draw/1" draw:id="kept-id" '
+		);
+
+		const first = await importDrawing(db, fileOf(owned, 'Harbor.svg'));
+		const second = await importDrawing(db, fileOf(owned, 'Harbor.svg'));
+
+		if (!('made' in first) || !('made' in second)) throw new Error('refused');
+		expect(first.made.id).toBe('kept-id');
+		expect(second.made.id).not.toBe('kept-id');
+		expect(readDrawingId(second.made.text)).toBe(second.made.id);
+		expect(await liveDrawings(db)).toHaveLength(2);
+	});
 });

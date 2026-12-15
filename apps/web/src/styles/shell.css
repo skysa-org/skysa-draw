@@ -133,6 +133,11 @@ body {
 	margin: var(--space-l) var(--gutter);
 }
 
+/* What became of files imported, a sentence each, until the next import. */
+.pane-notice p {
+	margin: var(--space-s) var(--gutter);
+}
+
 /* Controls, in the few shapes the screen has. */
 button {
 	border: 1px solid var(--border);

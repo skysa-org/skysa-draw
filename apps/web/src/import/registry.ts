@@ -12,14 +12,19 @@ import { SVG_TYPE } from './picture.js';
 /** A picture's converter, which the four raster formats share. */
 const picture = () => import('./formats/picture.js').then((module) => module.convertPicture);
 
-/** `<svg`, `<?xml` or a comment, after any byte-order mark and white space: whether the text is an SVG is the converter's to say. */
-const looksLikeXml = (head: Uint8Array): boolean => {
+/**
+ * Markup, after any byte-order mark and white space, with an `<svg` root tag
+ * in its head: a prolog, a doctype or a comment may come first. Whether the
+ * text is a drawing is the converter's to say; another XML file, which has no
+ * `<svg`, is not taken for one.
+ */
+const looksLikeSvg = (head: Uint8Array): boolean => {
 	// Not fatal: the head may end inside a character.
-	const start = new TextDecoder('utf-8')
-		.decode(head.subarray(0, 256))
+	const text = new TextDecoder('utf-8')
+		.decode(head)
 		.replace(/^\uFEFF/, '')
 		.trimStart();
-	return start.startsWith('<svg') || start.startsWith('<?xml') || start.startsWith('<!--');
+	return text.startsWith('<') && /<svg[\s>/]/.test(text);
 };
 
 export const IMPORT_FORMATS: readonly ImportFormat[] = [
@@ -67,7 +72,7 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
 		// By what the file says it is as well as by its text: an SVG's first
 		// bytes may be a long comment or prolog.
 		detects: (head, { name, declared }) =>
-			declared === SVG_TYPE || hasExtension(name, ['svg']) || looksLikeXml(head),
+			declared === SVG_TYPE || hasExtension(name, ['svg']) || looksLikeSvg(head),
 		load: () => import('./formats/svg.js').then((module) => module.convertSvg),
 	},
 ];

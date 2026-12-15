@@ -1,6 +1,7 @@
 /**
  * Opening a file from elsewhere as a drawing of its own (docs/ARCHITECTURE.md
- * §7, "Import"). `{title}` is the drawing made, `{format}` a format's name.
+ * §7, "Import"). `{title}` is the drawing made, `{name}` the file's name,
+ * `{format}` a format's name.
  */
 export const importing = {
 	/** The library's button, which opens the file picker. */
@@ -15,11 +16,11 @@ export const importing = {
 		svg: 'SVG',
 	},
 	/** A file whose bytes are none of the formats the app opens. */
-	unknownFormat: 'This file cannot be imported. The app opens {formats}.',
+	unknownFormat: '“{name}” cannot be imported. The app opens {formats}.',
 	refused: {
-		unreadable: 'This {format} file could not be read. It may be damaged.',
-		tooLarge: 'This file is too large to import.',
-		unsupportedVersion: 'This {format} file was saved by a version the app cannot read.',
+		unreadable: '“{name}” could not be read as {format}. It may be damaged.',
+		tooLarge: '“{name}” is too large to import.',
+		unsupportedVersion: '“{name}” was saved by a version of {format} the app cannot read.',
 	},
 	/** Said once the drawing is made, where something of the file did not come through. */
 	lost: {
