@@ -45,8 +45,9 @@ import type { ImportedFilter } from '../layers.js';
  * Fill opacity fades the layer's own paint and not its styles, as Photoshop
  * has it, so where a layer has a filter the fill's opacity is in the filter
  * and not the layer's `opacity`. What the filter does not draw (bevel and
- * emboss, satin, a gradient or pattern overlay, a stroke of a gradient or a
- * pattern, a glow of a gradient) is left out and said.
+ * emboss, satin, a pattern overlay, a gradient overlay not painted into the
+ * layer's pixels, a stroke of a gradient or a pattern, a glow of a gradient)
+ * is left out and said.
  */
 
 /** What of the layer's styles this filter draws, and whether any of them is not as Photoshop drew it. */
@@ -71,6 +72,8 @@ type Context = Readonly<{
 	fill: number;
 	/** Whether the colour overlay is painted into the layer's pixels already. */
 	overlaid: boolean;
+	/** Whether every gradient overlay that is on is painted into the layer's pixels already (`psdGradient.ts`). */
+	graded?: boolean;
 }>;
 
 /** One style drawn: its primitives, the result to merge, and how far past the layer it reaches. */
@@ -498,7 +501,7 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 	const left =
 		on(one(effects.bevel)).length > 0 ||
 		on(one(effects.satin)).length > 0 ||
-		on(effects.gradientOverlay).length > 0 ||
+		(context.graded !== true && on(effects.gradientOverlay).length > 0) ||
 		on(one(effects.patternOverlay)).length > 0 ||
 		(!context.overlaid && on(effects.solidFill).length > 0) ||
 		glowOuter.some(({ color }) => color === undefined) ||

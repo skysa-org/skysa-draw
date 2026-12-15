@@ -200,24 +200,39 @@ const descendantsOf = (layer: ImportedLayer): readonly ImportedLayer[] =>
  * with one of no size.
  */
 const leastOf = (layer: ImportedLayer): Readonly<{ width: number; height: number }> | undefined => {
-	const boxes = [layer, ...descendantsOf(layer)].flatMap((each) =>
-		each.kind === 'raster' && each.image !== undefined ? [each.image] : []
-	);
+	const boxes = picturesOf([layer, ...descendantsOf(layer)]);
 	const width = Math.min(...boxes.map((box) => box.width));
 	const height = Math.min(...boxes.map((box) => box.height));
 	return boxes.length > 0 && width > 0 && height > 0 ? { width, height } : undefined;
 };
 
+/** The layer's descendants that are drawn: none hidden, nor inside a hidden group. */
+const shownDescendantsOf = (layer: ImportedLayer): readonly ImportedLayer[] =>
+	layer.kind === 'group'
+		? layer.children.flatMap((child) =>
+				child.hidden === true ? [] : [child, ...shownDescendantsOf(child)]
+			)
+		: [];
+
+const picturesOf = (layers: readonly ImportedLayer[]): readonly ImportedImage[] =>
+	layers.flatMap((each) =>
+		each.kind === 'raster' && each.image !== undefined ? [each.image] : []
+	);
+
 /**
  * The bounding box of the pictures the layer draws, its own or its layers',
  * across and down, as it is imported; none for a layer with none.
+ * A layer hidden inside it is written with `display="none"`, which leaves it
+ * out of the bounding box a browser draws the filter's region from, so its
+ * picture is left out here too, but for a layer whose pictures are all
+ * hidden, which takes them all: the layer itself is drawn, hidden or not,
+ * once it is shown.
  */
 const extentOf = (
 	layer: ImportedLayer
 ): Readonly<{ width: number; height: number }> | undefined => {
-	const boxes = [layer, ...descendantsOf(layer)].flatMap((each) =>
-		each.kind === 'raster' && each.image !== undefined ? [each.image] : []
-	);
+	const shown = picturesOf([layer, ...shownDescendantsOf(layer)]);
+	const boxes = shown.length > 0 ? shown : picturesOf([layer, ...descendantsOf(layer)]);
 	if (boxes.length === 0) return undefined;
 	const left = Math.min(...boxes.map((box) => box.x));
 	const top = Math.min(...boxes.map((box) => box.y));

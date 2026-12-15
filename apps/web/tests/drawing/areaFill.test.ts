@@ -365,11 +365,17 @@ describe('fill with a color', () => {
 		near(fake.at(OUT), [...GRAY]);
 	});
 
+	// The canvas names two of CSS's modes its own way: `normal` is `source-over`, and `plus-lighter`, the sum, `lighter`.
+	const NAMED: Readonly<Partial<Record<(typeof BLEND_MODES)[number], string>>> = {
+		normal: 'source-over',
+		'plus-lighter': 'lighter',
+	};
+
 	it.each(BLEND_MODES)('draws %s as the canvas composite of that name', async (mode) => {
 		const fake = createFake({ picture: filled(GRAY) });
 		fillAreaWith(fake.context, spec({ contents: 'color', color: '#ff0000', mode }));
 		await fake.document.settle();
-		expect(composites).toContain(mode === 'normal' ? 'source-over' : mode);
+		expect(composites).toContain(NAMED[mode] ?? mode);
 	});
 
 	it('keeps each pixel’s alpha with preserve transparency', async () => {

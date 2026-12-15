@@ -16,6 +16,7 @@ const BLEND_KEYS = {
 	lighten: 'layers.blendModes.lighten',
 	screen: 'layers.blendModes.screen',
 	'color-dodge': 'layers.blendModes.colorDodge',
+	'plus-lighter': 'layers.blendModes.plusLighter',
 	overlay: 'layers.blendModes.overlay',
 	'soft-light': 'layers.blendModes.softLight',
 	'hard-light': 'layers.blendModes.hardLight',

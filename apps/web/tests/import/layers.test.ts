@@ -287,6 +287,43 @@ describe('drawingText', () => {
 			expect(-Number(filter?.getAttribute('x')) * 100).toBeGreaterThanOrEqual(52);
 		});
 
+		it('leaves a hidden layer out of the box its group’s filter reaches past, as a browser does', () => {
+			const shadowed = (children: readonly ImportedLayer[]) =>
+				openDocument(
+					drawingText({
+						size: { width: 100, height: 100 },
+						layers: [
+							{
+								kind: 'group',
+								filter: { body: '<feOffset dx="30" dy="0"/>', margin: 30 },
+								children,
+							},
+						],
+					})
+				)?.root.querySelector('filter#style-layer-1');
+			const shown = { kind: 'raster', image: { ...IMAGE, width: 10, height: 10 } } as const;
+			const over = { ...IMAGE, x: 15, width: 10, height: 10 };
+
+			// The group's box is the shown picture's, 10 across: the shadow's 30 is a share of 3.
+			expect(
+				shadowed([shown, { kind: 'raster', hidden: true, image: over }])?.getAttribute('x')
+			).toBe('-3');
+			// Inside a hidden group, too.
+			expect(
+				shadowed([
+					shown,
+					{ kind: 'group', hidden: true, children: [{ kind: 'raster', image: over }] },
+				])?.getAttribute('x')
+			).toBe('-3');
+			// Where none is shown, the box is all of them, as it is drawn once one is.
+			expect(
+				shadowed([
+					{ ...shown, hidden: true },
+					{ kind: 'raster', hidden: true, image: over },
+				])?.getAttribute('x')
+			).toBe('-1.2');
+		});
+
 		it('gives a filter on a layer of no size SVG’s own region', () => {
 			const written = drawingText({
 				size: { width: 20, height: 10 },

@@ -44,16 +44,18 @@ describe('layerNumber', () => {
 });
 
 describe('BLEND_MODES', () => {
-	it('is the sixteen modes every editor offers, each once, normal first', () => {
-		expect(BLEND_MODES).toHaveLength(16);
-		expect(new Set(BLEND_MODES).size).toBe(16);
+	it('is the sixteen modes every editor offers and the colours added, each once, normal first', () => {
+		expect(BLEND_MODES).toHaveLength(17);
+		expect(new Set(BLEND_MODES).size).toBe(17);
 		expect(BLEND_MODES[0]).toBe('normal');
+		// Photoshop's Linear Dodge (Add), after Color Dodge as Photoshop lists it.
+		expect(BLEND_MODES.indexOf('plus-lighter')).toBe(BLEND_MODES.indexOf('color-dodge') + 1);
 	});
 
 	it('is what isBlendMode admits, and nothing else', () => {
 		expect(BLEND_MODES.every(isBlendMode)).toBe(true);
 		expect(isBlendMode('normal ')).toBe(false);
-		expect(isBlendMode('plus-lighter')).toBe(false);
+		expect(isBlendMode('plus-darker')).toBe(false);
 		expect(isBlendMode('Multiply')).toBe(false);
 		expect(isBlendMode('')).toBe(false);
 	});

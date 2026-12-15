@@ -23,6 +23,7 @@ The bytes are a `data:` URL for now; when attachments beside the drawing arrive 
 A `group` is a `<g>` of layers, each by these rules, for the folders every layers panel has.
 
 What SVG can say about a layer is said SVG's way, where every renderer and every other tool reads it: hidden is `display="none"`, opacity is `opacity`, the blend mode is `mix-blend-mode` in `style` because it has no presentation attribute, a mask, a clip and an adjustment are `mask`, `clip-path` and `filter` referring into the root's `<defs>`, and position is `transform`.
+The blend modes are the sixteen of `mix-blend-mode` every editor offers and `plus-lighter`, the colours added, Photoshop's Linear Dodge (Add), which every browser the app runs in draws (Chrome 100, Firefox 99, Safari 9.1); `plus-darker`, which only Safari draws, is not one.
 What SVG cannot say is the app's, in its namespace: `draw:name`, the name the user typed, and `draw:locked`.
 A layer's `id` is `layer-<n>`, the smallest `n` free in the document.
 The history, the masks and the clips refer to a layer by it; an unnamed layer is shown as "Layer n" and an unnamed group as "Group n" by its number, so each keeps its number when it is moved, as it does in Photoshop, and so no English is written into the file.

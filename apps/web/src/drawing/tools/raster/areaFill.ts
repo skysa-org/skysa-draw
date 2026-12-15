@@ -99,11 +99,12 @@ const tinted = (mask: HTMLCanvasElement, color: string): HTMLCanvasElement => {
 
 /**
  * A blend mode as the 2D canvas composites it: CSS's own names, `normal`
- * being `source-over`. The compiler holds every other mode the app has to
- * being one `globalCompositeOperation` takes.
+ * being `source-over` and `plus-lighter` the canvas's `lighter`, which is the
+ * same sum. The compiler holds every other mode the app has to being one
+ * `globalCompositeOperation` takes.
  */
 const compositeOf = (mode: BlendMode): GlobalCompositeOperation =>
-	mode === 'normal' ? 'source-over' : mode;
+	mode === 'normal' ? 'source-over' : mode === 'plus-lighter' ? 'lighter' : mode;
 
 /** An opacity kept to 0 to 1; one that is not a number is full. */
 const opacityOf = (opacity: number): number =>
