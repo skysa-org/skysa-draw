@@ -16,7 +16,7 @@ const SHADOW_RULES =
 /**
  * The rules, as one sheet every viewport's shadow adopts where the browser
  * has constructed stylesheets, and as a `<style>` of its own where it has not
- * (jsdom, which has no `adoptedStyleSheets`).
+ * (an engine without `adoptedStyleSheets`, as jsdom was before 31).
  */
 const shadowSheet = (): CSSStyleSheet | undefined => {
 	if (typeof CSSStyleSheet !== 'function' || !('replaceSync' in CSSStyleSheet.prototype)) {
