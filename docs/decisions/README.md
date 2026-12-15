@@ -14,3 +14,4 @@ A new decision gets the next number and a line below, and is written one sentenc
 | [0004](0004-the-interface.md) | The interface | 2026-11-04 |
 | [0005](0005-on-the-kit.md) | On the kit | 2026-11-13 |
 | [0006](0006-import.md) | Import | 2026-12-15 |
+| [0008](0008-search.md) | Search | 2026-12-15 |

@@ -1,0 +1,127 @@
+/* ---- Search ------------------------------------------------------------- */
+
+/*
+ * The search field and the list that hangs from it (`SearchField`,
+ * docs/decisions/0008-search.md), ported from skysa-notes' `search.css`. The
+ * frame that places the field says how wide it is; the list is a card under
+ * it, its right edge on the field's, wider than the field where there is the
+ * room: a result is a name, where it is, and a line of what matched.
+ */
+.search-box {
+	position: relative;
+	display: flex;
+	min-width: 0;
+}
+
+.search-box [role='search'] {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+.search-field {
+	flex: 1;
+	min-width: 0;
+	min-height: var(--target);
+	padding: var(--space-xs) var(--space-s);
+	font: inherit;
+	font-size: max(var(--text-m), var(--text-field-floor));
+	border: 1px solid var(--border);
+	border-radius: var(--radius-s);
+	background: var(--bg);
+	color: var(--fg);
+}
+
+.search-results {
+	position: absolute;
+	z-index: var(--z-float);
+	inset-block-start: calc(100% + var(--space-2xs));
+	inset-inline-end: 0;
+	display: flex;
+	flex-direction: column;
+	width: min(28rem, calc(100vw - 2 * var(--gutter)));
+	max-height: min(36rem, 70dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	background: var(--bg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+}
+
+.search-results ul {
+	display: block;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A row is a target, however little it says. */
+.search-result {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: var(--space-3xs);
+	min-height: var(--target);
+	padding: var(--row-block) var(--gutter);
+	color: var(--fg);
+	cursor: pointer;
+}
+
+/* The highlight follows the keys and the pointer both (`usePointerMoved`),
+   so it is on the row rather than on `:hover`, which would light a second. */
+.search-result.active {
+	background: var(--hover-bg);
+}
+
+.search-title,
+.search-meta {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.search-meta {
+	font-size: var(--text-xs);
+	color: var(--muted);
+}
+
+/* An excerpt shows the match, which is rarely at the start, so it wraps, to
+   three lines and no further. */
+.search-excerpt {
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	font-size: var(--text-s);
+	line-height: 1.35;
+	color: var(--muted);
+}
+
+.search-excerpt mark {
+	background: var(--mark);
+	color: inherit;
+}
+
+.search-heading {
+	margin: 0;
+	padding: var(--space-s) var(--gutter) var(--space-2xs);
+	font-size: var(--text-xs);
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+}
+
+.search-status {
+	margin: 0;
+	padding: var(--space-m) var(--gutter);
+	font-size: var(--text-m);
+	color: var(--muted);
+}
+
+/* Here before there is anything to say, so that what it says is spoken; and
+   taking no room while it says nothing. */
+.search-status:empty {
+	padding: 0;
+}

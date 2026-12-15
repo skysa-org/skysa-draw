@@ -397,3 +397,50 @@ export const shortcutFor = (action: EditAction | undefined, isMac: boolean): str
 	const chord = SHORTCUTS[action];
 	return chord === undefined ? undefined : chordLabel(chord, isMac);
 };
+
+/**
+ * The app's own keys, which are not the editor's: heard wherever the focus
+ * is, the canvas, the library or a field, since what they do is not about
+ * what is under them. `search` puts the cursor in the search field
+ * (docs/decisions/0008-search.md).
+ */
+export const APP_ACTIONS = ['search'] as const;
+
+export type AppAction = (typeof APP_ACTIONS)[number];
+
+/**
+ * The key for each of the app's own actions. Search is skysa-notes' key for
+ * searching every note, the primary key with Shift and F: VS Code's search
+ * across files. No editing action reads it (`PRIMARY_SHIFT_ACTIONS`, a test
+ * holds it to that), and plain F with the primary key stays the browser's
+ * find in the page. Chrome lists no such key of its own on Windows and Linux
+ * (https://support.google.com/chrome/answer/157179); on a Mac ⇧⌘F is its
+ * View menu's toolbar in full screen, which whatever listens for the key
+ * keeps from the browser, as the frame keeps ⌘A.
+ */
+const APP_SHORTCUTS: Readonly<Record<AppAction, Chord>> = {
+	search: { key: 'F', primary: true, shift: true },
+};
+
+/**
+ * The app's action a key asks for: the platform's primary key, ⌘ on a Mac
+ * and Ctrl elsewhere, with exactly the modifiers its chord has, in either
+ * case, in a field too.
+ */
+export const appActionFor = (event: KeyLike, isMac: boolean): AppAction | undefined => {
+	const primary = isMac ? event.metaKey : event.ctrlKey;
+	const other = isMac ? event.ctrlKey : event.metaKey;
+	if (other || event.altKey) return undefined;
+	return APP_ACTIONS.find((action) => {
+		const chord = APP_SHORTCUTS[action];
+		return (
+			(chord.primary === true) === primary &&
+			(chord.shift === true) === event.shiftKey &&
+			keyOf(event) === chord.key.toLowerCase()
+		);
+	});
+};
+
+/** The key shown beside one of the app's actions, as `shortcutFor` shows an editing action's. */
+export const appShortcutFor = (action: AppAction, isMac: boolean): string =>
+	chordLabel(APP_SHORTCUTS[action], isMac);

@@ -44,7 +44,7 @@ const NOT_SPACE = /\S/;
 /**
  * Where a run of things from `from` ends, that `item` reads one after another
  * and answers just past each: where the next is none, or one that starts and
- * never ends. Every scan in this file is this loop.
+ * never ends. Every scan in this file is this loop, and `searchable.ts`'s.
  *
  * This file reads the prolog, the start tags and what lies between them with
  * `indexOf` rather than patterns, and in this loop rather than by recursion,
@@ -54,7 +54,7 @@ const NOT_SPACE = /\S/;
  * title), or ran out of stack over millions of attributes; recursion would run
  * out of stack over thousands of comments.
  */
-const skipped = (
+export const skipped = (
 	text: string,
 	from: number,
 	item: (text: string, at: number) => number | undefined
@@ -606,7 +606,7 @@ export const withDrawingViewport = (
  * they name. One to half of a surrogate pair names none, and is left out:
  * decoded, two would make one character of what XML reads as neither.
  */
-const decodeReferences = (text: string): string =>
+export const decodeReferences = (text: string): string =>
 	text.replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi, (whole, name: string) => {
 		const lower = name.toLowerCase();
 		if (lower === 'lt') return '<';

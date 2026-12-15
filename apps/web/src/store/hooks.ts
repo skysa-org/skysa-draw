@@ -1,10 +1,16 @@
+import { cell } from '@skysa/storage';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { startTransition, useEffect, useMemo, useState } from 'react';
 
 import { useDb } from './database.js';
 import { activeConnectionId, type DrawingRecord, type FolderRecord } from './db.js';
 import { drawingsIn, getDrawing } from './drawings.js';
 import { foldersOf } from './folders.js';
+import { listRecentDrawings } from './recentDrawings.js';
 import { foundOf } from './rowStates.js';
+import type * as Search from './search.js';
+import type { DrawingHit, DrawingSearch } from './search.js';
+import { type FoundDrawing, searchRows } from './words.js';
 
 /**
  * The store as the screens read it: live queries, re-run when the rows they
@@ -49,4 +55,120 @@ export const useDrawing = (
 	);
 	if (answer?.id !== id || answer.connectionId !== connectionId) return 'loading';
 	return foundOf(answer.row);
+};
+
+/** Search's module, MiniSearch with it, fetched the first time a search opens. */
+const searchModule = (): Promise<typeof Search> => import('./search.js');
+
+/**
+ * Drawings matching what the user has typed, across every folder of every
+ * source (docs/ARCHITECTURE.md §7, "Search"). `undefined` only while the
+ * index for the search is first being built; an empty array means nothing
+ * matched, or nothing was asked.
+ *
+ * skysa-notes' `useNoteSearch` (at 2e8d6a3), whose reasons are this one's.
+ * The index is the searching component's: built as the field takes the
+ * cursor (`focused`), not at the first letter, so it is ready, or nearly,
+ * when the letters come; let go when the field has neither the cursor nor
+ * anything in it. The drawings are read for the search, not for the query:
+ * when it opens and whenever a drawing changes under it, never because a
+ * letter was typed. And here, unlike notes, the module that indexes is itself
+ * loaded as the search opens (`searchModule`), so the app's first load does
+ * not carry it.
+ */
+export const useDrawingSearch = (query: string, focused = false): DrawingHit[] | undefined => {
+	const db = useDb();
+	const searching = query.trim() !== '';
+	const open = focused || searching;
+	const [module, setModule] = useState<typeof Search>();
+	const [failed, setFailed] = useState<Error>();
+	useEffect(() => {
+		if (!open || module !== undefined) return undefined;
+		const wanted = cell(true);
+		void searchModule().then(
+			(loaded) => {
+				if (wanted.current) setModule(loaded);
+			},
+			(error: unknown) => {
+				if (wanted.current)
+					setFailed(error instanceof Error ? error : new Error(String(error)));
+			}
+		);
+		return () => {
+			wanted.current = false;
+		};
+	}, [open, module]);
+	// One index for each search, so the last one's goes with it.
+	const search = useMemo(
+		() => (open && module !== undefined ? module.createDrawingSearch() : undefined),
+		[open, module]
+	);
+	const read = useLiveQuery(
+		async () => (search === undefined ? undefined : { search, rows: await searchRows(db) }),
+		[search, db]
+	);
+	// `useLiveQuery` keeps its last value across a change of dependencies, so
+	// without this a search opened again would be answered from the read of the
+	// one before it.
+	const held = read?.search === search ? read : undefined;
+
+	// Refreshed for the read React holds, not whichever finished last, and
+	// answering once every drawing is indexed, by name at least; asked again
+	// as the big drawings' words come in after (`onWords`), a new object so
+	// the answers are worked out again.
+	const [built, setBuilt] = useState<Readonly<{ search: DrawingSearch }>>();
+	if (built !== undefined && built.search !== search) setBuilt(undefined);
+	useEffect(() => {
+		if (held === undefined) return;
+		const withWords = () => {
+			startTransition(() => {
+				setBuilt({ search: held.search });
+			});
+		};
+		void held.search.refresh(held.rows, withWords).then(
+			(agrees) => {
+				if (!agrees) return;
+				// As a transition, so the answers are drawn where a key can cut in.
+				startTransition(() => {
+					setBuilt(held);
+				});
+			},
+			(error: unknown) => {
+				setFailed(error instanceof Error ? error : new Error(String(error)));
+			}
+		);
+	}, [held]);
+	useEffect(() => {
+		if (search === undefined) return undefined;
+		return () => {
+			search.stop();
+		};
+	}, [search]);
+
+	const answers = useMemo(() => {
+		if (!searching) return [];
+		return built?.search.find(query);
+	}, [built, query, searching]);
+	// A build that failed is thrown where the answers are drawn, not left
+	// saying "Searching…" for ever.
+	if (failed !== undefined) throw failed;
+	return answers;
+};
+
+/**
+ * The drawings opened lately on this device, newest first, for the search
+ * field to list before anything is typed in it (`store/recentDrawings.ts`),
+ * less `skip`, the drawing on screen, as a `drawingRef`. Read only while
+ * `open`, while the field has the cursor, as the search's own drawings are.
+ * `undefined` while not, and until first read.
+ */
+export const useRecentDrawings = (
+	open: boolean,
+	skip: string | undefined
+): FoundDrawing[] | undefined => {
+	const db = useDb();
+	return useLiveQuery(
+		() => (open ? listRecentDrawings(db, skip) : Promise.resolve(undefined)),
+		[open, skip, db]
+	);
 };

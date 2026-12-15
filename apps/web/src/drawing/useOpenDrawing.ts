@@ -9,6 +9,7 @@ import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../store/
 import { beforeClosing, inTime } from '../store/heldEdits.js';
 import { useDrawing, useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
+import { rememberRecent } from '../store/recentDrawings.js';
 import { foundOf } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 import { openDocument } from './document/openDocument.js';
@@ -940,6 +941,14 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 	const live = session ?? NO_SESSION;
 	const opened = useSyncExternalStore(live.subscribe, live.getSnapshot);
 	const row = source === undefined || typeof found === 'string' ? undefined : found;
+	// Opened, on this device: the head of the drawings opened lately, which an
+	// empty search field lists (`store/recentDrawings.ts`). Once a drawing,
+	// as its row first comes, and not again at each save.
+	const arrived = row !== undefined;
+	useEffect(() => {
+		// A list not written is nothing lost: the drawing is open all the same.
+		if (arrived && source !== undefined) rememberRecent(db, source, id).catch(() => undefined);
+	}, [db, id, source, arrived]);
 	return {
 		row,
 		// With a document open, the session says whether the row's going left

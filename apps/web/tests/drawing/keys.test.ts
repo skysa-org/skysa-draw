@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	APP_ACTIONS,
+	appActionFor,
+	appShortcutFor,
 	EDIT_ACTIONS,
 	editActionFor,
 	isHandKey,
@@ -476,5 +479,57 @@ describe('the labels', () => {
 		expect(shortcutLabel('select')).toBe('V');
 		expect(primaryKeyLabel(true)).toBe('⌘');
 		expect(primaryKeyLabel(false)).toBe('Ctrl');
+	});
+});
+
+describe('appActionFor', () => {
+	it('puts the cursor in the search with the primary key, Shift and F, in either case', () => {
+		expect(appActionFor(key('F', { ctrlKey: true, shiftKey: true }), false)).toBe('search');
+		expect(appActionFor(key('f', { ctrlKey: true, shiftKey: true }), false)).toBe('search');
+		expect(appActionFor(key('F', { metaKey: true, shiftKey: true }), true)).toBe('search');
+	});
+
+	it('answers in a field too, since what it does is not about the field', () => {
+		const input = field();
+		expect(
+			appActionFor(key('F', { ctrlKey: true, shiftKey: true, target: input }), false)
+		).toBe('search');
+		input.remove();
+	});
+
+	it('leaves the browser’s find, the other platform’s key and any other chord alone', () => {
+		expect(appActionFor(key('f', { ctrlKey: true }), false)).toBeUndefined();
+		expect(appActionFor(key('F', { metaKey: true, shiftKey: true }), false)).toBeUndefined();
+		expect(appActionFor(key('F', { ctrlKey: true, shiftKey: true }), true)).toBeUndefined();
+		expect(
+			appActionFor(key('F', { ctrlKey: true, shiftKey: true, altKey: true }), false)
+		).toBeUndefined();
+		expect(appActionFor(key('F', { shiftKey: true }), false)).toBeUndefined();
+		expect(appActionFor(key('G', { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
+	});
+
+	it('takes no key an editing action or a tool reads', () => {
+		const chords = [false, true].flatMap((isMac) =>
+			['f', 'F']
+				.map((name) =>
+					key(name, {
+						shiftKey: true,
+						...(isMac ? { metaKey: true } : { ctrlKey: true }),
+					})
+				)
+				.map((event) => ({ event, isMac }))
+		);
+		chords.forEach(({ event, isMac }) => {
+			expect(appActionFor(event, isMac)).toBeDefined();
+			expect(editActionFor(event, isMac)).toBeUndefined();
+			expect(toolFor(event, isMac)).toBeUndefined();
+		});
+	});
+
+	it('shows its key as each platform writes it', () => {
+		expect(APP_ACTIONS.map((action) => appShortcutFor(action, false))).toEqual([
+			'Ctrl+Shift+F',
+		]);
+		expect(appShortcutFor('search', true)).toBe('⇧⌘F');
 	});
 });

@@ -17,6 +17,7 @@ import { raster } from './raster.js';
 import { redEye } from './redEye.js';
 import { regions } from './regions.js';
 import { remove } from './remove.js';
+import { search } from './search.js';
 import { selection } from './selection.js';
 import { shell } from './shell.js';
 import { sources } from './sources.js';
@@ -35,6 +36,7 @@ export const en = {
 	shell,
 	folders,
 	drawings,
+	search,
 	ui,
 	editor,
 	colorPair,
