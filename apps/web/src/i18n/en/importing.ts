@@ -14,6 +14,7 @@ export const importing = {
 		gif: 'GIF',
 		webp: 'WebP',
 		svg: 'SVG',
+		ai: 'Illustrator',
 	},
 	/** A file whose bytes are none of the formats the app opens. */
 	unknownFormat: '“{name}” cannot be imported. The app opens {formats}.',
