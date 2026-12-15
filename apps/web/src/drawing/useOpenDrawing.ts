@@ -182,6 +182,12 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	 */
 	const encoding = cell<Cell<number>>(cell(0));
 	/**
+	 * Raster work ever started, on any document opened: a count that only
+	 * goes up, for telling that a stroke started while something was read
+	 * (`settledOnStore`).
+	 */
+	const begun = cell(0);
+	/**
 	 * Starts whose close has not settled: none, and what the store still
 	 * refuses went with the editor (§10). A count, since React starts a session
 	 * twice in development, and the first start's close lands after the second.
@@ -265,6 +271,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	/** Raster work started on the document `count` is for: a stroke whose edit, once it lands, sets off the pause. */
 	const onPending = (count: Cell<number>, work: Promise<unknown>): void => {
 		count.current += 1;
+		begun.current += 1;
 		hold();
 		const landed = () => {
 			count.current -= 1;
@@ -486,6 +493,34 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	};
 
 	/**
+	 * The row as the store has it now, taken as the one last seen. The live
+	 * query hands a row to `offer` only some time after the store took it —
+	 * a query, a render, and then its effect — so a decision made on `latest`
+	 * alone, as raster work lands meanwhile, is made on a row the store has
+	 * since changed: a change put back would reopen the drawing twice, on the
+	 * change and on the row put back, and with it the user's undo.
+	 */
+	const readLatest = async (): Promise<void> => {
+		const row = foundOf(await getDrawing(db, id, scope));
+		latest.current = row === 'missing' ? undefined : row;
+		if (row !== 'missing') known.current = drawingRef(row);
+	};
+
+	/**
+	 * Raster work still pending landed, and the row read from the store
+	 * after it (`readLatest`), again while a stroke started during the read:
+	 * what follows reads the document in the same task as this ends, so no
+	 * edit falls between, and one made during the read is an edit
+	 * `hasUnsavedEdits` sees.
+	 */
+	const settledOnStore = async (document: EditorDocument): Promise<void> => {
+		await document.settle();
+		const before = begun.current;
+		await readLatest();
+		if (begun.current !== before) await settledOnStore(document);
+	};
+
+	/**
 	 * The row as it was last seen, opened where the editor does not show it
 	 * already (`shows`), or, deleted meanwhile, gone.
 	 */
@@ -511,7 +546,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		keeping.current = true;
 		stopTimer();
 		try {
-			await document.settle();
+			await settledOnStore(document);
 			// The user's own delete, once it is in, takes the edits with it; one
 			// on its way is waited for, since one the store refuses leaves them
 			// open (`remove`).
