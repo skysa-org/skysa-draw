@@ -197,6 +197,26 @@ describe('a PDF page’s text', () => {
 		);
 	});
 
+	it('says a hairline on each glyph it strokes, and leaves out a glyph placed past any number', () => {
+		const [body] = bodies(
+			list(
+				[OPS.setLineWidth, 0],
+				[OPS.beginText],
+				[OPS.setTextRenderingMode, 1],
+				[OPS.setFont, 'F1', 10],
+				[OPS.showText, [glyph('a')]],
+				[OPS.setFont, 'F1', 1e308],
+				[OPS.setHScale, 1e10],
+				[OPS.showText, [glyph('b')]],
+				[OPS.endText]
+			)
+		);
+		expect(body).toBe(
+			'<g transform="matrix(1 0 0 -1 0 100)" fill="none" stroke="#000000" stroke-width="1" vector-effect="non-scaling-stroke" stroke-miterlimit="10"><title>a</title>' +
+				'<path d="M 0 0 L 5 0 L 5 5 L 0 5 Z" vector-effect="non-scaling-stroke"/></g>'
+		);
+	});
+
 	it('is painted as a picture where its font has no outlines, or where it clips', () => {
 		const shown = (font: string, mode = 0) =>
 			walked(
@@ -225,14 +245,50 @@ describe('a PDF page’s text', () => {
 			[OPS.showText, [glyph('a')]],
 			[OPS.endText]
 		);
-		const painted = textFilters(new Map(), (text, args) => writesOutlines(FONTS, text, args))(
-			0
-		);
+		const painted = textFilters(new Map(), (text, paints, args) =>
+			writesOutlines(OBJECTS, text, paints, args)
+		)(0);
 		expect(
 			operators.fnArray.flatMap((fn, index) =>
 				fn === OPS.showText && painted(index, operators) ? [index] : []
 			)
 		).toEqual([4]);
+	});
+
+	it('is painted as a picture, as it was, where its paint cannot be written, and the walk and the filter agree', () => {
+		const operators = list(
+			[OPS.beginText],
+			[OPS.setFont, 'F1', 10],
+			[OPS.setFillColorN, 'TilingPattern', null],
+			[OPS.showText, [glyph('a')]],
+			[OPS.setFillRGBColor, '#ff0000'],
+			[OPS.setStrokeColorN, 'Shading', 'mesh'],
+			[OPS.showText, [glyph('a')]],
+			[OPS.setTextRenderingMode, 1],
+			[OPS.showText, [glyph('a')]],
+			[OPS.setStrokeRGBColor, '#00ff00'],
+			[OPS.showText, [glyph('a')]],
+			[OPS.endText]
+		);
+		const content = walked(operators);
+		expect(content.runs).toEqual([
+			{
+				body:
+					'<defs><path id="pdf-glyph-F1-a-0" d="M 0 0 L 0.5 0 L 0.5 0.5 L 0 0.5 Z"/></defs>' +
+					'<g transform="matrix(1 0 0 -1 0 100)" fill="#ff0000"><title>a</title><use href="#pdf-glyph-F1-a-0" transform="matrix(10 0 0 10 5 0)"/></g>' +
+					'<g transform="matrix(1 0 0 -1 0 100)" fill="none" stroke="#00ff00" stroke-width="0.1" stroke-miterlimit="10"><title>a</title><use href="#pdf-glyph-F1-a-0" transform="matrix(10 0 0 10 15 0)"/></g>',
+				ordinal: 0,
+				text: true,
+			},
+		]);
+		const painted = textFilters(new Map(), (text, paints, args) =>
+			writesOutlines(OBJECTS, text, paints, args)
+		)(0);
+		expect(
+			operators.fnArray.flatMap((fn, index) =>
+				fn === OPS.showText && painted(index, operators) ? [index] : []
+			)
+		).toEqual([3, 8]);
 	});
 });
 
@@ -264,8 +320,8 @@ describe('a PDF page’s soft masks', () => {
 		);
 		const path = '<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)"';
 		expect(content.runs.map((run) => run.body)).toEqual([
-			`<mask id="pdf-mask-1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">${path} fill="#ffffff"/></mask>` +
-				`<g mask="url(#pdf-mask-1)">${path}/></g>` +
+			`<mask id="pdf-mask-1-0" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">${path} fill="#ffffff"/></mask>` +
+				`<g mask="url(#pdf-mask-1-0)">${path}/></g>` +
 				`${path}/>`,
 		]);
 		expect(content.effectsDropped).toBe(false);
@@ -285,10 +341,10 @@ describe('a PDF page’s soft masks', () => {
 			)
 		);
 		expect(body).toContain(
-			'<mask id="pdf-mask-1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" mask-type="alpha">'
+			'<mask id="pdf-mask-1-0" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" mask-type="alpha">'
 		);
 		expect(body).toContain(
-			'<mask id="pdf-mask-2" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#808080"/></mask>'
+			'<mask id="pdf-mask-2-0" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#808080"/></mask>'
 		);
 		expect(body?.match(/<g mask=/g)).toHaveLength(2);
 		expect(
@@ -316,11 +372,77 @@ describe('a PDF page’s soft masks', () => {
 			)
 		);
 		expect(body?.match(/<mask /g)).toHaveLength(1);
-		expect(body).toContain('<clipPath id="pdf-clip-2-m1">');
-		expect(body).toContain('<path id="pdf-glyph-F1-a-m1"');
+		expect(body).toContain('<clipPath id="pdf-clip-2-m1-0">');
+		expect(body).toContain('<path id="pdf-glyph-F1-a-m1-0"');
 	});
 
-	it('says a mask it was not given, or one that maps its values, was left out', () => {
+	it('is written again, with what it defines, in each layer it masks', () => {
+		const groups = new Map([
+			['A', { name: 'A', visible: true }],
+			['B', { name: 'B', visible: true }],
+		]);
+		const inGroup = (id: string) =>
+			[
+				[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id }],
+				[OPS.constructPath, OPS.fill, [square], null],
+				[OPS.endMarkedContent],
+			] as const;
+		const content = walked(
+			list(
+				[OPS.save],
+				...maskGroup(
+					{ subtype: 'Alpha' },
+					[OPS.clip],
+					[OPS.constructPath, OPS.endPath, [square], null],
+					[OPS.constructPath, OPS.fill, [square], null]
+				),
+				[OPS.setGState, [['SMask', true]]],
+				...inGroup('A'),
+				...inGroup('B'),
+				[OPS.restore]
+			),
+			{ ...OBJECTS, groups }
+		);
+		expect(content.runs.map((run) => run.name)).toEqual(['A', 'B']);
+		content.runs.forEach((run, at) => {
+			expect(run.body).toContain(`<mask id="pdf-mask-1-${at}" `);
+			expect(run.body).toContain(`<clipPath id="pdf-clip-2-m1-${at}">`);
+			expect(run.body).toContain(`clip-path="url(#pdf-clip-2-m1-${at})"`);
+			expect(run.body).toContain(`<g mask="url(#pdf-mask-1-${at})">`);
+		});
+	});
+
+	it('maps its alpha by its transfer function, through a filter, and over black where it masks by luminosity', () => {
+		const inverted = Uint8Array.from({ length: 256 }, (_, at) => 255 - at);
+		const table = Array.from(inverted, (value) => String(Number((value / 255).toPrecision(6))));
+		const masked = (subtype: string) =>
+			bodies(
+				list(
+					...maskGroup({ subtype, transferMap: inverted }, [
+						OPS.constructPath,
+						OPS.fill,
+						[square],
+						null,
+					]),
+					[OPS.setGState, [['SMask', true]]],
+					[OPS.constructPath, OPS.fill, [square], null]
+				)
+			)[0];
+		const path = '<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)"';
+		const filter = (luminosity: string) =>
+			`<filter id="pdf-mask-1-0-transfer" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" color-interpolation-filters="sRGB">${luminosity}` +
+			`<feComponentTransfer><feFuncA type="discrete" tableValues="${table.join(' ')}"/></feComponentTransfer></filter>` +
+			'<mask id="pdf-mask-1-0" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" mask-type="alpha"><g filter="url(#pdf-mask-1-0-transfer)">';
+		expect(masked('Alpha')).toBe(
+			`${filter('')}${path}/></g></mask><g mask="url(#pdf-mask-1-0)">${path}/></g>`
+		);
+		expect(masked('Luminosity')).toBe(
+			`${filter('<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.59 0.11 0 0"/>')}` +
+				`<rect width="100" height="100" fill="#000000"/>${path}/></g></mask><g mask="url(#pdf-mask-1-0)">${path}/></g>`
+		);
+	});
+
+	it('says a mask it was not given, or a transfer function that is not a table, was left out', () => {
 		expect(walked(list([OPS.setGState, [['SMask', true]]])).effectsDropped).toBe(true);
 		expect(
 			walked(

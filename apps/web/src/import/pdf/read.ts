@@ -448,7 +448,9 @@ const readPage = async (
 	const scale = Math.min(1, RASTER_MAX_SIDE / Math.max(size.width, size.height));
 	// Which run each operator is in, read from the list pdf.js paints from,
 	// which is not the one the runs were read from (`marked.ts`).
-	const textOf = textFilters(groups, (text, args) => writesOutlines(fonts, text, args));
+	const textOf = textFilters(groups, (text, paints, args) =>
+		writesOutlines({ fonts, shadings }, text, paints, args)
+	);
 	// In turn: each a canvas the page's size.
 	const texts = await inTurn(reading, content.runs, (run) =>
 		run.text === true

@@ -96,6 +96,8 @@ type SoftMask = Readonly<{
 	alpha: boolean;
 	/** The markup its group was walked into. */
 	content: string;
+	/** Its transfer function: the value each of 256 maps to, from 0 to 255. */
+	transfer?: readonly number[];
 }>;
 
 export type Graphics = Readonly<{
@@ -126,6 +128,7 @@ export type Capture = Readonly<{
 	serial: number;
 	alpha: boolean;
 	outer: string;
+	transfer?: readonly number[];
 }>;
 
 export type OpenRun = Readonly<{
@@ -163,7 +166,7 @@ export type Context = Readonly<{
 	operators: Operators;
 	objects: PageObjects;
 	size: Readonly<{ width: number; height: number }>;
-	/** The definitions already written, each once in the run or the soft mask it is in (`scopeOf`), by its scope and name; a soft mask once in the drawing. */
+	/** The definitions already written, each once in the run or the soft mask it is in (`scopeOf`), by its scope and name. */
 	defined: Set<string>;
 	/** The pictures painted more than once, by object id: each written once a run, and used where it is painted. */
 	repeated: ReadonlySet<string>;
@@ -211,21 +214,56 @@ export const capturing = (walk: Walk): Capture | undefined =>
 	walk.groups.findLast((group): group is Capture => group !== undefined);
 
 /**
+ * Where a soft mask's markup names the scope it is written in: its content is
+ * written again in each run that uses it, and what it defines named for that
+ * run (`emit`). Not a character XML allows, so not one a page's markup has.
+ */
+const WRITTEN_IN = '\u0001';
+
+/**
  * What the definitions written now are written once in, and named for: the
- * run, or a soft mask's group being walked, whose markup is written again
- * wherever it is used.
+ * run, or a soft mask's group being walked, whose markup is written again,
+ * named for the run, wherever it is used.
  */
 export const scopeOf = (walk: Walk): string => {
 	const capture = capturing(walk);
-	return capture === undefined ? String(walk.runs.length) : `m${capture.serial}`;
+	return capture === undefined ? String(walk.runs.length) : `m${capture.serial}-${WRITTEN_IN}`;
 };
 
-const maskId = (mask: SoftMask): string => `pdf-mask-${mask.serial}`;
+/** A gradient's id, and the walk past it: unique in the drawing, and in a soft mask unique in each run it is written in. */
+export const paintId = (walk: Walk): Readonly<{ id: string; walk: Walk }> => ({
+	id: `pdf-paint-${walk.serial}${capturing(walk) === undefined ? '' : `-${scopeOf(walk)}`}`,
+	walk: { ...walk, serial: walk.serial + 1 },
+});
+
+/**
+ * A soft mask's definition. One with a transfer function masks by the alpha
+ * its filter maps its content's to, as pdf.js's canvas does: a luminosity
+ * mask's luminosity (its content over its backdrop, which is opaque) made its
+ * alpha first, by pdf.js's weights, then each value mapped by the function's
+ * table.
+ */
+const maskMarkup = (softMask: SoftMask, id: string, content: string, context: Context): string => {
+	const area = `x="0" y="0" width="${num(context.size.width)}" height="${num(context.size.height)}"`;
+	const { transfer } = softMask;
+	if (transfer === undefined) {
+		return `<mask id="${id}" maskUnits="userSpaceOnUse" ${area}${softMask.alpha ? ' mask-type="alpha"' : ''}>${content}</mask>`;
+	}
+	const filterId = `${id}-transfer`;
+	const luminosity = softMask.alpha
+		? ''
+		: '<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.59 0.11 0 0"/>';
+	const table = transfer.map((value) => num(value / 255)).join(' ');
+	return (
+		`<filter id="${filterId}" filterUnits="userSpaceOnUse" ${area} color-interpolation-filters="sRGB">${luminosity}` +
+		`<feComponentTransfer><feFuncA type="discrete" tableValues="${table}"/></feComponentTransfer></filter>` +
+		`<mask id="${id}" maskUnits="userSpaceOnUse" ${area} mask-type="alpha"><g filter="url(#${filterId})">${content}</g></mask>`
+	);
+};
 
 /**
  * Writes `markup` into the run, inside the soft mask and the clip the
- * graphics state has, defining that clip where the run has not and the mask
- * where the drawing has not. Text written as outlines is not a shape (`text`).
+ * graphics state has, defining that clip and the mask where the run has not. Text written as outlines is not a shape (`text`).
  */
 export const emit = (
 	start: Walk,
@@ -236,16 +274,16 @@ export const emit = (
 ): Walk => {
 	const walk = text || capturing(start) !== undefined ? start : { ...start, shapes: true };
 	const { clip, softMask } = walk.graphics;
-	const maskKey = softMask === undefined ? '' : `mask:${softMask.serial}`;
+	const scope = scopeOf(walk);
+	const maskId = softMask === undefined ? '' : `pdf-mask-${softMask.serial}-${scope}`;
+	const maskKey = `${scope}:${maskId}`;
 	const maskDefs =
 		softMask === undefined || context.defined.has(maskKey)
 			? ''
-			: `<mask id="${maskId(softMask)}" maskUnits="userSpaceOnUse" x="0" y="0" width="${num(context.size.width)}" height="${num(context.size.height)}"${softMask.alpha ? ' mask-type="alpha"' : ''}>${softMask.content}</mask>`;
+			: maskMarkup(softMask, maskId, softMask.content.replaceAll(WRITTEN_IN, scope), context);
 	if (softMask !== undefined) context.defined.add(maskKey);
-	const masked =
-		softMask === undefined ? markup : `<g mask="url(#${maskId(softMask)})">${markup}</g>`;
+	const masked = softMask === undefined ? markup : `<g mask="url(#${maskId})">${markup}</g>`;
 	if (clip === undefined) return written(walk, `${maskDefs}${defs}${masked}`);
-	const scope = scopeOf(walk);
 	const clipId = (each: Clip): string => `pdf-clip-${each.serial}-${scope}`;
 	// The chain from the outermost clip in: each refers to the one outside it.
 	const define = (each: Clip): string => {
@@ -283,11 +321,11 @@ export const paintOf = (
 	}
 	const space = times(toElement, times(walk.graphics.base, paint.matrix));
 	if (!isFiniteMatrix(space)) return undefined;
-	const id = `pdf-paint-${walk.serial}`;
+	const named = paintId(walk);
 	return {
-		value: `url(#${id})`,
-		defs: gradientMarkup(id, shading, space),
-		walk: { ...walk, serial: walk.serial + 1 },
+		value: `url(#${named.id})`,
+		defs: gradientMarkup(named.id, shading, space),
+		walk: named.walk,
 	};
 };
 
@@ -441,6 +479,3 @@ export const rectangle = (box: readonly number[]): string | undefined => {
 };
 
 export const UNIT_SQUARE = 'M 0 0 L 1 0 L 1 1 L 0 1 Z';
-
-/** Black, the paint a graphics state starts with. */
-export const BLACK: Paint = { kind: 'color', color: '#000000' };

@@ -2,6 +2,7 @@ import { cell } from '@skysa/storage';
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { ImportRefused } from '../formats.js';
+import { INITIAL_PAINTS, type Paints, paintsAfter } from './svg.js';
 import { INITIAL_TEXT, textAfter, type TextState, withFont } from './text.js';
 
 /**
@@ -114,8 +115,8 @@ type Known = Readonly<{
 	length: number;
 	/** The marking after the last of them. */
 	marking: Marking;
-	/** The text state after the last of them, and the ones saved, innermost last. */
-	texts: readonly TextState[];
+	/** The text state and paints after the last of them, and the ones saved, innermost last. */
+	states: readonly TextLook[];
 	/** The run each is in, by its count, or none (-1) for text not painted: the first `length` of them. */
 	runs: Int32Array;
 }>;
@@ -136,15 +137,13 @@ const RESTORING: ReadonlySet<number> = new Set([
 	OPS.paintFormXObjectEnd,
 ]);
 
-/** The text states after an operator: the current one last, the saved ones before it. */
-const textsAfter = (
-	texts: readonly TextState[],
-	fn: number,
-	args: readonly unknown[]
-): readonly TextState[] => {
-	const current = texts.at(-1) ?? INITIAL_TEXT;
-	if (SAVING.has(fn)) return texts.length > MAX_DEPTH ? texts : [...texts, current];
-	if (RESTORING.has(fn)) return texts.length > 1 ? texts.slice(0, -1) : texts;
+/** What says how text is written: its state, and what it is painted with. */
+type TextLook = Readonly<{ text: TextState; paints: Paints }>;
+
+const INITIAL_LOOK: TextLook = { text: INITIAL_TEXT, paints: INITIAL_PAINTS };
+
+/** The text state after an operator, which may be a `setGState` that sets the font. */
+const textStateAfter = (text: TextState, fn: number, args: readonly unknown[]): TextState => {
 	const font =
 		fn === OPS.setGState && Array.isArray(args[0])
 			? (args[0] as readonly unknown[]).find(
@@ -153,14 +152,27 @@ const textsAfter = (
 				)
 			: undefined;
 	const value: unknown = font?.[1];
-	const after = Array.isArray(value)
-		? withFont(current, value[0], value[1])
-		: textAfter(current, fn, args);
-	return after === current ? texts : [...texts.slice(0, -1), after];
+	return Array.isArray(value) ? withFont(text, value[0], value[1]) : textAfter(text, fn, args);
 };
 
-/** Whether a `showText`, in the text state it is shown in, is written as outlines rather than painted. */
-export type Outlined = (text: TextState, args: readonly unknown[]) => boolean;
+/** The text states and paints after an operator: the current one last, the saved ones before it. */
+const statesAfter = (
+	states: readonly TextLook[],
+	fn: number,
+	args: readonly unknown[]
+): readonly TextLook[] => {
+	const current = states.at(-1) ?? INITIAL_LOOK;
+	if (SAVING.has(fn)) return states.length > MAX_DEPTH ? states : [...states, current];
+	if (RESTORING.has(fn)) return states.length > 1 ? states.slice(0, -1) : states;
+	const text = textStateAfter(current.text, fn, args);
+	const paints = paintsAfter(current.paints, fn, args);
+	return text === current.text && paints === current.paints
+		? states
+		: [...states.slice(0, -1), { text, paints }];
+};
+
+/** Whether a `showText`, in the text state and with the paints it is shown in, is written as outlines rather than painted. */
+export type Outlined = (text: TextState, paints: Paints, args: readonly unknown[]) => boolean;
 
 /**
  * Which run each operator of `operators` is in, read on from where `was` left
@@ -178,14 +190,16 @@ const knownRuns = (
 	const goesOn = was?.operators === operators && was.length <= operators.fnArray.length;
 	const from = goesOn ? was.length : 0;
 	const marking = cell(goesOn ? was.marking : NO_MARKING);
-	const texts = cell<readonly TextState[]>(goesOn ? was.texts : [INITIAL_TEXT]);
+	const states = cell<readonly TextLook[]>(goesOn ? was.states : [INITIAL_LOOK]);
 	const added = operators.fnArray.slice(from).map((fn, at) => {
 		const before = marking.current;
 		const args = argumentsAt(operators, from + at);
 		marking.current = markingAfter(before, fn, args, groups).marking;
-		const text = texts.current.at(-1) ?? INITIAL_TEXT;
-		texts.current = textsAfter(texts.current, fn, args);
-		const painted = !TEXT_SHOWING.has(fn) || (!inSoftMask(before) && !outlined(text, args));
+		const look = states.current.at(-1) ?? INITIAL_LOOK;
+		states.current = statesAfter(states.current, fn, args);
+		const painted =
+			!TEXT_SHOWING.has(fn) ||
+			(!inSoftMask(before) && !outlined(look.text, look.paints, args));
 		return painted ? before.ordinal : -1;
 	});
 	const runs = roomFor(goesOn ? was.runs : new Int32Array(0), from + added.length);
@@ -194,7 +208,7 @@ const knownRuns = (
 		operators,
 		length: from + added.length,
 		marking: marking.current,
-		texts: texts.current,
+		states: states.current,
 		runs,
 	};
 };

@@ -14,7 +14,7 @@ import {
 import {
 	apply,
 	asMatrix,
-	colorPaint,
+	BLACK,
 	gradientMarkup,
 	IDENTITY,
 	inverse,
@@ -24,14 +24,13 @@ import {
 	matrixText,
 	num,
 	numbersOf,
+	paintsAfter,
 	pathArgument,
 	pathData,
-	patternPaint,
 	shadingOf,
 } from './svg.js';
 import { INITIAL_TEXT, withFont } from './text.js';
 import {
-	BLACK,
 	BLENDS,
 	blendStyle,
 	capturing,
@@ -45,6 +44,7 @@ import {
 	PAGE_LIMITS,
 	type PageContent,
 	type PageObjects,
+	paintId,
 	paintImage,
 	paintPath,
 	rectangle,
@@ -237,14 +237,10 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 	const graphics = walk.graphics;
 	const box = [left, top, Math.max(...xs), Math.max(...ys)];
 	if (!box.every((value) => Number.isFinite(value)) || !isFiniteMatrix(graphics.ctm)) return walk;
-	const id = `pdf-paint-${walk.serial}`;
+	const named = paintId(walk);
+	const id = named.id;
 	const markup = `<rect x="${num(left)}" y="${num(top)}" width="${num(Math.max(...xs) - left)}" height="${num(Math.max(...ys) - top)}" transform="${matrixText(graphics.ctm)}" fill="url(#${id})"${opacityAttribute('fill-opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}/>`;
-	return emit(
-		{ ...walk, serial: walk.serial + 1 },
-		markup,
-		gradientMarkup(id, shading, IDENTITY),
-		context
-	);
+	return emit(named.walk, markup, gradientMarkup(id, shading, IDENTITY), context);
 };
 
 const dropped: Handler = (walk) => ({ ...walk, effectsDropped: true });
@@ -266,12 +262,20 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 			withGraphics(walk, { dash: numbersOf(args[0]), dashPhase: numbersOf(args)[0] ?? 0 }),
 	],
 	[OPS.setGState, setGState],
-	[OPS.setFillRGBColor, (walk, args) => withGraphics(walk, { fill: colorPaint(args) })],
-	[OPS.setStrokeRGBColor, (walk, args) => withGraphics(walk, { stroke: colorPaint(args) })],
-	[OPS.setFillTransparent, (walk) => withGraphics(walk, { fill: { kind: 'none' } })],
-	[OPS.setStrokeTransparent, (walk) => withGraphics(walk, { stroke: { kind: 'none' } })],
-	[OPS.setFillColorN, (walk, args) => withGraphics(walk, { fill: patternPaint(args) })],
-	[OPS.setStrokeColorN, (walk, args) => withGraphics(walk, { stroke: patternPaint(args) })],
+	...[
+		OPS.setFillRGBColor,
+		OPS.setStrokeRGBColor,
+		OPS.setFillTransparent,
+		OPS.setStrokeTransparent,
+		OPS.setFillColorN,
+		OPS.setStrokeColorN,
+	].map((fn): readonly [number, Handler] => [
+		fn,
+		(walk, args) => {
+			const { fill, stroke } = walk.graphics;
+			return withGraphics(walk, paintsAfter({ fill, stroke }, fn, args));
+		},
+	]),
 	[OPS.clip, (walk) => ({ ...walk, pendingClip: 'nonzero' })],
 	[OPS.eoClip, (walk) => ({ ...walk, pendingClip: 'evenodd' })],
 	[OPS.constructPath, constructPath],

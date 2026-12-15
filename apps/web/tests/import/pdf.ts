@@ -138,7 +138,7 @@ const EMBEDDED_FONT = Array.from(
 /**
  * A page of what Illustrator writes beyond paths and pictures: a word in an
  * embedded font and one in a font it does not embed; a red square through an
- * opacity mask, a soft mask of a gradient; and a picture used as a stencil,
+ * opacity mask, a soft mask of a gradient its transfer function inverts; and a picture used as a stencil,
  * four pixels by four, painted green.
  */
 export const MASKED_AND_LETTERED = pdfOf([
@@ -153,7 +153,7 @@ export const MASKED_AND_LETTERED = pdfOf([
 	),
 	'<< /Type /Font /Subtype /Type1 /BaseFont /FoxitSerif /FontDescriptor 7 0 R >>',
 	'<< /Type /FontDescriptor /FontName /FoxitSerif /Flags 34 /FontBBox [-200 -300 1200 1000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile 12 0 R >>',
-	'<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 9 0 R >> >>',
+	'<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 9 0 R /TR << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >> >> >>',
 	streamOf(
 		'/Type /XObject /Subtype /Form /BBox [0 0 200 100] /Group << /S /Transparency /CS /DeviceRGB >> /Resources << /Shading << /Sh0 10 0 R >> >>',
 		'/Sh0 sh'

@@ -25,6 +25,7 @@ Before a pixel is decoded, the header's colour mode, depth and size are checked,
 An Illustrator file is read by pdf.js from the PDF it has been since Illustrator 9, its first page walked operator by operator into SVG rather than painted, so its shapes stay shapes, each of its layers (an optional content group) a layer here.
 Its text in a font the file embeds is written as the glyphs' outlines, which pdf.js reads from the font, so it stays sharp and can be edited as shapes, though no longer as text; its opacity masks and stencils are SVG masks.
 What SVG cannot be told from it, text in a font with no outlines to give, patterns, meshes, is painted as pixels or left out and said.
+Asking pdf.js for the outlines (`disableFontFace`) means it loads no font into the page, so text in a font the file does not embed, painted as pixels, is in a CSS generic family rather than the system font pdf.js would have substituted, a small loss for the text that matters most to keep sharp.
 
 A file is known by its bytes before its name, as a picture placed is (`imageInfo`): a JPEG named `.png` opens as the JPEG it is, and the formats are asked in order, so one whose files another's would also take comes first, as an Illustrator file, which is a PDF, will come before PDF.
 A picture keeps its bytes as they came, inline as a `data:` URL, until a pixel of it changes, as a placed picture does; the drawing is the picture's size, one pixel a user unit.

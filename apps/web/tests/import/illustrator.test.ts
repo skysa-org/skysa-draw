@@ -150,8 +150,9 @@ describe('an Illustrator file', () => {
 		const drawing = await readIllustrator(input(MASKED_AND_LETTERED), platform);
 		const shapes = drawing.layers[0];
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		// Its transfer function inverts it: its luminosity, over black, made its alpha, and mapped.
 		expect(shapes.body).toMatch(
-			/<mask id="pdf-mask-\d+" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="100">.*<linearGradient .*<\/mask><g mask="url\(#pdf-mask-\d+\)"><path d="M 10 10 L 90 10 L 90 40 L 10 40 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="#ff0000"\/><\/g>/
+			/<filter id="(pdf-mask-\d+-\d+)-transfer" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="100" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.59 0.11 0 0"\/><feComponentTransfer><feFuncA type="discrete" tableValues="1 0.996078 [\d. ]+ 0"\/><\/feComponentTransfer><\/filter><mask id="\1" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="100" mask-type="alpha"><g filter="url\(#\1-transfer\)"><rect width="200" height="100" fill="#000000"\/>.*<linearGradient .*<\/g><\/mask><g mask="url\(#\1\)"><path d="M 10 10 L 90 10 L 90 40 L 10 40 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="#ff0000"\/><\/g>/
 		);
 		const stencil =
 			/<mask id="(pdf-stencil-[\w-]+)" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"><image href="([^"]+)" width="1" height="1" preserveAspectRatio="none"\/><\/mask>/.exec(
@@ -175,6 +176,19 @@ describe('an Illustrator file', () => {
 		expect(kept('[mask]')).toBe(2);
 		expect(kept('mask image[href^="data:image/png"]')).toBe(1);
 		expect(kept('mask linearGradient')).toBe(1);
+		expect(kept('mask > g[filter] > rect')).toBe(1);
+		expect(
+			opened.root
+				.querySelector('filter feComponentTransfer > feFuncA')
+				?.getAttribute('tableValues')
+		).toMatch(/^1 0.996078 [\d. ]+ 0$/);
+		expect(kept('filter > feColorMatrix[values]')).toBe(1);
+		expect(opened.root.querySelector('filter')?.getAttribute('filterUnits')).toBe(
+			'userSpaceOnUse'
+		);
+		expect(
+			opened.root.querySelector('filter')?.getAttribute('color-interpolation-filters')
+		).toBe('sRGB');
 		expect(kept('defs path[id^="pdf-glyph-"]')).toBe(2);
 		expect(kept('use[href^="#pdf-glyph-"]')).toBe(2);
 		expect(kept('g > title')).toBe(1);

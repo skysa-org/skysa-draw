@@ -1,9 +1,18 @@
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { isSoftMaskGroup, markingAfter } from './marked.js';
-import { asMatrix, escape, IDENTITY, isNumber, type Matrix, num, numbersOf, times } from './svg.js';
 import {
+	asMatrix,
 	BLACK,
+	escape,
+	IDENTITY,
+	isNumber,
+	type Matrix,
+	num,
+	numbersOf,
+	times,
+} from './svg.js';
+import {
 	type Capture,
 	type Context,
 	type Handler,
@@ -132,14 +141,33 @@ export const beginGroup: Handler = (walk, args, _index, context) => {
 	);
 };
 
-/** A soft mask's group begun (`beginGroup`). A luminosity mask's backdrop, where it is not black, is under its content. */
+/** A soft mask's transfer function, as pdf.js hands it over: the value each of 256 maps to; `undefined` for none, and `false` for one that is not that. */
+const transferOf = (transferMap: unknown): readonly number[] | false | undefined => {
+	if (transferMap === undefined || transferMap === null) return undefined;
+	const table = numbersOf(transferMap);
+	return table.length === 256 && table.every((value) => value >= 0 && value <= 255)
+		? table
+		: false;
+};
+
+/**
+ * A soft mask's group begun (`beginGroup`). A luminosity mask's backdrop is
+ * under its content where it is not black, and where the mask has a transfer
+ * function, which maps black too.
+ */
 const beginMask = (walk: Walk, smask: unknown, context: Context): Walk => {
 	const { subtype, backdrop, transferMap } =
 		typeof smask === 'object' && smask !== null
 			? (smask as Readonly<{ subtype?: unknown; backdrop?: unknown; transferMap?: unknown }>)
 			: {};
 	const alpha = subtype === 'Alpha';
-	const capture: Capture = { serial: walk.serial, alpha, outer: walk.run.body };
+	const transfer = transferOf(transferMap);
+	const capture: Capture = {
+		serial: walk.serial,
+		alpha,
+		outer: walk.run.body,
+		...(transfer === false || transfer === undefined ? {} : { transfer }),
+	};
 	const started: Walk = {
 		...withGraphics(walk, {
 			fill: BLACK,
@@ -154,15 +182,15 @@ const beginMask = (walk: Walk, smask: unknown, context: Context): Walk => {
 		serial: walk.serial + 1,
 		groups: [...walk.groups, capture],
 		run: { ...walk.run, body: '' },
-		// A transfer function, which maps the mask's values, is not one SVG's masks have.
-		effectsDropped: walk.effectsDropped || (transferMap !== undefined && transferMap !== null),
+		// A transfer function that is not a table of 256 is not one the walk can write.
+		effectsDropped: walk.effectsDropped || transfer === false,
 	};
-	const black = typeof backdrop !== 'string' || /^#0{6}$/.test(backdrop);
-	if (alpha || black) return started;
+	const color = typeof backdrop === 'string' ? backdrop : '#000000';
+	if (alpha || (/^#0{6}$/.test(color) && capture.transfer === undefined)) return started;
 	const { width, height } = context.size;
 	return written(
 		started,
-		`<rect width="${num(width)}" height="${num(height)}" fill="${escape(backdrop)}"/>`
+		`<rect width="${num(width)}" height="${num(height)}" fill="${escape(color)}"/>`
 	);
 };
 
@@ -181,6 +209,11 @@ export const endGroup: Handler = (walk, args, _index, context) => {
 		run: { ...ended.run, body: capture.outer },
 		// Written again where the mask is defined, and counted there.
 		written: ended.written - content.length,
-		pendingMask: { serial: capture.serial, alpha: capture.alpha, content },
+		pendingMask: {
+			serial: capture.serial,
+			alpha: capture.alpha,
+			content,
+			...(capture.transfer === undefined ? {} : { transfer: capture.transfer }),
+		},
 	};
 };

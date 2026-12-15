@@ -1,7 +1,16 @@
 import { cell } from '@skysa/storage';
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-import { asMatrix, IDENTITY, isNumber, type Matrix, numbersOf } from './svg.js';
+import {
+	asMatrix,
+	IDENTITY,
+	isNumber,
+	isWritablePaint,
+	type Matrix,
+	numbersOf,
+	type Paint,
+	type Paints,
+} from './svg.js';
 
 /**
  * A PDF page's text as pdf.js's canvas places it (`page.ts`): the text state
@@ -190,20 +199,38 @@ export const fontCharsOf = (args: readonly unknown[]): readonly string[] =>
 			: [glyph.fontChar, ...(glyph.accent === undefined ? [] : [glyph.accent.fontChar])]
 	);
 
+/** Whether the text rendering mode fills the glyphs; and whether it strokes them. */
+export const textFills = (mode: number): boolean => (mode & 3) === 0 || (mode & 3) === 2;
+export const textStrokes = (mode: number): boolean => (mode & 3) === 1 || (mode & 3) === 2;
+
+/** What of the page text is written with: its fonts, and its shadings, which may paint it. */
+export type TextSources = Readonly<{
+	fonts: ReadonlyMap<string, PdfFont>;
+	shadings: ReadonlyMap<string, unknown>;
+}>;
+
 /**
  * Whether a `showText` is written as outlines: its font has them, for every
- * glyph it draws. Invisible text draws nothing, and is not painted either.
- * Text that clips is painted as a picture, as it was, and so is a glyph pdf.js
- * would turn (`isRotated`), which it measures with the browser's own font.
+ * glyph it draws, and it is painted with what the walk can write
+ * (`isWritablePaint`), not a tiling pattern or a mesh. Invisible text draws
+ * nothing, and is not painted either. Text that clips is painted as a
+ * picture, as it was, and so is a glyph pdf.js would turn (`isRotated`),
+ * which it measures with the browser's own font. The walk and the picture's
+ * filter both ask this, so text is written one way or the other, never both
+ * and never neither.
  */
 export const writesOutlines = (
-	fonts: ReadonlyMap<string, PdfFont>,
+	sources: TextSources,
 	state: TextState,
+	paints: Paints,
 	args: readonly unknown[]
 ): boolean => {
 	if ((state.mode & CLIPS) !== 0) return false;
 	if (state.mode === INVISIBLE) return true;
-	const outlines = state.font === undefined ? undefined : fonts.get(state.font)?.outlines;
+	const writable = (paint: Paint): boolean => isWritablePaint(paint, sources.shadings);
+	if (textFills(state.mode) && !writable(paints.fill)) return false;
+	if (textStrokes(state.mode) && !writable(paints.stroke)) return false;
+	const outlines = state.font === undefined ? undefined : sources.fonts.get(state.font)?.outlines;
 	if (outlines === undefined) return false;
 	return glyphsOf(args).every(
 		(glyph) =>
