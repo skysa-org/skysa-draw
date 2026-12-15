@@ -2,9 +2,11 @@ import { type Layer, type Psd, type WriteOptions, writePsdUint8Array } from 'ag-
 import { inflate } from 'pako';
 import { describe, expect, it } from 'vitest';
 
+import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { type ImportedText, refusalOf } from '../../src/import/formats.js';
 import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
-import { drawingText, type ImportedDrawing } from '../../src/import/layers.js';
+import { stylesOf } from '../../src/import/formats/psdStyles.js';
+import { drawingText, type ImportedDrawing, type ImportedLayer } from '../../src/import/layers.js';
 
 /**
  * A Photoshop file opened as a drawing (§7, "Import"), each file written here
@@ -298,21 +300,34 @@ describe('a Photoshop file', () => {
 
 	it.each<[string, Partial<Layer>]>([
 		['a blend mode CSS has no name for', { blendMode: 'linear burn' }],
+		['a bevel', { effects: { bevel: { enabled: true, size: { units: 'Pixels', value: 4 } } } }],
 		[
-			'a layer style',
+			'a stroke of a gradient',
 			{
 				effects: {
 					stroke: [
 						{
 							enabled: true,
+							fillType: 'gradient',
 							size: { units: 'Pixels', value: 1 },
-							color: { r: 0, g: 0, b: 0 },
 						},
 					],
 				},
 			},
 		],
-		['clipping', { clipping: true }],
+		[
+			'a feathered layer mask',
+			{
+				mask: {
+					left: 0,
+					top: 0,
+					right: 2,
+					bottom: 2,
+					imageData: filled(2, 2, [255, 255, 255, 255]),
+					userMaskFeather: 3,
+				},
+			},
+		],
 		[
 			'a colour overlay in a blend other than normal',
 			{
@@ -394,7 +409,7 @@ describe('a Photoshop file', () => {
 				pixelLayer('Glowing', 0, 0, 2, 2, [0, 0, 0, 255], {
 					effects: {
 						solidFill: [{ enabled: true, color: { r: 255, g: 255, b: 255 } }],
-						outerGlow: { enabled: true, color: { r: 255, g: 255, b: 255 } },
+						satin: { enabled: true, color: { r: 255, g: 255, b: 255 } },
 					},
 				}),
 			],
@@ -661,5 +676,604 @@ describe('a Photoshop file', () => {
 		const result = await convert(bytes);
 
 		expect(isDrawing(result) && result.layers.map((layer) => layer.name)).toEqual(['Only']);
+	});
+});
+
+const pixels = (value: number) => ({ units: 'Pixels' as const, value });
+
+/** The layer's filter's primitives, or the empty string where it has none. */
+const filterOf = (layer: ImportedLayer | undefined): string => layer?.filter?.body ?? '';
+
+describe('a Photoshop file’s clipping, masks and styles', () => {
+	it('keeps a clipping mask as the editor’s own clip, each of a run clipped to the layer under the run', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
+				pixelLayer('Island', 1, 1, 2, 2, [0, 255, 0, 255]),
+				pixelLayer('Sand', 0, 1, 4, 1, [255, 255, 0, 255], { clipping: true }),
+				pixelLayer('Tree', 1, 0, 1, 4, [0, 90, 0, 255], { clipping: true }),
+			],
+		});
+
+		expect(drawing.layers.map((layer) => layer.clipped === true)).toEqual([
+			false,
+			false,
+			true,
+			true,
+		]);
+		expect(drawing.lost).toBe(undefined);
+		const text = drawingText(drawing, 'Harbor');
+		expect(text).toContain(
+			'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-2"/></mask>'
+		);
+		expect(text).toContain(
+			'<mask id="clip-layer-4" style="mask-type:alpha"><use href="#layer-2"/></mask>'
+		);
+		const document = openDocument(text);
+		expect(document?.snapshot().layers.map((layer) => layer.clipped === true)).toEqual([
+			false,
+			false,
+			true,
+			true,
+		]);
+	});
+
+	it('leaves a clipped layer with nothing under it unclipped, as Photoshop draws it, and says a clip to an adjustment layer is lost', async () => {
+		const bottom = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [pixelLayer('Alone', 0, 0, 4, 4, [0, 0, 255, 255], { clipping: true })],
+		});
+		const adjusted = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
+				{ name: 'Brighter', adjustment: { type: 'brightness/contrast', brightness: 20 } },
+				pixelLayer('Boat', 0, 0, 2, 2, [255, 0, 0, 255], { clipping: true }),
+			],
+		});
+
+		expect(bottom.layers[0]?.clipped).toBe(undefined);
+		expect(bottom.lost).toBe(undefined);
+		expect(adjusted.layers.map((layer) => [layer.name, layer.clipped])).toEqual([
+			['Sea', undefined],
+			['Boat', undefined],
+		]);
+		expect(adjusted.lost).toEqual(['effectsDropped', 'adjustmentsDropped']);
+	});
+
+	it('keeps a layer mask as a grey picture at its bounds, cut to the layer’s, lightened by its density, its grey past it', async () => {
+		const drawing = await drawingOf({
+			width: 8,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255], {
+					mask: {
+						left: 2,
+						top: 0,
+						right: 6,
+						bottom: 2,
+						defaultColor: 0,
+						userMaskDensity: 0.5,
+						imageData: filled(4, 2, [100, 100, 100, 255]),
+					},
+				}),
+			],
+		});
+
+		const [sea] = drawing.layers;
+		expect(drawing.lost).toBe(undefined);
+		expect(sea?.mask?.image).toMatchObject({ x: 2, y: 0, width: 2, height: 2 });
+		// 255 − ½ × (255 − 100), the density a byte in the file, and black past it at half: a grey of a half.
+		const grey = seen(sea?.mask?.image?.href);
+		expect(grey).toMatchObject({ width: 2, height: 2 });
+		expect(grey.rgba[0]).toBe(177);
+		expect(grey.rgba.slice(1)).toEqual([177, 177, 255]);
+		expect(sea?.mask?.outside).toBeCloseTo(0.5, 2);
+		expect(drawingText(drawing)).toContain(
+			'preserveAspectRatio="none" mask="url(#mask-layer-1)"/>'
+		);
+	});
+
+	it('leaves a mask that is off as it is, as Photoshop draws the layer, and says nothing of it', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255], {
+					mask: {
+						left: 0,
+						top: 0,
+						right: 2,
+						bottom: 2,
+						disabled: true,
+						imageData: filled(2, 2, [0, 0, 0, 255]),
+					},
+					vectorMask: { disable: true, paths: [] },
+				}),
+			],
+		});
+
+		expect(drawing.layers[0]?.mask).toBe(undefined);
+		expect(drawing.layers[0]?.clipPath).toBe(undefined);
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	const knot = (x: number, y: number) => ({ linked: false, points: [x, y, x, y, x, y] });
+	const triangle = {
+		open: false,
+		fillRule: 'non-zero' as const,
+		knots: [knot(0, 4), knot(2, 0), knot(4, 4)],
+	};
+
+	it('keeps a vector mask as a clip by its paths', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255], {
+					vectorMask: { paths: [triangle] },
+				}),
+			],
+		});
+
+		expect(drawing.layers[0]?.clipPath).toEqual({
+			paths: [{ d: 'M0 4 C0 4 2 0 2 0 C2 0 4 4 4 4 C4 4 0 4 0 4Z', rule: 'nonzero' }],
+		});
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	it('takes a vector mask SVG’s paths cannot say from the mask Photoshop rendered of it, and says it is lost where there is none', async () => {
+		const hole = { ...triangle, operation: 'subtract' as const };
+		const withReal = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255], {
+					vectorMask: { paths: [triangle, hole] },
+					mask: {
+						left: 0,
+						top: 0,
+						right: 4,
+						bottom: 4,
+						imageData: filled(4, 4, [255, 255, 255, 255]),
+					},
+					realMask: {
+						left: 0,
+						top: 0,
+						right: 4,
+						bottom: 4,
+						imageData: filled(4, 4, [50, 50, 50, 255]),
+					},
+				}),
+			],
+		});
+		const without = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255], {
+					vectorMask: { paths: [triangle, hole] },
+				}),
+			],
+		});
+
+		expect(withReal.layers[0]?.clipPath).toBe(undefined);
+		expect(seen(withReal.layers[0]?.mask?.image?.href).rgba).toEqual([50, 50, 50, 255]);
+		expect(withReal.lost).toBe(undefined);
+		expect(without.layers[0]?.clipPath).toBe(undefined);
+		expect(without.layers[0]?.mask).toBe(undefined);
+		expect(without.lost).toEqual(['effectsDropped']);
+	});
+
+	it('draws a drop shadow as a filter, away from the light, with the fill’s opacity in it and not on the layer', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Boat', 0, 0, 2, 2, [255, 0, 0, 255], {
+					opacity: 0.8,
+					fillOpacity: 0.5,
+					effects: {
+						dropShadow: [
+							{
+								enabled: true,
+								color: { r: 0, g: 0, b: 0 },
+								blendMode: 'multiply',
+								opacity: 0.5,
+								angle: 90,
+								distance: pixels(10),
+								size: pixels(4),
+								choke: pixels(0),
+							},
+						],
+					},
+				}),
+			],
+		});
+
+		const [boat] = drawing.layers;
+		expect(boat?.opacity).toBeCloseTo(0.8, 2);
+		const body = filterOf(boat);
+		expect(body).toContain(
+			'<feGaussianBlur in="SourceAlpha" stdDeviation="2" result="drop-shadow-1-blur"/>'
+		);
+		expect(body).toContain('dx="0" dy="10"');
+		expect(body).toContain('flood-color="#000000" flood-opacity="0.5"');
+		// The layer knocks its shadow out, and its paint is at the fill's opacity.
+		expect(body).toContain('in2="SourceAlpha" operator="out"');
+		expect(body).toContain('<feFuncA type="linear" slope="0.502"/>');
+		expect(body).toMatch(
+			/<feMerge><feMergeNode in="drop-shadow-1-out"\/><feMergeNode in="content"\/><\/feMerge>$/
+		);
+		expect(boat?.filter?.margin).toBe(18);
+		// Multiply in black is normal blend in black.
+		expect(drawing.lost).toBe(undefined);
+		const text = drawingText(drawing);
+		const document = openDocument(text);
+		const layer = document?.layer('layer-1');
+		expect(layer?.getAttribute('filter')).toBe('url(#style-layer-1)');
+		expect(document?.root.querySelector('#style-layer-1 feMerge')?.children).toHaveLength(2);
+	});
+
+	it('takes a style’s angle from the file’s global light where it follows it', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			imageResources: { globalAngle: 180 },
+			children: [
+				pixelLayer('Boat', 0, 0, 2, 2, [255, 0, 0, 255], {
+					effects: {
+						dropShadow: [
+							{
+								enabled: true,
+								angle: 90,
+								useGlobalLight: true,
+								distance: pixels(10),
+								size: pixels(0),
+							},
+						],
+					},
+				}),
+			],
+		});
+
+		expect(filterOf(drawing.layers[0])).toContain('dx="10" dy="0"');
+	});
+
+	it('paints an overlay on a styled layer with the alpha whole, and fades it in the filter', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Boat', 0, 0, 2, 2, [0, 0, 200, 255], {
+					fillOpacity: 0,
+					effects: {
+						solidFill: [{ enabled: true, opacity: 0.5, color: { r: 200, g: 0, b: 0 } }],
+						stroke: [
+							{
+								enabled: true,
+								size: pixels(2),
+								position: 'inside',
+								color: { r: 0, g: 0, b: 0 },
+							},
+						],
+					},
+				}),
+			],
+		});
+
+		const [boat] = drawing.layers;
+		expect(boat?.kind === 'raster' && seen(boat.image?.href).rgba).toEqual([200, 0, 0, 255]);
+		expect(boat?.opacity).toBe(undefined);
+		expect(filterOf(boat)).toContain('<feFuncA type="linear" slope="0.5"/>');
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	it('draws glows, inner shadows and strokes in Photoshop’s order, and says a style in a blend that is not as normal is not as it was', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Lamp', 0, 0, 2, 2, [255, 0, 0, 255], {
+					effects: {
+						outerGlow: {
+							enabled: true,
+							blendMode: 'screen',
+							color: { r: 255, g: 255, b: 255 },
+							size: pixels(6),
+							range: 0.5,
+						},
+						innerGlow: {
+							enabled: true,
+							color: { r: 255, g: 255, b: 0 },
+							size: pixels(3),
+							source: 'center',
+						},
+						innerShadow: [
+							{ enabled: true, color: { r: 0, g: 0, b: 0 }, size: pixels(2) },
+						],
+						stroke: [
+							{
+								enabled: true,
+								opacity: 1,
+								size: pixels(1),
+								position: 'outside',
+								color: { r: 0, g: 0, b: 0 },
+							},
+						],
+					},
+				}),
+				pixelLayer('Dodged', 0, 0, 2, 2, [255, 0, 0, 255], {
+					effects: {
+						dropShadow: [
+							{
+								enabled: true,
+								blendMode: 'color dodge',
+								color: { r: 255, g: 0, b: 0 },
+								size: pixels(2),
+							},
+						],
+					},
+				}),
+			],
+		});
+
+		const [lamp, dodged] = drawing.layers;
+		const body = filterOf(lamp);
+		// A range of a half doubles the blurred edge.
+		expect(body).toContain('<feFuncA type="linear" slope="2"/>');
+		// From the centre: the shape itself blurred, not its outside.
+		expect(body).not.toContain('inner-glow-inverse');
+		const merged = (result: string): readonly string[] =>
+			[
+				...(
+					body.match(new RegExp(`<feMerge${result}>(.*?)</feMerge>`))?.[1] ?? ''
+				).matchAll(/<feMergeNode in="([^"]+)"\/>/g),
+			].map(([, each]) => each ?? '');
+		// The paint made opaque, the styles inside it merged over it, and the whole
+		// kept to the layer's alpha once, so its alpha is at most the layer's: each
+		// style cut on its own and merged over the paint would make an edge pixel of
+		// alpha ½ three quarters opaque, and the stroke added to it more than whole.
+		expect(body).toContain(
+			'<feComponentTransfer in="SourceGraphic" result="opaque"><feFuncA type="linear" slope="255"/></feComponentTransfer>'
+		);
+		expect(merged(' result="merged"')).toEqual(['opaque', 'inner-glow', 'inner-shadow-1']);
+		expect(body).toContain(
+			'<feComposite in="merged" in2="SourceAlpha" operator="in" result="content"/>'
+		);
+		expect(body).not.toMatch(/in="inner-(glow|shadow-1)" in2="SourceAlpha"/);
+		// Then the outside stroke added to it, over the outer glow.
+		expect(merged('')).toEqual(['outer-glow', 'edged']);
+		// An outside stroke is the grown shape cut to outside the layer's, so it
+		// shows through no pixel of it, and added to the paint rather than laid
+		// over it, so an edge pixel of alpha a has 1 − a of it and a of the
+		// paint and no seam: laid over, it would leave 0.75 at a half.
+		expect(body).toContain(
+			'<feComposite in="stroke-1" in2="SourceAlpha" operator="out" result="outside-ring"/>'
+		);
+		expect(body).toContain(
+			'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
+		);
+		expect(filterOf(dodged)).toContain('flood-color="#ff0000"');
+		expect(drawing.lost).toEqual(['effectsDropped']);
+		// The editor's sanitizer keeps every primitive, and every attribute of each.
+		const root = openDocument(drawingText(drawing))?.root;
+		const kept = [...(root?.querySelectorAll('#style-layer-1 *') ?? [])];
+		expect(kept.map((each) => each.localName)).toEqual(
+			[...body.matchAll(/<(fe\w+)/g)].map(([, name]) => name)
+		);
+		expect(kept.map((each) => each.attributes.length)).toEqual(
+			[...body.matchAll(/<fe\w+([^>]*)>/g)].map(
+				([, attributes]) => [...(attributes ?? '').matchAll(/="/g)].length
+			)
+		);
+	});
+
+	it('keeps the styles inside a layer blended with it as a group to its alpha once, and fades them with its fill', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Grouped', 0, 0, 2, 2, [255, 0, 0, 255], {
+					fillOpacity: 0.5,
+					blendInteriorElements: true,
+					effects: {
+						innerGlow: {
+							enabled: true,
+							color: { r: 255, g: 255, b: 255 },
+							size: pixels(2),
+						},
+					},
+				}),
+			],
+		});
+
+		const body = filterOf(drawing.layers[0]);
+		expect(body).toContain(
+			'<feMerge result="merged"><feMergeNode in="opaque"/><feMergeNode in="inner-glow"/></feMerge><feComposite in="merged" in2="SourceAlpha" operator="in" result="interior"/><feComponentTransfer in="interior" result="content"><feFuncA type="linear" slope="0.502"/></feComponentTransfer>'
+		);
+	});
+
+	describe('with several strokes', () => {
+		const line = (position: 'outside' | 'center', size: number, r: number) => ({
+			enabled: true,
+			opacity: 1,
+			size: pixels(size),
+			position,
+			color: { r, g: 0, b: 0 },
+		});
+		const bodyOf = async (stroke: readonly ReturnType<typeof line>[]) =>
+			filterOf(
+				(
+					await drawingOf({
+						width: 8,
+						height: 8,
+						children: [
+							pixelLayer('Ringed', 2, 2, 4, 4, [0, 0, 255, 255], {
+								fillOpacity: 0.5,
+								effects: { stroke: [...stroke] },
+							}),
+						],
+					})
+				).layers[0]
+			);
+
+		it('cuts the outside ones together and adds them to the paint faded by its fill, where they are under the others', async () => {
+			// Photoshop lists the top first: the centred one is over both outside ones.
+			const body = await bodyOf([
+				line('center', 2, 128),
+				line('outside', 1, 255),
+				line('outside', 2, 0),
+			]);
+
+			// Merged first and cut once, so where two overlap they are no more than
+			// the 1 − a a pixel of the layer leaves them.
+			expect(body).toContain(
+				'<feMerge result="outside-strokes"><feMergeNode in="stroke-1"/><feMergeNode in="stroke-2"/></feMerge><feComposite in="outside-strokes" in2="SourceAlpha" operator="out" result="outside-ring"/>'
+			);
+			// Added to the paint at half its fill, not to the paint as it is in the file.
+			expect(body).toContain(
+				'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
+			);
+			expect(body).toContain(
+				'<feMerge><feMergeNode in="edged"/><feMergeNode in="stroke-3"/></feMerge>'
+			);
+		});
+
+		it('lays each over the rest in the file’s order where an outside one is over another', async () => {
+			const body = await bodyOf([
+				line('outside', 1, 255),
+				line('center', 2, 128),
+				line('outside', 2, 0),
+			]);
+
+			expect(body).not.toContain('arithmetic');
+			expect(body).toContain(
+				'<feComposite in="stroke-1" in2="SourceAlpha" operator="out" result="stroke-1-ring"/>'
+			);
+			expect(body).toMatch(
+				/<feMerge><feMergeNode in="content"\/><feMergeNode in="stroke-1-ring"\/><feMergeNode in="stroke-2"\/><feMergeNode in="stroke-3-ring"\/><\/feMerge>$/
+			);
+		});
+	});
+
+	it('draws no style that is off, and none on a layer whose styles are all off', async () => {
+		const shadow = { enabled: true, size: pixels(2), color: { r: 0, g: 0, b: 0 } };
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Off', 0, 0, 2, 2, [255, 0, 0, 255], {
+					effects: { dropShadow: [{ ...shadow, enabled: false }] },
+				}),
+				pixelLayer('All off', 0, 0, 2, 2, [255, 0, 0, 255], {
+					fillOpacity: 0.5,
+					effects: { disabled: true, dropShadow: [shadow] },
+				}),
+			],
+		});
+
+		const [off, allOff] = drawing.layers;
+		expect(off?.filter).toBe(undefined);
+		expect(allOff?.filter).toBe(undefined);
+		expect(allOff?.opacity).toBeCloseTo(0.5, 2);
+		expect(drawing.lost).toBe(undefined);
+	});
+
+	it('draws a group’s styles over its layers, and leaves out its mask where the group is clipped, which says so', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
+				{
+					name: 'Boats',
+					blendMode: 'pass through',
+					clipping: true,
+					mask: {
+						left: 0,
+						top: 0,
+						right: 2,
+						bottom: 2,
+						imageData: filled(2, 2, [0, 0, 0, 255]),
+					},
+					effects: {
+						dropShadow: [
+							{ enabled: true, size: pixels(2), color: { r: 0, g: 0, b: 0 } },
+						],
+					},
+					children: [pixelLayer('Hull', 1, 1, 2, 2, [90, 60, 30, 255])],
+				},
+			],
+		});
+
+		const [, boats] = drawing.layers;
+		expect(boats?.clipped).toBe(true);
+		expect(boats?.mask).toBe(undefined);
+		expect(filterOf(boats)).toContain('drop-shadow-1');
+		expect(drawing.lost).toEqual(['effectsDropped']);
+		expect(drawingText(drawing)).toContain(
+			'<filter id="style-layer-2" x="-2.5" y="-2.5" width="6" height="6"'
+		);
+	});
+});
+
+describe('a Photoshop file’s styles, read with care', () => {
+	it('says a clip over a base whose styles reach past it is not as it was, since the clip takes them in', async () => {
+		const base = (effects: Layer['effects']) =>
+			drawingOf({
+				width: 4,
+				height: 4,
+				children: [
+					pixelLayer('Card', 1, 1, 2, 2, [255, 255, 255, 255], { effects }),
+					pixelLayer('Photo', 0, 0, 4, 4, [0, 0, 255, 255], { clipping: true }),
+				],
+			});
+		const shadowed = await base({
+			dropShadow: [{ enabled: true, size: pixels(2), color: { r: 0, g: 0, b: 0 } }],
+		});
+		const inside = await base({
+			innerShadow: [{ enabled: true, size: pixels(2), color: { r: 0, g: 0, b: 0 } }],
+		});
+
+		expect(shadowed.layers[1]?.clipped).toBe(true);
+		expect(shadowed.lost).toEqual(['effectsDropped']);
+		expect(inside.layers[1]?.clipped).toBe(true);
+		expect(inside.lost).toBe(undefined);
+	});
+
+	it('writes no number that is not one, whatever the file’s figures', () => {
+		const styled = stylesOf(
+			{
+				effects: {
+					dropShadow: [
+						{
+							enabled: true,
+							angle: Number.NaN,
+							opacity: Number.NaN,
+							distance: pixels(Number.NaN),
+							size: pixels(4),
+							color: { r: Number.NaN, g: 0, b: 0 },
+						},
+					],
+					outerGlow: {
+						enabled: true,
+						range: Number.NaN,
+						size: pixels(4),
+						color: { fr: Number.NaN, fg: 1, fb: 1 },
+					},
+				},
+			},
+			{ angle: Number.NaN, fill: 1, overlaid: false }
+		);
+
+		expect(styled.filter?.body).toContain('drop-shadow-1');
+		expect(styled.filter?.body).toContain('slope="2"');
+		expect(styled.filter?.body).not.toContain('NaN');
+		expect(styled.filter?.margin).toBeGreaterThan(0);
 	});
 });

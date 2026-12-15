@@ -353,6 +353,30 @@ describe('rasterize', () => {
 		expect(document.text()).toBe(adjusted);
 	});
 
+	it('lets an imported layer’s styles, mask and vector mask go once they are drawn in', async () => {
+		const imported = DRAWING.replace(
+			'<title>Harbor</title>',
+			[
+				'<title>Harbor</title>',
+				'<defs><filter id="style-layer-3"><feOffset dx="1" dy="1"/></filter>',
+				'<mask id="mask-layer-3"><rect width="5" height="5" fill="#fff"/></mask>',
+				'<clipPath id="vector-mask-layer-3"><path d="M0 0 L5 0 L5 5Z"/></clipPath></defs>',
+			].join('')
+		).replace(
+			`<g id="layer-3" draw:kind="raster">
+    <image href="${PNG}"`,
+			`<g id="layer-3" draw:kind="raster" filter="url(#style-layer-3)">
+    <image mask="url(#mask-layer-3)" clip-path="url(#vector-mask-layer-3)" href="${PNG}"`
+		);
+		const document = opened(imported);
+		expect(document.root.querySelectorAll('defs > *')).toHaveLength(3);
+		expect(await mergeDown(document, 'layer-3')).toBe('done');
+		expect(render.texts[0]).toContain('style-layer-3');
+		expect(document.root.querySelector('filter, mask, clipPath')).toBeNull();
+		document.undo();
+		expect(document.text()).toBe(imported);
+	});
+
 	it('is not for a raster layer, nor a locked one', () => {
 		const document = opened(DRAWING.replace('draw:name="Sea"', 'draw:locked="true"'));
 		expect(rasterizeProblem(document.root, 'layer-3')).toBe('raster');

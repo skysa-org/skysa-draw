@@ -1,4 +1,4 @@
-import { layerBelow } from '../../document/clip.js';
+import { clipBaseOf } from '../../document/clip.js';
 import type { LayerInfo } from '../../document/model.js';
 import { coverageAt } from '../raster/probe.js';
 import type { PointerSample, Tool, ToolContext } from '../types.js';
@@ -28,7 +28,9 @@ import { movesWith } from './layersMove.js';
  * (`elementAt`), a raster layer by the alpha of its pixel there
  * (`coverageAt`); either is times the layer's opacity and its groups', and a
  * layer clipped to the one below (`LayerInfo.clipped`), or in a group
- * clipped so, has paint only where that one has. A mask or a filter of the
+ * clipped so, has paint only where that one has: the one its clip names
+ * (`clipBaseOf`), which for a run of clipped layers from Photoshop is the
+ * layer under the run. A mask or a filter of the
  * file's own is not read: a blur that spreads a layer's paint does not
  * spread where it is found.
  *
@@ -111,10 +113,12 @@ export const autoSelect =
 				: 0;
 		};
 
-		/** How far a clip lets a layer show here: as far as the layer below it has paint. */
+		/** How far a clip lets a layer show here: as far as the layer it is clipped to has paint. */
 		const clipOf = (layer: LayerInfo): number => {
 			if (layer.clipped !== true) return 1;
-			const below = byId.get(layerBelow(document.root, layer.id)?.getAttribute('id') ?? '');
+			const element = document.layer(layer.id);
+			const base = element === undefined ? undefined : clipBaseOf(document.root, element);
+			const below = byId.get(base?.getAttribute('id') ?? '');
 			return below === undefined ? 0 : paintOf(below);
 		};
 

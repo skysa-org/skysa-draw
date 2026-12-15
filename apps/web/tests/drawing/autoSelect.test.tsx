@@ -3,6 +3,8 @@ import { act, render } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { placeLayers } from '../../src/drawing/document/arrange.js';
+import { clipToBelow } from '../../src/drawing/document/clip.js';
 import { setLayerHidden } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
@@ -330,6 +332,67 @@ describe('Auto-Select’s pick', () => {
 		);
 		expect(pickedAt(editor, 20, 20)).toBe('layer-2');
 		expect(pickedAt(editor, 70, 20)).toBeUndefined();
+	});
+
+	it('finds a layer of a run clipped to the layer under the run where that one has paint', () => {
+		// As a Photoshop file's clipping group is imported: each clipped to the
+		// base, so the top one shows where the one under it has none.
+		const editor = open(
+			[
+				'<defs><mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1"/></mask>',
+				'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask></defs>',
+				`<g id="layer-1" draw:kind="raster">${image(leftHalf())}</g>`,
+				'<g id="layer-2" draw:kind="vector" mask="url(#clip-layer-2)"><rect x="60" y="0" width="40" height="100"/></g>',
+				'<g id="layer-3" draw:kind="vector" mask="url(#clip-layer-3)"><rect x="0" y="0" width="100" height="100"/></g>',
+			].join('\n')
+		);
+		expect(pickedAt(editor, 20, 20)).toBe('layer-3');
+		expect(pickedAt(editor, 70, 20)).toBeUndefined();
+	});
+
+	describe('follows a clip only down to a layer under it, so clips that name each other end', () => {
+		it('with two layers clipped to each other, which draw nothing', () => {
+			const editor = open(
+				[
+					'<defs><mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1"/></mask>',
+					'<mask id="clip-layer-1" style="mask-type:alpha"><use href="#layer-2"/></mask></defs>',
+					'<g id="layer-2" draw:kind="vector" mask="url(#clip-layer-2)"><rect x="0" y="0" width="100" height="100"/></g>',
+					'<g id="layer-1" draw:kind="vector" mask="url(#clip-layer-1)"><rect x="0" y="0" width="100" height="100"/></g>',
+				].join('\n')
+			);
+			expect(pickedAt(editor, 20, 20)).toBeUndefined();
+		});
+
+		it('with a layer clipped to the group it is in, which it is shown through the layer below it', () => {
+			const editor = open(
+				[
+					'<defs><mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask></defs>',
+					'<g id="layer-1" draw:kind="group"><g id="layer-2" draw:kind="vector"><rect x="0" y="0" width="50" height="100"/></g>',
+					'<g id="layer-3" draw:kind="vector" mask="url(#clip-layer-3)"><rect x="0" y="0" width="100" height="100"/></g></g>',
+				].join('\n')
+			);
+			expect(pickedAt(editor, 20, 20)).toBe('layer-3');
+			expect(pickedAt(editor, 70, 20)).toBeUndefined();
+		});
+
+		it('with the clips the editor makes when a clipped layer’s base is moved over it and clipped to it', () => {
+			const editor = open(
+				[
+					'<g id="layer-1" draw:kind="vector"><rect x="0" y="0" width="100" height="100"/></g>',
+					'<g id="layer-2" draw:kind="vector"><rect x="0" y="0" width="100" height="100"/></g>',
+				].join('\n')
+			);
+			editor.execute(clipToBelow(editor.root, 'layer-2'));
+			editor.execute(
+				placeLayers(editor.root, ['layer-1'], { parentId: undefined, aboveId: 'layer-2' })
+			);
+			editor.execute(clipToBelow(editor.root, 'layer-1'));
+			expect(editor.snapshot().layers.map((layer) => [layer.id, layer.clipped])).toEqual([
+				['layer-2', true],
+				['layer-1', true],
+			]);
+			expect(pickedAt(editor, 20, 20)).toBeUndefined();
+		});
 	});
 
 	it('leaves a press on a handle of the box around what is selected to resize it', () => {

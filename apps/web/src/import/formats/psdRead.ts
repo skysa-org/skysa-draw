@@ -3,27 +3,41 @@ import {
 	type BlendMode as PsdBlendMode,
 	getCompositeImageData,
 	getLayerImageData,
+	getLayerMaskImageData,
+	getLayerRealMaskImageData,
 	initializeCanvas,
 	type Layer,
+	type LayerMaskData,
 	type PixelData,
 	type Psd,
 	readPsd,
 } from 'ag-psd';
 
 import { type ImportRefusal, ImportRefused, refusalOf } from '../formats.js';
-import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
+import type {
+	ImportedDrawing,
+	ImportedImage,
+	ImportedLayer,
+	ImportedMask,
+	ImportLoss,
+} from '../layers.js';
 import { dataUrlOf } from '../picture.js';
 import { pngOf, type RowOf } from '../png.js';
+import { densityOf, maskDataOf, type MaskPlan, maskPlanOf } from './psdMasks.js';
+import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
 
 /**
  * A Photoshop file, PSD or its large form PSB, opened as a drawing of its
  * canvas's size (§7, "Import"), read by `ag-psd`: each pixel layer a raster
  * layer holding its pixels as a PNG at its bounds, each group a group, with
- * its name, visibility, opacity, blend mode and lock, and a pixel layer's colour overlay
- * painted into the pixels it covers. What a drawing cannot hold is left out
- * and named: a text layer is kept as the pixels Photoshop drew it with,
- * adjustment layers are dropped, and so are the other layer styles, masks,
- * clipping and the blend modes CSS has no name for. A file whose
+ * its name, visibility, opacity, blend mode and lock, a pixel layer's colour
+ * overlay painted into the pixels it covers, a clipping mask as the editor's
+ * own clip, a layer mask as an SVG `<mask>`, a vector mask as a `<clipPath>`
+ * (`psdMasks.ts`), and the drop shadows, glows, strokes and inner shadows of
+ * its styles as a filter of its own (`psdStyles.ts`). What a drawing cannot
+ * hold is left out and named: a text layer is kept as the pixels Photoshop
+ * drew it with, adjustment layers are dropped, and so are the other layer
+ * styles and the blend modes CSS has no name for. A file whose
  * layers show nothing of their own, as a flattened one, is its composite
  * picture. Each layer's pixels are written as a PNG by the app's own encoder
  * (`../png.ts`), and a file that says it holds more pixels than a drawing
@@ -115,46 +129,98 @@ const overlayOf = (layer: Layer): Overlay | undefined => {
 		: { red: color.r, green: color.g, blue: color.b, opacity: fill?.opacity ?? 1 };
 };
 
-/** What `effects` holds beside the styles themselves. */
-const NOT_STYLES: ReadonlySet<string> = new Set(['disabled', 'scale']);
+/** The blend mode a layer keeps, where CSS has a name for it. */
+const blendLost = (layer: Layer): boolean =>
+	layer.blendMode !== undefined &&
+	layer.blendMode !== PASS_THROUGH &&
+	BLENDS[layer.blendMode] === undefined;
 
-/** Whether the layer has a style on that the app does not paint. */
-const hasStylesDropped = (layer: Layer): boolean => {
-	const effects = layer.effects;
-	if (effects === undefined || effects.disabled === true) return false;
-	const painted = overlayOf(layer) === undefined ? [] : ['solidFill'];
-	return Object.entries(effects).some(
-		([key, value]) =>
-			!NOT_STYLES.has(key) &&
-			!painted.includes(key) &&
-			value !== undefined &&
-			(Array.isArray(value) ? value : [value]).some(
-				(style: Readonly<{ enabled?: boolean }>) => style.enabled !== false
-			)
-	);
+/** What the file says of its lighting and canvas, which every layer is converted against. */
+type Context = Readonly<{ canvas: Canvas; angle: number }>;
+
+/**
+ * How opaque the layer's own paint is under its styles: its fill's opacity,
+ * or, with the overlay painted into it, the overlay over its pixels at that.
+ */
+const paintAlphaOf = (layer: Layer): number => {
+	const fill = layer.fillOpacity ?? 1;
+	const overlay = overlayOf(layer);
+	return overlay === undefined ? fill : overlay.opacity + fill * (1 - overlay.opacity);
 };
 
-const hasEffects = (layer: Layer): boolean =>
-	hasStylesDropped(layer) ||
-	layer.mask !== undefined ||
-	layer.realMask !== undefined ||
-	layer.vectorMask !== undefined ||
-	layer.clipping === true ||
-	(layer.blendMode !== undefined &&
-		layer.blendMode !== PASS_THROUGH &&
-		BLENDS[layer.blendMode] === undefined);
+const styledOf = (layer: Layer, context: Context): Styled =>
+	stylesOf(layer, {
+		angle: context.angle,
+		fill: paintAlphaOf(layer),
+		overlaid: overlayOf(layer) !== undefined,
+	});
+
+/**
+ * Whether a layer is clipped to the one under it, and to what: to the
+ * nearest layer below it among its siblings that is not clipped itself, as
+ * Photoshop clips each of a run of clipped layers to the one under the run;
+ * not at all with none below it, as Photoshop draws it. An adjustment layer,
+ * which is dropped, takes its clip with it, and that is said.
+ */
+type Clip = 'none' | 'clipped' | 'lost';
+
+/** The layer a clipped one at `index` is clipped to, where it is clipped. */
+const clipBaseOf = (layers: readonly Layer[], index: number): Layer | undefined =>
+	layers[index]?.clipping === true
+		? layers
+				.slice(0, index)
+				.reverse()
+				.find((each) => each.clipping !== true)
+		: undefined;
+
+const clipOf = (layers: readonly Layer[], index: number): Clip => {
+	const base = clipBaseOf(layers, index);
+	if (base === undefined) return 'none';
+	return isAdjustment(base) ? 'lost' : 'clipped';
+};
+
+/**
+ * Whether the clip shows more of the layer than Photoshop does: the editor's
+ * clip is the layer under it as drawn (`drawing/document/clip.ts`), its
+ * styles included, where Photoshop's is its pixels alone, so a clipped layer
+ * also shows over a shadow, a glow or a stroke outside its base, which is said.
+ */
+const clipWidened = (layers: readonly Layer[], index: number, context: Context): boolean => {
+	const base = clipBaseOf(layers, index);
+	return base !== undefined && !isAdjustment(base) && styledOf(base, context).outside;
+};
+
+const planOf = (layer: Layer, clip: Clip): MaskPlan =>
+	maskPlanOf(layer, isGroup(layer) && clip === 'clipped');
+
+/** Whether anything of the layer itself, its blend, styles, masks or clip, does not come through as it was. */
+const layerLost = (layer: Layer, clip: Clip, context: Context): boolean =>
+	blendLost(layer) ||
+	clip === 'lost' ||
+	planOf(layer, clip).lost ||
+	styledOf(layer, context).lost;
+
+/** Whether any layer kept, or any inside it, loses something of itself. */
+const effectsLostIn = (layers: readonly Layer[], context: Context): boolean =>
+	layers.some(
+		(layer, index) =>
+			!isAdjustment(layer) &&
+			(layerLost(layer, clipOf(layers, index), context) ||
+				clipWidened(layers, index, context) ||
+				effectsLostIn(layer.children ?? [], context))
+	);
 
 /** Every layer, groups and what they hold, depth first. */
 const everyLayer = (layers: readonly Layer[]): readonly Layer[] =>
 	layers.flatMap((layer) => [layer, ...everyLayer(layer.children ?? [])]);
 
 /** What of the layers did not come through, each kind once. */
-const lostOf = (layers: readonly Layer[]): readonly ImportLoss[] => {
+const lostOf = (layers: readonly Layer[], context: Context): readonly ImportLoss[] => {
 	const all = everyLayer(layers);
 	const kept = all.filter((layer) => !isAdjustment(layer));
 	return [
 		kept.some((layer) => layer.text !== undefined) ? (['textRasterized'] as const) : [],
-		kept.some(hasEffects) ? (['effectsDropped'] as const) : [],
+		effectsLostIn(layers, context) ? (['effectsDropped'] as const) : [],
 		all.some(isAdjustment) ? (['adjustmentsDropped'] as const) : [],
 	].flat();
 };
@@ -215,10 +281,12 @@ const pngUrlOf = (png: Uint8Array<ArrayBuffer>): string => {
  * The rows with the overlay painted over the layer's own pixels, as
  * Photoshop paints a style: over the pixels at the fill's opacity, in the
  * shape of the pixels at their own, so that a fill of none leaves the
- * overlay alone.
+ * overlay alone. Where the layer has a filter, which fades its paint itself
+ * (`paintAlphaOf`), only the colour is painted, and the alpha left whole for
+ * the filter to draw the styles from.
  */
 const overlaid =
-	(rowOf: RowOf, overlay: Overlay, fill: number): RowOf =>
+	(rowOf: RowOf, overlay: Overlay, fill: number, faded: boolean): RowOf =>
 	(y) => {
 		const row = rowOf(y);
 		const colors = [overlay.red, overlay.green, overlay.blue];
@@ -226,7 +294,7 @@ const overlaid =
 		return Uint8ClampedArray.from(row, (value, index) => {
 			const alpha = alphaOf(index);
 			const shown = alpha * (overlay.opacity + fill * (1 - overlay.opacity));
-			if (index % 4 === 3) return Math.round(shown * 255);
+			if (index % 4 === 3) return Math.round((faded ? shown : alpha) * 255);
 			if (shown === 0) return 0;
 			const color = colors[index % 4] ?? 0;
 			return Math.round(
@@ -236,15 +304,15 @@ const overlaid =
 		});
 	};
 
-/** The pixels as a PNG `data:` URL, the layer's overlay painted where it has one. */
-const hrefOf = (pixels: PixelData, layer?: Layer): string => {
+/** The pixels as a PNG `data:` URL, the layer's overlay painted where it has one, faded or not (`overlaid`). */
+const hrefOf = (pixels: PixelData, layer?: Layer, faded = true): string => {
 	const overlay = layer === undefined ? undefined : overlayOf(layer);
 	const rows = rowsOf(pixels);
 	return pngUrlOf(
 		pngOf(
 			pixels.width,
 			pixels.height,
-			overlay === undefined ? rows : overlaid(rows, overlay, layer?.fillOpacity ?? 1)
+			overlay === undefined ? rows : overlaid(rows, overlay, layer?.fillOpacity ?? 1, faded)
 		)
 	);
 };
@@ -272,24 +340,29 @@ const showsPixels = (layer: Layer, canvas: Canvas): boolean => {
  * time. A layer wholly past the canvas's edge is kept as an empty one, its
  * pixels not decoded: they are not seen, and would only weigh the drawing.
  */
-const imageOf = (layer: Layer, canvas: Canvas) => {
+const imageOf = (layer: Layer, canvas: Canvas, faded: boolean): ImportedImage | undefined => {
 	if (!showsPixels(layer, canvas)) return undefined;
 	const pixels = getLayerImageData(layer);
-	return pixels === undefined ? undefined : { ...boundsOf(layer), href: hrefOf(pixels, layer) };
+	return pixels === undefined
+		? undefined
+		: { ...boundsOf(layer), href: hrefOf(pixels, layer, faded) };
 };
 
 /**
- * The layer's opacity and its fill's, as one: a fill's opacity leaves a
- * layer's styles as they are, and those are dropped, so what is left of it
- * is the layer's pixels at both; where an overlay is painted into them, the
- * fill's opacity is painted with it.
+ * The layer's opacity and its fill's, as one, where it has no filter: a
+ * fill's opacity leaves a layer's styles as they are, and with none drawn
+ * what is left of it is the layer's pixels at both; where an overlay is
+ * painted into them, the fill's opacity is painted with it. Where it has a
+ * filter, the filter fades the layer's paint by its fill and not its styles
+ * (`psdStyles.ts`), and the layer keeps its own opacity alone.
  */
-const opacityOf = (layer: Layer): number =>
-	(layer.opacity ?? 1) * (overlayOf(layer) === undefined ? (layer.fillOpacity ?? 1) : 1);
+const opacityOf = (layer: Layer, filtered: boolean): number =>
+	(layer.opacity ?? 1) *
+	(filtered || overlayOf(layer) !== undefined ? 1 : (layer.fillOpacity ?? 1));
 
-const lookOf = (layer: Layer) => {
+const lookOf = (layer: Layer, filtered: boolean) => {
 	const blend = layer.blendMode === undefined ? undefined : BLENDS[layer.blendMode];
-	const opacity = opacityOf(layer);
+	const opacity = opacityOf(layer, filtered);
 	return {
 		...(layer.name === undefined ? {} : { name: layer.name }),
 		...(layer.hidden === true ? { hidden: true } : {}),
@@ -297,6 +370,76 @@ const lookOf = (layer: Layer) => {
 		...(blend === undefined || blend === 'normal' ? {} : { blend }),
 		...(layer.protected?.all === true ? { locked: true } : {}),
 	};
+};
+
+type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
+
+const maskBoxOf = (mask: LayerMaskData): Box => {
+	const x = mask.left ?? 0;
+	const y = mask.top ?? 0;
+	return {
+		x,
+		y,
+		width: Math.max(0, (mask.right ?? 0) - x),
+		height: Math.max(0, (mask.bottom ?? 0) - y),
+	};
+};
+
+/** Where two boxes meet; none where they do not. */
+const meetOf = (one: Box, other: Box): Box | undefined => {
+	const x = Math.max(one.x, other.x);
+	const y = Math.max(one.y, other.y);
+	const width = Math.min(one.x + one.width, other.x + other.width) - x;
+	const height = Math.min(one.y + one.height, other.y + other.height) - y;
+	return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+};
+
+/**
+ * The mask's rows within `shown`, a part of its `box`, each grey lightened
+ * by the mask's density: at 0 it hides nothing, as in Photoshop.
+ */
+const greyRows =
+	(pixels: PixelData, box: Box, shown: Box, density: number): RowOf =>
+	(y) => {
+		const row = rowsOf(pixels)(shown.y - box.y + y);
+		const start = (shown.x - box.x) * 4;
+		return Uint8ClampedArray.from(
+			row.subarray(start, start + shown.width * 4),
+			(value, index) => (index % 4 === 3 ? 255 : 255 - density * (255 - value))
+		);
+	};
+
+/**
+ * The layer's mask as the plan has it, decoded now: its grey picture, cut to
+ * `crop`, the layer's own picture, where it masks only that, and the grey
+ * past it. Nothing where the mask shows the whole layer.
+ */
+const maskOf = (layer: Layer, plan: MaskPlan, crop: Box | undefined): ImportedMask | undefined => {
+	const data = maskDataOf(layer, plan.source);
+	if (data === undefined) return undefined;
+	const density = densityOf(layer, plan.source);
+	const outside = 1 - density * (1 - (data.defaultColor ?? 0) / 255);
+	const box = maskBoxOf(data);
+	const shown = crop === undefined ? box : meetOf(box, crop);
+	const pixels =
+		shown === undefined || shown.width === 0 || shown.height === 0
+			? undefined
+			: plan.source === 'real'
+				? getLayerRealMaskImageData(layer)
+				: getLayerMaskImageData(layer);
+	const image =
+		pixels === undefined ||
+		shown === undefined ||
+		pixels.width !== box.width ||
+		pixels.height !== box.height
+			? undefined
+			: {
+					...shown,
+					href: pngUrlOf(
+						pngOf(shown.width, shown.height, greyRows(pixels, box, shown, density))
+					),
+				};
+	return image === undefined && outside >= 1 ? undefined : { image, outside };
 };
 
 /**
@@ -307,13 +450,33 @@ const lookOf = (layer: Layer) => {
  * adjustment layers left out. One layer's pixels are decoded and encoded
  * after another's, not all of them at once.
  */
-const layersOf = (layers: readonly Layer[], canvas: Canvas): readonly ImportedLayer[] =>
-	layers.filter((layer) => !isAdjustment(layer)).map((layer) => layerOf(layer, canvas));
+const layersOf = (layers: readonly Layer[], context: Context): readonly ImportedLayer[] =>
+	layers.flatMap((layer, index) =>
+		isAdjustment(layer) ? [] : [layerOf(layer, clipOf(layers, index), context)]
+	);
 
-const layerOf = (layer: Layer, canvas: Canvas): ImportedLayer =>
-	isGroup(layer)
-		? { kind: 'group', ...lookOf(layer), children: layersOf(layer.children ?? [], canvas) }
-		: { kind: 'raster', ...lookOf(layer), image: imageOf(layer, canvas) };
+const layerOf = (layer: Layer, clip: Clip, context: Context): ImportedLayer => {
+	const { filter } = styledOf(layer, context);
+	const plan = planOf(layer, clip);
+	const look = {
+		...lookOf(layer, filter !== undefined),
+		...(clip === 'clipped' ? { clipped: true } : {}),
+		...(plan.clipPath === undefined ? {} : { clipPath: plan.clipPath }),
+		...(filter === undefined ? {} : { filter }),
+	};
+	if (isGroup(layer)) {
+		const mask = maskOf(layer, plan, undefined);
+		return {
+			kind: 'group',
+			...look,
+			...(mask === undefined ? {} : { mask }),
+			children: layersOf(layer.children ?? [], context),
+		};
+	}
+	const image = imageOf(layer, context.canvas, filter === undefined);
+	const mask = image === undefined ? undefined : maskOf(layer, plan, image);
+	return { kind: 'raster', ...look, ...(mask === undefined ? {} : { mask }), image };
+};
 
 /**
  * A file whose layers show nothing of their own: one with none, as Photoshop
@@ -401,7 +564,16 @@ const withinBudget = (layers: readonly Layer[], header: Header): void => {
 	const shown = everyLayer(layers).filter(
 		(layer) => !isGroup(layer) && !isAdjustment(layer) && showsPixels(layer, canvas)
 	);
-	const sizes = shown.map((layer) => boundsOf(layer).width * boundsOf(layer).height);
+	const masks = everyLayer(layers)
+		.filter((layer) => !isAdjustment(layer))
+		.flatMap((layer) => [layer.mask, layer.realMask])
+		.filter((mask): mask is LayerMaskData => mask !== undefined && mask.disabled !== true)
+		.map(maskBoxOf)
+		.map((box) => box.width * box.height);
+	const sizes = [
+		...shown.map((layer) => boundsOf(layer).width * boundsOf(layer).height),
+		...masks,
+	];
 	const total = [header.width * header.height, ...sizes].reduce(
 		(sum, pixels) => sum + decodedBytes(pixels, header),
 		0
@@ -452,7 +624,8 @@ const structureOf = (bytes: Uint8Array): Psd =>
 		useRawData: true,
 		skipThumbnail: true,
 		skipLinkedFilesData: true,
-		imageResourcesWhitelist: [],
+		// Only the global light, which a style's angle may follow.
+		imageResourcesWhitelist: ['globalAngle'],
 		totalMemoryLimit: MOST_STRUCTURE_BYTES,
 	});
 
@@ -462,12 +635,17 @@ export const readPsdDrawing = (bytes: Uint8Array, stem: string | undefined): Imp
 		const header = checked(headerOf(bytes));
 		const psd = structureOf(bytes);
 		const canvas = { width: psd.width, height: psd.height };
+		const angle = psd.imageResources?.globalAngle;
+		const context = {
+			canvas,
+			angle: angle === undefined || !Number.isFinite(angle) ? DEFAULT_ANGLE : angle,
+		};
 		const children = psd.children ?? [];
 		withinBudget(children, header);
 		const flat = isFlat(children, canvas);
-		const layers = flat ? compositeOf(psd, stem) : layersOf(children, canvas);
+		const layers = flat ? compositeOf(psd, stem) : layersOf(children, context);
 		// A flattened file's composite is what it looks like, adjustments and all.
-		const lost = flat ? [] : lostOf(children);
+		const lost = flat ? [] : lostOf(children, context);
 		return { size: canvas, layers, ...(lost.length === 0 ? {} : { lost }) };
 	} catch (error) {
 		throw refusedFor(error);
