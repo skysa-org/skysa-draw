@@ -101,6 +101,15 @@ describe('a Photoshop file’s worker', () => {
 		expect(bytes[0]).toBe(0x38);
 	});
 
+	it('refuses the file as unreadable where there is no worker', async () => {
+		vi.stubGlobal('Worker', undefined);
+		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
+
+		expect(await convertPsd(inputOf(bytes)).then(() => undefined, refusalOf)).toBe(
+			'unreadable'
+		);
+	});
+
 	it('refuses the file as unreadable where the worker fails', async () => {
 		const fakes = fakeWorker('fail');
 		const bytes = writePsdUint8Array(SMALL, { noBackground: true });

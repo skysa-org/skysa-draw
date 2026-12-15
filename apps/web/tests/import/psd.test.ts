@@ -3,7 +3,7 @@ import { inflate } from 'pako';
 import { describe, expect, it } from 'vitest';
 
 import { type ImportedText, refusalOf } from '../../src/import/formats.js';
-import { convertPsd } from '../../src/import/formats/psd.js';
+import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
 import { drawingText, type ImportedDrawing } from '../../src/import/layers.js';
 
 /**
@@ -101,8 +101,14 @@ const seen = (href: string | undefined) => {
 	return { width: png.width, height: png.height, rgba: png.pixelAt(0, 0) };
 };
 
-const convert = (bytes: Uint8Array, stem = 'Harbor') =>
-	convertPsd({ bytes, name: `${stem}.psd`, stem, declared: '' });
+/** The file read as the worker reads it (`./psdWorker.test.ts` has the worker itself). */
+const convert = (bytes: Uint8Array, stem = 'Harbor'): Promise<ImportedDrawing | ImportedText> => {
+	try {
+		return Promise.resolve(readPsdDrawing(bytes, stem));
+	} catch (error) {
+		return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+	}
+};
 
 const isDrawing = (result: ImportedDrawing | ImportedText): result is ImportedDrawing =>
 	'layers' in result;

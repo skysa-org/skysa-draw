@@ -5,12 +5,11 @@ import type { PsdReply, PsdRequest } from './psdRead.js';
  * A Photoshop file, PSD or PSB, opened as a drawing (§7, "Import"): read by
  * `./psdRead.ts` in a worker of its own (`./psd.worker.ts`), since reading,
  * decoding and encoding a large file takes seconds, as content-aware fill's
- * does (`drawing/inpaint/`). Where there is no `Worker`, in a test, it is
- * read on this thread, loaded only then.
+ * does (`drawing/inpaint/`). Only the worker loads `ag-psd` and `pako`, so
+ * they are one chunk. Every browser the app supports has module workers;
+ * where none can be started the file is refused as unreadable, rather than
+ * a second copy of the reader shipped to run on this thread.
  */
-
-const onThisThread = (request: PsdRequest): Promise<PsdReply> =>
-	import('./psdRead.js').then(({ answerPsd }) => answerPsd(request));
 
 /** A worker to read the file in, or undefined where one cannot be started. */
 const startWorker = (): Worker | undefined => {
@@ -48,7 +47,8 @@ export const convertPsd: ImportConverter = async (input) => {
 	// A copy, transferred: the input's own bytes stay the caller's.
 	const request: PsdRequest = { bytes: input.bytes.slice().buffer, stem: input.stem };
 	const worker = typeof Worker === 'undefined' ? undefined : startWorker();
-	const reply = await (worker === undefined ? onThisThread(request) : inWorker(worker, request));
+	if (worker === undefined) throw new ImportRefused('unreadable');
+	const reply = await inWorker(worker, request);
 	if ('refusal' in reply) throw new ImportRefused(reply.refusal);
 	return reply.drawing;
 };
