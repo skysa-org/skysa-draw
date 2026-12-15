@@ -1,0 +1,23 @@
+# 0007. Folders
+
+*2026-12-15. Cited in the code as §7, "Folders". A `§` here means a section of [`ARCHITECTURE.md`](../ARCHITECTURE.md).*
+
+**A folder is a directory on the provider, made, renamed, moved and deleted here as skysa-notes does its notebooks, file by file through the op queue, and every choice about how the library is shown is this device's, per source, never synced.**
+The app could make a folder and nothing else: no rename, no move, no delete, and a drawing stayed in the folder it was made in.
+The owner asked to borrow skysa-notes' library (#61): how its notebooks are structured, and how they behave across devices.
+What follows is carried over from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`, under the same licence and CLA, as record 0002 carried the first layers: its `store/folders.ts` moves and deletes, its records [0004](https://github.com/skysa-org/skysa-notes/blob/2e8d6a3528b203d7825576c53fbf1d581af22325/docs/decisions/0004-the-sidebar-opens-as-far-as-it-is-asked.md) (the sidebar opens as far as it is asked), [0005](https://github.com/skysa-org/skysa-notes/blob/2e8d6a3528b203d7825576c53fbf1d581af22325/docs/decisions/0005-pinned-to-the-top.md) (pinned to the top) and [0009](https://github.com/skysa-org/skysa-notes/blob/2e8d6a3528b203d7825576c53fbf1d581af22325/docs/decisions/0009-a-notebook-lists-what-is-inside-it.md) (a notebook lists what is inside it).
+
+The owner's choices (2026-12-15): the word is "folders", not notebooks, which this app already used; drawings may sit at the top of a source, outside any folder; a list is newest created first; a delete is undone from a notice, with no trash in the app; pins, which folders are open and where the user was are kept per device and per source; and the layout on the provider does not change, so no drawing moves for this.
+
+## Rename, move and delete
+
+- **A folder's rename or move is a move of each file in it**, since the engine has no op that moves a directory: every drawing a `move`, every file beside them a `move-file`, a `mkdir` for each folder where it lands, outermost first, and an `rmdir` behind them for each directory left, outermost first (`moveFolder` in `store/folders.ts`).
+  A rename is a move within the parent (`renameFolder`).
+  The moved rows lose their `remoteId` until the moves land, so a full scan in between does not read the folder at the old path as moved back.
+  A drawing keeps its text and its dirty flag: the move is metadata, and cannot conflict with an edit.
+  A drawing that lands where one is already takes a free name beside it (`freePath`), a deleted one keeps the path it lands on, and a `mkdir` the remote never received is withdrawn rather than sent.
+- **A move onto a folder that is there, however it is cased, is refused** (`FolderExistsError`), as is a move of a folder into itself: merging two folders is not what a rename means, and it cannot be undone.
+- **A folder's delete tombstones every drawing in it**, each owed its `delete` as `deleteDrawing` owes one, and removes every folder in it, an `rmdir` queued behind the deletes, which the engine refuses while the directory still holds a file another device put there.
+  Unlike skysa-notes, a file in it that is not a drawing is kept, and so is every folder that holds one: the app does not show such a file, so it is not the app's to delete, and a drawing's delete can be undone where a file's could not.
+- **A drawing moves between folders** by `moveDrawing` in `store/drawings.ts`, under the filename it has or a free one beside it, into the folder as the source spells it; a `move` is queued where the provider has the file, and a drawing it never had goes wherever its write finds it.
+- Each of these is one transaction over the rows and the queue, as every writer in `store/` is (§7, "What the app does to drawings"), so a change made offline waits in the queue and a change from elsewhere meets it under the rules the sync store already has for a remote folder's move or delete.

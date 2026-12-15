@@ -1,7 +1,8 @@
-import { ancestorPaths, foldName, parentPath, pathSegments } from '@skysa/storage';
+import { ancestorPaths, foldName, isWithin, parentPath, pathSegments } from '@skysa/storage';
 import Dexie, { type PromiseExtended } from 'dexie';
 
 import type { DrawDatabase, DrawingRecord, FileRecord, OpQueueRecord, QueuedOp } from './db.js';
+import { rowsOf } from './rows.js';
 import { isTombstone } from './rowStates.js';
 
 /**
@@ -276,6 +277,45 @@ export const queueMkdir = (db: QueueDb, connectionId: string, path: string): Que
 				)
 		);
 
+/**
+ * The `mkdir`s queued for a folder and every folder inside it, withdrawn: the
+ * folder has gone from this device, renamed or deleted, before the remote heard
+ * of it. Sent, one would make a directory at a path this device no longer has
+ * a row for, and so can never ask to have removed. skysa-notes' `withdrawMkdirs`.
+ */
+export const withdrawMkdirs = (db: QueueDb, connectionId: string, path: string): Queued =>
+	rowsOf(db.opQueue, connectionId)
+		.filter((op) => op.op === 'mkdir' && isWithin(op.path, path))
+		.toArray()
+		.then((inside) => db.opQueue.bulkDelete(seqsOf(inside)))
+		.then(() => undefined);
+
+/**
+ * A folder removed from this device, whose directory the remote still has —
+ * deleted, or left behind by a rename. Queued after the ops that empty it, and
+ * with the folder's `remoteId` as it was: the row is gone, so nothing else can
+ * say which directory this is about, and the engine does nothing without it.
+ * Nothing to do for a folder the remote never had: no id, no directory.
+ *
+ * By path and id together, as skysa-notes' `queueRmdir` has it. By the id
+ * alone, a folder another device renamed — the same directory at a second
+ * path — would find its `rmdir` already queued for a path it has left, where
+ * the engine refuses it, and be removed from neither.
+ */
+export const queueRmdir = (
+	db: QueueDb,
+	connectionId: string,
+	path: string,
+	remoteId: string | undefined
+): Queued =>
+	remoteId === undefined
+		? nothing()
+		: atPath(db, connectionId, path).then((queued) =>
+				queued.some((op) => op.op === 'rmdir' && op.remoteId === remoteId)
+					? undefined
+					: add(db, { connectionId, op: 'rmdir', path, remoteId })
+			);
+
 /** The ops queued for one file, within its connection, as `opsFor` for a drawing. */
 export const opsForFile = (
 	db: QueueDb,
@@ -309,6 +349,39 @@ export const queueUpload = (db: QueueDb, file: FileRecord, copyOf?: string): Que
 					...(copyOf === undefined ? {} : { copyOf }),
 				})
 	);
+
+/**
+ * The file is now at `file.path`, having been at `from`: carried by its
+ * folder's move. `queueMove`'s rules: an earlier move is replaced and its
+ * origin kept, one already going there is left where it stands, and one that
+ * would end where it starts is withdrawn. A pending file is not moved — there
+ * is nothing at `from` — and its upload goes wherever the row is; its `path`
+ * follows the row all the same, so that what the queue says of the file is
+ * where the file is. skysa-notes' `queueMoveFile`.
+ */
+export const queueMoveFile = (db: QueueDb, file: FileRecord, from: string): Queued =>
+	opsForFile(db, file).then((ops) => {
+		if (file.remoteId === undefined) {
+			const uploads = ops.filter((op) => op.op === 'upload');
+			return db.opQueue
+				.bulkPut(uploads.map((op) => ({ ...op, path: file.path })))
+				.then(() => undefined);
+		}
+		const moves = ops.filter((op) => op.op === 'move-file');
+		if (moves.length === 1 && moves[0]?.targetPath === file.path) return undefined;
+		const origin = moves[0]?.path ?? from;
+		return db.opQueue.bulkDelete(seqsOf(moves)).then(() =>
+			origin === file.path
+				? undefined
+				: add(db, {
+						connectionId: file.connectionId,
+						op: 'move-file',
+						fileId: file.id,
+						path: origin,
+						targetPath: file.path,
+					})
+		);
+	});
 
 /** What a library owes the remote at once: folders to make, files to send, drawings to write. */
 export interface Owed {

@@ -1,19 +1,42 @@
 import { sanitizeFolderName } from '@skysa/draw-core';
-import { basename, joinPath, normalizePath, parentPath, ROOT } from '@skysa/storage';
+import {
+	basename,
+	isWithin,
+	joinPath,
+	normalizePath,
+	parentPath,
+	rebasePath,
+	ROOT,
+} from '@skysa/storage';
 
-import { activeConnectionId, type DrawDatabase, type FolderRecord } from './db.js';
-import { foldPath } from './naming.js';
-import { queueMkdir } from './queue.js';
+import {
+	activeConnectionId,
+	type ConnectionScope,
+	type DrawDatabase,
+	type DrawingRecord,
+	type FileRecord,
+	type FolderRecord,
+} from './db.js';
+import { deletedHere } from './deletedHere.js';
+import { foldPath, freePath, pathDepth } from './naming.js';
+import {
+	queueDelete,
+	queueMkdir,
+	queueMove,
+	queueMoveFile,
+	queueRmdir,
+	withdrawMkdirs,
+} from './queue.js';
 import { rowsOf } from './rows.js';
-import { isLive } from './rowStates.js';
+import { isLive, isTombstone } from './rowStates.js';
 import { writerTables } from './scopes.js';
 
 /**
  * Folders are the provider's folders: a path, made on the provider at the next
  * push, with the drawings in it under its path (docs/ARCHITECTURE.md §3). The
  * root itself is never stored as a row — it is the empty path. Ported from
- * skysa-notes' `store/folders.ts` with what the app uses so far; its moves and
- * deletes come with the screens that ask for them.
+ * skysa-notes' `store/folders.ts` at 2e8d6a3528b203d7825576c53fbf1d581af22325
+ * (docs/decisions/0007-folders.md), its notebooks this app's folders.
  */
 
 /** Every ancestor of a path, outermost first, excluding the root. */
@@ -55,6 +78,23 @@ const folderPaths = async (db: DrawDatabase, connectionId: string): Promise<stri
 const spellingOf = (path: string, existing: readonly string[]): string => {
 	const wanted = foldPath(path);
 	return existing.find((each) => foldPath(each) === wanted) ?? path;
+};
+
+/**
+ * `path` as the source already spells it, folder by folder, where it has such
+ * a folder: so a drawing moved into `work` where the store holds `Work` lands
+ * in `Work`, not in a second row beside it. Inside the caller's transaction.
+ */
+export const storedSpelling = async (
+	db: DrawDatabase,
+	connectionId: string,
+	path: string
+): Promise<string> => {
+	const existing = await folderPaths(db, connectionId);
+	return ancestorsOf(path).reduce(
+		(spelled, each) => spellingOf(joinPath(spelled, basename(each)), existing),
+		ROOT
+	);
 };
 
 /** A folder's row, as every writer makes one. */
@@ -133,5 +173,226 @@ export const createFolder = async (
 			await queueMkdir(db, source, folder.path);
 		}, Promise.resolve());
 		return db.folders.get([source, path]);
+	});
+};
+
+/**
+ * A folder of that name is already there. Typed rather than a bare `Error`, so
+ * the sidebar can say so in the user's words.
+ */
+export class FolderExistsError extends Error {
+	override readonly name = 'FolderExistsError';
+
+	constructor(
+		readonly path: string,
+		/** The name as the user typed it, after sanitizing. */
+		readonly folderName: string
+	) {
+		super(`Folder already exists: ${path}`);
+	}
+}
+
+/** Every step in order, each after the one before, inside the caller's transaction. */
+const inTurn = <T>(items: readonly T[], step: (item: T, at: number) => Promise<unknown>) =>
+	items.reduce<Promise<void>>(async (pending, item, at) => {
+		await pending;
+		await step(item, at);
+	}, Promise.resolve());
+
+/**
+ * Rename or move a folder, rewriting the path of every folder, drawing and
+ * file beneath it, each queued as a move of its own, and an `rmdir` behind
+ * them for every directory left (docs/ARCHITECTURE.md §7, "What the app does
+ * to drawings"). A drawing keeps its pending edits and its dirty flag: the move
+ * is metadata only and does not conflict with a change to the contents.
+ * skysa-notes' `moveFolder`, whose comments say why each step is where it is.
+ *
+ * Refused with `FolderExistsError` where the destination, however it is
+ * cased, is a folder or holds a file already: merging two folders is not what
+ * anyone meant by a rename, and it cannot be undone.
+ */
+export const moveFolder = async (
+	db: DrawDatabase,
+	from: string,
+	to: string,
+	options: ConnectionScope = {}
+): Promise<void> => {
+	const source = normalizePath(from);
+	const target = normalizePath(to);
+	if (source === ROOT || target === ROOT) throw new Error('The root folder cannot be moved');
+	if (source === target) return;
+	if (isWithin(target, source)) throw new Error('A folder cannot be moved inside itself');
+
+	await db.transaction('rw', writerTables(db), async () => {
+		const connectionId = options.connectionId ?? (await activeConnectionId(db));
+		const [folders, drawings, files] = await Promise.all([
+			rowsOf(db.folders, connectionId).toArray(),
+			rowsOf(db.drawings, connectionId).toArray(),
+			rowsOf(db.files, connectionId).toArray(),
+		]);
+		const moving = folders.filter((folder) => isWithin(folder.path, source));
+		const inside = drawings.filter((drawing) => isWithin(drawing.path, source));
+		const carried = files.filter((file) => isWithin(file.path, source));
+		if (moving.length === 0 && inside.length === 0 && carried.length === 0) return;
+
+		// A folder or a file already at the destination, or under it, folded.
+		// Live drawings under it are not in the way: one at a name taken gives
+		// way, below.
+		const occupying = [...folders, ...files].filter(
+			(each) =>
+				isWithin(foldPath(each.path), foldPath(target)) && !isWithin(each.path, source)
+		);
+		if (occupying.length > 0) throw new FolderExistsError(target, basename(target));
+
+		const leaving = [...moving].sort((a, b) => pathDepth(a.path) - pathDepth(b.path));
+		await db.folders.bulkDelete(moving.map((folder) => [folder.connectionId, folder.path]));
+		const made = await ensureFolder(db, target, { connectionId });
+		// Without their `remoteId`: the folder that id names is still at the old
+		// path until the queued moves run, and a full scan meanwhile would read
+		// the id at the old path as a remote rename and put the folder back.
+		const moved = moving.map(({ remoteId: _remoteId, ...folder }): FolderRecord => {
+			const path = rebasePath(folder.path, source, target);
+			return { ...folder, path, name: basename(path) };
+		});
+		if (moved.length > 0) await db.folders.bulkPut(moved);
+		// Every folder at its new path, outermost first, so the empty ones exist
+		// on the remote too.
+		const paths = [...new Set([...made, ...moved].map((folder) => folder.path))].sort(
+			(a, b) => pathDepth(a) - pathDepth(b)
+		);
+		await inTurn(paths, (path) => queueMkdir(db, connectionId, path));
+
+		// Tombstones first, keeping whatever path they land on, since a delete
+		// aimed elsewhere would delete another file; then each live drawing at
+		// its path, or a free one beside it where something holds that already.
+		const outside = drawings.filter((drawing) => !isWithin(drawing.path, source));
+		const buried = inside
+			.filter(isTombstone)
+			.map((drawing) => ({ ...drawing, path: rebasePath(drawing.path, source, target) }));
+		const relocated = inside
+			.filter(isLive)
+			.reduce<Readonly<{ taken: readonly string[]; rows: readonly DrawingRecord[] }>>(
+				(done, drawing) => {
+					const path = freePath(rebasePath(drawing.path, source, target), done.taken);
+					return {
+						taken: [...done.taken, path],
+						rows: [...done.rows, { ...drawing, path }],
+					};
+				},
+				{ taken: [...outside, ...buried].map((drawing) => drawing.path), rows: buried }
+			).rows;
+
+		// The files beside the drawings go with them under the names they have,
+		// ahead of the drawings and of the `rmdir`s.
+		const rebased = carried.map((file): FileRecord => ({
+			...file,
+			path: rebasePath(file.path, source, target),
+		}));
+		if (rebased.length > 0) await db.files.bulkPut(rebased);
+		await inTurn(rebased, (file, at) =>
+			queueMoveFile(db, file, carried[at]?.path ?? file.path)
+		);
+
+		if (relocated.length > 0) await db.drawings.bulkPut(relocated);
+		const was = new Map(inside.map((drawing) => [drawing.id, drawing.path]));
+		await inTurn(relocated, (drawing) =>
+			queueMove(db, drawing, was.get(drawing.id) ?? drawing.path)
+		);
+
+		await withdrawMkdirs(db, connectionId, source);
+
+		// Last, so the drawings are out of them before the engine looks, and
+		// every directory left, outermost first: one queued op per directory is
+		// what lets a pull before the push see that the user left it.
+		await inTurn(leaving, (folder) =>
+			queueRmdir(db, connectionId, folder.path, folder.remoteId)
+		);
+	});
+};
+
+/**
+ * A folder given a new name, in its parent, as `sanitizeFolderName` cleans it;
+ * the path it has now, which the caller cannot work out for itself. `unnamed`
+ * is what a name with nothing usable in it becomes.
+ */
+export const renameFolder = async (
+	db: DrawDatabase,
+	path: string,
+	name: string,
+	{ unnamed, ...options }: ConnectionScope & { unnamed?: string } = {}
+): Promise<string> => {
+	const to = joinPath(parentPath(path), sanitizeFolderName(name, unnamed));
+	await moveFolder(db, path, to, options);
+	return to;
+};
+
+/** What a folder's delete took, as it was: what its undo puts back. */
+export interface DeletedFolder {
+	readonly connectionId: string;
+	readonly path: string;
+	/** The folder rows removed, the folder's own and those inside it. */
+	readonly folders: readonly FolderRecord[];
+	/** The drawings deleted, as they were before. */
+	readonly drawings: readonly DrawingRecord[];
+}
+
+/**
+ * Delete a folder: every drawing beneath it tombstoned, its delete queued, as
+ * `deleteDrawing` does one, and every folder beneath it removed, an `rmdir`
+ * queued behind the deletes.
+ *
+ * Unlike skysa-notes, a file beside the drawings that is not one is kept, and
+ * so is every folder that holds one, with its row: the app does not show such
+ * a file, so it is not the app's to delete, and a delete here can be undone,
+ * which a file's could not (docs/decisions/0007-folders.md). The engine would
+ * refuse the `rmdir` of a directory still holding it anyway.
+ *
+ * Answers what it took, for the undo (`undeleteFolder`).
+ */
+export const deleteFolder = async (
+	db: DrawDatabase,
+	path: string,
+	{ now = Date.now, ...options }: ConnectionScope & { now?: () => number } = {}
+): Promise<DeletedFolder> => {
+	const target = normalizePath(path);
+	if (target === ROOT) throw new Error('The root folder cannot be deleted');
+
+	return db.transaction('rw', writerTables(db), async () => {
+		const connectionId = options.connectionId ?? (await activeConnectionId(db));
+		const [folders, drawings, files] = await Promise.all([
+			rowsOf(db.folders, connectionId).toArray(),
+			rowsOf(db.drawings, connectionId).toArray(),
+			rowsOf(db.files, connectionId).toArray(),
+		]);
+		const holdsFile = (folder: string) => files.some((file) => isWithin(file.path, folder));
+		const leaving = folders
+			.filter((folder) => isWithin(folder.path, target) && !holdsFile(folder.path))
+			.sort((a, b) => pathDepth(a.path) - pathDepth(b.path));
+		await db.folders.bulkDelete(leaving.map((folder) => [folder.connectionId, folder.path]));
+
+		const live = drawings.filter(
+			(drawing) => isWithin(drawing.path, target) && isLive(drawing)
+		);
+		const at = now();
+		const tombstoned = live.map((drawing): DrawingRecord => ({
+			...drawing,
+			deletedLocally: 1,
+			dirty: 1,
+			updatedAt: at,
+		}));
+		if (tombstoned.length > 0) await db.drawings.bulkPut(tombstoned);
+		await inTurn(tombstoned, async (drawing) => {
+			await deletedHere.add(db, drawing);
+			await queueDelete(db, drawing);
+		});
+
+		await inTurn(leaving, (folder) => withdrawMkdirs(db, connectionId, folder.path));
+		// Behind the deletes, which are what empty the directories. The engine
+		// refuses to remove one that still holds a file, so a drawing another
+		// device wrote into the folder meanwhile keeps it.
+		await inTurn(leaving, (folder) =>
+			queueRmdir(db, connectionId, folder.path, folder.remoteId)
+		);
+		return { connectionId, path: target, folders: leaving, drawings: live };
 	});
 };

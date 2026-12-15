@@ -8,7 +8,14 @@ import {
 	uniqueFilename,
 	withDrawingTitle,
 } from '@skysa/draw-core';
-import { basename, joinPath, parentPath, replaceBasename, ROOT } from '@skysa/storage';
+import {
+	basename,
+	joinPath,
+	normalizePath,
+	parentPath,
+	replaceBasename,
+	ROOT,
+} from '@skysa/storage';
 import Dexie from 'dexie';
 
 import {
@@ -20,8 +27,8 @@ import {
 } from './db.js';
 import { deletedHere } from './deletedHere.js';
 import { digestText } from './digest.js';
-import { ensureFolder } from './folders.js';
-import { foldPath } from './naming.js';
+import { ensureFolder, storedSpelling } from './folders.js';
+import { foldPath, freeName } from './naming.js';
 import { queueDelete, queueMove, queueWrite } from './queue.js';
 import { rowsOf } from './rows.js';
 import { isLive, isTombstone } from './rowStates.js';
@@ -292,6 +299,37 @@ export const renameDrawing = async (
 		return renamed;
 	});
 };
+
+/**
+ * The drawing into another folder, `ROOT` for the top of the source, under the
+ * filename it has, or a free one beside it where the folder has that name
+ * already (`freeName`, folded, as the providers compare). Metadata only: the
+ * text, the title and the dirty flag stay as they are, and a `move` is queued
+ * where the provider has the file. Moving it where it is changes nothing.
+ * Answers the moved row. skysa-notes' `moveNote`.
+ */
+export const moveDrawing = async (
+	db: DrawDatabase,
+	id: string,
+	to: string,
+	scope: ConnectionScope = {}
+): Promise<DrawingRecord> =>
+	db.transaction('rw', writerTables(db), async () => {
+		const current = await liveRow(db, await keyFor(db, id, scope));
+		if (foldPath(parentPath(current.path)) === foldPath(to)) return current;
+		const folderPath = await storedSpelling(db, current.connectionId, normalizePath(to));
+		const taken = await takenNamesIn(db, current.connectionId, folderPath, id);
+		const path = joinPath(folderPath, freeName(basename(current.path), taken));
+		// Inside the transaction, so a move that fails leaves no empty folder
+		// behind for a drawing that never reached it.
+		if (folderPath !== ROOT) {
+			await ensureFolder(db, folderPath, { connectionId: current.connectionId });
+		}
+		const moved: DrawingRecord = { ...current, path };
+		await db.drawings.put(moved);
+		await queueMove(db, moved, current.path);
+		return moved;
+	});
 
 /**
  * Gone from the user's sight now, and from the provider at the next push. The

@@ -239,6 +239,10 @@ fileBytes    [connectionId+id], connectionId, [pinned+lastUsedAt]
 - `renameDrawing`: into the file's `<title>` and into the filename; a `move` queued where the name changed, and a `write`.
 - `deleteDrawing`: a tombstone now (`deletedLocally`), shown nowhere; its writes withdrawn and a `delete` queued, which the push sends where the provider has the file and settles with nothing sent where it never did; the pile's tombstones are dropped when the pile goes into a connection.
 - `createFolder`: refused where the parent has the name however it is cased.
+- `moveFolder` and `renameFolder`: a `move` for each drawing in the folder and a `move-file` for each file, a `mkdir` where each folder lands, and an `rmdir` behind them for each directory left; refused onto a folder that is there however it is cased (`FolderExistsError`).
+- `deleteFolder`: each drawing in it a tombstone, owed its `delete`, and each folder in it removed, an `rmdir` behind the deletes; a file that is not a drawing is kept, with the folders that hold it.
+- `moveDrawing`: into another folder under its filename or a free one beside it, a `move` queued where the provider has the file.
+  Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
 
 ### Sync engine
