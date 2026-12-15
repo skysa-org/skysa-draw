@@ -1,13 +1,6 @@
-import {
-	DEFAULT_DRAWING_SIZE,
-	type DrawingSize,
-	imageInfo,
-	isDrawingText,
-	type PictureInfo,
-	readDrawingSize,
-} from '@skysa/draw-core';
-import { extensionAt, extensionOf, mediaOf } from '@skysa/storage';
+import type { DrawingSize } from '@skysa/draw-core';
 
+import { dataUrlOf, declaredType, pictureOf, stemOf } from '../../import/picture.js';
 import { addLayer, compound, renameLayer, replaceRasterImage } from '../document/commands.js';
 import type { Command, EditorDocument } from '../document/model.js';
 import { type Box, canvasBox } from './box.js';
@@ -17,74 +10,14 @@ import { type Box, canvasBox } from './box.js';
  * (docs/ARCHITECTURE.md §3, "Layers"): a new raster layer holding one
  * `<image>` whose `href` is the file's own bytes, inline as a `data:` URL, of
  * the type they are. Nothing is decoded or re-encoded: a picture placed keeps
- * its bytes and its type until a pixel of it changes.
- *
- * What it is, and how large, is read from the bytes rather than from what the
- * file says it is (`imageInfo` reads a header without decoding), so a JPEG
- * named `.png` is placed as the JPEG it is, and a file that only says it is a
- * picture is not placed at all.
+ * its bytes and its type until a pixel of it changes. What the bytes are is
+ * `import/picture.ts`'s, which opening a picture as a drawing shares.
  *
  * An SVG is placed the same way, as `data:image/svg+xml`: an SVG an `<image>`
  * shows is drawn as a picture, with no script run, no handler fired and
  * nothing loaded from outside it, so its bytes are kept as they came, as any
  * other picture's are, and are as inert in the drawing as in an `<img>`.
  */
-
-/** The pictures placed as they are, by what their bytes say they are. BMP is read, and not placed. */
-const PLACED: Readonly<Partial<Record<PictureInfo['format'], string>>> = {
-	png: 'image/png',
-	jpeg: 'image/jpeg',
-	gif: 'image/gif',
-	webp: 'image/webp',
-};
-
-const SVG_TYPE = 'image/svg+xml';
-
-type Picture = Readonly<{ type: string; size: DrawingSize }>;
-
-/** What the file says it is: its type, or for a file with none, what its name's extension names. */
-const declaredType = (blob: Blob): string => {
-	if (blob.type !== '' || !(blob instanceof File)) return blob.type;
-	return mediaOf(extensionOf(blob.name))?.type ?? '';
-};
-
-const textOf = (bytes: Uint8Array): string | undefined => {
-	try {
-		return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-	} catch {
-		return undefined;
-	}
-};
-
-/**
- * The picture the bytes are, by their header; or an SVG, for a file that says
- * it is one and whose text is one, at the size its root gives, or a size of
- * the app's own where it gives none in user units. `undefined` for anything
- * else.
- */
-const pictureOf = (bytes: Uint8Array, declared: string): Picture | undefined => {
-	const info = imageInfo(bytes);
-	if (info !== undefined) {
-		const type = PLACED[info.format];
-		return type === undefined
-			? undefined
-			: { type, size: { width: info.width, height: info.height } };
-	}
-	if (declared !== SVG_TYPE) return undefined;
-	const text = textOf(bytes);
-	if (text === undefined || !isDrawingText(text)) return undefined;
-	return { type: SVG_TYPE, size: readDrawingSize(text) ?? DEFAULT_DRAWING_SIZE };
-};
-
-/** Bytes as `btoa` takes them, a run at a time: one call over a large file would pass too many arguments. */
-const CHUNK = 0x8000;
-
-const base64Of = (bytes: Uint8Array): string =>
-	btoa(
-		Array.from({ length: Math.ceil(bytes.length / CHUNK) }, (_, index) =>
-			String.fromCharCode(...bytes.subarray(index * CHUNK, (index + 1) * CHUNK))
-		).join('')
-	);
 
 /** User units to a thousandth: enough for any screen, and an attribute a person can read. */
 const tidy = (value: number): number => Math.round(value * 1000) / 1000;
@@ -103,17 +36,6 @@ const fitted = (size: DrawingSize, box: Box): Box => {
 		width: tidy(width),
 		height: tidy(height),
 	};
-};
-
-/**
- * The layer's name: a file's name without its extension, where the kit's
- * `extensionAt` says it starts (never at a leading dot). A blob pasted has none.
- */
-const stemOf = (blob: Blob): string | undefined => {
-	if (!(blob instanceof File)) return undefined;
-	const name = blob.name.trim();
-	const stem = name.slice(0, extensionAt(name)).trim();
-	return stem === '' ? undefined : stem;
 };
 
 /**
@@ -138,7 +60,7 @@ export const placePicture = async (
 	if (bytes === undefined) return undefined;
 	const picture = pictureOf(bytes, declaredType(file));
 	if (picture === undefined) return undefined;
-	const href = `data:${picture.type};base64,${base64Of(bytes)}`;
+	const href = dataUrlOf(bytes, picture.type);
 	const layer = addLayer(document.root, 'raster', above === undefined ? undefined : { above });
 	const name = stemOf(file);
 	const step = compound('exporting.place', [

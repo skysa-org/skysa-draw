@@ -1,0 +1,89 @@
+import { readDrawingSize } from '@skysa/draw-core';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { DrawingList } from '../../src/components/list/DrawingList.js';
+import { DatabaseProvider } from '../../src/store/database.js';
+import type { DrawDatabase } from '../../src/store/db.js';
+import { getDrawing } from '../../src/store/drawings.js';
+import { isLive } from '../../src/store/rowStates.js';
+import { freshDatabase } from '../support/db.js';
+import { fileOf, PNG, SVG } from './fixtures.js';
+
+/** The library's Import, and files dropped on it (docs/ARCHITECTURE.md §7, "Import"). */
+
+const liveDrawings = async (db: DrawDatabase) => (await db.drawings.toArray()).filter(isLive);
+
+const renderList = () => {
+	const db = freshDatabase();
+	const onOpen = vi.fn();
+	render(
+		<DatabaseProvider database={db}>
+			<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+		</DatabaseProvider>
+	);
+	const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (picker === null) throw new Error('no file picker');
+	return { db, onOpen, picker };
+};
+
+describe('the library’s Import', () => {
+	it('offers every format the app opens, and opens the drawing a file becomes', async () => {
+		const user = userEvent.setup();
+		const { db, onOpen, picker } = renderList();
+		expect(picker.accept).toContain('.png');
+		expect(screen.getByRole('button', { name: 'Import…' })).toBeDefined();
+
+		await user.upload(picker, fileOf(PNG, 'Harbor.png', 'image/png'));
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		const id = String(onOpen.mock.calls[0]?.[0]);
+		const made = await getDrawing(db, id);
+		expect(made?.title).toBe('Harbor');
+		expect(readDrawingSize(made?.text ?? '')).toEqual({ width: 2, height: 2 });
+		expect(screen.queryByRole('status')).toBeNull();
+	});
+
+	it('opens several files, one drawing each, and the last of them', async () => {
+		const user = userEvent.setup();
+		const { db, onOpen, picker } = renderList();
+
+		await user.upload(picker, [
+			fileOf(PNG, 'One.png', 'image/png'),
+			fileOf(SVG, 'Two.svg', 'image/svg+xml'),
+		]);
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		const titles = (await liveDrawings(db)).map((drawing) => drawing.title).sort();
+		expect(titles).toEqual(['Harbor at dusk', 'One']);
+		expect((await getDrawing(db, String(onOpen.mock.calls[0]?.[0])))?.title).toBe(
+			'Harbor at dusk'
+		);
+	});
+
+	it('says which formats it opens when a file is none of them, and opens nothing', async () => {
+		const { db, onOpen, picker } = renderList();
+
+		// `upload` would drop a file its `accept` leaves out: a drop can bring any.
+		fireEvent.change(picker, {
+			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
+		});
+
+		expect((await screen.findByRole('status')).textContent).toBe(
+			'This file cannot be imported. The app opens PNG, JPEG, GIF, WebP, or SVG.'
+		);
+		expect(onOpen).not.toHaveBeenCalled();
+		expect(await liveDrawings(db)).toEqual([]);
+	});
+
+	it('imports a file dropped on the list', async () => {
+		const { onOpen } = renderList();
+		const list = screen.getByRole('region', { name: 'Drawings' });
+		const files = [fileOf(PNG, 'Dropped.png', 'image/png')];
+
+		fireEvent.drop(list, { dataTransfer: { files, types: ['Files'] } });
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+	});
+});

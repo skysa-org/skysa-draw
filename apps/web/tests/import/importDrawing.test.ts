@@ -1,0 +1,145 @@
+import { isDrawingText, readDrawingId, readDrawingSize, readDrawingTitle } from '@skysa/draw-core';
+import { describe, expect, it } from 'vitest';
+
+import { type ImportFormat, ImportRefused } from '../../src/import/formats.js';
+import { IMPORT_MAX_BYTES, importDrawing } from '../../src/import/importDrawing.js';
+import type { DrawDatabase } from '../../src/store/db.js';
+import { isLive } from '../../src/store/rowStates.js';
+import { freshDatabase } from '../support/db.js';
+import { fileOf, GIF, JPEG, PNG, SVG, WEBP } from './fixtures.js';
+
+/**
+ * A file opened as a drawing of its own (docs/ARCHITECTURE.md §7, "Import"):
+ * made in the folder asked, by the format its bytes are, owed a write.
+ */
+
+const liveDrawings = async (db: DrawDatabase) => (await db.drawings.toArray()).filter(isLive);
+
+/** A format of a test's own: its files start with `marker`, and its converter answers `converted`. */
+const formatOf = (marker: number, converted: ImportFormat['load']): ImportFormat => ({
+	id: `test-${String(marker)}`,
+	label: 'importing.formats.png',
+	extensions: [],
+	types: [],
+	detects: (head) => head[0] === marker,
+	load: converted,
+});
+
+describe('importDrawing', () => {
+	it.each([
+		['png', PNG, 'Harbor.png', 'image/png', { width: 2, height: 2 }],
+		['jpeg', JPEG, 'Harbor.jpg', 'image/jpeg', { width: 200, height: 100 }],
+		['gif', GIF, 'Harbor.gif', 'image/gif', { width: 1, height: 1 }],
+		['webp', WEBP, 'Harbor.webp', 'image/webp', { width: 1, height: 1 }],
+	] as const)(
+		'opens a %s as a drawing of its size, one raster layer named after the file holding its bytes',
+		async (format, bytes, name, type, size) => {
+			const db = freshDatabase();
+
+			const outcome = await importDrawing(db, fileOf(bytes, name), { folderPath: 'Work' });
+
+			if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
+			const { made } = outcome;
+			expect(outcome.format).toBe(format);
+			expect(outcome.lost).toEqual([]);
+			expect(made.title).toBe('Harbor');
+			expect(made.path).toBe('Work/harbor.svg');
+			expect(made.dirty).toBe(1);
+			expect(isDrawingText(made.text)).toBe(true);
+			expect(readDrawingId(made.text)).toBe(made.id);
+			expect(readDrawingTitle(made.text)).toBe('Harbor');
+			expect(readDrawingSize(made.text)).toEqual(size);
+			const href = /<image href="([^"]+)"/.exec(made.text)?.[1];
+			expect(href).toBe(`data:${type};base64,${btoa(String.fromCharCode(...bytes))}`);
+			expect(made.text).toContain('draw:kind="raster" draw:name="Harbor"');
+			expect(await db.opQueue.where('drawingId').equals(made.id).toArray()).toEqual([
+				expect.objectContaining({ op: 'write' }),
+			]);
+		}
+	);
+
+	it('keeps an SVG as it came, titled as it titles itself, with the drawing’s id written in', async () => {
+		const db = freshDatabase();
+
+		const outcome = await importDrawing(db, fileOf(SVG, 'dusk.svg', 'image/svg+xml'));
+
+		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
+		expect(outcome.format).toBe('svg');
+		expect(outcome.made.title).toBe('Harbor at dusk');
+		expect(outcome.made.text).toContain('<!-- Drawn elsewhere. -->');
+		expect(outcome.made.text).toContain('<rect width="300" height="200" fill="navy"/>');
+		expect(readDrawingId(outcome.made.text)).toBe(outcome.made.id);
+	});
+
+	it('refuses a file of no format it knows, and makes nothing', async () => {
+		const db = freshDatabase();
+
+		expect(await importDrawing(db, fileOf('just words', 'notes.txt', 'text/plain'))).toEqual({
+			refused: 'unknown-format',
+		});
+		expect(await liveDrawings(db)).toEqual([]);
+	});
+
+	it('refuses a file that says it is a picture and is not one', async () => {
+		const db = freshDatabase();
+
+		expect(await importDrawing(db, fileOf('<svg', 'broken.svg', 'image/svg+xml'))).toEqual({
+			refused: 'unreadable',
+			format: 'svg',
+		});
+		expect(await liveDrawings(db)).toEqual([]);
+	});
+
+	it('refuses a file too large to hold, without reading it', async () => {
+		const db = freshDatabase();
+		const huge = { size: IMPORT_MAX_BYTES + 1 } as Blob;
+
+		expect(await importDrawing(db, huge)).toEqual({ refused: 'too-large' });
+	});
+
+	it('hands on a converter’s refusal, and makes nothing', async () => {
+		const db = freshDatabase();
+		const old = formatOf(1, () =>
+			Promise.resolve(() => Promise.reject(new ImportRefused('unsupported-version')))
+		);
+
+		expect(
+			await importDrawing(db, fileOf(new Uint8Array([1]), 'a.old'), { formats: [old] })
+		).toEqual({ refused: 'unsupported-version', format: 'test-1' });
+		expect(await liveDrawings(db)).toEqual([]);
+	});
+
+	it('takes anything else a converter throws as a file it could not read', async () => {
+		const db = freshDatabase();
+		const broken = formatOf(1, () =>
+			Promise.resolve(() => Promise.reject(new TypeError('oops')))
+		);
+
+		expect(
+			await importDrawing(db, fileOf(new Uint8Array([1]), 'a.old'), { formats: [broken] })
+		).toEqual({ refused: 'unreadable', format: 'test-1' });
+	});
+
+	it('writes a converter’s layers as a drawing, and hands on what it says was lost', async () => {
+		const db = freshDatabase();
+		const lossy = formatOf(2, () =>
+			Promise.resolve(() =>
+				Promise.resolve({
+					size: { width: 4, height: 3 },
+					layers: [{ kind: 'vector' as const, name: 'Ink', body: '<circle r="1"/>' }],
+					lost: ['textRasterized' as const],
+				})
+			)
+		);
+
+		const outcome = await importDrawing(db, fileOf(new Uint8Array([2]), 'Plan.lossy'), {
+			formats: [lossy],
+		});
+
+		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
+		expect(outcome.lost).toEqual(['textRasterized']);
+		expect(outcome.made.title).toBe('Plan');
+		expect(readDrawingSize(outcome.made.text)).toEqual({ width: 4, height: 3 });
+		expect(outcome.made.text).toContain('draw:name="Ink"><circle r="1"/></g>');
+	});
+});
