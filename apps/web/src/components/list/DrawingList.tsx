@@ -13,27 +13,29 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 
 const formatNames = new Intl.ListFormat(undefined, { type: 'disjunction' });
 
-/** What the user is told of a file imported: nothing where it came through whole. */
-const saidOf = (outcome: ImportOutcome): string | undefined => {
+/** What the user is told of a file imported, a sentence each: nothing where it came through whole. */
+const saidOf = (outcome: ImportOutcome, name: string): readonly string[] => {
 	if ('made' in outcome) {
-		const [first] = outcome.lost;
-		return first === undefined
-			? undefined
-			: t(`importing.lost.${first}`, { title: outcome.made.title });
+		return outcome.lost.map((lost) =>
+			t(`importing.lost.${lost}`, { title: outcome.made.title })
+		);
 	}
-	const format = IMPORT_FORMATS.find((each) => each.id === outcome.format);
-	const name = format === undefined ? '' : t(format.label);
+	const known = IMPORT_FORMATS.find((each) => each.id === outcome.format);
+	const format = known === undefined ? '' : t(known.label);
 	switch (outcome.refused) {
 		case 'unknown-format':
-			return t('importing.unknownFormat', {
-				formats: formatNames.format(IMPORT_FORMATS.map((each) => t(each.label))),
-			});
+			return [
+				t('importing.unknownFormat', {
+					name,
+					formats: formatNames.format(IMPORT_FORMATS.map((each) => t(each.label))),
+				}),
+			];
 		case 'too-large':
-			return t('importing.refused.tooLarge');
+			return [t('importing.refused.tooLarge', { name })];
 		case 'unsupported-version':
-			return t('importing.refused.unsupportedVersion', { format: name });
+			return [t('importing.refused.unsupportedVersion', { name, format })];
 		case 'unreadable':
-			return t('importing.refused.unreadable', { format: name });
+			return [t('importing.refused.unreadable', { name, format })];
 	}
 };
 
@@ -56,13 +58,13 @@ export const DrawingList = ({
 	const drawings = useDrawings(folderPath);
 	const picker = useRef<HTMLInputElement>(null);
 	const [busy, setBusy] = useState(false);
-	const [notice, setNotice] = useState<string | undefined>(undefined);
+	const [notices, setNotices] = useState<readonly string[]>([]);
 
 	/** The files imported one after another, into the open folder; the last made opens. */
 	const importFiles = async (files: readonly File[]): Promise<void> => {
-		if (files.length === 0) return;
+		if (files.length === 0 || busy) return;
 		setBusy(true);
-		setNotice(undefined);
+		setNotices([]);
 		const outcomes = await files.reduce<Promise<readonly ImportOutcome[]>>(
 			async (sofar, file) => [
 				...(await sofar),
@@ -73,7 +75,7 @@ export const DrawingList = ({
 		setBusy(false);
 		const made = outcomes.flatMap((outcome) => ('made' in outcome ? [outcome.made] : []));
 		made.forEach((each) => keepIfLocal(db, each));
-		setNotice(outcomes.map(saidOf).find((said) => said !== undefined));
+		setNotices(outcomes.flatMap((outcome, at) => saidOf(outcome, files[at]?.name ?? '')));
 		const last = made.at(-1);
 		if (last !== undefined) onOpen(last.id);
 	};
@@ -88,6 +90,8 @@ export const DrawingList = ({
 			}}
 			onDrop={(event) => {
 				if (event.dataTransfer.files.length === 0) return;
+				// Taken from the browser even while busy, which would open the file
+				// in place of the app; dropped then, as the button is disabled.
 				event.preventDefault();
 				void importFiles([...event.dataTransfer.files]);
 			}}
@@ -126,10 +130,12 @@ export const DrawingList = ({
 					}}
 				/>
 			</div>
-			{notice !== undefined && (
-				<p className="pane-notice" role="status">
-					{notice}
-				</p>
+			{notices.length > 0 && (
+				<div className="pane-notice" role="status">
+					{notices.map((said, at) => (
+						<p key={at}>{said}</p>
+					))}
+				</div>
 			)}
 			{drawings !== undefined && drawings.length === 0 && (
 				<p className="pane-empty">{t('drawings.none')}</p>
