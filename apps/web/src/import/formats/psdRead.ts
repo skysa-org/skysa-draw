@@ -19,10 +19,11 @@ import { pngOf, type RowOf } from '../png.js';
  * A Photoshop file, PSD or its large form PSB, opened as a drawing of its
  * canvas's size (§7, "Import"), read by `ag-psd`: each pixel layer a raster
  * layer holding its pixels as a PNG at its bounds, each group a group, with
- * its name, visibility, opacity, blend mode and lock. What a drawing cannot
- * hold is left out and named: a text layer is kept as the pixels Photoshop
- * drew it with, adjustment layers are dropped, and so are layer styles,
- * masks, clipping and the blend modes CSS has no name for. A file whose
+ * its name, visibility, opacity, blend mode and lock, and a colour overlay
+ * painted into the pixels it covers. What a drawing cannot hold is left out
+ * and named: a text layer is kept as the pixels Photoshop drew it with,
+ * adjustment layers are dropped, and so are the other layer styles, masks,
+ * clipping and the blend modes CSS has no name for. A file whose
  * layers show nothing of their own, as a flattened one, is its composite
  * picture. Each layer's pixels are written as a PNG by the app's own encoder
  * (`../png.ts`), and a file that says it holds more pixels than a drawing
@@ -90,8 +91,47 @@ const isGroup = (layer: Layer): boolean => layer.children !== undefined;
 
 const isAdjustment = (layer: Layer): boolean => layer.adjustment !== undefined;
 
+type Overlay = Readonly<{ red: number; green: number; blue: number; opacity: number }>;
+
+/**
+ * The layer's colour overlay where it has one the app paints: one, in
+ * normal blend, of a colour given as red, green and blue, as an RGB file's
+ * are; a style that is off is none.
+ */
+const overlayOf = (layer: Layer): Overlay | undefined => {
+	const fills = (layer.effects?.solidFill ?? []).filter((fill) => fill.enabled !== false);
+	const [fill] = fills;
+	const color = fill?.color;
+	return layer.effects?.disabled === true ||
+		fills.length !== 1 ||
+		(fill?.blendMode ?? 'normal') !== 'normal' ||
+		color === undefined ||
+		!('r' in color)
+		? undefined
+		: { red: color.r, green: color.g, blue: color.b, opacity: fill?.opacity ?? 1 };
+};
+
+/** What `effects` holds beside the styles themselves. */
+const NOT_STYLES: ReadonlySet<string> = new Set(['disabled', 'scale']);
+
+/** Whether the layer has a style on that the app does not paint. */
+const hasStylesDropped = (layer: Layer): boolean => {
+	const effects = layer.effects;
+	if (effects === undefined || effects.disabled === true) return false;
+	const painted = overlayOf(layer) === undefined ? [] : ['solidFill'];
+	return Object.entries(effects).some(
+		([key, value]) =>
+			!NOT_STYLES.has(key) &&
+			!painted.includes(key) &&
+			value !== undefined &&
+			(Array.isArray(value) ? value : [value]).some(
+				(style: Readonly<{ enabled?: boolean }>) => style.enabled !== false
+			)
+	);
+};
+
 const hasEffects = (layer: Layer): boolean =>
-	(layer.effects !== undefined && layer.effects.disabled !== true) ||
+	hasStylesDropped(layer) ||
 	layer.mask !== undefined ||
 	layer.realMask !== undefined ||
 	layer.vectorMask !== undefined ||
@@ -167,9 +207,43 @@ const pngUrlOf = (png: Uint8Array<ArrayBuffer>): string => {
 		: new Reader().readAsDataURL(new Blob([png], { type: 'image/png' }));
 };
 
-/** The pixels as a PNG `data:` URL. */
-const hrefOf = (pixels: PixelData): string =>
-	pngUrlOf(pngOf(pixels.width, pixels.height, rowsOf(pixels)));
+/**
+ * The rows with the overlay painted over the layer's own pixels, as
+ * Photoshop paints a style: over the pixels at the fill's opacity, in the
+ * shape of the pixels at their own, so that a fill of none leaves the
+ * overlay alone.
+ */
+const overlaid =
+	(rowOf: RowOf, overlay: Overlay, fill: number): RowOf =>
+	(y) => {
+		const row = rowOf(y);
+		const colors = [overlay.red, overlay.green, overlay.blue];
+		const alphaOf = (index: number) => (row[index - (index % 4) + 3] ?? 0) / 255;
+		return Uint8ClampedArray.from(row, (value, index) => {
+			const alpha = alphaOf(index);
+			const shown = alpha * (overlay.opacity + fill * (1 - overlay.opacity));
+			if (index % 4 === 3) return Math.round(shown * 255);
+			if (shown === 0) return 0;
+			const color = colors[index % 4] ?? 0;
+			return Math.round(
+				(color * alpha * overlay.opacity + value * alpha * fill * (1 - overlay.opacity)) /
+					shown
+			);
+		});
+	};
+
+/** The pixels as a PNG `data:` URL, the layer's overlay painted where it has one. */
+const hrefOf = (pixels: PixelData, layer?: Layer): string => {
+	const overlay = layer === undefined ? undefined : overlayOf(layer);
+	const rows = rowsOf(pixels);
+	return pngUrlOf(
+		pngOf(
+			pixels.width,
+			pixels.height,
+			overlay === undefined ? rows : overlaid(rows, overlay, layer?.fillOpacity ?? 1)
+		)
+	);
+};
 
 type Canvas = Readonly<{ width: number; height: number }>;
 
@@ -197,15 +271,17 @@ const showsPixels = (layer: Layer, canvas: Canvas): boolean => {
 const imageOf = (layer: Layer, canvas: Canvas) => {
 	if (!showsPixels(layer, canvas)) return undefined;
 	const pixels = getLayerImageData(layer);
-	return pixels === undefined ? undefined : { ...boundsOf(layer), href: hrefOf(pixels) };
+	return pixels === undefined ? undefined : { ...boundsOf(layer), href: hrefOf(pixels, layer) };
 };
 
 /**
  * The layer's opacity and its fill's, as one: a fill's opacity leaves a
  * layer's styles as they are, and those are dropped, so what is left of it
- * is the layer's pixels at both.
+ * is the layer's pixels at both; where an overlay is painted into them, the
+ * fill's opacity is painted with it.
  */
-const opacityOf = (layer: Layer): number => (layer.opacity ?? 1) * (layer.fillOpacity ?? 1);
+const opacityOf = (layer: Layer): number =>
+	(layer.opacity ?? 1) * (overlayOf(layer) === undefined ? (layer.fillOpacity ?? 1) : 1);
 
 const lookOf = (layer: Layer) => {
 	const blend = layer.blendMode === undefined ? undefined : BLENDS[layer.blendMode];
@@ -220,17 +296,15 @@ const lookOf = (layer: Layer) => {
 };
 
 /**
- * The layers, bottom first as a drawing's are, though Photoshop's and
- * `ag-psd`'s are top first; adjustment layers left out. One layer's pixels
- * are decoded and encoded after another's, not all of them at once.
+ * The layers, bottom first, as a drawing's are and as `ag-psd` hands them
+ * over: a PSD's first layer record is its bottom layer, and `ag-psd` reads
+ * the records from the last and puts each before the ones read, so a
+ * `children[0]` is the bottom, though Photoshop's panel shows the top first;
+ * adjustment layers left out. One layer's pixels are decoded and encoded
+ * after another's, not all of them at once.
  */
 const layersOf = (layers: readonly Layer[], canvas: Canvas): readonly ImportedLayer[] =>
-	layers
-		.filter((layer) => !isAdjustment(layer))
-		.reduceRight<readonly ImportedLayer[]>(
-			(sofar, layer) => [...sofar, layerOf(layer, canvas)],
-			[]
-		);
+	layers.filter((layer) => !isAdjustment(layer)).map((layer) => layerOf(layer, canvas));
 
 const layerOf = (layer: Layer, canvas: Canvas): ImportedLayer =>
 	isGroup(layer)
