@@ -272,6 +272,8 @@ A save the delete beat counts as unsaved; edits already saved go with the delete
 Saved means the editor's text is the last the row took from it since it opened, or, before any save has gone in, that nothing is edited; an undo back to an earlier text, the one it opened among them, is unsaved until its own save goes in.
 The user's own delete goes through the open drawing, which marks it intended before the row goes, so it leaves nothing behind.
 `saveDrawing` is a compare-and-set: the editor passes what it last opened or saved as `expected`, and a row changed from elsewhere since is answered `changed` with nothing written; the edits are then kept as a copy, as above, and a save still in flight counts as unsaved until it lands.
+The editor sends one save at a time: a save asked for while one is on its way, by the pause, a settle or a rename, joins the one save queued after it, which sends what the document holds once the first is over, and nothing where that is what went in (#33).
+Whether the row holds the editor's text is told by the document's version the stored text was read at, and only otherwise by the text, which serializes the whole drawing.
 A save that writes nothing, answered `changed` or refused, as by a row deleted under it, reads the row and hands it to the editor as the live query would, so the edits are kept though the change or the delete has not reached the editor yet, and as it closes never will; handed it twice, the editor keeps them once.
 The open drawing keeps to the source that was showing as it opened, for every read and write, since an id names a drawing only inside its source and another source may hold one by the same id.
 When another source comes to show, from this tab or another, the editor goes back to the library, and writes what it holds into the drawing's own source as it closes (#18).
@@ -567,13 +569,13 @@ What follows is this app's own.
   `DRAW_PWA` in `pwaApp.ts` hands that route to the build, and `tests/pwa.app.test.ts` checks every route the router has against it.
 - It is no share target.
 - What the open drawing holds is written before anything acts on what the device holds (`store/heldEdits.ts`).
-  The session in `drawing/useOpenDrawing.ts` registers with `beforeClosing` while a drawing is open, and settles once more as it closes before it withdraws.
+  The session in `drawing/useOpenDrawing.ts` registers with `beforeClosing` while it holds something (raster work, the pause, a save on its way, a copy being kept, a save refused), so a tab closing its database for a newer build with nothing unsaved open closes it at once, and settles once more as it closes before it withdraws.
   When the page is hidden, which a phone may freeze or end without a `pagehide`, or goes, it starts the pending save once raster work still pending has landed, the stroke it makes among the edits, outside any settle, so that a settle asked later is one of its own.
   A page the user closes or reloads is gone before that save has opened its transaction, so the browser asks before the page goes if the session would lose anything the store has not taken (raster work, the pause, a save on its way, a copy being kept, a save refused), which the session tells as the page goes (`store/leaving.ts`, `beforeunload`).
   The listener is there only from an edit, a save, raster work or a keep until nothing is left to lose, so a page with nothing open to lose keeps the back-forward cache.
   Settling waits on each editor for `FLUSH_WAIT_MS` at most, and counts one that has not answered by then as holding what it cannot name.
   An open editor that has not answered is taken to hold its drawing all the same, as it said when it registered, so a source let go keeps its rows.
-  Asked to settle, it waits for raster work still pending, writes its pending save, and waits for it and for any save an edit sets off meanwhile; a settle asked for while one is going joins it, so the same text is never sent twice at once.
+  Asked to settle, it waits for raster work still pending, writes its pending save, and waits for it and for any save an edit sets off meanwhile; a settle asked for while one is going joins it, and a save asked for while one is on its way waits for it, so the same text is never sent twice at once.
   It waits for a copy it is keeping, or one that save set off, and tries once more an edit a save before left behind.
   It answers with the drawing's `drawingRef` while the store has still not taken the edits, so a source let go keeps that drawing's rows and an export says it is incomplete.
   Edits held for a drawing deleted elsewhere, with no new drawing taken in its place, are named by the drawing as it was, so that its own source counts them and no other does.
@@ -627,7 +629,7 @@ Known gaps in what is built, each for an issue:
 - Renaming a drawing reopens it and loses its undo history, since `renameDrawing` rewrites the row's text; an edit made while the rename's save is on its way, or a pending save the store refuses, is met in the renamed row as an edit under a change from elsewhere, and kept in a conflict copy (#18).
 - The library drawer's own rows (`Sidebar`, `DrawingList`) are below the 44 px target.
 - The brush's outline's crosshair, and whether its circle is too small to show, are read at the zoom of the pointer's last move, so a zoom by the keys or the wheel with the pointer still shows them at the old zoom until it moves; the viewport telling the tool in hand of a new view would fix it.
-- A stroke still under way when the editor reopens on a change from elsewhere is lost; an undo pressed while a raster stroke is encoding is overtaken when the stroke lands.
+- A stroke still under way when the editor reopens on a change from elsewhere is lost, and the page does not ask about it as it goes; an undo pressed while a raster stroke is encoding is overtaken when the stroke lands.
 - A drawing's `@font-face` does not apply inside the shadow root in Chromium, so its embedded fonts may not show in the editor.
 - Deleting a layer leaves the clips that name it, and those layers show nothing until their clip is released.
 - A clip follows only the clipped layer's own `transform` (`decisions/0003-layers.md`), so once the layer below is dragged into another group, moving the group that holds only one of them moves the clip's shape; a loose clipped element moved by the vector select tool is wrapped first, and its clip moves with it.
