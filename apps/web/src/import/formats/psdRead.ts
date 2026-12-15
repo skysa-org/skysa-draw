@@ -87,6 +87,7 @@ const BLENDS: Readonly<Partial<Record<PsdBlendMode, BlendMode>>> = {
 	lighten: 'lighten',
 	screen: 'screen',
 	'color dodge': 'color-dodge',
+	'linear dodge': 'plus-lighter',
 	overlay: 'overlay',
 	'soft light': 'soft-light',
 	'hard light': 'hard-light',

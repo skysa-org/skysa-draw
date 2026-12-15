@@ -167,6 +167,7 @@ export const layers = {
 		darken: 'Darken',
 		lighten: 'Lighten',
 		colorDodge: 'Color dodge',
+		plusLighter: 'Linear dodge (add)',
 		colorBurn: 'Color burn',
 		hardLight: 'Hard light',
 		softLight: 'Soft light',

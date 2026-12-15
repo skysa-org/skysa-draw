@@ -229,6 +229,24 @@ describe('a Photoshop file', () => {
 		expect(drawing.lost).toBe(undefined);
 	});
 
+	it('keeps linear dodge as the colours added, which the editor opens as they were', async () => {
+		const drawing = await drawingOf({
+			width: 4,
+			height: 4,
+			children: [
+				pixelLayer('Glow', 0, 0, 2, 2, [1, 2, 3, 255], { blendMode: 'linear dodge' }),
+			],
+		});
+
+		expect(drawing.layers[0]?.blend).toBe('plus-lighter');
+		expect(drawing.lost).toBe(undefined);
+		const opened = openDocument(drawingText(drawing));
+		expect(opened?.snapshot().layers[0]?.blend).toBe('plus-lighter');
+		expect(opened?.root.querySelector('#layer-1')?.getAttribute('style')).toBe(
+			'mix-blend-mode:plus-lighter'
+		);
+	});
+
 	it('keeps a group as a group, its layers inside it bottom first', async () => {
 		const drawing = await drawingOf({
 			width: 4,

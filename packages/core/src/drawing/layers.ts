@@ -26,9 +26,12 @@ export const LAYER_ATTRIBUTES = {
 } as const;
 
 /**
- * `mix-blend-mode`'s values, which are the sixteen every editor offers, in
- * the order Photoshop and Procreate list them.
+ * `mix-blend-mode`'s values: the sixteen every editor offers, and
+ * `plus-lighter`, the colours added, which is Photoshop's Linear Dodge (Add)
+ * and Procreate's Add, in the order Photoshop lists them. Every browser the
+ * app runs in draws `plus-lighter`: Chrome 100, Firefox 99 and Safari 9.1.
  * https://developer.mozilla.org/en-US/docs/Web/CSS/mix-blend-mode
+ * https://drafts.fxtf.org/compositing/#porterduffcompositingoperators_plus_lighter
  */
 export const BLEND_MODES = [
 	'normal',
@@ -38,6 +41,7 @@ export const BLEND_MODES = [
 	'lighten',
 	'screen',
 	'color-dodge',
+	'plus-lighter',
 	'overlay',
 	'soft-light',
 	'hard-light',
