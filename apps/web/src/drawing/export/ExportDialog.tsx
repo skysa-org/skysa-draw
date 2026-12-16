@@ -6,10 +6,11 @@ import { DialogForm } from '../../components/ui/DialogForm.js';
 import { PanelHost } from '../../components/ui/PanelHost.js';
 import { Select } from '../../components/ui/Select.js';
 import { useSizeClass } from '../../components/ui/sizeClass.js';
+import { download } from '../../files/download.js';
 import { type MessageKey, t } from '../../i18n/t.js';
 import type { EditorDocument } from '../document/model.js';
 import { canvasBox } from './box.js';
-import { download, fileName } from './download.js';
+import { fileName, REVOKE_AFTER_MS } from './download.js';
 import {
 	DEFAULT_BACKGROUND,
 	EXPORT_MAX_SIDE,
@@ -99,7 +100,7 @@ const ExportForm = ({
 			setFailed(true);
 			return;
 		}
-		download(blob, fileName(name, title, blob.type));
+		download(blob, fileName(name, title, blob.type), REVOKE_AFTER_MS);
 		onClose();
 	};
 

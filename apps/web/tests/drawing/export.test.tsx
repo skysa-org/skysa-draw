@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
-import type * as DownloadModule from '../../src/drawing/export/download.js';
-import { download } from '../../src/drawing/export/download.js';
+import { fileName } from '../../src/drawing/export/download.js';
 import { ExportDialog } from '../../src/drawing/export/ExportDialog.js';
+import type * as SaveModule from '../../src/files/download.js';
+import { download } from '../../src/files/download.js';
 import { t } from '../../src/i18n/t.js';
 import { chooseOption } from '../support/select.js';
 import { stubWindowWidth } from './support/window.js';
@@ -19,10 +20,7 @@ import { stubWindowWidth } from './support/window.js';
  * context, `toBlob` and `decode` are stand-ins, as in `render.test.ts`.
  */
 
-vi.mock('../../src/drawing/export/download.js', async (importOriginal) => ({
-	...(await importOriginal<typeof DownloadModule>()),
-	download: vi.fn(),
-}));
+vi.mock('../../src/files/download.js', () => ({ download: vi.fn() }));
 
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
@@ -138,8 +136,10 @@ describe('ExportDialog', () => {
 		await chooseOption(user, t('exporting.format'), t('exporting.formats.svg'));
 		await user.click(exportButton());
 		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
-		const [blob, name] = vi.mocked(download).mock.calls[0] ?? [];
+		const [blob, name, keepFor] = vi.mocked(download).mock.calls[0] ?? [];
 		expect(name).toBe('floor-plan.svg');
+		// Its URL kept for forty seconds, for the browser to read it.
+		expect(keepFor).toBe(40_000);
 		expect(blob?.type).toBe('image/svg+xml');
 		await expect(blob?.text()).resolves.toBe(document.text());
 		expect(onClose).toHaveBeenCalledTimes(1);
@@ -275,11 +275,7 @@ describe('ExportDialog', () => {
 });
 
 describe('the file saved', () => {
-	const actual = () =>
-		vi.importActual<typeof DownloadModule>('../../src/drawing/export/download.js');
-
-	it('is named by what was typed, less what a file system refuses, with the type’s extension', async () => {
-		const { fileName } = await actual();
+	it('is named by what was typed, less what a file system refuses, with the type’s extension', () => {
 		expect(fileName('floor-plan', 'Floor plan', 'image/png')).toBe('floor-plan.png');
 		expect(fileName('Site plan', 'Floor plan', 'image/jpeg')).toBe('Site plan.jpg');
 		expect(fileName('plan.PNG', 'Floor plan', 'image/png')).toBe('plan.png');
@@ -291,7 +287,9 @@ describe('the file saved', () => {
 	});
 
 	it('is saved through a link to a blob: URL, clicked, taken away, and the URL let go after', async () => {
-		const { download: save } = await actual();
+		const { download: save } = await vi.importActual<typeof SaveModule>(
+			'../../src/files/download.js'
+		);
 		vi.useFakeTimers();
 		try {
 			const revoke = vi.spyOn(URL, 'revokeObjectURL');
@@ -302,11 +300,12 @@ describe('the file saved', () => {
 				expect(link.getAttribute('href')).toBe('blob:saved');
 				expect(link.getAttribute('download')).toBe('floor-plan.png');
 			});
-			save(new Blob(['pixels'], { type: 'image/png' }), 'floor-plan.png');
+			save(new Blob(['pixels'], { type: 'image/png' }), 'floor-plan.png', 40_000);
 			expect(click).toHaveBeenCalledTimes(1);
 			expect((click.mock.contexts[0] as HTMLAnchorElement).isConnected).toBe(false);
+			vi.advanceTimersByTime(39_999);
 			expect(revoke).not.toHaveBeenCalled();
-			vi.runAllTimers();
+			vi.advanceTimersByTime(1);
 			expect(revoke).toHaveBeenCalledWith('blob:saved');
 		} finally {
 			vi.useRealTimers();

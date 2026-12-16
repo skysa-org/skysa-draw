@@ -1,6 +1,7 @@
 import { DRAWING_EXTENSION } from '@skysa/draw-core';
 import { ancestorPaths, basename, cell, normalizePath, parentPath, ROOT } from '@skysa/storage';
 
+import { download } from '../files/download.js';
 import { t } from '../i18n/t.js';
 import type { DrawDatabase, DrawingRecord, FileBytesRecord, FileRecord } from './db.js';
 import { holdsTextFor } from './detached.js';
@@ -454,37 +455,14 @@ const today = (): string => {
 };
 
 /**
- * Hand an archive to the user's disk.
- *
- * Through a link that is clicked and taken away again, which is the only way a
- * page names the file it is handing over. The blob's URL is let go afterward,
- * and not at once: the click only asks for the download, and some browsers
- * have not begun reading when it returns.
- *
- * Both are let go whatever the click does. A link left in the page is a hidden
- * element for ever, and a URL never revoked keeps every exported drawing in
- * memory for as long as the tab lives.
+ * Hand an archive to the user's disk (`download`).
  *
  * Handed the archive's parts, not drawings, so every caller writes the archive
  * before it gets here: `zipParts` can throw, and nothing is to be made that
  * would need letting go until it has not.
  */
 const save = (parts: readonly Bytes[], filename: string): void => {
-	const archive = new Blob([...parts], { type: 'application/zip' });
-	const url = URL.createObjectURL(archive);
-	const link = document.createElement('a');
-	try {
-		link.setAttribute('href', url);
-		link.setAttribute('download', filename);
-		link.setAttribute('hidden', '');
-		document.body.append(link);
-		link.click();
-	} finally {
-		link.remove();
-		setTimeout(() => {
-			URL.revokeObjectURL(url);
-		}, DOWNLOAD_GRACE_MS);
-	}
+	download(new Blob([...parts], { type: 'application/zip' }), filename, DOWNLOAD_GRACE_MS);
 };
 
 /** Everything one source holds that a push would put in its folder, as far as this device has it. */
