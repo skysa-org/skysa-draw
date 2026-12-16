@@ -80,9 +80,12 @@ export const isMacPlatform = (platform: string | undefined): boolean =>
  * which is the one `navigator` field that is not deprecated. Without a
  * `navigator` at all, not a Mac, which only means Ctrl.
  */
-export const isMac = (): boolean => {
+const isMac = (): boolean => {
 	if (typeof navigator === 'undefined') return false;
 	const hinted = (navigator as Navigator & { userAgentData?: { platform?: string } })
 		.userAgentData?.platform;
 	return isMacPlatform(hinted ?? navigator.userAgent);
 };
+
+/** `isMac`, read once for the app: the platform does not change under a page. */
+export const IS_MAC = isMac();

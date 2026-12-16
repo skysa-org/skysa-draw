@@ -65,7 +65,7 @@ import { useDrawingPin } from './useDrawingPin.js';
 import { useOpenDrawing } from './useOpenDrawing.js';
 import { Viewport } from './Viewport.js';
 import { NO_SELECTION } from './viewport/context.js';
-import { isMac } from './viewport/pointer.js';
+import { IS_MAC } from './viewport/pointer.js';
 import { createViewportSelection, useSelectionFacts } from './viewport/selectionState.js';
 
 /**
@@ -82,8 +82,6 @@ import { createViewportSelection, useSelectionFacts } from './viewport/selection
 
 /** How long a line to the user stays. */
 const NOTICE_MS = 3_000;
-
-const MAC = isMac();
 
 /**
  * The top bar's Undo or Redo: a step of Transform selection's own while one
@@ -245,7 +243,7 @@ const Frame = ({
 		notify,
 	});
 	// Through the handle, when an item is chosen: the viewport does it.
-	const items = useSelectionActions(facts, (action) => viewport.current?.perform(action), MAC);
+	const items = useSelectionActions(facts, (action) => viewport.current?.perform(action), IS_MAC);
 	// A transform begun from the context menu shows its Apply and Cancel
 	// whatever tool is in hand, since nothing else ends it but a change.
 	const selecting =
@@ -615,25 +613,25 @@ const EditorScreen = (props: EditorProps) => {
 		{
 			id: 'fit',
 			label: t('editor.zoom.fit'),
-			shortcut: shortcutFor('fit', MAC),
+			shortcut: shortcutFor('fit', IS_MAC),
 			onSelect: () => viewport.current?.fit(),
 		},
 		{
 			id: 'actual',
 			label: t('editor.zoom.actual'),
-			shortcut: shortcutFor('actualSize', MAC),
+			shortcut: shortcutFor('actualSize', IS_MAC),
 			onSelect: () => viewport.current?.actualSize(),
 		},
 		{
 			id: 'in',
 			label: t('editor.zoom.in'),
-			shortcut: shortcutFor('zoomIn', MAC),
+			shortcut: shortcutFor('zoomIn', IS_MAC),
 			onSelect: () => viewport.current?.zoomIn(),
 		},
 		{
 			id: 'out',
 			label: t('editor.zoom.out'),
-			shortcut: shortcutFor('zoomOut', MAC),
+			shortcut: shortcutFor('zoomOut', IS_MAC),
 			onSelect: () => viewport.current?.zoomOut(),
 		},
 	];

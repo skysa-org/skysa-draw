@@ -2,7 +2,7 @@ import { ROOT } from '@skysa/storage';
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
 
 import { appShortcutFor } from '../../drawing/keys.js';
-import { isMac } from '../../drawing/viewport/pointer.js';
+import { IS_MAC } from '../../drawing/viewport/pointer.js';
 import { t } from '../../i18n/t.js';
 import type { ConnectedSource } from '../../store/connection.js';
 import { ProviderIcon, sourceKind } from '../sources/ProviderIcon.js';
@@ -11,8 +11,6 @@ import { IconButton } from '../ui/IconButton.js';
 import { ChevronDownIcon, CloseIcon, DisclosureIcon, SearchIcon } from '../ui/icons.js';
 import { useEscape } from '../ui/useEscape.js';
 import { useFocusReturn } from '../ui/useFocusReturn.js';
-
-const MAC = isMac();
 
 /** What a step of the bar opens under it: the sources, or the folders as a tree. */
 export type LibraryPane = 'sources' | 'folders';
@@ -265,7 +263,7 @@ export const PathBar = ({
 								ref={searchButton}
 								icon={<SearchIcon />}
 								label={t('shell.bar.search')}
-								shortcut={appShortcutFor('search', MAC)}
+								shortcut={appShortcutFor('search', IS_MAC)}
 								onClick={() => {
 									onPanel(null);
 									setSearchOpen(true);

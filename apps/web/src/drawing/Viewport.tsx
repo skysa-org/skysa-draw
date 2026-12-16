@@ -42,7 +42,7 @@ import {
 import { sizeOf, useHeldView } from './viewport/heldView.js';
 import { layerExtentIn } from './viewport/layerExtent.js';
 import { LiveCanvas } from './viewport/LiveCanvas.js';
-import { isMac, pointerTypeOf, sampleFrom } from './viewport/pointer.js';
+import { IS_MAC, pointerTypeOf, sampleFrom } from './viewport/pointer.js';
 import { usePointerPressed } from './viewport/pointerPressed.js';
 import { useSelectionCommands } from './viewport/selectionCommands.js';
 import { useSelectionFollows } from './viewport/selectionFollows.js';
@@ -104,8 +104,6 @@ import { useWheel } from './viewport/wheel.js';
  * of the tool's, its box is drawn on a layer of its own over the overlay, and
  * it reads Enter, Escape and the arrows before the viewport's other keys.
  */
-
-const MAC = isMac();
 
 /** The keys whose action is the selection's: the same as its item in the menu does. */
 const SELECTION_KEYS: Readonly<Partial<Record<EditAction, SelectionActionId>>> = {
@@ -172,7 +170,7 @@ const capture = (element: Element, pointerId: number): void => {
  */
 const startsStroke = (event: PointerEvent, gesture: GestureState): boolean =>
 	event.button === 0 &&
-	!(MAC && event.ctrlKey && event.pointerType === 'mouse') &&
+	!(IS_MAC && event.ctrlKey && event.pointerType === 'mouse') &&
 	(event.pointerType !== 'touch' || gesture.mode === 'stroke');
 
 export const Viewport = ({
@@ -397,7 +395,7 @@ export const Viewport = ({
 		return { left: rect?.left ?? 0, top: rect?.top ?? 0 };
 	};
 
-	const sample = (event: PointerEvent) => sampleFrom(event, views.get(), corner(), MAC);
+	const sample = (event: PointerEvent) => sampleFrom(event, views.get(), corner(), IS_MAC);
 
 	const activeLayer = () => snapshot.layers.find((layer) => layer.id === layerId);
 
@@ -503,7 +501,7 @@ export const Viewport = ({
 			event.preventDefault();
 			return;
 		}
-		const action = editActionFor(event, MAC);
+		const action = editActionFor(event, IS_MAC);
 		if (action === 'escape') {
 			if (stroke.current !== undefined) {
 				cancelStroke();
@@ -598,7 +596,7 @@ export const Viewport = ({
 			return true;
 		},
 	});
-	const menuItems = selectionActions(facts, perform, MAC);
+	const menuItems = selectionActions(facts, perform, IS_MAC);
 
 	/**
 	 * The layer the tool picks for this press, other than the active one

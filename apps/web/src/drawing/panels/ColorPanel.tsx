@@ -7,9 +7,7 @@ import { t } from '../../i18n/t.js';
 import type { ColorSlot } from '../editorState.js';
 import { shortcutFor } from '../keys.js';
 import { DEFAULT_TOOL_OPTIONS, type ToolOptions } from '../tools/types.js';
-import { isMac } from '../viewport/pointer.js';
-
-const MAC = isMac();
+import { IS_MAC } from '../viewport/pointer.js';
 
 /**
  * The two colors every tool draws with (docs/ARCHITECTURE.md §7, "The
@@ -58,7 +56,7 @@ export const ColorPanel = ({
 						<IconButton
 							icon={<SwapIcon />}
 							label={t('editor.color.swap')}
-							shortcut={shortcutFor('swapColors', MAC)}
+							shortcut={shortcutFor('swapColors', IS_MAC)}
 							onClick={onSwap}
 						/>
 						<IconButton
@@ -69,7 +67,7 @@ export const ColorPanel = ({
 								/>
 							}
 							label={t('colorPair.reset')}
-							shortcut={shortcutFor('resetColors', MAC)}
+							shortcut={shortcutFor('resetColors', IS_MAC)}
 							onClick={onReset}
 						/>
 					</>

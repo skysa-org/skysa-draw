@@ -25,7 +25,7 @@ import {
 } from '../tools/vector/geometry.js';
 import { drawSelectionBox } from '../tools/vector/selection.js';
 import { type Observable, observable } from './observable.js';
-import { isMac } from './pointer.js';
+import { IS_MAC } from './pointer.js';
 import type { ViewportSelection } from './selectionState.js';
 import type { View } from './transform.js';
 
@@ -74,8 +74,6 @@ const OWN_ACTIONS: ReadonlySet<SelectionActionId> = new Set([
 	'applyTransform',
 	'cancelTransform',
 ]);
-
-const MAC = isMac();
 
 type Deps = Readonly<{
 	region: Observable<Region | undefined>;
@@ -333,7 +331,7 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		});
 		const onKey = (event: KeyboardEvent) => {
 			if (session.current === undefined || event.defaultPrevented || covered()) return;
-			const step = STEPS[editActionFor(event, MAC) ?? ''];
+			const step = STEPS[editActionFor(event, IS_MAC) ?? ''];
 			if (step?.() === true) event.preventDefault();
 		};
 		window.addEventListener('keydown', onKey, true);

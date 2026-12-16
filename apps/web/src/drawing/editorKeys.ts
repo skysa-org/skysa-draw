@@ -8,15 +8,13 @@ import { type EditAction, editActionFor, isTyping, toolFor } from './keys.js';
 import { toolById } from './tools/index.js';
 import type { ToolId } from './tools/types.js';
 import type { ViewportHandle } from './types.js';
-import { isMac } from './viewport/pointer.js';
+import { IS_MAC } from './viewport/pointer.js';
 
 /**
  * The frame's keys (docs/ARCHITECTURE.md §7, "The interface"): what each
  * editing key of `keys.ts` does in the frame, and the window's listener that
  * hears them, out of `Editor.tsx` so the frame stays one screen of layout.
  */
-
-const MAC = isMac();
 
 /** What a key reaches of the frame: the document, the viewport and the state. */
 type KeyContext = Readonly<{
@@ -103,7 +101,7 @@ export const useEditorKeys = (
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || isTyping(event.target)) return;
-			const nextTool = toolFor(event, MAC, toolId);
+			const nextTool = toolFor(event, IS_MAC, toolId);
 			if (nextTool !== undefined) {
 				// A key for a tool not built yet does nothing, rather than leaving
 				// the frame holding a tool the viewport has no behavior for.
@@ -112,7 +110,7 @@ export const useEditorKeys = (
 				dispatch({ type: 'setTool', toolId: nextTool });
 				return;
 			}
-			const action = editActionFor(event, MAC);
+			const action = editActionFor(event, IS_MAC);
 			if (action === undefined) return;
 			const context = { document, viewport: viewport.current, dispatch };
 			if (EDIT_ACTIONS[action](context)) event.preventDefault();
