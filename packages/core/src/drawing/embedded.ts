@@ -16,10 +16,22 @@
  * or a `<`. So is an `<image>` without a `width` and a `height` of its own,
  * whose box is its picture's size, which a smaller picture would change.
  *
+ * In SVG 2 `width` and `height` are properties as well, which CSS may set
+ * over the attributes, `auto` among what it may set them to, and then a
+ * smaller picture draws smaller. So an `<image>` whose own `style` names a
+ * width, a height or a size, or whose `style` reads two ways, is left out;
+ * and in a file with any stylesheet, a `<style>` element anywhere or an
+ * `xml-stylesheet` instruction, which could reach any `<image>` by a selector
+ * that only a whole CSS engine could match, none is found at all. A `style`
+ * on another element cannot reach an `<image>`: neither property is inherited
+ * but by `inherit`, which the `<image>`'s own `style` would have to say.
+ *
  * Only a picture in a `data:` URL of base64, of any type but SVG, is one: an
  * SVG is drawn at any size from the same bytes, and a picture named by any
  * other URL is not in the file.
  */
+
+import { cell } from '@skysa/storage';
 
 import { decodeReferences, skipped } from './document.js';
 import { doctypeEnd, localName, matchedTo, NAME, pastClose, startTag, type Tag } from './scan.js';
@@ -39,6 +51,9 @@ const PICTURE_ATTRIBUTES: ReadonlySet<string> = new Set(['href', 'xlink:href']);
 
 /** What else of an `<image>`'s is read: its box. */
 const BOX_ATTRIBUTES: ReadonlySet<string> = new Set(['width', 'height']);
+
+/** What in an `<image>`'s own `style` could set its box: `width`, `height`, and the logical `inline-size` and `block-size`. */
+const BOX_PROPERTY = /width|height|size/i;
 
 /** The elements whose content is code, never an element. */
 const CODE: ReadonlySet<string> = new Set(['style', 'script']);
@@ -80,6 +95,8 @@ const givenSide = (value: string | undefined): boolean =>
  */
 export const embeddedPictures = (svg: string, least: number): readonly EmbeddedPicture[] => {
 	const found: EmbeddedPicture[] = [];
+	// Whether the file has a stylesheet, which could size any `<image>`.
+	const styled = cell(false);
 
 	/** The `<image>` tag read: its pictures put in `found`, where its box is its own. */
 	const takeImage = (kept: Tag['kept']): void => {
@@ -90,6 +107,11 @@ export const embeddedPictures = (svg: string, least: number): readonly EmbeddedP
 				: plainValue(svg, attribute.from, attribute.to);
 		};
 		if (!givenSide(side('width')) || !givenSide(side('height'))) return;
+		const style = kept.find((one) => one.name === 'style');
+		if (style !== undefined) {
+			const value = plainValue(svg, style.from, style.to);
+			if (value === undefined || BOX_PROPERTY.test(value)) return;
+		}
 		kept.filter(
 			(attribute) =>
 				PICTURE_ATTRIBUTES.has(attribute.name) && attribute.to - attribute.from >= least
@@ -114,9 +136,13 @@ export const embeddedPictures = (svg: string, least: number): readonly EmbeddedP
 			svg,
 			nameEnd,
 			(attribute) =>
-				image && (PICTURE_ATTRIBUTES.has(attribute) || BOX_ATTRIBUTES.has(attribute))
+				image &&
+				(PICTURE_ATTRIBUTES.has(attribute) ||
+					BOX_ATTRIBUTES.has(attribute) ||
+					attribute === 'style')
 		);
 		if (image) takeImage(tag.kept);
+		if (local === 'style') styled.current = true;
 		if (!tag.selfClosing && CODE.has(local)) {
 			return pastClose(svg, '>', pastClose(svg, `</${name}`, tag.end));
 		}
@@ -127,7 +153,10 @@ export const embeddedPictures = (svg: string, least: number): readonly EmbeddedP
 	const markupEnd = (open: number): number => {
 		if (svg.startsWith('<!--', open)) return pastClose(svg, '-->', open + 4);
 		if (svg.startsWith('<![CDATA[', open)) return pastClose(svg, ']]>', open + 9);
-		if (svg.startsWith('<?', open)) return pastClose(svg, '?>', open + 2);
+		if (svg.startsWith('<?', open)) {
+			if (svg.startsWith('<?xml-stylesheet', open)) styled.current = true;
+			return pastClose(svg, '?>', open + 2);
+		}
 		if (svg.startsWith('<!', open)) return doctypeEnd(svg, open);
 		if (svg.startsWith('</', open)) return pastClose(svg, '>', open + 2);
 		return startTagEnd(open);
@@ -137,7 +166,7 @@ export const embeddedPictures = (svg: string, least: number): readonly EmbeddedP
 		const open = svg.indexOf('<', at);
 		return open === -1 ? undefined : markupEnd(open);
 	});
-	return found;
+	return styled.current ? [] : found;
 };
 
 /** A value as an attribute in either quote holds it. */

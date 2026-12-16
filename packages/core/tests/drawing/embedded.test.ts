@@ -81,6 +81,35 @@ describe('embeddedPictures', () => {
 		expect(embeddedPictures(text, 100)).toEqual([]);
 	});
 
+	it('leaves an `<image>` whose own style could size it, or reads two ways, and keeps one whose style cannot', () => {
+		const text = svg(
+			[
+				`<image ${BOX} style="width:auto" href="${PNG}"/>`,
+				`<image ${BOX} style="HEIGHT: 20px" href="${PNG}"/>`,
+				`<image ${BOX} style="inline-size: 5px" href="${PNG}"/>`,
+				`<image ${BOX} style="opacity:&unknown;" href="${PNG}"/>`,
+				`<image ${BOX} style="opacity: 0.5" href="${JPEG}"/>`,
+			].join('')
+		);
+		expect(embeddedPictures(text, 100).map((picture) => picture.href)).toEqual([JPEG]);
+	});
+
+	it('finds none in a file with a stylesheet, wherever it is, which a selector could size any picture by', () => {
+		const image = `<image ${BOX} href="${PNG}"/>`;
+		expect(embeddedPictures(svg(`${image}<style>image { width: auto }</style>`), 100)).toEqual(
+			[]
+		);
+		expect(embeddedPictures(svg(`<svg:style/>${image}`), 100)).toEqual([]);
+		expect(
+			embeddedPictures(
+				`<?xml-stylesheet href="data:text/css,image{width:auto}"?>${svg(image)}`,
+				100
+			)
+		).toEqual([]);
+		// A style on another element cannot reach the picture.
+		expect(embeddedPictures(svg(`<g style="width: 1px">${image}</g>`), 100)).toHaveLength(1);
+	});
+
 	it('passes over what is not an element: comments, CDATA, code, a doctype and other elements’ attributes', () => {
 		const text = [
 			`<!DOCTYPE svg [<!ENTITY x "<image ${BOX} href='${PNG}'/>">]>`,
