@@ -119,7 +119,8 @@ export type ImportLoss =
 	| 'picturesDropped'
 	| 'effectsDropped'
 	| 'adjustmentsDropped'
-	| 'pagesDropped';
+	| 'pagesDropped'
+	| 'drawingsNotMade';
 
 const PREFIX = 'draw';
 

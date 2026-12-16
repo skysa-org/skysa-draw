@@ -151,13 +151,25 @@ export const importDrawing = async (
 		const texts = [first, ...rest].map(
 			(drawing) => [drawingText(drawing, titleOf(drawing, stem)), drawing.lost] as const
 		);
-		const made = await texts.reduce<Promise<readonly ImportMade[]>>(
-			async (sofar, [text, lost]) => [...(await sofar), await make(text, lost)],
-			Promise.resolve([])
+		// Made in turn, and no more after one that cannot be: those made are the user's drawings now, and are kept and opened; what was not made is said.
+		const tried = await texts.reduce<
+			Promise<Readonly<{ made: readonly ImportMade[]; failed?: unknown }>>
+		>(
+			async (sofar, [text, lost]) => {
+				const done = await sofar;
+				if (done.failed !== undefined) return done;
+				return make(text, lost).then(
+					(made) => ({ made: [...done.made, made] }),
+					(error: unknown) => ({ made: done.made, failed: error ?? 'failed' })
+				);
+			},
+			Promise.resolve({ made: [] })
 		);
-		const [opened, ...more] = made;
-		if (opened === undefined) return { refused: 'unreadable', format: format.id };
-		return { ...opened, format: format.id, more };
+		const [opened, ...more] = tried.made;
+		if (opened === undefined) throw tried.failed;
+		const lost: readonly ImportLoss[] =
+			tried.failed === undefined ? opened.lost : [...opened.lost, 'drawingsNotMade'];
+		return { ...opened, lost, format: format.id, more };
 	} catch (error) {
 		return { refused: refusalOf(error), format: format.id };
 	}
