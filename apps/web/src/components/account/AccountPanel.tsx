@@ -1,7 +1,15 @@
-import { answer, api, type Asked, useInstanceConfig } from '@skysa/client';
+import { answer, api, type Asked, createStore, useInstanceConfig } from '@skysa/client';
+import { cell } from '@skysa/storage';
 import { useRouterState } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import {
+	createContext,
+	type ReactNode,
+	useContext,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from 'react';
 
 import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { useDb } from '../../store/database.js';
@@ -61,6 +69,61 @@ export const returnPath = (href: string): string => {
 	return url.pathname + url.search;
 };
 
+export interface Claims {
+	readonly get: () => Asked<AccountState>;
+	readonly about: (boundId: string | null) => (listener: () => void) => () => void;
+}
+
+export const createClaims = (claim: () => Promise<AccountState>): Claims => {
+	const account = createStore<Asked<AccountState>>({ kind: 'asking' });
+	const asking = cell(false);
+	const askedAbout = cell<string | null>(null);
+	const looking = cell<string | null>(null);
+	const weigh = (boundId: string | null) => {
+		if (boundId === null || asking.current) return;
+		const before = askedAbout.current;
+		if (before === boundId) return;
+		askedAbout.current = boundId;
+		const answered = answer(account.get());
+		const named = answered?.kind === 'connected' ? answered.connection.id : undefined;
+		// Gone, or bound by the provider's own answer: nothing to ask.
+		if (before !== null && (boundId === '' || named === boundId)) return;
+		asking.current = true;
+		const settle = (next: Asked<AccountState>) => {
+			// Before the state changes, so the render it causes can ask again.
+			asking.current = false;
+			account.set(next);
+			weigh(looking.current);
+		};
+		void claim()
+			.then((value) => {
+				settle({ kind: 'answered', value });
+			})
+			.catch(() => {
+				settle({ kind: 'unreachable' });
+			});
+	};
+	const last = cell<{ boundId: string | null; subscribe: (listener: () => void) => () => void }>({
+		boundId: null,
+		subscribe: account.subscribe,
+	});
+	const about = (boundId: string | null) => {
+		if (last.current.boundId === boundId) return last.current.subscribe;
+		const subscribe = (listener: () => void) => {
+			const stop = account.subscribe(listener);
+			looking.current = boundId;
+			weigh(boundId);
+			return () => {
+				stop();
+				if (looking.current === boundId) looking.current = null;
+			};
+		};
+		last.current = { boundId, subscribe };
+		return subscribe;
+	};
+	return { get: account.get, about };
+};
+
 export const AccountProvider = ({
 	client = api,
 	children,
@@ -74,7 +137,6 @@ export const AccountProvider = ({
 		async () => ({ state: await database.syncState.get(await activeConnectionId(database)) }),
 		[database]
 	);
-	const [account, setAccount] = useState<Asked<AccountState>>({ kind: 'asking' });
 	const { disconnects, disconnect } = useDisconnects(client);
 
 	// What the server is asked about: on open, and again whenever the binding
@@ -84,36 +146,21 @@ export const AccountProvider = ({
 	// never while a question is out: a change that lands meanwhile is weighed
 	// once the answer is in, against the binding the question was about.
 	const boundId = bound === undefined ? null : (bound.state?.connectionId ?? '');
-	const answered = answer(account);
-	const named = answered?.kind === 'connected' ? answered.connection.id : undefined;
-	const asking = useRef(false);
-	const askedAbout = useRef<string | null>(null);
-	useEffect(() => {
-		if (boundId === null || asking.current) return;
-		const before = askedAbout.current;
-		if (before === boundId) return;
-		askedAbout.current = boundId;
-		// Gone, or bound by the provider's own answer: nothing to ask.
-		if (before !== null && (boundId === '' || named === boundId)) return;
-		asking.current = true;
-		const settle = (next: Asked<AccountState>) => {
-			// Before the state changes, so the render it causes can ask again.
-			asking.current = false;
-			setAccount(next);
-		};
+	const fresh = () => ({
+		database,
+		client,
 		// `claimConnection`, not `reconcileAccount`: this also runs on the
 		// return from the consent page, which is a full navigation back into the
 		// app, and that is where a pending credential has to be taken up. With no
 		// pending credential it reconciles, so there is no URL to read and a
 		// reload in the middle of a flow lands in the same place.
-		void claimConnection(database, client)
-			.then((value) => {
-				settle({ kind: 'answered', value });
-			})
-			.catch(() => {
-				settle({ kind: 'unreachable' });
-			});
-	}, [boundId, named, account, client, database]);
+		claims: createClaims(() => claimConnection(database, client)),
+	});
+	const [held, setHeld] = useState(fresh);
+	const same = held.database === database && held.client === client;
+	const current = same ? held : fresh();
+	if (!same) setHeld(current);
+	const account = useSyncExternalStore(current.claims.about(boundId), current.claims.get);
 
 	return (
 		<AccountContext.Provider value={{ client, bound, account, disconnects, disconnect }}>
