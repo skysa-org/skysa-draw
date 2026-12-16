@@ -28,8 +28,10 @@ const MAX_COPIES = 64;
 
 /**
  * The most of cells' lists read in a page, in elements (`sizeOf`): one an
- * operator, and one each element of an array or typed array among its
- * arguments, a path's numbers among them, at any depth. Every list pdf.js
+ * operator, one each element of an array or typed array among its
+ * arguments, a path's numbers among them, and one each character of a
+ * string, at any depth, so whatever comparing or writing them walks is
+ * counted before it is walked. Every list pdf.js
  * sends counted, a pattern's sent afresh in each thousand operators of the
  * page included: four times a page's operators (`PAGE_LIMITS.operators`,
  * which this is not imported from, `walk.ts` importing this). An ordinary
@@ -39,22 +41,26 @@ const MAX_COPIES = 64;
  */
 export const CELL_READ_LIMIT = 8_000_000;
 
-/** How deep `sizeOf` looks into an argument; what is deeper counts as one element. */
-const ARGUMENT_DEPTH = 8;
-
 /**
  * What reading an argument costs, in elements: each element of an array or
- * typed array in it, and each value of an object, at any depth, its length
- * taken, not its numbers read one by one.
+ * typed array in it, each value of an object and each character of a
+ * string, at any depth, as comparing it or writing it as text walks it, a
+ * typed array's length taken, not its numbers read one by one. Past
+ * `budget` it stops looking and answers more than it, so what finding the
+ * cost costs is bounded by what is left to spend, however deep or wide the
+ * argument.
  */
-const sizeOf = (value: unknown, depth = 0): number => {
+const sizeOf = (value: unknown, budget: number): number => {
+	if (typeof value === 'string') return value.length;
 	if (typeof value !== 'object' || value === null) return 0;
-	if (depth >= ARGUMENT_DEPTH) return 1;
 	if (ArrayBuffer.isView(value)) {
 		return value instanceof DataView ? value.byteLength : numbersOf(value).length;
 	}
 	const values: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
-	return values.reduce<number>((sum, each) => sum + sizeOf(each, depth + 1), values.length);
+	return values.reduce<number>(
+		(sum, each) => (sum > budget ? sum : sum + sizeOf(each, budget - sum)),
+		values.length
+	);
 };
 
 /** A typed array's numbers. */
@@ -168,14 +174,13 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		if (known !== undefined) return known;
 		if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
 		// Every list read counted, sent again or not, before it is read: its operators and their arguments, a nested pattern's list but its own.
+		const left = CELL_READ_LIMIT - read.current;
 		read.current += list.fnArray.reduce((sum, fn, index) => {
+			if (sum > left) return sum;
 			const own = argumentsAt(list, index);
 			const nested = isPaintOperator(fn) && tilingOf(own) !== undefined;
-			return (
-				sum +
-				1 +
-				sizeOf(nested ? [...own.slice(0, 2), ...own.slice(3)] : list.argsArray[index])
-			);
+			const argument = nested ? [...own.slice(0, 2), ...own.slice(3)] : list.argsArray[index];
+			return sum + 1 + sizeOf(argument, left - sum);
 		}, 0);
 		if (read.current > CELL_READ_LIMIT) throw new ImportRefused('too-large');
 		const args = !list.fnArray.some(isPaintOperator)

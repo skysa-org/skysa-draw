@@ -114,6 +114,36 @@ describe('the cells of a page', () => {
 		// Read to the limit, each list against the last: a second or so, not the minute that reading each as text would take.
 		expect(Date.now() - started).toBeLessThan(5_000);
 	});
+
+	it('counts an argument however deep it nests and however long its strings, before comparing it', () => {
+		// A marked-content property pdf.js passes on as the file has it: an array of numbers twenty arrays deep, and a long string.
+		const numbers = Array.from({ length: 200_000 }, (_, at) => at);
+		const deep = Array.from({ length: 20 }).reduce<unknown>((inner) => [inner], numbers);
+		const text = 'x'.repeat(200_000);
+		const tagged = (argument: unknown): Operators => ({
+			fnArray: [OPS.beginMarkedContentProps, OPS.endMarkedContent, OPS.setLineWidth],
+			argsArray: [['Span', argument], null, [1]],
+		});
+		const sentOften = (argument: () => unknown): Operators => ({
+			fnArray: Array.from({ length: 100 }, () => OPS.setFillColorN),
+			argsArray: Array.from({ length: 100 }, () => pattern(tagged(argument()))),
+		});
+		const pageOf = (cell: Operators): Operators => ({
+			fnArray: [OPS.setFillColorN],
+			argsArray: [pattern(cell)],
+		});
+		const started = Date.now();
+		// A hundred copies of each is twenty million elements, past the eight million it reads.
+		expect(() =>
+			cellsOf(pageOf(sentOften(() => structuredClone(deep))), PAGE_LIMITS.operators)
+		).toThrow(/too-large|ImportRefused/);
+		expect(() => cellsOf(pageOf(sentOften(() => `${text}`)), PAGE_LIMITS.operators)).toThrow(
+			/too-large|ImportRefused/
+		);
+		expect(Date.now() - started).toBeLessThan(5_000);
+		// Sent once, either is well within it.
+		expect(cellsOf(pageOf(tagged(deep)), PAGE_LIMITS.operators).byKey.size).toBe(1);
+	});
 });
 
 describe('the cells of a page as pdf.js sends them, in parts of a thousand operators', () => {
