@@ -29,7 +29,10 @@ interface AddButton {
  * first had the control's own press open it straight back up. And Escape is
  * heard from the control as well as from the popover, since the control is
  * where the focus is when it has just been opened with the keyboard. A
- * question asked inside (`ConnectButton`'s) hears Escape first, and keeps it.
+ * question asked inside (`ConnectButton`'s) hears Escape first, and keeps it:
+ * the key is listened for on the body, for a target in the frame, so that
+ * whatever inside took it in React, which hears keys at its root inside the
+ * body, has had it first.
  */
 const Popover = ({
 	children,
@@ -47,6 +50,7 @@ const Popover = ({
 		if (element === null) return undefined;
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			if (!(event.target instanceof Node) || !element.contains(event.target)) return;
 			event.preventDefault();
 			onClose();
 			// The control that opened it, which is the frame's first: the
@@ -57,12 +61,12 @@ const Popover = ({
 			if (event.target instanceof Node && element.contains(event.target)) return;
 			onClose();
 		};
-		element.addEventListener('keydown', onKey);
+		document.body.addEventListener('keydown', onKey);
 		// Capturing, so a press on something that stops its own event is
 		// still a press outside.
 		document.addEventListener('pointerdown', onPress, true);
 		return () => {
-			element.removeEventListener('keydown', onKey);
+			document.body.removeEventListener('keydown', onKey);
 			document.removeEventListener('pointerdown', onPress, true);
 		};
 	}, [frame, onClose]);

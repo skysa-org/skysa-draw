@@ -1,5 +1,6 @@
 import {
 	createContext,
+	type KeyboardEvent,
 	type ReactNode,
 	type RefObject,
 	useContext,
@@ -106,19 +107,19 @@ export const Question = ({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
-	// A listener rather than an `onKeyDown`: the group is not itself a control,
-	// and its buttons are, and the key bubbles up from them.
-	useEffect(() => {
-		const element = ref.current;
-		if (element === null) return undefined;
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape' || event.defaultPrevented) return;
-			event.preventDefault();
-			if (!busy) onClose();
-		};
-		element.addEventListener('keydown', onKey);
-		return () => element.removeEventListener('keydown', onKey);
-	}, [onClose, busy]);
+	// React's `onKeyDown` rather than a listener on the group: React hears
+	// keys at its root, after any listener on an element inside it, so a
+	// listener here would close the question on an Escape that something
+	// inside takes in React — a select's open list, a field putting back its
+	// draft. Bubbling in React, the key comes here only once they have had
+	// it, and their taking it is honoured; and before any listener of what
+	// holds the question, the `+`'s popover or a sheet, which it keeps the
+	// key from.
+	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		event.preventDefault();
+		if (!busy) onClose();
+	};
 
 	return (
 		<div
@@ -126,6 +127,7 @@ export const Question = ({
 			role={role}
 			aria-label={label}
 			className={className === undefined ? 'question' : `question ${className}`}
+			onKeyDown={onKeyDown}
 		>
 			<ClosingContext.Provider value={{ onClose, busy }}>{children}</ClosingContext.Provider>
 		</div>
