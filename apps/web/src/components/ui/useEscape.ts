@@ -4,10 +4,8 @@ import { useListener } from '../../hooks/useListener.js';
 
 /**
  * Where Escape is listened for. Which one is deliberate in each caller, as it
- * decides who hears the key first: an element hears it as it bubbles up from
- * inside, but before React's handlers inside it, which React hears at its
- * root; the body after everything in the page has had it, React's handlers
- * as well; the document after the body.
+ * decides who hears the key first: the body after everything in the page has
+ * had it, React's handlers as well; the document after the body.
  */
 export type EscapeTarget = 'document' | 'body';
 
@@ -40,8 +38,7 @@ export const takeEscape = (
  * all, or on the document after the body. With `inside`, only a key from in
  * that element, as a listener on the body hears every key in the page; with
  * `when`, asked as the key comes, only one it says is this one's, as when
- * it is the topmost of several. An element `target` is read as the listener
- * is put on.
+ * it is the topmost of several.
  */
 export const useEscape = (
 	target: EscapeTarget,
