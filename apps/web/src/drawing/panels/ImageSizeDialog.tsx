@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { DialogForm } from '../../components/ui/DialogForm.js';
 import { PanelHost } from '../../components/ui/PanelHost.js';
+import type { Floating } from '../../components/ui/placement.js';
 import { Toggle } from '../../components/ui/Toggle.js';
 import { t } from '../../i18n/t.js';
 import type { Size } from '../document/canvasOps.js';
@@ -119,7 +120,7 @@ export const ImageSizeDialog = ({
 	onApply,
 	onClose,
 }: Readonly<{
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	open: boolean;
 	/** The canvas's size now, in the drawing's pixels, where the fields start. */
 	canvas: Size;

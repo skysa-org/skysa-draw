@@ -9,11 +9,11 @@ import {
 } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { useFloatingPlacement } from '../shell/placement.js';
 import { Panel } from '../ui/Panel.js';
 import { PanelHost } from '../ui/PanelHost.js';
 import { takeEscape } from '../ui/useEscape.js';
 import { useFocusReturn } from '../ui/useFocusReturn.js';
+import { useFloatingPlacement } from '../ui/placement.js';
 
 /**
  * The two ways the account panel says more than its line has room for, built
