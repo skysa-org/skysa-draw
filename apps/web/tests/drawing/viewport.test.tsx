@@ -5,7 +5,7 @@ import {
 	type LayerKind,
 } from '@skysa/draw-core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { type ComponentProps, createRef } from 'react';
+import { type ComponentProps, createRef, StrictMode } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type * as ContextMenuModule from '../../src/components/ui/ContextMenu.js';
@@ -2344,5 +2344,169 @@ describe('a selection made outside the canvas', () => {
 		expect(box(overlay)).toBeNull();
 		expect(overlay.childElementCount).toBe(1);
 		fire(region, pointer('pointerup', { clientX: 5, clientY: 5 }));
+	});
+});
+
+describe('the viewport in the page', () => {
+	it('mounts the root once under StrictMode, and takes it out with the viewport', () => {
+		const { behavior } = recorder();
+		const fake = fakeDocument();
+		const { container, unmount } = render(
+			<StrictMode>
+				<Viewport
+					document={fake.document}
+					tool={fakeTool('pencil', { vector: behavior })}
+					options={DEFAULT_TOOL_OPTIONS}
+					layerId="layer-1"
+					onColor={vi.fn()}
+					onNotify={vi.fn()}
+				/>
+			</StrictMode>
+		);
+		const shadow = container.querySelector('.viewport-mount')?.shadowRoot;
+		expect(fake.document.root.parentNode).toBe(shadow);
+		expect(
+			[...(shadow?.children ?? [])].filter((child) => child === fake.document.root)
+		).toHaveLength(1);
+		unmount();
+		expect(fake.document.root.parentNode).toBeNull();
+	});
+
+	it('hears the wheel and the keys once under StrictMode', () => {
+		const { behavior } = recorder();
+		const onScale = vi.fn<(scale: number) => void>();
+		const { getByRole } = render(
+			<StrictMode>
+				<Viewport
+					document={fakeDocument().document}
+					tool={fakeTool('pencil', { vector: behavior })}
+					options={DEFAULT_TOOL_OPTIONS}
+					layerId="layer-1"
+					onColor={vi.fn()}
+					onNotify={vi.fn()}
+					onScale={onScale}
+				/>
+			</StrictMode>
+		);
+		const region = getByRole('region', { name: t('editor.panes.canvas') });
+		const wheel = new WheelEvent('wheel', {
+			deltaY: -Math.log(2) / 0.002,
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		fire(region, wheel);
+		expect(wheel.defaultPrevented).toBe(true);
+		expect(lastScale(onScale)).toBeCloseTo(2);
+		expect(keyDown(' ').defaultPrevented).toBe(true);
+		expect(region.style.cursor).toBe('grab');
+		keyUp(' ');
+		expect(region.style.cursor).toBe('crosshair');
+	});
+
+	it('fits the next document again, and drops the area the last one had', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const selection = createViewportSelection();
+		const { onScale, ref, rerender, props, container } = setup(
+			fakeTool('pencil', { vector: behavior }),
+			{ selection }
+		);
+		expect(lastScale(onScale)).toBeCloseTo(0.46);
+		act(() => {
+			ref.current?.zoomIn();
+		});
+		expect(lastScale(onScale)).toBeCloseTo(0.575);
+		act(() => {
+			selection.region.set({ path: 'M 0 0 L 5 0 L 5 5 Z', inverted: false, feather: 0 });
+		});
+		const next = fakeDocument();
+		rerender(<Viewport {...props} document={next.document} />);
+		expect(lastScale(onScale)).toBeCloseTo(0.46);
+		expect(selection.region.get()).toBeUndefined();
+		expect(next.document.root.parentNode).toBe(
+			container.querySelector('.viewport-mount')?.shadowRoot
+		);
+	});
+
+	it('fits again when a command changes the user units, with the same root in place', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const {
+			onScale,
+			document: drawing,
+			changed,
+			container,
+		} = setup(fakeTool('pencil', { vector: behavior }));
+		const mount = container.querySelector('.viewport-mount');
+		const removed = vi.spyOn(drawing.root, 'remove');
+		expect(lastScale(onScale)).toBeCloseTo(0.46);
+		act(() => {
+			drawing.root.setAttribute('viewBox', '0 0 800 500');
+			changed();
+		});
+		// 736 × 536 of room for 800 × 500: the width decides.
+		expect(lastScale(onScale)).toBeCloseTo(0.92);
+		expect(container.querySelector('.viewport-mount')).toBe(mount);
+		expect(drawing.root.parentNode).toBe(mount?.shadowRoot);
+		expect(removed).not.toHaveBeenCalled();
+	});
+
+	it('drops the area of another selection given it, and leaves the root where it is', () => {
+		const { behavior } = recorder();
+		const {
+			document: drawing,
+			rerender,
+			props,
+		} = setup(fakeTool('pencil', { vector: behavior }));
+		const removed = vi.spyOn(drawing.root, 'remove');
+		const other = createViewportSelection();
+		other.region.set({ path: 'M 0 0 L 5 0 L 5 5 Z', inverted: false, feather: 0 });
+		rerender(<Viewport {...props} selection={other} />);
+		expect(other.region.get()).toBeUndefined();
+		expect(removed).not.toHaveBeenCalled();
+	});
+
+	it('tells the scale at mount and as it changes, never for a pan, and tells a new listener', () => {
+		const { behavior } = recorder();
+		const { onScale, ref, region, rerender, props } = setup(
+			fakeTool('pencil', { vector: behavior })
+		);
+		expect(onScale.mock.calls).toEqual([[1]]);
+		act(() => {
+			ref.current?.zoomIn();
+		});
+		expect(onScale.mock.calls).toEqual([[1], [1.25]]);
+		fire(region, new WheelEvent('wheel', { deltaX: 10, bubbles: true, cancelable: true }));
+		expect(onScale).toHaveBeenCalledTimes(2);
+		const next = vi.fn<(scale: number) => void>();
+		rerender(<Viewport {...props} onScale={next} />);
+		expect(next.mock.calls).toEqual([[1.25]]);
+		expect(onScale).toHaveBeenCalledTimes(2);
+	});
+
+	it('lets go of Space when the window loses the focus', () => {
+		const { behavior } = recorder();
+		const { region } = setup(fakeTool('pencil', { vector: behavior }));
+		keyDown(' ');
+		expect(region.style.cursor).toBe('grab');
+		fire(window, new Event('blur'));
+		expect(region.style.cursor).toBe('crosshair');
+	});
+
+	it('takes its listeners off the canvas and the window when it goes', () => {
+		const { behavior } = recorder();
+		const { region, unmount, onScale } = setup(fakeTool('pencil', { vector: behavior }));
+		unmount();
+		const wheel = new WheelEvent('wheel', { deltaY: 20, bubbles: true, cancelable: true });
+		region.dispatchEvent(wheel);
+		expect(wheel.defaultPrevented).toBe(false);
+		const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+		region.dispatchEvent(menu);
+		expect(menu.defaultPrevented).toBe(false);
+		const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+		window.dispatchEvent(space);
+		expect(space.defaultPrevented).toBe(false);
+		expect(onScale).toHaveBeenCalledTimes(1);
 	});
 });

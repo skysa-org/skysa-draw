@@ -1,5 +1,6 @@
-import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from 'react';
+import { type RefObject, useEffect, useSyncExternalStore } from 'react';
 
+import { useLatest } from '../../hooks/useLatest.js';
 import { SELECTION_TOOLS } from '../selectionActions.js';
 import type { ToolContext, ToolId } from '../tools/types.js';
 import { hideSelection, showSelection } from '../tools/vector/region.js';
@@ -43,7 +44,7 @@ export const useSelectionShown = (
 	version: number
 ): void => {
 	const elements = useSyncExternalStore(selection.subscribe, selection.get);
-	const show = useEffectEvent(() => {
+	const show = useLatest(() => {
 		if (stroke.current !== undefined || !SELECTION_TOOLS.has(toolId)) return;
 		const shown = context();
 		if (shown === undefined) return;
@@ -55,6 +56,6 @@ export const useSelectionShown = (
 		showSelection(shown, elements, toolId === 'select' && !together);
 	});
 	useEffect(() => {
-		show();
-	}, [elements, toolId, together, version]);
+		show.current();
+	}, [elements, toolId, together, version, show]);
 };

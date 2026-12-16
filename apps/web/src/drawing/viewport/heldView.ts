@@ -1,6 +1,6 @@
 import type { DrawingSize } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
-import { type RefObject, useEffect, useState } from 'react';
+import { type RefObject, useCallback, useState } from 'react';
 
 import { type Observable, observable } from './observable.js';
 import { clampPan, IDENTITY_VIEW, type View, type ViewBox } from './transform.js';
@@ -49,10 +49,10 @@ export const createHeldView = (): HeldView => {
 export const useHeldView = (
 	region: RefObject<HTMLElement | null>,
 	box: ViewBox
-): Observable<View> => {
+): Readonly<{ views: Observable<View>; hold: () => void }> => {
 	const [held] = useState(createHeldView);
-	useEffect(() => {
+	const hold = useCallback(() => {
 		held.holdTo(box, () => sizeOf(region.current));
 	}, [held, region, box]);
-	return held.views;
+	return { views: held.views, hold };
 };

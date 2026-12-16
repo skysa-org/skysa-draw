@@ -19,17 +19,20 @@ export const StageMarks = ({
 	area,
 	overlay,
 	transformed,
+	marks,
 }: Readonly<{
 	view: View;
 	box: ViewBox;
 	area: Region | undefined;
 	overlay: Ref<SVGSVGElement>;
 	transformed: Ref<SVGSVGElement>;
+	marks: Ref<HTMLDivElement>;
 }>) => {
 	const viewBox = `${box.x} ${box.y} ${box.width} ${box.height}`;
 	return (
 		<div
 			className="viewport-stage viewport-marks"
+			ref={marks}
 			style={{ transform: stageTransform(view, box), width: box.width, height: box.height }}
 		>
 			<svg

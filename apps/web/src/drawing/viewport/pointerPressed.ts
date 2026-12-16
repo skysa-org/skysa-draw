@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+
+import { useListener } from '../../hooks/useListener.js';
 
 /**
  * What the last pointer press landed on, for the hand key (`isHandKey`): a
@@ -16,21 +18,18 @@ import { useEffect, useRef } from 'react';
  */
 export const usePointerPressed = (): (() => Node | null) => {
 	const pressed = useRef<Node | null>(null);
-	useEffect(() => {
-		const pointerDown = (event: PointerEvent) => {
+	useListener(
+		'window',
+		'pointerdown',
+		(event) => {
 			pressed.current = event.target instanceof Node ? event.target : null;
-		};
-		const focusIn = (event: FocusEvent) => {
-			if (!(event.target instanceof Node) || !event.target.contains(pressed.current)) {
-				pressed.current = null;
-			}
-		};
-		window.addEventListener('pointerdown', pointerDown, true);
-		window.addEventListener('focusin', focusIn);
-		return () => {
-			window.removeEventListener('pointerdown', pointerDown, true);
-			window.removeEventListener('focusin', focusIn);
-		};
-	}, []);
+		},
+		{ capture: true }
+	);
+	useListener('window', 'focusin', (event) => {
+		if (!(event.target instanceof Node) || !event.target.contains(pressed.current)) {
+			pressed.current = null;
+		}
+	});
 	return () => pressed.current;
 };

@@ -621,6 +621,42 @@ describe('Transform selection', () => {
 		expect(selection.region.get()).toBeUndefined();
 	});
 
+	it('puts back a drag under way and applies, when a new tool is in hand or another layer active', () => {
+		const { perform, canvas, selection, rerender, props, box, tool } = setup();
+		perform('transformSelection');
+		fire(canvas, pointer('pointerdown', { clientX: 30, clientY: 20 }));
+		fire(canvas, pointer('pointermove', { clientX: 40, clientY: 20 }));
+		expect(selection.region.get()?.path).toBe('M 20 10 L 60 10 L 60 30 L 20 30 Z');
+		rerender(<Viewport {...props} tool={toolOf('lasso', tool.behavior)} />);
+		expect(selection.transforming.get()).toBe(false);
+		expect(selection.region.get()?.path).toBe(AREA);
+		expect(box()).toBeUndefined();
+
+		perform('transformSelection');
+		fire(canvas, pointer('pointerdown', { clientX: 30, clientY: 20 }));
+		fire(canvas, pointer('pointermove', { clientX: 40, clientY: 20 }));
+		rerender(<Viewport {...props} tool={toolOf('lasso', tool.behavior)} layerId="layer-2" />);
+		expect(selection.transforming.get()).toBe(false);
+		expect(selection.region.get()?.path).toBe(AREA);
+		expect(box()).toBeUndefined();
+		// The drag is over: the pointer moving now is the tool's hover.
+		fire(canvas, pointer('pointermove', { clientX: 45, clientY: 20, buttons: 0 }));
+		expect(tool.calls).toEqual(['hover']);
+	});
+
+	it('ends with another drawing and another layer at once, the drag under way put back first', () => {
+		const { perform, canvas, selection, rerender, props, box, tool } = setup();
+		perform('transformSelection');
+		fire(canvas, pointer('pointerdown', { clientX: 30, clientY: 20 }));
+		fire(canvas, pointer('pointermove', { clientX: 40, clientY: 20 }));
+		rerender(<Viewport {...props} document={fakeDocument().document} layerId="layer-2" />);
+		expect(selection.transforming.get()).toBe(false);
+		expect(selection.region.get()).toBeUndefined();
+		expect(box()).toBeUndefined();
+		fire(canvas, pointer('pointermove', { clientX: 45, clientY: 20, buttons: 0 }));
+		expect(tool.calls).toEqual(['hover']);
+	});
+
 	it('ends where it is when the area is set by anything else', () => {
 		const { perform, selection, box } = setup();
 		perform('transformSelection');

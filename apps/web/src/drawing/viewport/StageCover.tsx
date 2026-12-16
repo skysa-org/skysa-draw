@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useRef, useState } from 'react';
 
 import { createCover } from './cover.js';
 import { stageTransform, type View, type ViewBox } from './transform.js';
@@ -34,15 +34,13 @@ export const useCover = (
 ): Readonly<{
 	host: RefObject<HTMLDivElement | null>;
 	lift: (layerId: string | undefined) => void;
+	putBack: () => void;
 }> => {
 	const host = useRef<HTMLDivElement>(null);
 	const [cover] = useState(createCover);
-	useEffect(
-		() => () => {
-			cover.lift(undefined);
-		},
-		[cover, root]
-	);
+	const putBack = useCallback(() => {
+		cover.lift(undefined);
+	}, [cover]);
 	const lift = useCallback(
 		(layerId: string | undefined) => {
 			cover.lift(layerId, {
@@ -54,5 +52,5 @@ export const useCover = (
 		},
 		[cover, root, mount, canvas]
 	);
-	return { host, lift };
+	return { host, lift, putBack };
 };
