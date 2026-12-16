@@ -1,5 +1,5 @@
 import { hashCredential } from '@skysa/client';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -302,6 +302,24 @@ describe('the account panel, connected', () => {
 		await waitFor(async () => {
 			expect(document.activeElement).toBe(await row('Work'));
 		});
+	});
+
+	it('keeps the name typed when an Escape only ends an IME composition', async () => {
+		const user = userEvent.setup();
+		const db = await connected();
+		renderPanel(clientWith(), db, { sync: fakeSync() });
+
+		await statusLine();
+		await choose(user, 'Dropbox', 'Rename');
+		const field = await screen.findByRole('textbox', { name: 'Source name' });
+		await user.clear(field);
+		await user.type(field, 'Work');
+		fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+
+		expect(screen.getByRole('textbox', { name: 'Source name' })).toBe(field);
+		expect((field as HTMLInputElement).value).toBe('Work');
+		await user.type(field, '{Enter}');
+		expect(await row('Work')).toBeTruthy();
 	});
 
 	it('marks the source that needs connecting again, and offers the way to', async () => {

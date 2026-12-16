@@ -1,7 +1,8 @@
-import { type ReactNode, type SyntheticEvent, useEffect, useRef, useState } from 'react';
+import type { ReactNode, SyntheticEvent } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { LABEL_LIMIT } from '../../store/connection.js';
+import { useNameField } from '../ui/useNameField.js';
 
 /**
  * A source's row or tab while it is renamed: the field in its place, with the
@@ -22,22 +23,23 @@ export const RenameField = ({
 	/** What was typed, or `undefined` where the user went back on it. */
 	onDone: (chosen: string | undefined) => void;
 }>) => {
-	const [typed, setTyped] = useState(name);
-	const field = useRef<HTMLInputElement>(null);
 	// Once: a second answer, from the blur that follows Enter taking the row
 	// away, is not an answer.
-	const done = useRef(false);
 	const finish = (chosen: string | undefined) => {
-		if (done.current) return;
-		done.current = true;
-		onDone(chosen);
+		if (settle()) onDone(chosen);
 	};
-	useEffect(() => {
-		field.current?.select();
-	}, []);
+	// Escape is not stopped here: the bar around goes by it being marked as
+	// handled (`PathBar`).
+	const { element, value, onChange, onKeyDown, settle } = useNameField({
+		initial: name,
+		onCancel: () => {
+			finish(undefined);
+		},
+		stopKeys: 'none',
+	});
 	const submit = (event: SyntheticEvent) => {
 		event.preventDefault();
-		finish(typed);
+		finish(value);
 	};
 	return (
 		<form className={className} onSubmit={submit}>
@@ -45,19 +47,13 @@ export const RenameField = ({
 			<label className="source-rename-label">
 				<span className="visually-hidden">{t('sources.name')}</span>
 				<input
-					ref={field}
-					value={typed}
+					ref={element}
+					value={value}
 					maxLength={LABEL_LIMIT}
-					onChange={(event) => {
-						setTyped(event.target.value);
-					}}
-					onKeyDown={(event) => {
-						if (event.key !== 'Escape') return;
-						event.preventDefault();
-						finish(undefined);
-					}}
+					onChange={onChange}
+					onKeyDown={onKeyDown}
 					onBlur={() => {
-						finish(typed);
+						finish(value);
 					}}
 				/>
 			</label>

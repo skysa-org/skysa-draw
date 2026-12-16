@@ -1,9 +1,10 @@
-import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
+import { type SyntheticEvent, useState } from 'react';
 
 import { IconButton } from '../components/ui/IconButton.js';
 import { BackIcon, LibraryIcon, MoreIcon, RedoIcon, UndoIcon } from '../components/ui/icons.js';
 import { Menu, type MenuItem } from '../components/ui/Menu.js';
 import type { SizeClass } from '../components/ui/sizeClass.js';
+import { useNameField } from '../components/ui/useNameField.js';
 import { t } from '../i18n/t.js';
 import type { SavingState } from './useOpenDrawing.js';
 
@@ -51,36 +52,6 @@ type TopBarProps = Readonly<{
 
 type Asking = 'nothing' | 'rename' | 'delete';
 
-/** A field that takes the focus as it appears, the way a prompt would. */
-const TitleField = ({
-	value,
-	onChange,
-	onCancel,
-}: Readonly<{ value: string; onChange: (value: string) => void; onCancel: () => void }>) => {
-	const ref = useRef<HTMLInputElement>(null);
-	useEffect(() => {
-		ref.current?.focus();
-		ref.current?.select();
-	}, []);
-	return (
-		<label className="top-bar-field">
-			<span className="visually-hidden">{t('drawings.title')}</span>
-			<input
-				ref={ref}
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-					// The field's, not the editor's: Escape here leaves the name as it was.
-					event.preventDefault();
-					event.stopPropagation();
-					onCancel();
-				}}
-			/>
-		</label>
-	);
-};
-
 /** `items` as a group of their own in a menu: a rule before the first. */
 const group = (items: readonly MenuItem[]): readonly MenuItem[] =>
 	items.map((item, index) => (index === 0 ? { ...item, separatorBefore: true } : item));
@@ -101,16 +72,23 @@ const RenameForm = ({
 	onRename: (title: string) => Promise<void>;
 	onDone: () => void;
 }>) => {
-	const [draft, setDraft] = useState(title);
+	// The field's Escape, not the editor's: it leaves the name as it was.
+	const { element, value, onChange, onKeyDown } = useNameField({
+		initial: title,
+		onCancel: onDone,
+	});
 	const submit = (event: SyntheticEvent) => {
 		event.preventDefault();
 		// The bar goes back to the title whether or not the store took the name:
 		// a drawing deleted meanwhile has nothing left to rename.
-		void onRename(draft).then(onDone, onDone);
+		void onRename(value).then(onDone, onDone);
 	};
 	return (
 		<form className="inline-form" onSubmit={submit}>
-			<TitleField value={draft} onChange={setDraft} onCancel={onDone} />
+			<label className="top-bar-field">
+				<span className="visually-hidden">{t('drawings.title')}</span>
+				<input ref={element} value={value} onChange={onChange} onKeyDown={onKeyDown} />
+			</label>
 			<div className="inline-actions">
 				<button type="submit" className="primary">
 					{t('drawings.save')}
