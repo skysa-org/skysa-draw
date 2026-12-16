@@ -1,5 +1,5 @@
-import { hashCredential } from '@skysa/client';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { type ApiClient, hashCredential } from '@skysa/client';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -284,6 +284,38 @@ describe('the account panel, connected', () => {
 		});
 		expect(await screen.findByText(NOTHING_CONNECTED)).toBeTruthy();
 		expect(await db.syncState.get('c1')).toBeUndefined();
+	});
+
+	it('offers Disconnect, unavailable, until the server has said whose the account is', async () => {
+		const user = userEvent.setup();
+		const waiting: (() => void)[] = [];
+		const connection: ApiClient['connection'] = () =>
+			new Promise((resolve) => {
+				waiting.push(() => {
+					resolve({ ok: true, value: dropbox });
+				});
+			});
+		renderPanel(clientWith({ connection }), await connected(), { sync: fakeSync() });
+
+		await statusLine();
+		expect(await offers(user, 'Dropbox')).toContain('Disconnect');
+		const item = screen.getByRole('menuitem', { name: 'Disconnect' });
+		expect(item.getAttribute('aria-disabled')).toBe('true');
+		await user.click(item);
+		expect(screen.queryByRole('group', { name: 'Disconnect' })).toBeNull();
+		expect(screen.getByRole('menu', { name: 'Options for “Dropbox”' })).toBeTruthy();
+
+		await waitFor(() => {
+			expect(waiting.length).toBeGreaterThan(0);
+		});
+		await act(async () => {
+			waiting.forEach((answer) => {
+				answer();
+			});
+			await settled();
+		});
+		await choose(user, 'Dropbox', 'Disconnect');
+		expect(await screen.findByRole('group', { name: 'Disconnect' })).toBeTruthy();
 	});
 
 	it('is renamed from its `⋯`, its row becoming the field', async () => {

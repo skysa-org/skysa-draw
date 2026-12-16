@@ -240,12 +240,20 @@ export const offers = async (user: User, name: string): Promise<string[]> => {
 		.map((item) => item.textContent);
 };
 
-/** `item`, chosen from a source's `⋯`, once it is offered. */
+/**
+ * `item`, chosen from a source's `⋯`, once it is offered and can be chosen.
+ * An item is offered before it can be: Disconnect is there, unavailable,
+ * while the server has not yet said whose the account is. A press on it then
+ * does nothing, as it would for the user, and leaves the menu open.
+ */
 export const choose = async (user: User, name: string, item: string): Promise<void> => {
-	await waitFor(async () => {
-		expect(await offers(user, name)).toContain(item);
+	const offered = await waitFor(async () => {
+		const menu = await openOptions(user, name);
+		const found = within(menu).getByRole('menuitem', { name: item });
+		expect(found.getAttribute('aria-disabled')).toBeNull();
+		return found;
 	});
-	await user.click(screen.getByRole('menuitem', { name: item }));
+	await user.click(offered);
 };
 
 /** The line a connected source's panel ends in, found by its tooltip, which names the account. */
