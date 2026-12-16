@@ -57,7 +57,7 @@ describe('the fill dialog', () => {
 		const { dialog, radio, mode, slider, percent, preserve } = open();
 		expect(dialog.classList.contains('panel-drawer')).toBe(true);
 		expect(radio('Fill color')).toHaveProperty('checked', true);
-		expect(mode).toHaveProperty('value', 'normal');
+		expect(mode).toHaveProperty('textContent', t(blendKey('normal')));
 		expect(slider).toHaveProperty('value', '100');
 		expect(slider.getAttribute('aria-valuetext')).toBe('100%');
 		expect(percent).toHaveProperty('value', '100');
@@ -87,13 +87,13 @@ describe('the fill dialog', () => {
 		expect(swatchOf(radio('Stroke color'))).toBe('rgb(255, 0, 0)');
 	});
 
-	it('offers the layers’ blend modes, in their words', () => {
-		const { mode } = open();
-		expect(Array.from((mode as HTMLSelectElement).options).map((each) => each.value)).toEqual([
-			...BLEND_MODES,
-		]);
+	it('offers the layers’ blend modes, in their words', async () => {
+		const { mode, dialog } = open();
+		await userEvent.setup().click(mode);
 		expect(
-			Array.from((mode as HTMLSelectElement).options).map((each) => each.textContent)
+			within(dialog)
+				.getAllByRole('option')
+				.map((each) => each.textContent)
 		).toEqual(BLEND_MODES.map((each) => t(blendKey(each))));
 	});
 
@@ -123,7 +123,7 @@ describe('the fill dialog', () => {
 
 	it('keeps the slider and the number one value, within 0 to 100, and applies it as a fraction', async () => {
 		const user = userEvent.setup();
-		const { radio, slider, percent, mode, preserve, apply, onApply } = open();
+		const { dialog, radio, slider, percent, mode, preserve, apply, onApply } = open();
 		await user.click(radio('Content-Aware'));
 		fireEvent.change(slider, { target: { value: '30' } });
 		expect(percent).toHaveProperty('value', '30');
@@ -134,7 +134,8 @@ describe('the fill dialog', () => {
 		fireEvent.change(percent, { target: { value: '-3' } });
 		expect(percent).toHaveProperty('value', '0');
 		fireEvent.change(percent, { target: { value: '40' } });
-		await user.selectOptions(mode, 'multiply');
+		await user.click(mode);
+		await user.click(within(dialog).getByRole('option', { name: t(blendKey('multiply')) }));
 		await user.click(preserve);
 		await user.click(apply);
 		expect(onApply).toHaveBeenCalledWith({
@@ -145,20 +146,24 @@ describe('the fill dialog', () => {
 		});
 	});
 
-	it('applies on Enter from a choice, the checkbox or the mode, and not from a button', () => {
+	it('applies on Enter from a choice or the checkbox, and not from a button nor the mode, whose list it opens', async () => {
 		const { radio, preserve, mode, onApply, onClose, dialog } = open();
 		fireEvent.click(radio('Stroke color'));
 		fireEvent.keyDown(radio('Stroke color'), { key: 'Enter' });
 		expect(onApply).toHaveBeenCalledTimes(1);
 		expect(onApply.mock.calls[0]?.[0].contents).toBe('stroke');
 		fireEvent.keyDown(preserve, { key: 'Enter' });
-		fireEvent.keyDown(mode, { key: 'Enter' });
-		expect(onApply).toHaveBeenCalledTimes(3);
+		expect(onApply).toHaveBeenCalledTimes(2);
 		fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Cancel' }), {
 			key: 'Enter',
 		});
-		expect(onApply).toHaveBeenCalledTimes(3);
-		expect(onClose).toHaveBeenCalledTimes(3);
+		// Once the dialog has put the focus where it starts.
+		await waitFor(() => expect(document.activeElement).toBe(radio('Stroke color')));
+		mode.focus();
+		await userEvent.setup().keyboard('{Enter}');
+		expect(within(dialog).getByRole('listbox', { name: 'Mode' })).toBeDefined();
+		expect(onApply).toHaveBeenCalledTimes(2);
+		expect(onClose).toHaveBeenCalledTimes(2);
 	});
 
 	it('changes nothing on Cancel or Escape', async () => {
@@ -174,7 +179,8 @@ describe('the fill dialog', () => {
 		const user = userEvent.setup();
 		const first = open();
 		await user.click(first.radio('Content-Aware'));
-		await user.selectOptions(first.mode, 'screen');
+		await user.click(first.mode);
+		await user.click(within(first.dialog).getByRole('option', { name: t(blendKey('screen')) }));
 		fireEvent.change(first.percent, { target: { value: '65' } });
 		if (first.preserve instanceof HTMLInputElement && first.preserve.checked) {
 			await user.click(first.preserve);
@@ -184,7 +190,7 @@ describe('the fill dialog', () => {
 
 		const second = open();
 		expect(second.radio('Content-Aware')).toHaveProperty('checked', true);
-		expect(second.mode).toHaveProperty('value', 'screen');
+		expect(second.mode).toHaveProperty('textContent', t(blendKey('screen')));
 		expect(second.percent).toHaveProperty('value', '65');
 		expect(second.preserve).toHaveProperty('checked', false);
 		await waitFor(() => expect(document.activeElement).toBe(second.radio('Content-Aware')));
@@ -194,6 +200,6 @@ describe('the fill dialog', () => {
 
 		const third = open();
 		expect(third.radio('Content-Aware')).toHaveProperty('checked', true);
-		expect(third.mode).toHaveProperty('value', 'screen');
+		expect(third.mode).toHaveProperty('textContent', t(blendKey('screen')));
 	});
 });

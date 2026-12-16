@@ -403,14 +403,16 @@ describe('the move tool’s Auto-select mode and Snap', () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
 		render(<OptionsStrip tool={move} options={DEFAULT_TOOL_OPTIONS} onChange={onChange} />);
-		const mode = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Auto-select picks' });
-		expect(mode.value).toBe('layer');
-		expect([...mode.options].map((option) => option.textContent)).toEqual(['Layer', 'Group']);
+		const mode = screen.getByRole('combobox', { name: 'Auto-select picks' });
+		expect(mode.textContent).toBe('Layer');
 		// Auto-select's name is beside it already, as in Photoshop's options bar.
-		expect(mode.labels[0]?.querySelector('.visually-hidden')?.textContent).toBe(
-			'Auto-select picks'
-		);
-		await user.selectOptions(mode, 'Group');
+		expect(screen.getByText('Auto-select picks').className).toBe('visually-hidden');
+		await user.click(mode);
+		expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+			'Layer',
+			'Group',
+		]);
+		await user.click(screen.getByRole('option', { name: 'Group' }));
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('autoSelectMode', 'group');
 	});
 
@@ -422,9 +424,9 @@ describe('the move tool’s Auto-select mode and Snap', () => {
 				onChange={vi.fn()}
 			/>
 		);
-		const mode = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Auto-select picks' });
-		expect(mode.value).toBe('group');
-		expect(mode.disabled).toBe(false);
+		const mode = screen.getByRole('combobox', { name: 'Auto-select picks' });
+		expect(mode.textContent).toBe('Group');
+		expect(mode).toHaveProperty('disabled', false);
 	});
 
 	it('shows Snap as a toggle, on by default, with its key in its tooltip as each platform writes it', async () => {

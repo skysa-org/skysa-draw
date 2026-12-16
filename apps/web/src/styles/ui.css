@@ -334,8 +334,9 @@
 	flex: none;
 }
 
-/* The one in force among a menu's choices: drawn as a pressed tool is. */
-.menu-item[aria-checked='true'] {
+/* The one in force among a menu's choices, or a select's: drawn as a pressed tool is. */
+.menu-item[aria-checked='true'],
+.menu-item[aria-selected='true'] {
 	background: var(--on-bg);
 	color: var(--on-fg);
 }
@@ -513,7 +514,7 @@
 	text-align: end;
 }
 
-.select select,
+.select-button,
 .color-hex,
 .color-none {
 	background: var(--bg);
@@ -527,6 +528,38 @@
 	min-height: var(--target);
 	min-width: var(--target);
 	padding: 0 var(--space-s);
+}
+
+/*
+ * A select's button (`Select`): the choice in force and a chevron after it,
+ * the list it opens a drop menu's (`.menu-list`).
+ */
+.select-button {
+	align-items: center;
+	cursor: pointer;
+	display: inline-flex;
+	gap: var(--space-s);
+	justify-content: space-between;
+	text-align: start;
+	white-space: nowrap;
+}
+
+.select-button:hover {
+	background: var(--hover-bg);
+}
+
+.select-chevron {
+	color: var(--muted);
+	display: flex;
+	flex: none;
+}
+
+/*
+ * Its list, at least as wide as the button: by its style in the top layer
+ * (`useDropMenu`), and by the button's box, which its `.menu` is, in place.
+ */
+.menu-list.select-list {
+	min-width: 100%;
 }
 
 .color-hex {

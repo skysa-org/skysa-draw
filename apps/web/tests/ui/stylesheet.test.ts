@@ -47,7 +47,7 @@ describe('ui.css', () => {
 		'.color-none',
 		'.color-recent-swatch',
 		'.menu-item',
-		'.select select',
+		'.select-button',
 		'.color-hex',
 	])('keeps %s at least a target in either direction', (selector) => {
 		const rule = declarationsOf(selector);
