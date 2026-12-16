@@ -6,6 +6,7 @@
  */
 import { cleanups, schedulerDefaults } from '@skysa/client/testing';
 import { DRAW_FORMAT, syncsHidden } from '@skysa/draw-core';
+import { expect, vi } from 'vitest';
 
 import { bindConnection } from '../../src/store/connection.js';
 import type { DrawDatabase } from '../../src/store/db.js';
@@ -32,6 +33,8 @@ type Defaults = ReturnType<typeof schedulerDefaults>;
 export interface Harness extends Omit<Defaults, 'options'> {
 	db: DrawDatabase;
 	scheduler: DrawingsSync;
+	/** How long after an edit its sync waits. */
+	debounceMs: number;
 }
 
 export const started = (
@@ -53,5 +56,24 @@ export const started = (
 		scheduler.stop();
 	});
 	scheduler.start();
-	return { db, scheduler, env, server, remote };
+	return {
+		db,
+		scheduler,
+		env,
+		server,
+		remote,
+		debounceMs: overrides.debounceMs ?? options.debounceMs,
+	};
+};
+
+/**
+ * Once an edit just saved has armed its sync's debounce. The queue's live
+ * query tells the scheduler in its own time, and the kit's `nextTimer` waits
+ * only a moment for it, which a busy machine outlasts: the clock is then
+ * moved to the next poll instead, and the debounce comes due a round late.
+ */
+export const editArmed = async (h: Harness): Promise<void> => {
+	await vi.waitFor(() => {
+		expect(h.env.pending()).toContain(h.debounceMs);
+	});
 };

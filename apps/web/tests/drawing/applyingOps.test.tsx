@@ -363,7 +363,10 @@ describe('a picture placed under the frame’s indicator', () => {
 	});
 });
 
-describe('Modify… under the frame’s indicator', () => {
+// The dialog starts where it was last applied, for the page's life, so its
+// way is Photoshop's first, Expand, until the test that feathers: the tests
+// run in their order, even in a shuffled run (`--sequence.shuffle`).
+describe('Modify… under the frame’s indicator', { shuffle: false }, () => {
 	const CANVAS = { x: 0, y: 0, width: 400, height: 300 } as const;
 	const SQUARE = {
 		path: rectPath({ x: 40, y: 30, width: 120, height: 80 }) ?? '',

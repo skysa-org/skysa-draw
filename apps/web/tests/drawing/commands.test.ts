@@ -460,6 +460,11 @@ describe('the layer helpers the commands are made of', () => {
 		expect(layersOf(live)[0]?.kind).toBe('raster');
 	});
 
+	// Enough prefixes that a recursion once per taken prefix, as the editor's
+	// was, runs out of stack. jsdom looks for an attribute among all an element
+	// has before it adds one, so the root alone takes it time quadratic in
+	// them, seconds where the machine is busy: the time is the fixture's, not
+	// the editor's, so it is given a minute, as the store's big exports are.
 	it('declares a free prefix however many are taken', () => {
 		const taken = Array.from(
 			{ length: 20_000 },
@@ -468,7 +473,7 @@ describe('the layer helpers the commands are made of', () => {
 		const live = open(`<svg xmlns="${SVG_NAMESPACE}"${taken}><g id="a"/></svg>`);
 		expect(drawingPrefixOf(live)).toBe('draw20001');
 		expect(live.getAttributeNS(XMLNS_NAMESPACE, 'draw20001')).toBe(DRAWING_NAMESPACE);
-	});
+	}, 60_000);
 
 	it('reads what a layer says of itself, the style before the attribute', () => {
 		const live = open(
