@@ -1,16 +1,9 @@
 import { api, type ApiClient, type SyncScheduler } from '@skysa/client';
 import { useLiveQuery } from 'dexie-react-hooks';
-import {
-	type ReactNode,
-	type SyntheticEvent,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { type ConnectedSource, LABEL_LIMIT, showConnection } from '../../store/connection.js';
+import { type ConnectedSource, showConnection } from '../../store/connection.js';
 import { useDb } from '../../store/database.js';
 import { LOCAL_CONNECTION_ID } from '../../store/db.js';
 import { holdsAnything } from '../../store/exportDrawings.js';
@@ -22,6 +15,7 @@ import { AddIcon, MoreIcon } from '../ui/icons.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { AddSource } from './AddSource.js';
 import { ProviderIcon, sourceKind } from './ProviderIcon.js';
+import { RenameField } from './RenameField.js';
 import { ShownSourceName, sourceLabel, storeSourceName } from './SourceName.js';
 import { useSourceChoices } from './useSourceChoices.js';
 
@@ -68,64 +62,6 @@ interface SourcePanelProps {
 	/** How many times the app's URL has asked for the code field (`useEnterCode`). */
 	readonly enterCode?: number;
 }
-
-/**
- * A source's row while it is renamed: the field in its place, with the mark
- * beside it as the row has. Enter or leaving the field keeps what was typed,
- * and Escape the name it had; either way the row comes back.
- */
-const RenameField = ({
-	name,
-	mark,
-	onDone,
-}: Readonly<{
-	name: string;
-	mark: ReactNode;
-	/** What was typed, or `undefined` where the user went back on it. */
-	onDone: (chosen: string | undefined) => void;
-}>) => {
-	const [typed, setTyped] = useState(name);
-	const field = useRef<HTMLInputElement>(null);
-	// Once: a second answer, from the blur that follows Enter taking the row
-	// away, is not an answer.
-	const done = useRef(false);
-	const finish = (chosen: string | undefined) => {
-		if (done.current) return;
-		done.current = true;
-		onDone(chosen);
-	};
-	useEffect(() => {
-		field.current?.select();
-	}, []);
-	const submit = (event: SyntheticEvent) => {
-		event.preventDefault();
-		finish(typed);
-	};
-	return (
-		<form className="source-row source-rename" onSubmit={submit}>
-			{mark}
-			<label className="source-rename-label">
-				<span className="visually-hidden">{t('sources.name')}</span>
-				<input
-					ref={field}
-					value={typed}
-					maxLength={LABEL_LIMIT}
-					onChange={(event) => {
-						setTyped(event.target.value);
-					}}
-					onKeyDown={(event) => {
-						if (event.key !== 'Escape') return;
-						event.preventDefault();
-						finish(undefined);
-					}}
-					onBlur={() => {
-						finish(typed);
-					}}
-				/>
-			</label>
-		</form>
-	);
-};
 
 /**
  * The sources, at the top of the library on every size of window: a row for
