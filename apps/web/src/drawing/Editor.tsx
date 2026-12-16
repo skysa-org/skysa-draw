@@ -561,15 +561,8 @@ const EditorScreen = (props: EditorProps) => {
 		written,
 		remove,
 		keptInDeleted,
-	} = useOpenDrawing(id, {
-		// The drawing was deleted elsewhere under unsaved edits, which became a
-		// drawing of their own: the editor moves to it, and says so. The notice is
-		// the frame's, so it is still there when the drawing opens.
-		replaced: (copy) => {
-			dispatch({ type: 'notify', message: t('editor.keptDeleted', { title: copy.title }) });
-			onReplaced(copy.id);
-		},
-	});
+		replacement,
+	} = useOpenDrawing(id);
 	const snapshot = useDocumentSnapshot(document);
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 	const [scale, setScale] = useState(1);
@@ -601,6 +594,19 @@ const EditorScreen = (props: EditorProps) => {
 	// The drawing changed elsewhere under unsaved edits, which were kept as a
 	// copy beside it: the user is told where they went.
 	useKeptCopyTold(keptCopy, dispatch);
+
+	// The drawing was deleted elsewhere under unsaved edits, which became a
+	// drawing of their own: the editor moves to it, and says so. The notice is
+	// the frame's, so it is still there when the drawing opens.
+	const moveTo = useLatest(onReplaced);
+	useEffect(() => {
+		if (replacement === undefined) return;
+		dispatch({
+			type: 'notify',
+			message: t('editor.keptDeleted', { title: replacement.title }),
+		});
+		moveTo.current(replacement.id);
+	}, [replacement, moveTo]);
 
 	// Another source shows now: the drawing is not in the library beside it,
 	// so the editor goes, as Back takes it, and writes what it holds into the

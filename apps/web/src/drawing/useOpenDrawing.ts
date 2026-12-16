@@ -1,9 +1,8 @@
 import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
 import { basename, type Cell, cell, conflictStamp, parentPath } from '@skysa/storage';
 import { liveQuery } from 'dexie';
-import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
-import { useLatest } from '../hooks/useLatest.js';
 import { t } from '../i18n/t.js';
 import { type Cancel, setTimer } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
@@ -121,12 +120,7 @@ interface Session {
  * that followed the source showing would read another source's row by the
  * same id, or none, and keep its edits there.
  */
-const createSession = (
-	db: DrawDatabase,
-	id: string,
-	source: string,
-	told: Readonly<RefObject<Events>>
-): Session => {
+const createSession = (db: DrawDatabase, id: string, source: string): Session => {
 	const scope = { connectionId: source };
 	const state = cell<Opened>(NOTHING_OPEN);
 	const listeners = new Set<() => void>();
@@ -558,7 +552,6 @@ const createSession = (
 			return;
 		}
 		set({ replacement });
-		if (!closed.current) told.current.replaced(replacement);
 	};
 
 	/**
@@ -991,13 +984,8 @@ const NO_SESSION = {
 /** The drawing `id` and the source it was opened in. */
 type Pin = Readonly<{ id: string; source: string }>;
 
-type Events = Readonly<{
-	replaced: (copy: KeptCopy) => void;
-}>;
-
-export const useOpenDrawing = (id: string, events: Events): OpenDrawing => {
+export const useOpenDrawing = (id: string): OpenDrawing => {
 	const db = useDb();
-	const told = useLatest(events);
 	const showing = useShowing();
 	// Pinned once per drawing, from the source showing as it opens, and never
 	// moved by a later switch: set as the render that first knows it, as
@@ -1006,8 +994,8 @@ export const useOpenDrawing = (id: string, events: Events): OpenDrawing => {
 	if (showing !== undefined && pin?.id !== id) setPin({ id, source: showing });
 	const source = pin?.id === id ? pin.source : undefined;
 	const session = useMemo(
-		() => (source === undefined ? undefined : createSession(db, id, source, told)),
-		[db, id, source, told]
+		() => (source === undefined ? undefined : createSession(db, id, source)),
+		[db, id, source]
 	);
 	const live = session ?? NO_SESSION;
 	const { found, failed, ...opened } = useSyncExternalStore(live.subscribe, live.getSnapshot);

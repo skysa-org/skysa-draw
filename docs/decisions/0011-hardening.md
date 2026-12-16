@@ -45,6 +45,7 @@ What stays in the baseline, each an after-commit reaction with no element or han
 - The view held to the box (`viewport/heldView.ts`): the same box changes, and the same write.
 - The options told to the tool in hand (`viewport/toolHandover.ts`), the selection following the layer and the drawing (`viewport/selectionFollows.ts`, four) and the selection shown (`viewport/selectionShown.ts`): reactions to the frame's state that need the committed tool context and a fixed order among themselves.
 - The notice's expiry (`Editor.tsx`): the notice is the reducer's, said from many handlers and from a render, and a store of its own is a change for its own PR.
+- The editor moved to the copy a drawing deleted elsewhere left (`Editor.tsx`): the copy is the session's state, and only the editor still showing that session may follow it; an event called from the session could reach an editor already gone, or one opened on another drawing, before the session is closed.
 - The editor leaving when another source shows (`Editor.tsx`): `elsewhere` comes from the session's store, and leaving navigates, which may not happen during render.
 - A preview reverted on the drawing it was shown on (`panels/usePreview.ts`): when the drawing changes under a panel still open, or the panel goes; there is no element the preview is of.
 - The item window's measure after every render (`panels/itemWindow.ts`): while the rows are not windowed there is no element of its own to carry a ref, yet the window must follow the count before the render that first windows them.

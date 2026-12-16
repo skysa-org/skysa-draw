@@ -118,9 +118,7 @@ describe('the drawings opened lately', () => {
 	it('is told of a drawing once, as its row first comes, and not again as the row changes', async () => {
 		const first = await createDrawing(db, { title: 'First' });
 		const second = await createDrawing(db, { title: 'Second' });
-		const { result } = renderHook(() =>
-			useOpenDrawing(first.id, { replaced: () => undefined })
-		);
+		const { result } = renderHook(() => useOpenDrawing(first.id));
 		await waitFor(async () => {
 			expect(await getRecentKeys(db)).toEqual([[LOCAL_CONNECTION_ID, first.id]]);
 		});
@@ -140,12 +138,9 @@ describe('the drawings opened lately', () => {
 	it('is told of a drawing as the editor opens it', async () => {
 		const first = await createDrawing(db, { title: 'First' });
 		const second = await createDrawing(db, { title: 'Second' });
-		const { rerender } = renderHook(
-			({ id }) => useOpenDrawing(id, { replaced: () => undefined }),
-			{
-				initialProps: { id: first.id },
-			}
-		);
+		const { rerender } = renderHook(({ id }) => useOpenDrawing(id), {
+			initialProps: { id: first.id },
+		});
 		await waitFor(async () => {
 			expect(await getRecentKeys(db)).toEqual([[LOCAL_CONNECTION_ID, first.id]]);
 		});
