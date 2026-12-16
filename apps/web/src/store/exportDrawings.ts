@@ -4,6 +4,7 @@ import {
 	basename,
 	cell,
 	concatBytes,
+	extensionAt,
 	normalizePath,
 	parentPath,
 	ROOT,
@@ -183,8 +184,8 @@ const safeName = (path: string): string => normalizePath(path.replace(/\\/g, '_'
 /** `name (2).svg`, `name (3).svg`: the extension kept, so the file still opens as what it is. */
 const numbered = (path: string, n: number): string => {
 	const name = basename(path);
-	const dot = name.lastIndexOf('.');
-	const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+	const dot = extensionAt(name);
+	const [stem, extension] = [name.slice(0, dot), name.slice(dot)];
 	const folder = parentPath(path);
 	return `${folder === '' ? '' : `${folder}/`}${stem} (${String(n)})${extension}`;
 };

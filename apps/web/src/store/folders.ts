@@ -1,5 +1,6 @@
 import { sanitizeFolderName } from '@skysa/draw-core';
 import {
+	ancestorPaths,
 	basename,
 	isWithin,
 	joinPath,
@@ -44,14 +45,10 @@ import { writerTables } from './scopes.js';
  */
 
 /** Every ancestor of a path, outermost first, excluding the root. */
-const ancestorsOf = (path: string): string[] =>
-	normalizePath(path)
-		.split('/')
-		.filter((segment) => segment !== '')
-		.reduce<string[]>(
-			(paths, segment) => [...paths, joinPath(paths.at(-1) ?? '', segment)],
-			[]
-		);
+const ancestorsOf = (path: string): string[] => {
+	const normal = normalizePath(path);
+	return normal === ROOT ? [] : [...ancestorPaths(normal), normal];
+};
 
 /**
  * Every path that is a folder as far as the sidebar is concerned: the folder
