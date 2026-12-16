@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { nextFrame, setTimer, sleep } from '../../src/lib/timers.js';
+import { afterThis, nextFrame, setTimer, sleep } from '../../src/lib/timers.js';
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -90,5 +90,38 @@ describe('nextFrame', () => {
 		expect(run).toHaveBeenCalledTimes(1);
 		expect(run).toHaveBeenCalledWith(expect.any(Number));
 		expect(cancelled).not.toHaveBeenCalled();
+	});
+});
+
+describe('afterThis', () => {
+	it('runs after the turn that called it, not in it', async () => {
+		const run = vi.fn();
+		afterThis(run);
+		expect(run).not.toHaveBeenCalled();
+		await Promise.resolve();
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it('runs in the order called, before a timer of no time', async () => {
+		const order: string[] = [];
+		setTimer(() => {
+			order.push('timer');
+		}, 0);
+		afterThis(() => {
+			order.push('first');
+		});
+		afterThis(() => {
+			order.push('second');
+		});
+		await sleep(0);
+		expect(order).toEqual(['first', 'second', 'timer']);
+	});
+
+	it('uses the microtask queue the page has as it is called, not as it was loaded', () => {
+		const queue = vi.fn();
+		vi.stubGlobal('queueMicrotask', queue);
+		const run = () => undefined;
+		afterThis(run);
+		expect(queue).toHaveBeenCalledWith(run);
 	});
 });

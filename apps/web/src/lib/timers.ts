@@ -19,6 +19,10 @@ export const sleep = (ms: number): Promise<void> =>
 		setTimer(resolve, ms);
 	});
 
+export const afterThis = (run: () => void): void => {
+	queueMicrotask(run);
+};
+
 /** How long a frame is taken to be where the page has none to wait for. */
 const FRAME_MS = 16;
 
