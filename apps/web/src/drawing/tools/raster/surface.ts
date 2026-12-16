@@ -4,6 +4,7 @@ import { cell } from '@skysa/storage';
 import { replaceRasterImage } from '../../document/commands.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import type { Command, EditorDocument } from '../../document/model.js';
+import { XLINK_NAMESPACE } from '../../document/namespaces.js';
 import {
 	type Box,
 	intersectBoxes,
@@ -222,8 +223,6 @@ export interface RasterSurface {
 	/** Forget the surface: the next tool to ask gets one built from the file again. */
 	readonly discard: () => void;
 }
-
-const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
 
 /**
  * The one `<image>` a raster layer holds, where it holds one yet: SVG's own,

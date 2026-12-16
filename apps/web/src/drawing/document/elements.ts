@@ -17,6 +17,7 @@ import {
 	resetAttributes,
 	type SavedAttribute,
 	savedBytes,
+	setTransform,
 	SMALL_COMMAND_BYTES,
 	spaceBefore,
 } from './dom.js';
@@ -70,15 +71,6 @@ const LABELS = {
 	duplicate: 'selection.history.duplicate',
 	move: 'selection.history.moveElements',
 } as const;
-
-/** An element's own `transform` set, or taken off for the empty string, which is the identity. */
-export const setTransform = (element: Element, value: string): void => {
-	if (value === '') {
-		element.removeAttribute('transform');
-		return;
-	}
-	element.setAttribute('transform', value);
-};
 
 /** Whether `element`, or a group around it short of the root, is locked or hidden. */
 const heldFrom = (root: Element, element: Element | null): boolean =>

@@ -13,6 +13,7 @@ import {
 	targetLayer,
 } from './guard.js';
 import {
+	declaredUp,
 	elementsAt,
 	elementsAtPositions,
 	elementsOf,
@@ -135,17 +136,6 @@ type Opening = Readonly<{
 type Restyle = Readonly<{ size: number | undefined; fill: string | undefined }>;
 
 const nothing = (): undefined => undefined;
-
-/** A property as the element sets it, in `style` first, then as an attribute, else up the tree as far as `stopAt`. */
-const declaredUp = (element: Element, property: string, stopAt: Element): string | undefined => {
-	const styled = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(
-		element.getAttribute('style') ?? ''
-	);
-	const own = styled?.[1]?.trim() ?? element.getAttribute(property)?.trim();
-	if (own !== undefined && own !== '') return own;
-	const parent = element.parentElement;
-	return element === stopAt || parent === null ? undefined : declaredUp(parent, property, stopAt);
-};
 
 /** A font size in user units as a file writes it most often: a number, or pixels, which are user units. */
 const PLAIN_SIZE = /^(\d+\.?\d*|\.\d+)(?:px)?$/;

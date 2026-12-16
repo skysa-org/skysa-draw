@@ -121,3 +121,9 @@ export const freeIdFrom = (base: string, taken: ReadonlySet<string>): string =>
 	Array.from({ length: taken.size + 1 }, (_, index) =>
 		index === 0 ? base : `${base}-${index + 1}`
 	).find((candidate) => !taken.has(candidate)) ?? `${base}-${taken.size + 2}`;
+
+/** An element's own `transform` set, or taken off for the empty string, which is the identity. */
+export const setTransform = (element: Element, value: string): void => {
+	if (value === '') element.removeAttribute('transform');
+	else element.setAttribute('transform', value);
+};

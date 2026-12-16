@@ -13,6 +13,7 @@ import {
 	resetAttributes,
 	type SavedAttribute,
 	savedBytes,
+	setTransform,
 	SMALL_COMMAND_BYTES,
 	soleReference,
 } from './dom.js';
@@ -174,12 +175,6 @@ const sameTransform = (one: string | null | undefined, other: string | undefined
 	other !== undefined &&
 	sameMatrix(parseTransform(one), parseTransform(other), SLACK);
 
-/** `transform` set, or taken off for none. */
-const writeTransform = (element: Element, value: string): void => {
-	if (value === '') element.removeAttribute('transform');
-	else element.setAttribute('transform', value);
-};
-
 /** The mask `maskId` as `clipToBelow` makes it: a `<use>` of `below`, carrying `transform`. */
 const clipMask = (
 	live: SVGSVGElement,
@@ -192,7 +187,7 @@ const clipMask = (
 	mask.setAttribute('style', 'mask-type:alpha');
 	const use = live.ownerDocument.createElementNS(SVG_NAMESPACE, 'use');
 	use.setAttribute('href', `#${below}`);
-	writeTransform(use, transform);
+	setTransform(use, transform);
 	mask.appendChild(use);
 	return mask;
 };
@@ -251,7 +246,7 @@ const setClipTransform = (maskId: string, transform: string): Command => {
 		apply: (root) => {
 			const use = clipUseOf(root, maskId);
 			before.current = use === undefined ? undefined : attributesOf(use);
-			if (use !== undefined) writeTransform(use, transform);
+			if (use !== undefined) setTransform(use, transform);
 		},
 		revert: (root) => {
 			const use = clipUseOf(root, maskId);
@@ -312,7 +307,7 @@ const forkClip = (
 			live.ownerDocument.createElementNS(SVG_NAMESPACE, 'mask')) as Element;
 		copy.setAttribute('id', maskId);
 		const use = copy.firstElementChild;
-		if (use !== null) writeTransform(use, transform);
+		if (use !== null) setTransform(use, transform);
 		return copy;
 	};
 	return compound('layers.clip', [

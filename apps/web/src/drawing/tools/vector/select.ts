@@ -1,7 +1,8 @@
 import { cell } from '@skysa/storage';
 
 import { editLayer } from '../../document/commands.js';
-import { setTransform, transformElements } from '../../document/elements.js';
+import { setTransform } from '../../document/dom.js';
+import { transformElements } from '../../document/elements.js';
 import {
 	type Box,
 	formatTransform,

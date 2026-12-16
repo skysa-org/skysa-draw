@@ -10,6 +10,7 @@ import {
 	resetAttributes,
 	type SavedAttribute,
 	savedBytes,
+	setTransform,
 	SMALL_COMMAND_BYTES,
 } from './dom.js';
 import { isLayerElement, layerKindOf, layersWithin } from './layers.js';
@@ -305,12 +306,6 @@ const translation = (x: number, y: number): Mat => [1, 0, 0, 1, x, y];
 /** A raster picture made again, by its `<image>`: the new `href`, and how much its box grows each way. */
 export type Remade = Readonly<{ href: string; x: number; y: number }>;
 
-/** `transform` set, or taken off for none. */
-const writeTransform = (element: Element, value: string): void => {
-	if (value === '') element.removeAttribute('transform');
-	else element.setAttribute('transform', value);
-};
-
 const scaled = (element: Element, name: string, by: number): void => {
 	element.setAttribute(name, String(tidy(numberOf(element, name) * by)));
 };
@@ -384,7 +379,7 @@ export const movedPlan = (
 		(element): Rewrite => ({
 			element,
 			write: (live) =>
-				writeTransform(
+				setTransform(
 					live,
 					retransformed(
 						live.getAttribute('transform'),
