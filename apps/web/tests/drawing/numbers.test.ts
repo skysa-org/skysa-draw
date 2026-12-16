@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { coordinate, rounded, roundTo } from '../../src/drawing/numbers.js';
+import {
+	coordinate,
+	MINUS_NUMBER_SOURCE,
+	NUMBER_SOURCE,
+	rounded,
+	roundTo,
+} from '../../src/drawing/numbers.js';
 
 /** How the editor writes a number into the file (`numbers.ts`): one rule for every tool. */
 
@@ -24,5 +30,30 @@ describe('a coordinate', () => {
 		expect(coordinate(3)).toBe('3');
 		expect(coordinate(-0.001)).toBe('0');
 		expect(coordinate(-12.346)).toBe('-12.35');
+	});
+});
+
+describe('the number patterns', () => {
+	const whole = (source: string) => new RegExp(`^${source}$`);
+
+	it('read a number as SVG writes it', () => {
+		['10', '-.5', '+3', '1.', '1e-3', '2E+5'].forEach((text) => {
+			expect(whole(NUMBER_SOURCE).test(text)).toBe(true);
+		});
+		['', '.', 'e5', '1e', '--1'].forEach((text) => {
+			expect(whole(NUMBER_SOURCE).test(text)).toBe(false);
+		});
+	});
+
+	it('take a minus alone where the editor wrote the text, and read .5.5 as two', () => {
+		expect(whole(MINUS_NUMBER_SOURCE).test('-2.5')).toBe(true);
+		expect(whole(MINUS_NUMBER_SOURCE).test('+2.5')).toBe(false);
+		expect('M 1 -.5.5 +2'.match(new RegExp(MINUS_NUMBER_SOURCE, 'g'))).toEqual([
+			'1',
+			'-.5',
+			'.5',
+			'2',
+		]);
+		expect('+2'.match(new RegExp(NUMBER_SOURCE, 'g'))).toEqual(['+2']);
 	});
 });

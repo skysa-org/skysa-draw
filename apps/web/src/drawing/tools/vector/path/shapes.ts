@@ -1,3 +1,4 @@
+import { NUMBER_SOURCE } from '../../../numbers.js';
 import type { PathData } from './model.js';
 import { parsePath } from './parse.js';
 
@@ -29,9 +30,9 @@ export const hasPoints = (localName: string): boolean =>
 	localName === 'path' || Object.hasOwn(GEOMETRY, localName);
 
 /** A plain number, or one in `px`, which is the same; the start of a list of coordinates. */
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:px)?\s*$/;
+const LENGTH = new RegExp(String.raw`^\s*(${NUMBER_SOURCE})(?:px)?\s*$`);
 
-const COORDINATE = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
+const COORDINATE = new RegExp(NUMBER_SOURCE, 'g');
 
 /**
  * A length as a number; `auto` where none is given; nothing for a length in

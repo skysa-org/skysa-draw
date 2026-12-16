@@ -10,7 +10,7 @@ import {
 	pointsBounds,
 	transformBox,
 } from '../../geometry.js';
-import { coordinate } from '../../numbers.js';
+import { coordinate, MINUS_NUMBER_SOURCE } from '../../numbers.js';
 import type { Region, ToolContext } from '../types.js';
 import { surfacePixelBox } from './pixelBox.js';
 import type { Point } from './pixels.js';
@@ -83,10 +83,10 @@ export const rectPath = (box: Box): string | undefined => polygonPath(cornersOf(
 export const addToArea = (existing: string | undefined, added: string): string =>
 	existing === undefined ? added : `${existing} ${added}`;
 
-const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
+const NUMBER = new RegExp(MINUS_NUMBER_SOURCE, 'gi');
 
 /** One number of a path, kept by a split. */
-const NUMBER_PART = /(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)/i;
+const NUMBER_PART = new RegExp(`(${MINUS_NUMBER_SOURCE})`, 'i');
 
 /**
  * The outline moved by `dx` and `dy` in user units, every number of it, as

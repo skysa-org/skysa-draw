@@ -1,6 +1,7 @@
 import type { DrawingSize } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { NUMBER_SOURCE } from '../numbers.js';
 import {
 	attributesOf,
 	resetAttributes,
@@ -52,7 +53,7 @@ export const canvasBoxOf = (root: Element, opened: DrawingSize): CanvasBox =>
 /** Enough places for any canvas, and no float noise. */
 const round = (value: number): number => Number(value.toFixed(3)) + 0;
 
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i;
+const LENGTH = new RegExp(String.raw`^\s*(${NUMBER_SOURCE})\s*([a-z]*)\s*$`, 'i');
 
 /**
  * A `width` or `height` scaled by `factor` in its own unit, `210mm` to

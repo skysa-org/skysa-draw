@@ -1,6 +1,7 @@
 import { cell } from '@skysa/storage';
 
 import { lerpPoint, type Point } from '../../../geometry.js';
+import { NUMBER_SOURCE } from '../../../numbers.js';
 import type { Anchor, PathData, Subpath } from './model.js';
 
 /**
@@ -13,16 +14,13 @@ import type { Anchor, PathData, Subpath } from './model.js';
  * that is whole, which is what a browser draws of it.
  */
 
-/** One number as a path writes it: `10`, `-.5`, `1e-3`, and `-.5.5` as two. */
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
-
 const SEPARATOR = String.raw`[\s,]*`;
 
 /** A command letter and everything up to the next: its parameters. */
 const COMMAND = /([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/gi;
 
 /** A command's numbers, one after another, for as long as they run on. */
-const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER})`, 'gy');
+const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER_SOURCE})`, 'gy');
 
 /**
  * An arc's seven parameters at a time. Its two flags are one character each
@@ -30,7 +28,7 @@ const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER})`, 'gy');
  * numbers would read as `1010`.
  */
 const ARC = new RegExp(
-	[NUMBER, NUMBER, NUMBER, '[01]', '[01]', NUMBER, NUMBER]
+	[NUMBER_SOURCE, NUMBER_SOURCE, NUMBER_SOURCE, '[01]', '[01]', NUMBER_SOURCE, NUMBER_SOURCE]
 		.map((part) => `${SEPARATOR}(${part})`)
 		.join(''),
 	'gy'

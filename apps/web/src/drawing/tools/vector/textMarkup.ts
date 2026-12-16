@@ -1,7 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
 import { XML_NAMESPACE } from '../../document/namespaces.js';
-import { rounded } from '../../numbers.js';
+import { MINUS_NUMBER_SOURCE, rounded } from '../../numbers.js';
 
 /**
  * A `<text>`'s words as lines, both ways (docs/decisions/0004-the-interface.md):
@@ -20,7 +20,7 @@ export const LINE_HEIGHT = 1.2;
 /** Children of a `<text>` that are not its words, kept where they are when the words change. */
 const NOT_WORDS = new Set(['title', 'desc', 'metadata']);
 
-const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i;
+const NUMBER = new RegExp(MINUS_NUMBER_SOURCE, 'i');
 
 /** The first number of an attribute, which may be a list (`x="10 20 30"`, one per character). */
 export const firstNumber = (value: string | null): number | undefined => {

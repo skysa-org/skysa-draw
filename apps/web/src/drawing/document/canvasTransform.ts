@@ -2,6 +2,7 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
 import { IDENTITY, invert, type Mat, multiply, parseTransform } from '../geometry.js';
+import { NUMBER_SOURCE } from '../numbers.js';
 import { hrefOf, imageOf } from '../tools/raster/surface.js';
 import {
 	attributesOf,
@@ -61,9 +62,7 @@ const isIdentity = (m: Mat): boolean =>
 export const matrixText = (m: Mat): string =>
 	isIdentity(m) ? '' : `matrix(${m.map((value) => String(tidy(value))).join(' ')})`;
 
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
-
-const ONE_NUMBER = new RegExp(`^${NUMBER}$`);
+const ONE_NUMBER = new RegExp(`^${NUMBER_SOURCE}$`);
 
 const FUNCTION = /([A-Za-z]+)\s*\(([^)]*)\)/g;
 

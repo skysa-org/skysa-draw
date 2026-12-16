@@ -10,6 +10,7 @@ import {
 	translate,
 	unionBox,
 } from '../geometry.js';
+import { NUMBER_SOURCE } from '../numbers.js';
 import type { LayerExtent } from '../tools/common/align.js';
 import { pixelGrid } from '../tools/raster/pixels.js';
 import { hrefOf, imageOf } from '../tools/raster/surface.js';
@@ -243,7 +244,7 @@ type PictureJob = Readonly<{
 	by: Readonly<{ x: number; y: number }>;
 }>;
 
-const PLAIN_NUMBER = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/;
+const PLAIN_NUMBER = new RegExp(String.raw`^\s*${NUMBER_SOURCE}\s*$`);
 
 /** Whether the attribute is a plain number, or absent where `optional`. */
 const isPlain = (image: Element, name: string, optional: boolean): boolean => {
