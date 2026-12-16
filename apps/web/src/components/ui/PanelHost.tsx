@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { classes } from './classes.js';
+import type { Floating as FloatingPlacement } from './placement.js';
 import { useEscape } from './useEscape.js';
 import { useFocusReturn } from './useFocusReturn.js';
-import type { Floating as FloatingPlacement } from './placement.js';
 
 type Placement = FloatingPlacement | 'dock';
 type Side = 'start' | 'end';
