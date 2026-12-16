@@ -11,7 +11,7 @@ import {
 import type { EditorDocument, LayerInfo } from '../document/model.js';
 import { choiceKeysOf } from '../layerSelection.js';
 import { elementsAtPositions } from '../tools/vector/hit.js';
-import { isMac } from '../viewport/pointer.js';
+import { IS_MAC } from '../viewport/pointer.js';
 import { type ItemsDrag, itemsDragged } from './dragItems.js';
 import { itemDropOnItem } from './itemDrop.js';
 import { focusItem, type LayerItemRowProps } from './LayerItemRow.js';
@@ -46,8 +46,6 @@ import type { DragFrom, Dragged, PointerHandlers } from './useLayerDrag.js';
  * no menu, are not dragged, and are moved by no key. The arrows still walk
  * onto them, focusing without selecting.
  */
-
-const MAC = isMac();
 
 /**
  * The keyboard given back to the canvas, its region (`Viewport.tsx`), which
@@ -262,7 +260,11 @@ export const useItemRows = ({
 				under,
 			onPick: (event) => {
 				if (drag.spentClick()) return;
-				press(layer.id, item.position, event.shiftKey || choiceKeysOf(event, MAC).toggle);
+				press(
+					layer.id,
+					item.position,
+					event.shiftKey || choiceKeysOf(event, IS_MAC).toggle
+				);
 				// A pointer's press, not Enter's or Space's, whose click has no count.
 				if (event.detail > 0) focusCanvas();
 			},

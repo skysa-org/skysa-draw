@@ -1,7 +1,8 @@
-import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
+import { type SyntheticEvent, useEffect, useRef } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { drawingsUnderNode, type FolderNode } from '../../store/tree.js';
+import { useNameField } from '../ui/useNameField.js';
 
 /**
  * What the folder tree asks in place of a row (`FolderTree`): a name, for a
@@ -23,31 +24,21 @@ export const NameForm = ({
 	onSubmit: (name: string) => void;
 	onCancel: () => void;
 }>) => {
-	const [name, setName] = useState(initial);
-	const field = useRef<HTMLInputElement>(null);
-	useEffect(() => {
-		field.current?.focus();
-		field.current?.select();
-	}, []);
+	const { element, value, onChange, onKeyDown } = useNameField({ initial, onCancel });
 	const submit = (event: SyntheticEvent) => {
 		event.preventDefault();
-		onSubmit(name);
+		onSubmit(value);
 	};
 	return (
 		<form className="inline-form folder-form" onSubmit={submit}>
 			<label>
 				<span className="visually-hidden">{t('folders.name')}</span>
 				<input
-					ref={field}
-					value={name}
-					onChange={(event) => setName(event.target.value)}
+					ref={element}
+					value={value}
+					onChange={onChange}
 					aria-invalid={refused !== undefined}
-					onKeyDown={(event) => {
-						if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-						event.preventDefault();
-						event.stopPropagation();
-						onCancel();
-					}}
+					onKeyDown={onKeyDown}
 				/>
 			</label>
 			{refused !== undefined && (

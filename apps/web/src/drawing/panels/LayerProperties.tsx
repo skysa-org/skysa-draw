@@ -1,7 +1,7 @@
 import { BLEND_MODES, type BlendMode } from '@skysa/draw-core';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 
 import { Select } from '../../components/ui/Select.js';
+import { useNameField } from '../../components/ui/useNameField.js';
 import { t } from '../../i18n/t.js';
 import { renameLayer, setLayerBlend, setLayerOpacity } from '../document/commands.js';
 import type { EditorDocument, LayerInfo } from '../document/model.js';
@@ -47,57 +47,39 @@ export const LayerNameField = ({
 	takeFocus?: boolean;
 	onDone?: () => void;
 }>) => {
-	const ref = useRef<HTMLInputElement>(null);
-	const [draft, setDraft] = useState(layer.name ?? '');
 	// Whether Enter or Escape has had its say on what was typed, so that the
 	// blur of a field going away with its row does not commit it again, or
-	// commit what Escape threw away.
-	const settled = useRef(false);
-	useEffect(() => {
-		if (!takeFocus) return;
-		ref.current?.focus();
-		ref.current?.select();
-	}, [takeFocus]);
-
+	// commit what Escape threw away (`settle`).
 	const commit = () => {
-		if (settled.current) return;
-		settled.current = true;
-		const name = draft.trim();
+		if (!settle()) return;
+		const name = value.trim();
 		if (name !== '' && name !== layer.name) document.execute(renameLayer(layer.id, name));
-		if (name === '') setDraft(layer.name ?? '');
+		if (name === '') setValue(layer.name ?? '');
 		onDone?.();
 	};
 	const cancel = () => {
-		settled.current = true;
-		setDraft(layer.name ?? '');
+		settle();
+		setValue(layer.name ?? '');
 		onDone?.();
 	};
-	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		// The row around this field reads Delete and the arrows as its own, and
-		// the frame the letters; a key typed into the name is the name's.
-		event.stopPropagation();
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			commit();
-			return;
-		}
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			cancel();
-		}
-	};
+	// The row around this field reads Delete and the arrows as its own, and
+	// the frame the letters; a key typed into the name is the name's.
+	const { element, value, setValue, onChange, onKeyDown, settle } = useNameField({
+		initial: layer.name ?? '',
+		onCancel: cancel,
+		onEnter: commit,
+		takeFocus,
+		stopKeys: 'all',
+	});
 
 	return (
 		<input
-			ref={ref}
+			ref={element}
 			className="layer-name-field"
 			aria-label={t('layers.name')}
 			placeholder={layerDisplayName(layer, indexFromBottom)}
-			value={draft}
-			onChange={(event) => {
-				settled.current = false;
-				setDraft(event.target.value);
-			}}
+			value={value}
+			onChange={onChange}
 			onBlur={commit}
 			onKeyDown={onKeyDown}
 		/>

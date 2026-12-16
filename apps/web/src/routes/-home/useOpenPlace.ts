@@ -1,6 +1,7 @@
 import { ROOT } from '@skysa/storage';
 import { useEffect, useRef } from 'react';
 
+import { useLatest } from '../../hooks/useLatest.js';
 import { useDb } from '../../store/database.js';
 import { folderPaths } from '../../store/folders.js';
 import { useShowing } from '../../store/hooks.js';
@@ -33,9 +34,8 @@ export const useOpenPlace = (
 	// Best effort: a place not remembered, with the tab closing, costs nothing.
 	const remember = (connectionId: string, folder: string) =>
 		void rememberFolder(db, connectionId, folder).catch(() => undefined);
-	const latest = useRef(folderPath);
+	const latest = useLatest(folderPath);
 	useEffect(() => {
-		latest.current = folderPath;
 		if (showing === undefined || source !== showing) return;
 		if (placed.current === showing || named) {
 			placed.current = showing;

@@ -1,4 +1,5 @@
 import { createStore } from '@skysa/client';
+import { isWithin, rebasePath, replaceBasename } from '@skysa/storage';
 
 /**
  * A folder or a source being renamed, as it is typed, so that everything on
@@ -77,8 +78,8 @@ export const shownFolder = (path: string, renaming: Renaming | undefined): strin
 	if (renaming?.kind !== 'folder') return path;
 	const text = typed(renaming);
 	const { key } = renaming;
-	if (text === undefined || !(path === key || path.startsWith(`${key}/`))) return path;
-	return `${key.slice(0, key.lastIndexOf('/') + 1)}${text}${path.slice(key.length)}`;
+	if (text === undefined || !isWithin(path, key)) return path;
+	return rebasePath(path, key, replaceBasename(key, text));
 };
 
 /**

@@ -1,10 +1,8 @@
 import { answer, type ApiClient, useInstanceConfig } from '@skysa/client';
-import { useLiveQuery } from 'dexie-react-hooks';
 
 import { t } from '../../i18n/t.js';
-import { connectedSources } from '../../store/connection.js';
-import { useDb } from '../../store/database.js';
 import { LOCAL_CONNECTION_ID } from '../../store/db.js';
+import { useConnectedSources } from '../../store/hooks.js';
 import { isLiveSource } from '../../store/rowStates.js';
 import { anyConnected, CONNECT_FIRST_LABEL, CONNECTABLE, inOrder } from '../../sync/account.js';
 
@@ -15,8 +13,7 @@ import { anyConnected, CONNECT_FIRST_LABEL, CONNECTABLE, inOrder } from '../../s
 export const useSourceChoices = (
 	client: Pick<ApiClient, 'config' | 'startConnect' | 'checkConnectCode'>
 ) => {
-	const db = useDb();
-	const sources = useLiveQuery(() => connectedSources(db), [db]);
+	const sources = useConnectedSources();
 	const config = useInstanceConfig(client);
 
 	const settings = answer(config);

@@ -1,5 +1,4 @@
 import { useRouterState } from '@tanstack/react-router';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { AccountPanel, returnPath } from '../../components/account/AccountPanel.js';
@@ -10,11 +9,9 @@ import { Sidebar } from '../../components/sidebar/Sidebar.js';
 import { SourcePanel } from '../../components/sources/SourcePanel.js';
 import { SourceTabs } from '../../components/sources/SourceTabs.js';
 import type { SizeClass } from '../../components/ui/sizeClass.js';
-import { connectedSources } from '../../store/connection.js';
-import { useDb } from '../../store/database.js';
 import { drawingRef } from '../../store/db.js';
 import type { DeletedFolder } from '../../store/folders.js';
-import { useDrawing } from '../../store/hooks.js';
+import { useConnectedSources, useDrawing } from '../../store/hooks.js';
 import { titleShown } from '../../store/titles.js';
 import type { FoundDrawing } from '../../store/words.js';
 import { inOrder, tabName } from '../../sync/account.js';
@@ -32,10 +29,7 @@ export const hasTabs = (place: LibraryPlace, sizeClass: SizeClass): boolean =>
 	place === 'screen' && sizeClass === 'expanded';
 
 /** The sources on this device, in the order the tabs show them, as they change. */
-const useSources = () => {
-	const db = useDb();
-	return inOrder(useLiveQuery(() => connectedSources(db), [db]) ?? []);
-};
+const useSources = () => inOrder(useConnectedSources() ?? []);
 
 /** The search field, holding what is typed in it, which goes when the field does. */
 const LibrarySearch = ({

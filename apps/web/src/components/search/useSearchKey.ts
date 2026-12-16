@@ -1,9 +1,7 @@
 import { useEffect, useEffectEvent } from 'react';
 
 import { appActionFor } from '../../drawing/keys.js';
-import { isMac } from '../../drawing/viewport/pointer.js';
-
-const MAC = isMac();
+import { IS_MAC } from '../../drawing/viewport/pointer.js';
 
 /**
  * `Mod+Shift+F`, the app's key for search (`appActionFor` in
@@ -19,7 +17,7 @@ export const useSearchKey = (onSearch: (() => void) | undefined): void => {
 	useEffect(() => {
 		if (!listening) return undefined;
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || appActionFor(event, MAC) !== 'search') return;
+			if (event.defaultPrevented || appActionFor(event, IS_MAC) !== 'search') return;
 			event.preventDefault();
 			search();
 		};

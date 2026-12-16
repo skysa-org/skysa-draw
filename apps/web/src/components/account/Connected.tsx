@@ -9,10 +9,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { connectedSources } from '../../store/connection.js';
 import { useDb } from '../../store/database.js';
 import type { SyncStateRecord } from '../../store/db.js';
 import { holdsAnything, type Library } from '../../store/exportDrawings.js';
+import { useConnectedSources } from '../../store/hooks.js';
 import type { Unsynced } from '../../store/unsynced.js';
 import {
 	type AccountState,
@@ -237,7 +237,7 @@ export const Connected = ({
 	);
 	const downloading = useDownloadAll(connectionId, downloadAll);
 	// The other live sources, which what this one never sent could go to.
-	const sources = useLiveQuery(() => connectedSources(database), [database]);
+	const sources = useConnectedSources();
 	const targets = otherLiveSources(sources, connectionId);
 	// Here rather than in the list, because the question counts them too.
 	const devices = useGrants(client, connectionId);

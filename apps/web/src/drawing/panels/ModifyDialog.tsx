@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { useApply } from '../../components/ui/Applying.js';
 import { DialogForm } from '../../components/ui/DialogForm.js';
 import { PanelHost } from '../../components/ui/PanelHost.js';
+import type { Floating } from '../../components/ui/placement.js';
 import { SliderField } from '../../components/ui/SliderField.js';
 import { t } from '../../i18n/t.js';
 import {
@@ -193,7 +194,7 @@ export const ModifyDialog = ({
 	onApply,
 	onClose,
 }: Readonly<{
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	open: boolean;
 	/** The area the dialog was opened on, which Apply modifies. */
 	region: Region | undefined;

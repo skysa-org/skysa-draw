@@ -4,7 +4,14 @@ import { cell } from '@skysa/storage';
 import { compound, previousLayerSibling, wrapLooseLayer } from './commands.js';
 import { canvasBoxOf } from './crop.js';
 import { removeUnreferenced } from './definitions.js';
-import { declaring, definitionById, markupSize, soleReference, spaceBefore } from './dom.js';
+import {
+	declaring,
+	definitionById,
+	markupSize,
+	soleReference,
+	spaceBefore,
+	undeclare,
+} from './dom.js';
 import { type RenderedImage, renderLayers } from './layerPixels.js';
 import {
 	isLayerHidden,
@@ -62,10 +69,6 @@ const redeclare = (root: Element, prefix: string | undefined): void => {
 	if (prefix !== undefined) {
 		root.setAttributeNS(XMLNS_NAMESPACE, `xmlns:${prefix}`, DRAWING_NAMESPACE);
 	}
-};
-
-const undeclare = (root: Element, prefix: string | undefined): void => {
-	if (prefix !== undefined) root.removeAttributeNS(XMLNS_NAMESPACE, prefix);
 };
 
 /** The layer replaced by what `build` makes of it, which keeps its id. */

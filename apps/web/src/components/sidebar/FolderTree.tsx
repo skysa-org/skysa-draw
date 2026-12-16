@@ -41,9 +41,9 @@ import {
 	folderPathsOf,
 	type FolderPin,
 } from '../../store/tree.js';
-import { useFloatingPlacement } from '../shell/placement.js';
 import { DisclosureIcon, MoreIcon } from '../ui/icons.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
+import { useFloatingPlacement } from '../ui/placement.js';
 import { DeleteQuestion, NameForm } from './FolderForms.js';
 import { MoveDialog } from './MoveDialog.js';
 

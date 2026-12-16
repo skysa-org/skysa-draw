@@ -9,7 +9,7 @@ import { useSearchKey } from '../components/search/useSearchKey.js';
 import { ConnectNotice } from '../components/shell/ConnectNotice.js';
 import { DeletedNotice } from '../components/shell/DeletedNotice.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
-import { PlacementProvider } from '../components/shell/placement.js';
+import { PlacementProvider } from '../components/ui/placement.js';
 import { useSizeClass } from '../components/ui/sizeClass.js';
 import { Editor } from '../drawing/Editor.js';
 import { t } from '../i18n/t.js';

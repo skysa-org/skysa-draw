@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { DrawDatabase, DrawingKey } from './db.js';
 import { drawingRef } from './db.js';
+import { readJson } from './prefs.js';
 import { isLive } from './rowStates.js';
 import type { FoundDrawing } from './words.js';
 
@@ -38,15 +39,7 @@ const stored = z.array(z.tuple([z.string(), z.string()]));
  * The list a row holds, whatever is in it: one written by a later version, or
  * hand-edited, is a list the app cannot use, and so the same as none.
  */
-const read = (value: string | undefined): DrawingKey[] => {
-	if (value === undefined) return [];
-	try {
-		const parsed = stored.safeParse(JSON.parse(value));
-		return parsed.success ? parsed.data : [];
-	} catch {
-		return [];
-	}
-};
+const read = (value: string | undefined): DrawingKey[] => readJson(value, stored) ?? [];
 
 /** The drawings opened lately, as keys, newest first. */
 export const getRecentKeys = async (db: Pick<DrawDatabase, 'prefs'>): Promise<DrawingKey[]> =>

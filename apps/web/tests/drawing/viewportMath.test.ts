@@ -10,7 +10,7 @@ import {
 } from '../../src/drawing/viewport/gestures.js';
 import { createHeldView } from '../../src/drawing/viewport/heldView.js';
 import {
-	isMac,
+	IS_MAC,
 	isMacPlatform,
 	type PointerEventLike,
 	sampleFrom,
@@ -300,7 +300,7 @@ describe('a pointer sample', () => {
 		expect(isMacPlatform('Win32')).toBe(false);
 		expect(isMacPlatform('Linux x86_64')).toBe(false);
 		expect(isMacPlatform(undefined)).toBe(false);
-		expect(isMac()).toBe(false);
+		expect(IS_MAC).toBe(false);
 	});
 });
 

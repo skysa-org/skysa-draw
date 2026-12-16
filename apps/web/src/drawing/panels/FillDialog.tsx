@@ -9,6 +9,7 @@ import { toHex } from '../../components/ui/color.js';
 import { ColorField } from '../../components/ui/ColorField.js';
 import { DialogForm } from '../../components/ui/DialogForm.js';
 import { PanelHost } from '../../components/ui/PanelHost.js';
+import type { Floating } from '../../components/ui/placement.js';
 import { Select } from '../../components/ui/Select.js';
 import { SliderField } from '../../components/ui/SliderField.js';
 import { t } from '../../i18n/t.js';
@@ -195,7 +196,7 @@ export const FillDialog = ({
 	onApply,
 	onClose,
 }: Readonly<{
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	open: boolean;
 	/** The tool options now, for the fill and the stroke colors' swatches. */
 	options: ToolOptions;

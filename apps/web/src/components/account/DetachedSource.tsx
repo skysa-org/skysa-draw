@@ -2,17 +2,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
-import {
-	connectedSources,
-	type MoveOutcome,
-	moveUnsyncedTo,
-	releaseConnection,
-} from '../../store/connection.js';
+import { type MoveOutcome, moveUnsyncedTo, releaseConnection } from '../../store/connection.js';
 import { useDb } from '../../store/database.js';
 import { drawingRef, type SyncStateRecord } from '../../store/db.js';
 import { holdsTextFor } from '../../store/detached.js';
 import { downloadProblem, hasUnsentDownload } from '../../store/exportDrawings.js';
 import { settleEditors } from '../../store/heldEdits.js';
+import { useConnectedSources } from '../../store/hooks.js';
 import { titleShown } from '../../store/titles.js';
 import { countOf, isEmpty, seenIn, type Unsynced, unsyncedIn } from '../../store/unsynced.js';
 import { PROVIDER_LABELS, sourceName, UNKNOWN_LABEL } from '../../sync/account.js';
@@ -214,7 +210,7 @@ export const DetachedSource = ({
 	);
 	// Where what is here could go instead of waiting for an account that may
 	// never come back. Live sources only: a detached one cannot send it either.
-	const others = useLiveQuery(() => connectedSources(database), [database]);
+	const others = useConnectedSources();
 	const targets = otherLiveSources(others, connectionId);
 	/** The list the user is being asked about, as it stood when they asked. */
 	const [listed, setListed] = useState<Unsynced | null>(null);

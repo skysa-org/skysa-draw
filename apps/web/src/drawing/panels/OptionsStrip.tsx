@@ -28,7 +28,7 @@ import type {
 	ToolOptionKey,
 	ToolOptions,
 } from '../tools/types.js';
-import { isMac } from '../viewport/pointer.js';
+import { IS_MAC } from '../viewport/pointer.js';
 
 /**
  * One row of options for the tool in hand (docs/ARCHITECTURE.md §7, "The
@@ -373,9 +373,6 @@ const AlignBar = ({
 	);
 };
 
-/** Whether the keys are written as a Mac's, read once, as the editor reads it. */
-const MAC = isMac();
-
 export const OptionsStrip = ({
 	tool,
 	options,
@@ -383,7 +380,7 @@ export const OptionsStrip = ({
 	actions = [],
 	align,
 	transforming = false,
-	mac = MAC,
+	mac = IS_MAC,
 }: Readonly<{
 	tool: Tool;
 	options: ToolOptions;

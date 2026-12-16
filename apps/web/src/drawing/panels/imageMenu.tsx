@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 
 import { useApply } from '../../components/ui/Applying.js';
 import type { MenuItem } from '../../components/ui/Menu.js';
+import type { Floating } from '../../components/ui/placement.js';
 import { t } from '../../i18n/t.js';
 import {
 	type CanvasJob,
@@ -127,7 +128,7 @@ export const useImageMenu = ({
 	notify,
 }: Readonly<{
 	document: EditorDocument;
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	busy: boolean;
 	notify: (message: string) => void;
 }>): Readonly<{ items: readonly MenuItem[]; dialogs: ReactNode }> => {

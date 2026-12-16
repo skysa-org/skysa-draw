@@ -1,6 +1,6 @@
 import { api, type ApiClient, type SyncScheduler } from '@skysa/client';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { type ConnectedSource, showConnection } from '../../store/connection.js';
@@ -17,6 +17,7 @@ import { AddSource } from './AddSource.js';
 import { ProviderIcon, sourceKind } from './ProviderIcon.js';
 import { RenameField } from './RenameField.js';
 import { ShownSourceName, sourceLabel, storeSourceName } from './SourceName.js';
+import { useRenameFocus } from './useRenameFocus.js';
 import { useSourceChoices } from './useSourceChoices.js';
 
 /**
@@ -116,19 +117,15 @@ export const SourcePanel = ({
 	/** The source whose name is being typed, if one is. */
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const list = useRef<HTMLUListElement>(null);
-	// The row a rename ends on, once it is drawn again in the field's place:
-	// the focus was in the field, which has gone.
-	const backTo = useRef<string | null>(null);
-	useEffect(() => {
-		const id = backTo.current;
-		if (renaming !== null || id === null) return;
-		backTo.current = null;
-		const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-source]') ?? [])];
-		rows.find((each) => each.dataset.source === id)?.focus();
-	}, [renaming]);
+	const focusBack = useRenameFocus(list, renaming !== null);
 
-	const renamed = (connectionId: string, was: string, chosen: string | undefined) => {
-		backTo.current = connectionId;
+	const renamed = (
+		connectionId: string,
+		was: string,
+		chosen: string | undefined,
+		focusMoved: boolean
+	) => {
+		if (!focusMoved) focusBack(connectionId);
 		setRenaming(null);
 		storeSourceName(db, connectionId, was, chosen);
 	};
@@ -196,8 +193,8 @@ export const SourcePanel = ({
 				<RenameField
 					name={name}
 					mark={mark}
-					onDone={(chosen) => {
-						renamed(source.connectionId, name, chosen);
+					onDone={(chosen, focusMoved) => {
+						renamed(source.connectionId, name, chosen, focusMoved);
 					}}
 				/>
 			);

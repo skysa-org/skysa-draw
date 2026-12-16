@@ -9,6 +9,7 @@ import { useFolderTree } from '../../store/hooks.js';
 import { folderPathsOf } from '../../store/tree.js';
 import { DialogForm } from '../ui/DialogForm.js';
 import { PanelHost } from '../ui/PanelHost.js';
+import type { Floating } from '../ui/placement.js';
 import { RadioRows } from '../ui/RadioRows.js';
 
 /**
@@ -25,7 +26,7 @@ export const MoveDialog = ({
 	onMove,
 	onClose,
 }: Readonly<{
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	/** What is moving: a folder's name or a drawing's title. */
 	name: string;
 	/** Paths it can go to, `ROOT` for the top of the source. */
@@ -76,7 +77,7 @@ export const MoveDrawingDialog = ({
 	onClose,
 }: Readonly<{
 	row: DrawingRecord;
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	onFailed: () => void;
 	onClose: () => void;
 }>) => {

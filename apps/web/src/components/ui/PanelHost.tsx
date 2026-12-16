@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { classes } from './classes.js';
+import type { Floating as FloatingPlacement } from './placement.js';
 import { useEscape } from './useEscape.js';
 import { useFocusReturn } from './useFocusReturn.js';
 
-type Placement = 'sheet' | 'drawer' | 'dock';
+type Placement = FloatingPlacement | 'dock';
 type Side = 'start' | 'end';
 
 /** How far down a sheet is let go before it closes rather than settling. */
@@ -81,7 +82,7 @@ const Floating = ({
 	onClose,
 	children,
 }: {
-	placement: 'sheet' | 'drawer';
+	placement: FloatingPlacement;
 	side: Side;
 	label: string;
 	onClose: () => void;

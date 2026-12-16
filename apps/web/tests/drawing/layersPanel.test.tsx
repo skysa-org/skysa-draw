@@ -244,6 +244,22 @@ describe('the layers panel', () => {
 		expect(rows()).toEqual(['Layer 1']);
 	});
 
+	it('keeps what was typed when an Escape only ends an IME composition', async () => {
+		const user = userEvent.setup();
+		const document = open();
+		render(<Harness document={document} />);
+
+		fireEvent.keyDown(pick('Layer 1'), { key: 'F2' });
+		const field = await within(list()).findByRole('textbox', { name: 'Name' });
+		await user.type(field, 'Sea');
+		fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+
+		expect(within(list()).getByRole('textbox', { name: 'Name' })).toBe(field);
+		expect((field as HTMLInputElement).value).toBe('Sea');
+		await user.type(field, '{Enter}');
+		expect(document.text()).toContain('draw:name="Sea"');
+	});
+
 	it('renames from the field under the list too', async () => {
 		const user = userEvent.setup();
 		const document = open();

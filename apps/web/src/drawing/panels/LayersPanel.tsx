@@ -24,7 +24,7 @@ import {
 	stepSelection,
 } from '../layerSelection.js';
 import type { Observable } from '../viewport/observable.js';
-import { isMac } from '../viewport/pointer.js';
+import { IS_MAC } from '../viewport/pointer.js';
 import type { ItemsDrag } from './dragItems.js';
 import { beginLayerDrag, type LayersDrag } from './dragLayers.js';
 import { itemDropOnLayer } from './itemDrop.js';
@@ -106,8 +106,6 @@ import { useLayerDrag } from './useLayerDrag.js';
  * rather than a listbox's option, whose content a screen reader is not told
  * of: the eye and the lock would be lost in it.
  */
-
-const MAC = isMac();
 
 /** What the panel's one drag moves: layers, or a vector layer's items. */
 type PanelDrag = LayersDrag | ItemsDrag;
@@ -411,7 +409,7 @@ export const LayersPanel = ({
 			return;
 		}
 		const all =
-			choiceKeysOf(event, MAC).toggle &&
+			choiceKeysOf(event, IS_MAC).toggle &&
 			!event.shiftKey &&
 			!event.altKey &&
 			event.key.toLowerCase() === 'a';
@@ -432,7 +430,7 @@ export const LayersPanel = ({
 
 	const onPick = (event: MouseEvent<HTMLButtonElement>, id: string) => {
 		if (drag.spentClick()) return;
-		const keys = choiceKeysOf(event, MAC);
+		const keys = choiceKeysOf(event, IS_MAC);
 		const next = clickSelection(current, order, id, keys);
 		// A click is over the rows shown; what is chosen inside a collapsed
 		// group stays chosen through Ctrl, which adds to the choice or takes

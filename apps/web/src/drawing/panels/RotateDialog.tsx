@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { DialogForm } from '../../components/ui/DialogForm.js';
 import { NumberField } from '../../components/ui/NumberField.js';
 import { PanelHost } from '../../components/ui/PanelHost.js';
+import type { Floating } from '../../components/ui/placement.js';
 import { type RadioChoice, RadioRows } from '../../components/ui/RadioRows.js';
 import { t } from '../../i18n/t.js';
 import { fieldText, numberIn } from './SizeFields.js';
@@ -93,7 +94,7 @@ export const RotateDialog = ({
 	onApply,
 	onClose,
 }: Readonly<{
-	placement: 'sheet' | 'drawer';
+	placement: Floating;
 	open: boolean;
 	/** The turn, in degrees, clockwise where positive. */
 	onApply: (degrees: number) => void;
