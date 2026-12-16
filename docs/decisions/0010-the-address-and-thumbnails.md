@@ -64,15 +64,28 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
 - **Read, never written**: the row's text is only read, never parsed into a document or serialized, so a drawing shown is never made dirty, and nothing is queued; a test holds the row and the queue to what they were.
 - **Lazily, only for rows near the screen**: an `IntersectionObserver` per row, a screen's worth ahead, after which the row keeps its picture, so a scroll back makes nothing; where a browser has none, at once.
 - **Kept by the text's hash** (`contentHash`), one URL however many rows show it (`thumbnailUrls`): a drawing changed has a new picture and lets its old one go, and a URL nothing holds is revoked after 30 s, so a folder opened again, or the list drawn again in the editor's drawer, finds its pictures made.
-  In memory, not in IndexedDB: a picture is the drawing's own text, which the row already holds, so storing it again would only double what the device keeps.
+  The URLs are in memory, not in IndexedDB: a URL lives only as long as the page.
 - **A file that is no SVG document** (`isDrawingText`), **or one the browser cannot draw**, is a plain box of the same size, so the row lines up with the rest and says nothing it does not know.
 - **Decorative to a screen reader** (`aria-hidden`, `alt=""`): the row is named by the drawing's title, as before.
-- The picture is the whole file as the browser draws it, so a drawing with a raster layer of megabytes is decoded whole for a 40 px picture; the layers panel's stand-ins (§7, "The interface") are the way to a smaller one, if it is needed (§10).
+- **A large picture in the file's own bytes is drawn by a small stand-in** (`components/list/thumbnailTexts.ts`), amended 2026-12-16.
+  The picture was the whole file as the browser draws it, so a drawing with a raster layer of megabytes had its text copied into a blob and every pixel decoded for a 40 px picture (§10, until then).
+  Now each `<image>`'s `href` or `xlink:href` that is a base64 `data:` URL of 64 K characters or more, of anything but SVG, is swapped in a copy of the text for a PNG 128 px on its longer side, about three device pixels to one of the 40 px box, and the blob is made from that copy.
+  The pictures are found by a scanner in core (`embeddedPictures` in `packages/core/src/drawing/embedded.ts`), the one `searchableText` reads with (`scan.ts`), never `DOMParser`, and swapped by `withPictureHrefs`, which changes only those values and gives the very text back where nothing is swapped.
+  A value that reads two ways is left as it is: one not in quotes, or whose quote never closes, or with a reference XML does not know, or a `<`; so is an `<image>` without a `width` and a `height` of its own, whose box would shrink with its picture.
+  The stand-ins are made as the layers panel's are (`browserShrink`), in the pictures worker where it can, two at a time however many rows come into view, in the order they came; a picture the browser cannot shrink stands for itself, as in the panel.
+  A drawing with no such picture, most of them, is drawn from its own text as before, with nothing made and nothing kept.
+- **What is made is kept by the hash of the text it was made from**, on the page and in a table of its own, `thumbnails` (Dexie version 2, a table added and nothing else changed), so neither a scroll nor a reload makes it again; the table lets the oldest go past 300.
+  A text one of whose shrinks failed is kept on the page only, so a worker that failed once is tried again after a reload.
+  It is derived data: never a drawing's row, never synced, never queued, and made again whenever it is not there; a test holds the row and the queue to what they were.
+  It is not let go of with its source, since a picture is its text's whichever source holds it, and a table keyed by source joins every transaction that moves one (`store/scopes.ts`); it is kept small instead, and what it holds is a drawing's text less its large pictures.
 
 ## Rejected
 
 - **Skysa-notes' slugs and a place held by id in the history entry**: a folder here is only its path, and a drawing is named by its id already, so the hash can say exactly what is open without a second record of it.
 - **A hash history for the whole router**: the server's way back from a connect writes the query, which a hash history does not read.
 - **The source left out of the hash**, as the query left it out: Back to a place in another source would open it in the source showing, where its folder and drawing name nothing or something else.
-- **Thumbnails stored in IndexedDB**: they are the drawing's text again; the page keeps the URLs, and the browser its decoded pictures.
+- **Thumbnails stored in IndexedDB**, as the drawing's text: they would be that text again; the page keeps the URLs, and the browser its decoded pictures.
+  What is stored is only the smaller text made for a drawing with a large picture, which is not the drawing's text, and costs a shrink to make again.
+- **The stand-ins at the layers panel's 256 px**: four times the pixels a 40 px box needs at three device pixels to one, and the blob grows with them.
+- **Shrinking in the database's row, or in the file**: the text is the source of truth and a drawing is never made dirty by being shown, so the stand-ins live beside it, never in it.
 - **Widening the CSP**: nothing was needed; `blob:` was already in `img-src`.
