@@ -1,9 +1,11 @@
-import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 
 import { refusalOf } from '../../src/import/formats.js';
 import type { Operators } from '../../src/import/pdf/marked.js';
-import { cellsOf } from '../../src/import/pdf/tiling.js';
+import { PAGE_LIMITS } from '../../src/import/pdf/page.js';
+import { CELL_READ_LIMIT, cellsOf } from '../../src/import/pdf/tiling.js';
+import { patternedShapes } from './pdf.js';
 
 /** A page's patterns' cells found, each once, however they are set and nested. */
 
@@ -93,4 +95,60 @@ describe('the cells of a page', () => {
 		}
 		expect(cellsOf(page, 50).byKey.size).toBe(1);
 	});
+
+	it('reads no more of its cells’ lists than four pages’ operators, however often pdf.js sends one', () => {
+		expect(CELL_READ_LIMIT).toBe(4 * PAGE_LIMITS.operators);
+		// A cell that sets a pattern a hundred times, each a list of its own of the same 100,000 operators: one content, read a hundred times.
+		const size = 100_000;
+		const inner = (): Operators => ({
+			fnArray: Array.from({ length: size }, () => OPS.setLineWidth),
+			argsArray: Array.from({ length: size }, () => [1]),
+		});
+		const outer: Operators = {
+			fnArray: Array.from({ length: 100 }, () => OPS.setFillColorN),
+			argsArray: Array.from({ length: 100 }, () => pattern(inner())),
+		};
+		const page: Operators = { fnArray: [OPS.setFillColorN], argsArray: [pattern(outer)] };
+		const started = Date.now();
+		expect(() => cellsOf(page, PAGE_LIMITS.operators)).toThrow(/too-large|ImportRefused/);
+		// Read to the limit, each list against the last: a second or so, not the minute that reading each as text would take.
+		expect(Date.now() - started).toBeLessThan(5_000);
+	});
+});
+
+describe('the cells of a page as pdf.js sends them, in parts of a thousand operators', () => {
+	const operatorsOf = async (bytes: Uint8Array): Promise<Operators> => {
+		const task = getDocument({ data: bytes, verbosity: 0 });
+		const operators = await (await (await task.promise).getPage(1)).getOperatorList();
+		await task.destroy();
+		return operators;
+	};
+	const cellsIn = (operators: Operators) => {
+		const started = Date.now();
+		const found = (() => {
+			try {
+				return cellsOf(operators, PAGE_LIMITS.operators - operators.fnArray.length);
+			} catch (error) {
+				return refusalOf(error);
+			}
+		})();
+		return { found, took: Date.now() - started };
+	};
+
+	it('finds a cell sent again in each part once, and counts it once', async () => {
+		// 40,000 operators in each of eighty parts, and 2,500 in each of five hundred.
+		const [large, many] = [
+			cellsIn(await operatorsOf(patternedShapes(40_000, 40_000))),
+			cellsIn(await operatorsOf(patternedShapes(250_000, 2_500))),
+		];
+		expect(typeof large.found === 'string' ? large.found : large.found.operators).toBe(40_002);
+		expect(typeof many.found === 'string' ? many.found : many.found.operators).toBe(2_502);
+	}, 60_000);
+
+	it('is refused at once where the parts’ copies of a cell are more than it reads', async () => {
+		// 150,000 operators in each of eighty parts: twelve million.
+		const { found, took } = cellsIn(await operatorsOf(patternedShapes(40_000, 150_000)));
+		expect(found).toBe('too-large');
+		expect(took).toBeLessThan(2_000);
+	}, 60_000);
 });

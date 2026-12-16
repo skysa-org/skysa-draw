@@ -26,6 +26,53 @@ export const MAX_CELL_DEPTH = 8;
  */
 const MAX_COPIES = 64;
 
+/**
+ * The most operators of cells read in a page, every list pdf.js sends
+ * counted, a pattern's sent afresh in each thousand operators of the page
+ * included: four times a page's operators (`PAGE_LIMITS.operators`, which
+ * this is not imported from, `walk.ts` importing this). An ordinary page
+ * reads a fraction of it; past it the page is refused as too large, so
+ * what reading them costs is bounded however the page repeats one.
+ */
+export const CELL_READ_LIMIT = 8_000_000;
+
+/** A typed array's numbers. */
+const numbersOf = (value: object): ArrayLike<number> => value as unknown as ArrayLike<number>;
+
+/** Whether `a` and `b` would be written as the same text (`plainNumbers`): where this says not, they are written to be sure. */
+const same = (a: unknown, b: unknown): boolean => {
+	if (a === b) return true;
+	if (Array.isArray(a)) {
+		return (
+			Array.isArray(b) &&
+			a.length === b.length &&
+			a.every((x: unknown, at) => x === b[at] || same(x, b[at]))
+		);
+	}
+	if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
+		return Object.is(a, b);
+	}
+	if (Array.isArray(b)) return false;
+	if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+		if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false;
+		if (a instanceof DataView || b instanceof DataView) return false;
+		const [left, right] = [numbersOf(a), numbersOf(b)];
+		return (
+			left.length === right.length &&
+			Array.prototype.every.call(left, (x: number, at: number) => Object.is(x, right[at]))
+		);
+	}
+	const [left, right] = [Object.keys(a), Object.keys(b)];
+	return (
+		left.length === right.length &&
+		left.every(
+			(key, at) =>
+				key === right[at] &&
+				same((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+		)
+	);
+};
+
 /** A cell of the page's: its number among them, in the order they are found, and its operators. */
 type Cell = Readonly<{ number: number; operators: Operators }>;
 
@@ -72,10 +119,11 @@ const plainNumbers = (_key: string, value: unknown): unknown =>
  * part of the operator list: its operators as text, a nested pattern in them
  * by the number of what its cell holds, so no text holds another's; with its
  * box, which clips it, and whether it is coloured. Each list sent is read
- * as text once, which is linear in what pdf.js sent, and each content's
- * operators are counted once however often it is sent. Refuses as too large
- * a page whose cells hold more than `budget` operators, or nest past
- * `MAX_DEPTH`.
+ * once, against the last read of its length before it is written as text,
+ * and each content's operators are counted once however often it is sent.
+ * Refuses as too large a page whose cells hold more than `budget`
+ * operators, whose lists sent hold more than `CELL_READ_LIMIT`, or that nest
+ * past `MAX_DEPTH`.
  */
 export const cellsOf = (operators: Operators, budget: number): Cells => {
 	/** Each content's number, by its text. */
@@ -84,25 +132,47 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 	const listed = new WeakMap<object, number>();
 	const byKey = new Map<string, Cell>();
 	const counted = cell(0);
+	const read = cell(0);
+	/** The last list read of each length: its operators, its arguments as read, and its content's number. */
+	const lastOfLength = new Map<
+		number,
+		Readonly<{ fnArray: ArrayLike<number>; args: readonly unknown[]; content: number }>
+	>();
 	const keyFor = (pattern: Tiling, content: number): string =>
 		`${pattern.uncoloured ? 'u' : 'c'}${pattern.box.join(' ')}:${String(content)}`;
 	const contentOf = (list: Operators, depth: number): number => {
 		const known = listed.get(list.fnArray);
 		if (known !== undefined) return known;
 		if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
-		const args = list.fnArray.map((fn, index) => {
-			const pattern = isPaintOperator(fn) ? tilingOf(argumentsAt(list, index)) : undefined;
-			return pattern === undefined
-				? list.argsArray[index]
-				: ['cell', keyFor(pattern, found(pattern, depth + 1))];
-		});
-		const text = JSON.stringify([list.fnArray, args], plainNumbers);
-		const was = contents.get(text);
+		// Every list read counted, sent again or not, before it is read.
+		read.current += list.fnArray.length;
+		if (read.current > CELL_READ_LIMIT) throw new ImportRefused('too-large');
+		const args = !list.fnArray.some(isPaintOperator)
+			? list.argsArray
+			: list.fnArray.map((fn, index) => {
+					const pattern = isPaintOperator(fn)
+						? tilingOf(argumentsAt(list, index))
+						: undefined;
+					return pattern === undefined
+						? list.argsArray[index]
+						: ['cell', keyFor(pattern, found(pattern, depth + 1))];
+				});
+		// The same list sent again in another part of the page is the last of its length, and need not be written as text.
+		const last = lastOfLength.get(list.fnArray.length);
+		const again =
+			last !== undefined &&
+			list.fnArray.every((fn, at) => fn === last.fnArray[at]) &&
+			same(args, last.args)
+				? last.content
+				: undefined;
+		const text = again === undefined ? JSON.stringify([list.fnArray, args], plainNumbers) : '';
+		const was = again ?? contents.get(text);
 		// Counted where its content is new: a list sent again, in another part of the operator list, holds nothing more.
 		counted.current += was === undefined ? list.fnArray.length : 0;
 		if (counted.current > budget) throw new ImportRefused('too-large');
 		const content = was ?? contents.size;
-		contents.set(text, content);
+		if (was === undefined) contents.set(text, content);
+		lastOfLength.set(list.fnArray.length, { fnArray: list.fnArray, args, content });
 		listed.set(list.fnArray, content);
 		return content;
 	};
@@ -113,7 +183,13 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		if (!byKey.has(key)) byKey.set(key, { number: byKey.size, operators: pattern.cell });
 		return content;
 	};
-	patternsIn(operators).forEach((pattern) => found(pattern, 1));
+	const patterns = patternsIn(operators);
+	// The lists the page sends, each once, counted before any is read: a page whose cells' copies alone pass the limit is refused at once.
+	const sent = [...new Set(patterns.map((pattern) => pattern.cell.fnArray))];
+	if (sent.reduce((sum, list) => sum + list.length, 0) > CELL_READ_LIMIT) {
+		throw new ImportRefused('too-large');
+	}
+	patterns.forEach((pattern) => found(pattern, 1));
 	return {
 		byKey,
 		keyOf: (pattern) => {
