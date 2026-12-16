@@ -9,6 +9,8 @@ import { ProviderIcon, sourceKind } from '../sources/ProviderIcon.js';
 import { sourceLabel } from '../sources/SourceName.js';
 import { IconButton } from '../ui/IconButton.js';
 import { ChevronDownIcon, CloseIcon, DisclosureIcon, SearchIcon } from '../ui/icons.js';
+import { useEscape } from '../ui/useEscape.js';
+import { useFocusReturn } from '../ui/useFocusReturn.js';
 
 const MAC = isMac();
 
@@ -157,36 +159,33 @@ export const PathBar = ({
 		if (searchOpen) fieldRef.current?.focus();
 	}, [searchOpen]);
 
+	// The step whose panel is open.
+	const openStep = () =>
+		frame.current?.querySelector<HTMLElement>(`.path-step[data-pane='${panel}']`);
+
 	// Into the panel as it opens, so Tab goes on from inside it.
 	// And back to its step once it closes with the focus inside it — a folder or
 	// a source chosen takes the row away — so it does not fall to the page.
+	useFocusReturn({ enabled: panel !== null, on: panel, from: openStep, onlyIfLost: true });
 	useEffect(() => {
-		if (panel === null) return undefined;
-		drop.current?.focus();
-		const step = frame.current?.querySelector<HTMLElement>(`.path-step[data-pane='${panel}']`);
-		return () => {
-			if (document.activeElement === null || document.activeElement === document.body)
-				step?.focus();
-		};
+		if (panel !== null) drop.current?.focus();
 	}, [panel]);
 
 	// Escape inside the panel puts it away, and the focus goes back to its
 	// step. On the body, so it hears the key after what is in the panel has
 	// had it — a field going back on a rename, a menu closing — and before the
 	// drawer the bar may be in, which would close as well (`PanelHost`).
-	useEffect(() => {
-		if (panel === null) return undefined;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape' || event.defaultPrevented) return;
-			if (!(event.target instanceof Node) || drop.current?.contains(event.target) !== true)
-				return;
-			event.preventDefault();
+	useEscape(
+		'body',
+		() => {
 			onPanel(null);
-			frame.current?.querySelector<HTMLElement>(`.path-step[data-pane='${panel}']`)?.focus();
-		};
-		document.body.addEventListener('keydown', onKeyDown);
-		return () => document.body.removeEventListener('keydown', onKeyDown);
-	}, [panel, onPanel]);
+			openStep()?.focus();
+		},
+		{
+			enabled: panel !== null,
+			inside: drop,
+		}
+	);
 
 	const closeSearch = () => {
 		setSearchOpen(false);

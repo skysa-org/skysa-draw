@@ -17,6 +17,8 @@ import {
 	raise,
 	type Spot,
 } from './MenuList.js';
+import { useFocusReturn } from './useFocusReturn.js';
+import { usePressAway } from './usePressAway.js';
 
 /** Where a context menu opens: a point in the window, in CSS pixels from its top left. */
 export type MenuPoint = Readonly<{ x: number; y: number }>;
@@ -27,20 +29,10 @@ const focused = (root: DocumentOrShadowRoot): Element | null => {
 	return inner?.activeElement instanceof Element ? focused(inner) : root.activeElement;
 };
 
-/** Whether the focus is in `menu`, or went with it: to nothing, or to the page's body. */
-const holds = (menu: HTMLElement | null): boolean => {
-	const now = document.activeElement;
-	return now === null || now === document.body || (menu?.contains(now) ?? false);
-};
-
-/**
- * Gives the focus back to `to`, the element that had it when the menu
- * opened, if the menu has it still or took it when it went; not if it has
- * gone somewhere since, as to what a press outside landed on.
- */
-const giveBack = (to: Element | null, menu: HTMLElement | null) => {
-	if (!holds(menu) || to === document.body || to?.isConnected !== true) return;
-	if (to instanceof HTMLElement || to instanceof SVGElement) to.focus();
+/** What had the focus as the menu opened, but the body, which is no place to give it back to. */
+const opener = (): Element | null => {
+	const was = focused(document);
+	return was === document.body ? null : was;
 };
 
 /**
@@ -109,7 +101,6 @@ export const ContextMenu = ({
 	onClose: () => void;
 }) => {
 	const list = useRef<HTMLDivElement>(null);
-	const before = useRef<Element | null>(null);
 	const [spot, setSpot] = useState<Spot | undefined>(undefined);
 	const id = useId();
 	const open = at !== undefined;
@@ -117,14 +108,16 @@ export const ContextMenu = ({
 	const y = at?.y;
 
 	// Before the menu takes the focus: what had it, to have it back however
-	// the menu closes, by its own keys, by the caller, or by being unmounted.
-	useLayoutEffect(() => {
-		if (!open) return undefined;
-		const was = focused(document);
-		const menu = list.current;
-		before.current = was;
-		return () => giveBack(was, menu);
-	}, [open]);
+	// the menu closes, by its own keys, by the caller, or by being unmounted;
+	// if the menu has it still or took it when it went, and not if it has
+	// gone somewhere since, as to what a press outside landed on.
+	const giveBack = useFocusReturn({
+		enabled: open,
+		from: opener,
+		onlyIfLost: true,
+		within: list,
+		timing: 'early',
+	});
 
 	// Placed before it is painted, and again if it is opened at another point.
 	useLayoutEffect(() => {
@@ -139,6 +132,10 @@ export const ContextMenu = ({
 		if (x === undefined || y === undefined || list.current === null) return;
 		focusFirst(list.current);
 	}, [x, y]);
+
+	// In the capture phase: before the canvas, which may keep a press to
+	// itself, and not for the press that opened the menu, gone by already.
+	usePressAway([list], onClose, open, { capture: true });
 
 	// Placed once, at its point: when what is under it moves, or the window
 	// does, it closes rather than float away from what it was about.
@@ -155,15 +152,11 @@ export const ContextMenu = ({
 		const onWindow = () => {
 			dismiss();
 		};
-		// In the capture phase: before the canvas, which may keep a press to
-		// itself, and not for the press that opened the menu, gone by already.
-		document.addEventListener('pointerdown', onOutside, true);
 		document.addEventListener('scroll', onOutside, true);
 		document.addEventListener('wheel', onOutside, { capture: true, passive: true });
 		window.addEventListener('resize', onWindow);
 		window.addEventListener('blur', onWindow);
 		return () => {
-			document.removeEventListener('pointerdown', onOutside, true);
 			document.removeEventListener('scroll', onOutside, true);
 			document.removeEventListener('wheel', onOutside, true);
 			window.removeEventListener('resize', onWindow);
@@ -175,7 +168,7 @@ export const ContextMenu = ({
 
 	const onListClose = (why: Closing, event?: KeyboardEvent<HTMLDivElement>) => {
 		if (why === 'tab') event?.preventDefault();
-		giveBack(before.current, list.current);
+		giveBack();
 		onClose();
 	};
 

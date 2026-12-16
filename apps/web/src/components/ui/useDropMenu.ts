@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { enabledItems, MARGIN, type Place, raise } from './MenuList.js';
+import { usePressAway } from './usePressAway.js';
 
 /**
  * Closed, or open with the focus to go to the first item, to the last (from
@@ -104,23 +105,24 @@ export const useDropMenu = ({
 		);
 	}, [open, align, matchWidth]);
 
+	usePressAway(
+		[root],
+		() => {
+			setOpen('closed');
+		},
+		open !== 'closed'
+	);
 	useEffect(() => {
 		if (open === 'closed') return undefined;
 		const onMoved = (event: Event) => {
 			if (event.target instanceof Node && list.current?.contains(event.target)) return;
 			setOpen('closed');
 		};
-		const onPointerDown = (event: Event) => {
-			if (event.target instanceof Node && root.current?.contains(event.target)) return;
-			setOpen('closed');
-		};
 		window.addEventListener('resize', onMoved);
 		document.addEventListener('scroll', onMoved, true);
-		document.addEventListener('pointerdown', onPointerDown);
 		return () => {
 			window.removeEventListener('resize', onMoved);
 			document.removeEventListener('scroll', onMoved, true);
-			document.removeEventListener('pointerdown', onPointerDown);
 		};
 	}, [open]);
 

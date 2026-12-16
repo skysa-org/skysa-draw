@@ -12,6 +12,8 @@ import { t } from '../../i18n/t.js';
 import { useFloatingPlacement } from '../shell/placement.js';
 import { Panel } from '../ui/Panel.js';
 import { PanelHost } from '../ui/PanelHost.js';
+import { takeEscape } from '../ui/useEscape.js';
+import { useFocusReturn } from '../ui/useFocusReturn.js';
 
 /**
  * The two ways the account panel says more than its line has room for, built
@@ -90,21 +92,20 @@ export const Question = ({
 }>) => {
 	const ref = useRef<HTMLDivElement>(null);
 
+	// Once, as it opens: where it goes back to is where it came from.
+	useFocusReturn({
+		from: () => {
+			const active = document.activeElement;
+			return (
+				returnFocus?.current ??
+				(active instanceof HTMLElement && active !== document.body ? active : null)
+			);
+		},
+		onlyIfLost: true,
+	});
 	useEffect(() => {
 		const element = ref.current;
-		if (element === null) return undefined;
-		const active = document.activeElement;
-		const opener =
-			returnFocus?.current ??
-			(active instanceof HTMLElement && active !== document.body ? active : null);
-		if (!typingElsewhere(element)) firstOf(element)?.focus();
-		return () => {
-			const now = document.activeElement;
-			const lost = now === null || now === document.body;
-			if (lost && opener?.isConnected === true) opener.focus();
-		};
-		// Once, as it opens: where it goes back to is where it came from.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		if (element !== null && !typingElsewhere(element)) firstOf(element)?.focus();
 	}, []);
 
 	// React's `onKeyDown` rather than a listener on the group: React hears
@@ -115,10 +116,11 @@ export const Question = ({
 	// it, and their taking it is honoured; and before any listener of what
 	// holds the question, the `+`'s popover or a sheet, which it keeps the
 	// key from.
+	// While busy the key is taken all the same, and waits with Cancel.
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (event.key !== 'Escape' || event.defaultPrevented) return;
-		event.preventDefault();
-		if (!busy) onClose();
+		takeEscape(event, () => {
+			if (!busy) onClose();
+		});
 	};
 
 	return (

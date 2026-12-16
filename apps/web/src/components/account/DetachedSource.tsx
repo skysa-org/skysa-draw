@@ -16,6 +16,7 @@ import { settleEditors } from '../../store/heldEdits.js';
 import { titleShown } from '../../store/titles.js';
 import { countOf, isEmpty, seenIn, type Unsynced, unsyncedIn } from '../../store/unsynced.js';
 import { PROVIDER_LABELS, sourceName, UNKNOWN_LABEL } from '../../sync/account.js';
+import { focusLost } from '../ui/useFocusReturn.js';
 import { MoveUnsent, otherLiveSources } from './MoveUnsent.js';
 import { Question, QuestionActions } from './Question.js';
 
@@ -230,11 +231,7 @@ export const DetachedSource = ({
 	useEffect(() => {
 		// Only focus that is still here to move: a user who went back to a drawing
 		// while the editors were being settled keeps typing into the drawing.
-		const focused = document.activeElement;
-		const here =
-			focused === null ||
-			focused === document.body ||
-			panel.current?.contains(focused) === true;
+		const here = focusLost() || panel.current?.contains(document.activeElement) === true;
 		if (focusBack.current && here) openButton.current?.focus();
 		focusBack.current = false;
 	}, [confirming]);

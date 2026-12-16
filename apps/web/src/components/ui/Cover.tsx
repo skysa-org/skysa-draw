@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 
 import { blockPage } from './blockPage.js';
 import { HAS_POPOVER, raise } from './MenuList.js';
+import { useFocusReturn } from './useFocusReturn.js';
 
 /**
  * A cover over the whole window, in the top layer where the browser has one,
@@ -85,15 +86,12 @@ export const Cover = ({
 	// back where it was.
 	useEffect(() => {
 		if (blocks) return undefined;
-		const had = document.activeElement;
 		window.addEventListener('keydown', holdKey, true);
 		return () => {
 			window.removeEventListener('keydown', holdKey, true);
-			const lost =
-				document.activeElement === null || document.activeElement === document.body;
-			if (lost && had instanceof HTMLElement && had.isConnected) had.focus();
 		};
 	}, [blocks]);
+	useFocusReturn({ enabled: !blocks, onlyIfLost: true });
 
 	return createPortal(
 		<div
