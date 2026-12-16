@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import type { ConnectedSource } from '../../store/connection.js';
@@ -188,17 +189,16 @@ export const MoveUnsent = ({ listed, from, targets, busy, disabled, onMove }: Mo
 	const [chosen, setChosen] = useState<string | undefined>(targets[0]?.connectionId);
 	/** The list the second step is about, as it stood when the user asked for it. */
 	const [shown, setShown] = useState<Unsynced | null>(null);
-	const confirming = shown !== null;
 	const openButton = useRef<HTMLButtonElement>(null);
-	const asked = useRef(false);
-	useEffect(() => {
-		// The second step takes the focus as every question does (`Question`);
-		// canceled, it gives it back to the button that asked, rather than let
-		// it fall to the page, where Escape reaches nothing.
-		const was = asked.current;
-		asked.current = confirming;
-		if (was && !confirming) openButton.current?.focus();
-	}, [confirming]);
+	// The second step takes the focus as every question does (`Question`);
+	// canceled, it gives it back to the button that asked, rather than let
+	// it fall to the page, where Escape reaches nothing.
+	const cancel = () => {
+		flushSync(() => {
+			setShown(null);
+		});
+		openButton.current?.focus();
+	};
 
 	const target = targets.find((source) => source.connectionId === chosen) ?? targets[0];
 	if (target === undefined || !canMove(listed, targets)) return null;
@@ -247,9 +247,7 @@ export const MoveUnsent = ({ listed, from, targets, busy, disabled, onMove }: Mo
 		<Question
 			className="account-confirm"
 			label={t('unsent.move.group')}
-			onClose={() => {
-				setShown(null);
-			}}
+			onClose={cancel}
 			busy={busy}
 		>
 			<p>

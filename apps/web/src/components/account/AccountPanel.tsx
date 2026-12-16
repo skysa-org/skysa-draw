@@ -3,6 +3,7 @@ import { useRouterState } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { useDb } from '../../store/database.js';
 import { activeConnectionId, type SyncStateRecord } from '../../store/db.js';
 import { downloadLibrary, downloadUnsent, type Library } from '../../store/exportDrawings.js';
@@ -186,12 +187,14 @@ export const AccountPanel = ({
 	const frame = useRef<HTMLDivElement>(null);
 	const landing = useRef(false);
 	const showing = bound?.state?.connectionId ?? null;
-	useEffect(() => {
-		if (!landing.current) return;
-		landing.current = false;
-		const next = frame.current?.querySelector<HTMLElement>('button') ?? frame.current;
-		next?.focus();
-	}, [showing]);
+	useFocusOnMount(frame, {
+		on: showing,
+		pick: (root) => {
+			if (!landing.current) return null;
+			landing.current = false;
+			return root.querySelector<HTMLElement>('button') ?? root;
+		},
+	});
 	const released = () => {
 		landing.current = true;
 	};
