@@ -2,6 +2,7 @@ import { AnnotationMode, ImageKind, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, it } from 'vitest';
 
 import { openDocument } from '../../src/drawing/document/openDocument.js';
+import { t } from '../../src/i18n/t.js';
 import { refusalOf } from '../../src/import/formats.js';
 import { drawingText } from '../../src/import/layers.js';
 import {
@@ -13,6 +14,7 @@ import {
 } from '../../src/import/pdf/read.js';
 import {
 	ARTBOARDS,
+	BROKEN_ARTBOARD,
 	ILLUSTRATOR,
 	MASKED_AND_LETTERED,
 	MESHED,
@@ -394,6 +396,17 @@ describe('an Illustrator file', () => {
 		if (!('drawings' in read)) throw new Error('one drawing');
 		expect(read.drawings).toHaveLength(1);
 		expect(read.drawings[0]).toMatchObject({ artboard: { number: 1 }, lost: ['pagesDropped'] });
+	});
+
+	it('leaves out an artboard after the first that it cannot read, and says so as it does one past its limits', async () => {
+		const read = await readIllustrator(input(BROKEN_ARTBOARD), platform);
+		if (!('drawings' in read)) throw new Error('one drawing');
+		expect(read.drawings).toHaveLength(1);
+		expect(read.drawings[0]).toMatchObject({ artboard: { number: 1 }, lost: ['pagesDropped'] });
+		// Said in words true of both: not read, or too large.
+		expect(t('importing.lost.pagesDropped', { title: 'Harbor – Artboard 1' })).toBe(
+			'Some pages or artboards of the file imported as “Harbor – Artboard 1” could not be imported, and were left out.'
+		);
 	});
 
 	it('is refused where it is PostScript, from before Illustrator 9', async () => {

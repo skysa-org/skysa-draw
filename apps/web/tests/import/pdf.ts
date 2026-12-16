@@ -246,6 +246,17 @@ export const meshOfTriangles = (triangles: number): Uint8Array<ArrayBuffer> =>
 		'<< >>',
 	]);
 
+/** A file of two artboards, of which the second is not a page pdf.js can read. */
+export const BROKEN_ARTBOARD = pdfOf([
+	'<< /Type /Catalog /Pages 2 0 R >>',
+	'<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << >> >>',
+	streamOf('', '1 0 0 rg 0 0 10 10 re f'),
+	// Its second page is a number, not a page.
+	'42',
+	'<< /Title (Harbor) >>',
+]);
+
 /**
  * A file of two artboards of their own sizes, a red square on the first and
  * a blue one on the second, which also has a word in a font it does not

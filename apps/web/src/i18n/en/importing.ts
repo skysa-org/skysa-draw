@@ -43,7 +43,7 @@ export const importing = {
 		effectsDropped: 'Some layer effects in “{title}” were left out.',
 		adjustmentsDropped: 'Some adjustment layers in “{title}” were left out.',
 		pagesDropped:
-			'Some pages or artboards of the file imported as “{title}” were too large to import, and were left out.',
+			'Some pages or artboards of the file imported as “{title}” could not be imported, and were left out.',
 		drawingsNotMade:
 			'Some artboards of the file imported as “{title}” could not be saved as drawings of their own, and were left out.',
 	},
