@@ -133,7 +133,7 @@
 }
 
 /* The name, as wide as it would be in bold whether or not it is: a hidden
-   bold copy sits under the visible name in one grid cell and holds the width,
+   bold copy, state and all, sits under the visible name in one grid cell and holds the width,
    and the visible one is what is cut short at the tab's widest. */
 .source-tab-name {
 	display: inline-grid;
@@ -142,19 +142,18 @@
 	min-width: 0;
 }
 
-.source-tab-name > span,
-.source-tab-name::after {
+.source-tab-name > span {
 	grid-area: 1 / 1;
+	/* Hidden on both, or the copy's own width is the least the track can be. */
 	overflow: hidden;
 	white-space: nowrap;
 }
 
-.source-tab-name > span {
+.source-tab-name > span:first-child {
 	text-overflow: ellipsis;
 }
 
-.source-tab-name::after {
-	content: attr(data-name);
+.source-tab-bold {
 	font-weight: 600;
 	pointer-events: none;
 	visibility: hidden;
@@ -183,6 +182,8 @@
 
 /* Its rename field is as wide as a tab can be, so a long name has room. */
 .source-tab.source-rename {
+	color: var(--fg);
+	max-width: 16rem;
 	width: 16rem;
 }
 

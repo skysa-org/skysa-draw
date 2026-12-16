@@ -106,10 +106,14 @@ export const SourceTabs = ({
 					}}
 				>
 					{mark}
-					{/* A hidden bold copy of the name holds the tab's width, so a tab
-					    lit in bold does not shove those after it (library.css). */}
-					<span className="source-tab-name" data-name={tabWords}>
+					{/* A hidden bold copy of the name, its state with it, holds the
+					    tab's width, so a tab lit in bold does not shove those after
+					    it (library.css). The button's label names it once. */}
+					<span className="source-tab-name">
 						<span>
+							<ShownSourceName source={source} name={tabWords} />
+						</span>
+						<span className="source-tab-bold" aria-hidden="true">
 							<ShownSourceName source={source} name={tabWords} />
 						</span>
 					</span>
