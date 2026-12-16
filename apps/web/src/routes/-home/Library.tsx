@@ -121,7 +121,7 @@ export const Library = ({
 	onSearchTaken?: () => void;
 	/** The path bar's panel open, and how one is opened or put away (`useLayers`). */
 	panel: LibraryPane | null;
-	onPanel: (panel: LibraryPane | null) => void;
+	onPanel: (panel: LibraryPane | null, how?: Readonly<{ inPlace?: boolean }>) => void;
 	onOpenFolder: (path: string) => void;
 	onOpenDrawing: (id: string) => void;
 	/** A folder deleted, for the notice that offers it back (`useUndoDelete`). */
@@ -148,13 +148,15 @@ export const Library = ({
 	// is (`go` in `useAddress`): the place it leaves is the entry Back comes to.
 
 	// The URL asking for the code field (`?enter=code`): the `+` that has it is
-	// in the sources' panel, which opens for it. A drawer opened later does not
-	// take an ask the screen took before it.
+	// in the sources' panel, which opens for it, in the entry that asked rather
+	// than as a step over it: the entry before would be the address still
+	// asking, and Back to it would open the panel again, for good. A drawer
+	// opened later does not take an ask the screen took before it.
 	const codeWas = useRef(place === 'screen' ? 0 : enterCode);
 	useEffect(() => {
 		if (enterCode <= codeWas.current) return;
 		codeWas.current = enterCode;
-		if (!tabs) onPanel('sources');
+		if (!tabs) onPanel('sources', { inPlace: true });
 	}, [enterCode, tabs, onPanel]);
 
 	// The tabs' field is always there: the key's ask only puts the cursor in it.

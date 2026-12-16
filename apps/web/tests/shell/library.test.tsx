@@ -504,6 +504,29 @@ describe('the address and the history', () => {
 		expect(placeOf(router)).toEqual({ source: 'c1', folder: '' });
 	});
 
+	it('opens the sources’ panel the address asked for in place, so it can be put away', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const router = renderApp('compact', '/?enter=code', db);
+		expect(await screen.findByRole('region', { name: 'Sources' })).toBeDefined();
+		await waitFor(() => {
+			expect(router.state.location.search).toEqual({});
+		});
+		// In the entry that asked, not a step over it: the entry before would be
+		// the address still asking, and Back to it would open the panel again.
+		expect(indexIn(router)).toBe(0);
+
+		await user.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
+		});
+		// And stays put away, the ask gone from the address for good.
+		await new Promise((done) => setTimeout(done, 100));
+		expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
+		expect(router.state.location.search).toEqual({});
+		expect(indexIn(router)).toBe(0);
+	});
+
 	it('opens a drawing a link names in another source, showing that source', async () => {
 		const db = await twoSources();
 		const sketch = (await db.drawings.toArray()).find((row) => row.title === 'Pile sketch');

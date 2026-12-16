@@ -50,7 +50,8 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
   A put-away asked while another is landing waits for it, so two never go Back past the place.
 - **A step to another place from inside one** — a folder or a drawing chosen in it, a source shown, a search answer — first goes Back past every step they made (`unwind`) and then is pushed, so the entry Back comes to is the place left, with nothing open over it.
 - **A correction keeps what is open over the entry**; a step opens nothing.
-- **The address asking for the code field** (`?enter=code`) opens the sources' panel as a step, in an effect rather than in render, since it writes to the history.
+- **The address asking for the code field** (`?enter=code`) opens the sources' panel in the entry that asked, not as a step over it, in an effect rather than in render, since it writes to the history.
+  As a step, the entry before it was the address still asking, since the ask is taken out of the entry in front only: putting the panel away went Back to it, which asked again, and the panel could never be put away.
 - **The editor takes the drawer from the route** (`drawer` on `Editor`), and keeps its own state where it is not given, as a test renders it outside the router.
 - **A reload keeps them**, since `history.state` survives one, as skysa-notes' does.
 

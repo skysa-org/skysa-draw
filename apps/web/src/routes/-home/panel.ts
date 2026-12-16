@@ -103,15 +103,25 @@ const withLayers = (
 	...(opened.length === 0 ? {} : { opened }),
 });
 
-/** Open `layer` (with the panel named) over the entry's place: a step pushed, or one swapped in place. */
-const open = (history: RouterHistory, layer: Layer, pane: LibraryPane | null): void => {
+/**
+ * Open `layer` (with the panel named) over the entry's place: a step pushed,
+ * or one swapped in place. `inPlace` opens it in the entry itself, not as a
+ * step: for a panel the address asked for, whose entry before is the address
+ * still asking, which Back would only open it again from.
+ */
+const open = (
+	history: RouterHistory,
+	layer: Layer,
+	pane: LibraryPane | null,
+	inPlace = false
+): void => {
 	const { href, state } = history.location;
 	const held = heldLayers(state);
 	const drawer = layer === 'drawer' || held.drawer;
 	const nextPane = layer === 'pane' ? pane : held.pane;
 	const already = layer === 'drawer' ? held.drawer : held.pane !== null;
-	if (already) {
-		if (nextPane !== held.pane) {
+	if (already || inPlace) {
+		if (nextPane !== held.pane || drawer !== held.drawer) {
 			history.replace(href, withLayers(state, drawer, nextPane, held.opened));
 		}
 		return;
@@ -172,9 +182,9 @@ export const useLayers = () => {
 	const state = useRouterState({ select: (current) => current.location.state });
 	const held = useMemo(() => heldLayers(state), [state]);
 	const setPane = useCallback(
-		(pane: LibraryPane | null) => {
+		(pane: LibraryPane | null, how?: Readonly<{ inPlace?: boolean }>) => {
 			if (pane === null) void shut(router.history, 'pane');
-			else open(router.history, 'pane', pane);
+			else open(router.history, 'pane', pane, how?.inPlace === true);
 		},
 		[router]
 	);
