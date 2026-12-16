@@ -8,7 +8,7 @@ import {
 import type { Shrink } from '../../src/drawing/panels/previewPictures.js';
 import { bindConnection, detachConnection } from '../../src/store/connection.js';
 import type { DrawDatabase, DrawingRecord } from '../../src/store/db.js';
-import { watchThumbnailSweeps } from '../../src/store/thumbnails.js';
+import { sweepThumbnails, watchThumbnailSweeps } from '../../src/store/thumbnails.js';
 import { freshDatabase } from '../support/db.js';
 import { importedFile } from '../support/drawingRows.js';
 
@@ -82,7 +82,10 @@ describe('the thumbnails of a source let go of', () => {
 		expect(await db.thumbnails.toCollection().primaryKeys()).toEqual([adas.contentHash]);
 	});
 
-	it('is not stored once it is made, where the page let go of it meanwhile', async () => {
+	it('is not stored by a stand-in that finishes while a sweep runs', async () => {
+		// The drawing has gone: no row has its hash. The sweep, which finds
+		// nothing yet to take, and the stand-in's store race; however they land,
+		// nothing of the drawing may be left.
 		const db = freshDatabase();
 		const held: { done?: (small: string) => void } = {};
 		const waiting: Shrink = () =>
@@ -90,14 +93,15 @@ describe('the thumbnails of a source let go of', () => {
 				held.done = resolve;
 			});
 		const texts = createThumbnailTexts({ store: db, shrink: waiting });
+		const stop = watchThumbnailSweeps(db, texts);
 		const making = texts.textOf(photoDrawing('A'), 'h-gone');
-
 		await expect.poll(() => held.done).toBeDefined();
-		texts.forget(['h-gone']);
+
+		const sweep = sweepThumbnails(db);
 		held.done?.('data:image/png;base64,small');
-		await making;
+		await Promise.all([sweep, making]);
 
 		expect(await db.thumbnails.count()).toBe(0);
-		expect(texts.hashes()).toEqual([]);
+		stop();
 	});
 });

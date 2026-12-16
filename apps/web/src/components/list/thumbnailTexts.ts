@@ -28,9 +28,17 @@ import { watchThumbnailSweeps } from '../../store/thumbnails.js';
  * so a row drawn again asks for nothing, and in the database's `thumbnails`
  * table, so a reload makes nothing again, the oldest let go of past
  * `THUMBNAIL_TEXTS_KEPT`, and those no drawing has any more swept from both
- * once a source has gone (`store/thumbnails.ts`). One whose shrink failed is kept on the page only,
- * so a worker that failed once is tried again after a reload. It is derived:
- * made again from the text whenever it is not there.
+ * once a source has gone (`store/thumbnails.ts`). It is stored only while a
+ * drawing on the device still has that hash, checked in the transaction that
+ * stores it, so a sweep that runs while a stand-in is made cannot be undone by
+ * it. It is derived: made again from the text whenever it is not there.
+ *
+ * Kept only where it is small, `THUMBNAIL_TEXT_MOST` characters at most: a
+ * drawing whose text is large without its pictures, heavy in vectors, is drawn
+ * from its own text, as is one with a picture that would not shrink. For
+ * those the page keeps only a mark that says so (`OWN`), never a copy, so no
+ * text of megabytes is held twice; one that failed is tried again after a
+ * reload, since a worker that failed once may not again.
  */
 
 /** A stand-in's longer side, in pixels: the row's 40 px box at about three device pixels to one. */
@@ -41,6 +49,17 @@ export const THUMBNAIL_MOST = 128;
  * about the size its stand-in would be, and is drawn as it is.
  */
 export const THUMBNAIL_PICTURE_LEAST = 64 * 1024;
+
+/**
+ * The longest text kept, in characters, on the page or in the database: some
+ * ten times what a drawing of 40 px stand-ins needs, and a tenth of what a
+ * photo's `data:` URL alone is.
+ */
+export const THUMBNAIL_TEXT_MOST = 256 * 1024;
+
+/** The mark of a drawing drawn from its own text: its stand-ins would not shrink, or not small enough. */
+const OWN = Symbol('own text');
+type Own = typeof OWN;
 
 /** How many texts the database keeps, and the page. */
 const THUMBNAIL_TEXTS_KEPT = 300;
@@ -57,13 +76,13 @@ export type ThumbnailTexts = Readonly<{
 	textOf: (text: string, hash: string) => string | Promise<string>;
 	/** The hashes the page holds a text for, made or being made. */
 	hashes: () => readonly string[];
-	/** Let go of the page's texts of `hashes`; one still being made is not stored once it is. */
+	/** Let go of the page's texts of `hashes`. */
 	forget: (hashes: readonly string[]) => void;
 }>;
 
 type Options = Readonly<{
 	/** Where made texts are kept between loads. */
-	store: Pick<DrawDatabase, 'thumbnails' | 'transaction'>;
+	store: Pick<DrawDatabase, 'thumbnails' | 'drawings' | 'transaction'>;
 	/** What makes a stand-in; none where nothing can, and every text is drawn as it is. */
 	shrink: Shrink | undefined;
 	kept?: number;
@@ -101,8 +120,6 @@ const limited = (most: number) => {
 	};
 };
 
-type Made = Readonly<{ text: string; whole: boolean }>;
-
 export const createThumbnailTexts = ({
 	store,
 	shrink,
@@ -110,10 +127,10 @@ export const createThumbnailTexts = ({
 	now = Date.now,
 }: Options): ThumbnailTexts => {
 	/** What the page has made, or is making, by hash, oldest first. */
-	const page = new Map<string, string | Promise<string>>();
+	const page = new Map<string, string | Promise<string> | Own>();
 	const inTurn = limited(SHRINKS_AT_ONCE);
 
-	const onPage = (hash: string, text: string | Promise<string>): void => {
+	const onPage = (hash: string, text: string | Promise<string> | Own): void => {
 		page.delete(hash);
 		page.set(hash, text);
 		[...page.keys()].slice(0, Math.max(0, page.size - kept)).forEach((old) => {
@@ -122,14 +139,15 @@ export const createThumbnailTexts = ({
 	};
 
 	/**
-	 * The text kept, and the oldest let go past `kept`. Not where the page let
-	 * go of it while it was made, as a sweep does once its drawing has gone;
-	 * where the database will not, nothing: it is made again.
+	 * The text kept, and the oldest let go past `kept`: only while a drawing on
+	 * the device has `hash`, asked in the same transaction, so a sweep before it
+	 * or after it leaves no text of a drawing that has gone. Where the database
+	 * will not, nothing: it is made again.
 	 */
 	const remember = async (hash: string, text: string): Promise<void> => {
-		if (!page.has(hash)) return;
 		await store
-			.transaction('rw', store.thumbnails, async () => {
+			.transaction('rw', store.thumbnails, store.drawings, async () => {
+				if ((await store.drawings.where('contentHash').equals(hash).count()) === 0) return;
 				await store.thumbnails.put({ hash, text, madeAt: now() });
 				const over = (await store.thumbnails.count()) - kept;
 				if (over <= 0) return;
@@ -140,11 +158,12 @@ export const createThumbnailTexts = ({
 			.catch(() => undefined);
 	};
 
+	/** The text with its stand-ins; `OWN` where one would not shrink. */
 	const make = async (
 		taken: Shrink,
 		text: string,
 		pictures: readonly EmbeddedPicture[]
-	): Promise<Made> => {
+	): Promise<string | Own> => {
 		const hrefs = [...new Set(pictures.map((picture) => picture.href))];
 		const shrunk = await Promise.all(
 			hrefs.map((href) =>
@@ -154,14 +173,12 @@ export const createThumbnailTexts = ({
 				)
 			)
 		);
+		if (!shrunk.every(({ done }) => done)) return OWN;
 		const small = new Map(shrunk.map(({ href, small: made }) => [href, made]));
 		const swaps = pictures
 			.map((picture) => ({ ...picture, href: small.get(picture.href) ?? picture.href }))
 			.filter((swap, index) => swap.href !== pictures[index]?.href);
-		return {
-			text: withPictureHrefs(text, swaps),
-			whole: shrunk.every(({ done }) => done),
-		};
+		return withPictureHrefs(text, swaps);
 	};
 
 	const madeFor = async (
@@ -169,26 +186,31 @@ export const createThumbnailTexts = ({
 		text: string,
 		hash: string,
 		pictures: readonly EmbeddedPicture[]
-	): Promise<string> => {
+	): Promise<string | Own> => {
 		const stored = await store.thumbnails.get(hash).catch(() => undefined);
 		if (stored !== undefined) return stored.text;
 		const made = await make(taken, text, pictures);
-		if (made.whole) await remember(hash, made.text);
-		return made.text;
+		if (made === OWN || made.length > THUMBNAIL_TEXT_MOST) return OWN;
+		await remember(hash, made);
+		return made;
 	};
 
 	return {
 		textOf: (text, hash) => {
 			const known = page.get(hash);
+			if (known === OWN) return text;
 			if (known !== undefined) return known;
 			if (shrink === undefined) return text;
 			const pictures = embeddedPictures(text, THUMBNAIL_PICTURE_LEAST);
-			if (pictures.length === 0) return text;
-			const making = madeFor(shrink, text, hash, pictures).catch(() => text);
+			// What is not a picture already too long to keep: drawn as it is, nothing made.
+			const rest = text.length - pictures.reduce((sum, { from, to }) => sum + (to - from), 0);
+			if (pictures.length === 0 || rest > THUMBNAIL_TEXT_MOST) return text;
+			const made = madeFor(shrink, text, hash, pictures).catch((): Own => OWN);
+			const making = made.then((answer) => (answer === OWN ? text : answer));
 			onPage(hash, making);
-			void making.then((made) => {
-				// Still the page's, and not let go of meanwhile.
-				if (page.get(hash) === making) page.set(hash, made);
+			void made.then((answer) => {
+				// Still the page's, and not let go of meanwhile: the text, or the mark, never the row's text again.
+				if (page.get(hash) === making) page.set(hash, answer);
 			});
 			return making;
 		},
