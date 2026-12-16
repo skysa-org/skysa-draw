@@ -131,14 +131,18 @@ describe('the app', () => {
 		).toEqual(['Loose', 'Own', 'Deep']);
 	});
 
-	it('has the sources at the top of the library, on the home screen and in the editor’s drawer', async () => {
+	it('has the sources as tabs over the library, and as the path bar’s first step in the editor’s drawer', async () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Plan' });
 		const { router } = renderApp('/', db);
 
-		const home = await screen.findByRole('region', { name: 'Sources' });
-		expect(await within(home).findByRole('button', { name: 'This device' })).toBeDefined();
+		const tabs = await screen.findByRole('navigation', { name: 'Sources' });
+		expect(
+			(await within(tabs).findByRole('button', { name: 'This device' })).getAttribute(
+				'aria-current'
+			)
+		).toBe('true');
 		await user.click(await screen.findByRole('button', { name: /^Plan/ }));
 		await waitFor(() => {
 			expect(router.state.location.search).toEqual({ d: made.id });
@@ -147,6 +151,9 @@ describe('the app', () => {
 
 		await user.click(await screen.findByRole('button', { name: 'Drawings' }));
 		const library = await screen.findByRole('dialog', { name: 'Drawings' });
+		const bar = within(library).getByRole('navigation', { name: 'Where you are' });
+		expect(within(bar).getByText('Plan')).toBeDefined();
+		await user.click(await within(bar).findByRole('button', { name: 'Source: This device' }));
 		expect(within(library).getByRole('region', { name: 'Sources' })).toBeDefined();
 	});
 

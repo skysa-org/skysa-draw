@@ -1,0 +1,276 @@
+/*
+ * The library framed by the window's size class (`routes/-home/Library.tsx`,
+ * docs/decisions/0009-the-sources-bar.md). The frame says which layout it is
+ * (`data-layout`), from the class it reads; nothing here asks how wide the
+ * window is, and what is drawn in a bar fits the bar (`@container`).
+ *
+ * Tabs, on an expanded window's own screen: the sources across the top with
+ * the search at the end, and under them the folders, the drawings and the
+ * drawing pane side by side. The path, everywhere else: the bar of steps,
+ * with the panel a step opens dropped from it over the drawings, which take
+ * the rest. Every control is at least a target either way
+ * (docs/decisions/0004-the-interface.md).
+ */
+
+.home {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.library {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.library-panes {
+	display: grid;
+	flex: 1;
+	grid-template-columns: minmax(0, 1fr);
+	min-height: 0;
+}
+
+.library[data-layout='tabs'] .library-panes {
+	grid-template-columns: 16rem 18rem minmax(0, 1fr);
+}
+
+/* One column: no rule at its end. */
+.library[data-layout='path'] .drawing-list {
+	border-inline-end: 0;
+}
+
+/* In the editor's drawer the panel's body scrolls, so the library is as tall as it is. */
+.library[data-place='drawer'] {
+	flex: none;
+}
+
+.library[data-place='drawer'] .library-panes {
+	display: block;
+}
+
+/* ---- The sources as tabs ----------------------------------------------- */
+
+.source-bar {
+	align-items: center;
+	border-block-end: 1px solid var(--border);
+	display: flex;
+	flex: none;
+	gap: var(--space-m);
+	padding: var(--space-2xs) var(--gutter);
+}
+
+.source-tabs {
+	align-items: center;
+	display: flex;
+	flex: 1;
+	gap: var(--space-2xs);
+	min-width: 0;
+}
+
+/* The tabs scroll along where there are more than fit; the `+` after them,
+   whose popover would be cut off inside a box that scrolls, does not. */
+.source-tabs ul {
+	display: flex;
+	gap: var(--space-2xs);
+	list-style: none;
+	margin: 0;
+	min-width: 0;
+	overflow-x: auto;
+	padding: 0;
+}
+
+.source-tab-item {
+	align-items: center;
+	border-radius: var(--radius-s);
+	display: flex;
+	flex: none;
+}
+
+.source-tab-item[data-active] {
+	background: var(--on-bg);
+}
+
+.source-tab {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-s);
+	color: inherit;
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	gap: var(--space-s);
+	max-width: 16rem;
+	min-height: var(--target);
+	min-width: var(--target);
+	padding: 0 var(--space-s);
+	text-align: start;
+}
+
+.source-tab:hover {
+	background: var(--hover-bg);
+}
+
+.source-tab[aria-current] {
+	color: var(--on-fg);
+}
+
+.source-tab-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Its rename field is as wide as a tab can be, so a long name has room. */
+.source-tab.source-rename {
+	width: 16rem;
+}
+
+/* The `+`'s popover opens from its start, toward the bar's end, where there is room. */
+.source-bar .source-add-menu {
+	inset-inline-end: auto;
+	inset-inline-start: 0;
+}
+
+.source-bar-search {
+	display: flex;
+	flex: 0 1 22rem;
+	min-width: 12rem;
+}
+
+.source-bar-search .search-box {
+	flex: 1;
+}
+
+/* The account panel of the source showing, at the head of the folders. */
+.sidebar-account:empty {
+	display: none;
+}
+
+/* ---- The path bar ------------------------------------------------------ */
+
+.path-frame {
+	flex: none;
+	position: relative;
+}
+
+.path-bar {
+	align-items: center;
+	border-block-end: 1px solid var(--border);
+	container: path-bar / inline-size;
+	display: flex;
+	gap: var(--space-xs);
+	padding: var(--space-2xs) var(--gutter);
+}
+
+.library[data-place='drawer'] .path-bar {
+	padding-inline: 0;
+}
+
+.path-steps {
+	align-items: center;
+	display: flex;
+	flex: 1;
+	gap: var(--space-3xs);
+	min-width: 0;
+}
+
+.path-step {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: var(--radius-s);
+	color: inherit;
+	cursor: pointer;
+	display: inline-flex;
+	flex: 0 1 auto;
+	font: inherit;
+	gap: var(--space-2xs);
+	min-height: var(--target);
+	min-width: var(--target);
+	overflow: hidden;
+	padding: 0 var(--space-xs);
+}
+
+.path-step:hover,
+.path-step[aria-expanded='true'] {
+	background: var(--hover-bg);
+}
+
+/* The drawing's step says which, and opens nothing. */
+.path-step-still {
+	color: var(--muted);
+	cursor: default;
+}
+
+.path-step-still:hover {
+	background: none;
+}
+
+.path-step-words {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.path-step-chevron,
+.path-between {
+	color: var(--muted);
+	flex: none;
+}
+
+.path-between {
+	display: inline-flex;
+}
+
+/* On a bar short of room the source is its mark, its name in its tooltip and
+   in what it is called. */
+@container path-bar (width < 30rem) {
+	.path-step[data-pane='sources'] .path-step-words {
+		display: none;
+	}
+}
+
+.path-search {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+/* Beside the steps, where the frame says there is room. */
+.path-steps + .path-search {
+	flex: 0 1 18rem;
+}
+
+.path-search .search-box {
+	flex: 1;
+}
+
+/* What a step opens, dropped from the bar over what is under it. */
+.path-panel {
+	background: var(--bg);
+	border-block-end: 1px solid var(--border);
+	box-shadow: var(--shadow-m);
+	inset-block-start: 100%;
+	inset-inline: 0;
+	max-height: min(36rem, 70dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: var(--space-m) var(--gutter);
+	position: absolute;
+	z-index: var(--z-float);
+}
+
+.path-panel:focus {
+	outline: none;
+}
+
+.path-panel .sidebar {
+	border: 0;
+	overflow: visible;
+	padding: 0;
+}

@@ -1,15 +1,15 @@
 import { ENTITLEMENT_CODES } from '@skysa/protocol';
-import { normalizePath, ROOT } from '@skysa/storage';
+import { normalizePath, parentPath, ROOT } from '@skysa/storage';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { type ReactNode, useCallback, useState } from 'react';
 import { z } from 'zod';
 
 import { AccountProvider } from '../components/account/AccountPanel.js';
-import { DrawingList } from '../components/list/DrawingList.js';
+import { useSearchKey } from '../components/search/useSearchKey.js';
 import { ConnectNotice } from '../components/shell/ConnectNotice.js';
 import { DeletedNotice } from '../components/shell/DeletedNotice.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
 import { PlacementProvider } from '../components/shell/placement.js';
-import { Sidebar } from '../components/sidebar/Sidebar.js';
 import { useSizeClass } from '../components/ui/sizeClass.js';
 import { Editor } from '../drawing/Editor.js';
 import { t } from '../i18n/t.js';
@@ -20,6 +20,7 @@ import {
 	useEnterCode,
 } from './-home/connectNotice.js';
 import { useKeepOnInstall } from './-home/keepOnInstall.js';
+import { hasTabs, Library, type LibraryPlace } from './-home/Library.js';
 import { useOpenPlace } from './-home/useOpenPlace.js';
 import { useUndoDelete } from './-home/useUndoDelete.js';
 
@@ -76,38 +77,57 @@ const Home = () => {
 		});
 	});
 
-	const library = (
-		<>
-			<Sidebar
-				folderPath={folderPath}
-				enterCode={enterCode}
-				onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
-				onOpen={(path) => {
-					void navigate({ search: path === ROOT ? {} : { f: path } });
-				}}
-			/>
-			<DrawingList
-				folderPath={folderPath}
-				openId={d}
-				onOpen={(id) => {
-					void navigate({ search: (previous) => ({ ...previous, d: id }) });
-				}}
-			/>
-		</>
+	// `Mod+Shift+F` asked for the search, until the field that has it takes it.
+	const [searchWanted, setSearchWanted] = useState(false);
+	const askSearch = useCallback(() => setSearchWanted(true), []);
+	const searchTaken = useCallback(() => setSearchWanted(false), []);
+	// The library's own screen hears the key; the editor hears it for its drawer.
+	useSearchKey(d === undefined ? askSearch : undefined);
+
+	const library = (place: LibraryPlace, aside?: ReactNode) => (
+		<Library
+			place={place}
+			sizeClass={sizeClass}
+			folderPath={folderPath}
+			openId={d}
+			enterCode={enterCode}
+			searchWanted={searchWanted}
+			onSearchTaken={searchTaken}
+			onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
+			onOpenFolder={(path) => {
+				void navigate({ search: path === ROOT ? {} : { f: path } });
+			}}
+			onOpenDrawing={(id) => {
+				void navigate({ search: (previous) => ({ ...previous, d: id }) });
+			}}
+			onFound={(drawing) => {
+				// Where it is: a search crosses every folder, and every source.
+				const folder = parentPath(drawing.path);
+				void navigate({
+					search: { ...(folder === ROOT ? {} : { f: folder }), d: drawing.id },
+				});
+			}}
+			aside={aside}
+		/>
 	);
 
 	const screen =
 		d === undefined ? (
-			<main className="home">
-				{library}
-				<section className="drawing-view" aria-label={t('shell.panes.drawing')}>
-					<p className="pane-empty">{t('drawings.nothingOpen')}</p>
-				</section>
+			<main className="home" data-size={sizeClass}>
+				{library(
+					'screen',
+					hasTabs('screen', sizeClass) ? (
+						<section className="drawing-view" aria-label={t('shell.panes.drawing')}>
+							<p className="pane-empty">{t('drawings.nothingOpen')}</p>
+						</section>
+					) : undefined
+				)}
 			</main>
 		) : (
 			<Editor
 				id={d}
-				library={library}
+				library={library('drawer')}
+				onSearch={askSearch}
 				onBack={() => {
 					void navigate({ search: ({ d: _gone, ...rest }) => rest });
 				}}
