@@ -274,4 +274,18 @@ describe('keepInDeleted', () => {
 		await undeleteDrawing(db, offered);
 		expect((await getDrawing(db, made.id))?.text).toContain('mine');
 	});
+
+	it('answers the drawing as it was, clean, with no edits, so the undo keeps no copy of what the remote had', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		await updateDrawing(db, made.id, { remoteId: 'r-plan', dirty: 0 });
+		const before = await deleted(db, made.id);
+
+		const offered = await keepInDeleted(db, before, before.text);
+		await updateDrawing(db, made.id, { text: svgOf('theirs', made.id), contentHash: 'other' });
+		await undeleteDrawing(db, offered);
+
+		expect(offered).toEqual(before);
+		expect((await listDrawings(db)).map((each) => each.path)).toEqual(['plan.svg']);
+	});
 });

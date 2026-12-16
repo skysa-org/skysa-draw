@@ -37,6 +37,7 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
   The editor's delete goes at once, and its edits not saved yet go with it, a stroke still being encoded among them: once that lands they are kept in the tombstone (`keepInDeleted`), still deleted and owing the remote nothing more, as skysa-notes' `deleteForUndo` does, and the notice comes then, holding them.
   The notice waits for a stroke no longer than a closing editor does (`FLUSH_WAIT_MS`).
   A tombstone a pull changed meanwhile is not written over: the notice holds the edits, and the undo keeps them beside it.
+  With no edits, the notice holds the drawing as it was, clean where it was: one the remote has as it is holds nothing an undo should keep beside a pull's text.
 - **The undo is one transaction** (`store/undelete.ts`).
   A tombstone still there is restored, its `delete` withdrawn and a `write` owed, and whatever took its name meanwhile moves to a free one beside it.
   One already gone, its delete sent, is made again from the notice's copy: the same id, cut loose from the remote file, dirty, a `write` queued, at its path or a free one beside it, in the source it was deleted from.

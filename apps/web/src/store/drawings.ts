@@ -395,6 +395,9 @@ export const deleteDrawing = async (
  * which makes it again from that should the delete have been sent and the
  * tombstone gone. A drawing live again, or other text in the tombstone by a
  * pull meanwhile, is not written over: the undo keeps the edits beside it.
+ *
+ * With no edits, `deleted` as it was, clean where it was: a drawing the remote
+ * has as it is holds nothing an undo should keep beside a pull's text.
  */
 export const keepInDeleted = async (
 	db: DrawDatabase,
@@ -403,22 +406,22 @@ export const keepInDeleted = async (
 	now: () => number = Date.now
 ): Promise<DrawingRecord> => {
 	const { hash, text: content } = await digestText(text, deleted.id);
+	if (hash === deleted.contentHash) return deleted;
 	return db.transaction('rw', db.drawings, async () => {
 		const row = await db.drawings.get(drawingKey(deleted));
-		const base = row !== undefined && isTombstone(row) ? row : undefined;
-		const kept: DrawingRecord = {
-			...(base ?? deleted),
+		const edits = {
 			text: content,
 			title: titleOf(content, deleted.path),
 			contentHash: hash,
 			dirty: 1,
 			updatedAt: now(),
-		};
-		if (base === undefined) return kept;
-		if (base.contentHash === hash) return base;
-		if (base.contentHash !== deleted.contentHash) return kept;
-		await db.drawings.put(kept);
-		return kept;
+		} as const;
+		if (row === undefined || !isTombstone(row) || row.contentHash !== deleted.contentHash) {
+			return { ...deleted, ...edits };
+		}
+		const tombstone: DrawingRecord = { ...row, ...edits };
+		await db.drawings.put(tombstone);
+		return tombstone;
 	});
 };
 
