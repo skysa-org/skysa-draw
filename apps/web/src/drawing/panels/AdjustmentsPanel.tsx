@@ -10,8 +10,8 @@ import {
 	type AdjustmentParameter,
 	newAdjustment,
 	parameterValue,
-	setAdjustments,
-} from '../document/adjustments.js';
+} from '../document/adjustmentKinds.js';
+import { setAdjustments } from '../document/adjustments.js';
 import type { EditorDocument, LayerInfo } from '../document/model.js';
 import { LiveSlider } from './LiveSlider.js';
 import { type Preview, usePreview } from './usePreview.js';

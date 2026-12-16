@@ -3,12 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import {
-	type Adjustment,
-	adjustmentsOf,
-	newAdjustment,
-	setAdjustments,
-} from '../../src/drawing/document/adjustments.js';
+import { type Adjustment, newAdjustment } from '../../src/drawing/document/adjustmentKinds.js';
+import { adjustmentsOf, setAdjustments } from '../../src/drawing/document/adjustments.js';
 import { duplicateLayer } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';

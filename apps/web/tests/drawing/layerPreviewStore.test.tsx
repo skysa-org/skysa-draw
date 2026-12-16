@@ -2,7 +2,8 @@ import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { newAdjustment, setAdjustments } from '../../src/drawing/document/adjustments.js';
+import { newAdjustment } from '../../src/drawing/document/adjustmentKinds.js';
+import { setAdjustments } from '../../src/drawing/document/adjustments.js';
 import {
 	editLayer,
 	removeLayer,

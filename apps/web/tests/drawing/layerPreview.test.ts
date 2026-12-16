@@ -1,7 +1,8 @@
 import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { describe, expect, it } from 'vitest';
 
-import { newAdjustment, setAdjustments } from '../../src/drawing/document/adjustments.js';
+import { newAdjustment } from '../../src/drawing/document/adjustmentKinds.js';
+import { setAdjustments } from '../../src/drawing/document/adjustments.js';
 import { clipToBelow } from '../../src/drawing/document/clip.js';
 import { cropCanvas } from '../../src/drawing/document/crop.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';

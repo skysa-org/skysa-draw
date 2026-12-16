@@ -42,6 +42,8 @@ export const importing = {
 		picturesDropped: 'Some pictures in “{title}” could not be imported and were left out.',
 		effectsDropped: 'Some layer effects in “{title}” were left out.',
 		adjustmentsDropped: 'Some adjustment layers in “{title}” were left out.',
+		adjustmentsNear:
+			'Some adjustment layers in “{title}” were made the nearest adjustments the editor has, and may look a little different.',
 		pagesDropped:
 			'Some pages or artboards of the file imported as “{title}” could not be imported, and were left out.',
 		drawingsNotMade:

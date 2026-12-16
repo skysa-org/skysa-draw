@@ -8,6 +8,13 @@ import {
 	SVG_NAMESPACE,
 } from '@skysa/draw-core';
 
+import {
+	type Adjustment,
+	ADJUSTMENT_FILTER_PREFIX,
+	primitiveOf,
+	TRANSFER_CHANNELS,
+} from '../drawing/document/adjustmentKinds.js';
+
 /**
  * A drawing as an importer hands it over: its size and its layers, bottom
  * first, as `decisions/0003-layers.md` has a drawing's layers. `drawingText`
@@ -44,6 +51,13 @@ type LayerLook = Readonly<{
 	clipPath?: ImportedClipPath;
 	/** A filter of the layer's own, its layer styles: on the layer, over what its masks leave. */
 	filter?: ImportedFilter;
+	/**
+	 * The editor's own adjustments, in the order they apply, written as the
+	 * editor writes them (`drawing/document/adjustments.ts`), so the
+	 * Adjustments panel reads them back and edits them. A layer has one
+	 * filter, so they are left out on a layer with a `filter` of its own.
+	 */
+	adjustments?: readonly Adjustment[];
 }>;
 
 /**
@@ -119,6 +133,7 @@ export type ImportLoss =
 	| 'picturesDropped'
 	| 'effectsDropped'
 	| 'adjustmentsDropped'
+	| 'adjustmentsNear'
 	| 'pagesDropped'
 	| 'drawingsNotMade';
 
@@ -309,6 +324,34 @@ const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLay
 	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;
 };
 
+/** One adjustment as the editor's primitive for it, as text. */
+const primitiveText = (adjustment: Adjustment): string => {
+	const built = primitiveOf(adjustment);
+	const attributes = [
+		` ${PREFIX}:adjust="${built.kind}"`,
+		...built.parameters.map(([name, value]) => ` ${PREFIX}:${name}="${escape(value)}"`),
+		...Object.entries(built.attributes).map(([name, value]) => ` ${name}="${escape(value)}"`),
+	].join('');
+	const channels = built.channels;
+	if (channels === undefined) return `<${built.name}${attributes}/>`;
+	const each = Object.entries(channels)
+		.map(([name, value]) => ` ${name}="${escape(value)}"`)
+		.join('');
+	const inner = TRANSFER_CHANNELS.map((channel) => `<${channel}${each}/>`).join('');
+	return `<${built.name}${attributes}>${inner}</${built.name}>`;
+};
+
+/**
+ * The layer's adjustments as the editor's own filter, `adjust-<layer id>`:
+ * its region the layer's bounding box, which a change of colour does not
+ * reach past, where the editor's own reaches past it for a blur or a shadow
+ * the panel may add, and makes it so when it rewrites the filter.
+ */
+const adjustmentDefinition = (id: string, list: readonly Adjustment[]): string =>
+	`<filter id="${id}" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">${list
+		.map(primitiveText)
+		.join('')}</filter>`;
+
 /**
  * The clip to the layer `base`, as the editor makes one (`clipToBelow` in
  * `drawing/document/clip.ts`), so the editor reads the layer as clipped.
@@ -328,13 +371,16 @@ const wantedOf = (layer: ImportedLayer, base: string | undefined) => {
 	// A group's mask is its `mask`, which its clip takes where it has one.
 	const free = onPicture || clipBase === undefined;
 	const mask = layer.mask;
+	const filter = layer.filter?.body === '' ? undefined : layer.filter;
 	return {
 		clipBase,
 		onPicture,
 		mask:
 			mask !== undefined && Number.isFinite(mask.outside) && drawn && free ? mask : undefined,
 		clipPath: drawn ? layer.clipPath : undefined,
-		filter: layer.filter?.body === '' ? undefined : layer.filter,
+		filter,
+		// A layer has one filter: its styles' where it has them.
+		adjustments: filter === undefined ? (layer.adjustments ?? []) : [],
 	};
 };
 
@@ -345,6 +391,7 @@ const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined
 		mask: `mask-${id}`,
 		path: `vector-mask-${id}`,
 		filter: `style-${id}`,
+		adjust: `${ADJUSTMENT_FILTER_PREFIX}${id}`,
 	};
 	const masks = [
 		wanted.mask === undefined ? '' : ` mask="url(#${ids.mask})"`,
@@ -356,11 +403,15 @@ const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined
 			wanted.mask === undefined ? '' : maskDefinition(ids.mask, wanted.mask),
 			wanted.clipPath === undefined ? '' : clipPathDefinition(ids.path, wanted.clipPath),
 			wanted.filter === undefined ? '' : filterDefinition(ids.filter, wanted.filter, layer),
+			wanted.adjustments.length === 0
+				? ''
+				: adjustmentDefinition(ids.adjust, wanted.adjustments),
 		].filter((each) => each !== ''),
 		layer: [
 			wanted.clipBase === undefined ? '' : ` mask="url(#${ids.clip})"`,
 			wanted.onPicture ? '' : masks,
 			wanted.filter === undefined ? '' : ` filter="url(#${ids.filter})"`,
+			wanted.adjustments.length === 0 ? '' : ` filter="url(#${ids.adjust})"`,
 		].join(''),
 		picture: wanted.onPicture ? masks : '',
 	};

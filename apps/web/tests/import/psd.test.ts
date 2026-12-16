@@ -310,12 +310,12 @@ describe('a Photoshop file', () => {
 		expect(drawing.lost).toEqual(['textRasterized']);
 	});
 
-	it('leaves out an adjustment layer, and says so', async () => {
+	it('leaves out an adjustment layer the editor has no adjustment for, and says so', async () => {
 		const drawing = await drawingOf({
 			width: 4,
 			height: 4,
 			children: [
-				{ name: 'Brighter', adjustment: { type: 'brightness/contrast', brightness: 20 } },
+				{ name: 'Two tones', adjustment: { type: 'threshold', level: 128 } },
 				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
 			],
 		});
@@ -746,7 +746,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		]);
 	});
 
-	it('leaves a clipped layer with nothing under it unclipped, as Photoshop draws it, and says a clip to an adjustment layer is lost', async () => {
+	it('leaves a clipped layer with nothing under it unclipped, as Photoshop draws it, and says a clip to an adjustment layer not drawn whole is lost', async () => {
 		const bottom = await drawingOf({
 			width: 4,
 			height: 4,
@@ -757,7 +757,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 			height: 4,
 			children: [
 				pixelLayer('Sea', 0, 0, 4, 4, [0, 0, 255, 255]),
-				{ name: 'Brighter', adjustment: { type: 'brightness/contrast', brightness: 20 } },
+				{ name: 'Two tones', opacity: 0.5, adjustment: { type: 'threshold', level: 128 } },
 				pixelLayer('Boat', 0, 0, 2, 2, [255, 0, 0, 255], { clipping: true }),
 			],
 		});
