@@ -1,8 +1,7 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { areaMask, areaOf } from '../../src/drawing/tools/raster/area.js';
 import { clearArea, fillArea, rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import { surfaceFor } from '../../src/drawing/tools/raster/surface.js';
@@ -23,6 +22,16 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	fixedRegion,
+	hrefOf,
+	layerOf,
+	openRecording,
+	rasterDrawing,
+	screenCanvas,
+	screenOf,
+	toolContext,
+} from './support/tools.js';
 
 /**
  * The area's inverse and feather (docs/decisions/0004-the-interface.md, "The
@@ -35,23 +44,6 @@ import {
  * exact Gaussian, which a browser's need not be.
  */
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
-/** The canvas is 40 × 30; `layer-2` is a raster layer, with a picture where given. */
-const drawingText = (picture?: string, layerAttributes = ''): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 40 30" width="40" height="30">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster"${layerAttributes}>${
-			picture === undefined
-				? ''
-				: `<image href="${picture}" x="0" y="0" width="40" height="30" preserveAspectRatio="none"/>`
-		}</g>`,
-		'</svg>',
-		'',
-	].join('\n');
-
 const RED = [255, 0, 0, 255];
 const CLEAR = [0, 0, 0, 0];
 
@@ -61,8 +53,6 @@ const redWhere = (inside: (x: number, y: number) => boolean = () => true): strin
 
 /** A square hole from (10, 5) to (30, 25), as the marquee writes it. */
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
-
-const noop = (): undefined => undefined;
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -82,27 +72,14 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup = {}): Fake => {
-	const opened = openDocument(drawingText(setup.picture, setup.layerAttributes));
-	if (opened === undefined) throw new Error('the drawing opens');
-	const labels: string[] = [];
+	// The canvas is 40 × 30; `layer-2` is a raster layer, with a picture where given.
+	const { document: editor, labels } = openRecording(
+		rasterDrawing({ picture: setup.picture, attributes: setup.layerAttributes })
+	);
 	const notices: string[] = [];
-	const editor: EditorDocument = {
-		...opened,
-		get size() {
-			return opened.size;
-		},
-		execute: (command) => {
-			labels.push(command.label);
-			opened.execute(command);
-		},
-	};
-	const layer = editor.snapshot().layers.find((each) => each.id === 'layer-2');
-	const screen = document.createElement('canvas');
-	screen.width = 40;
-	screen.height = 30;
-	const context: ToolContext = {
-		document: editor,
-		layer,
+	const screen = screenCanvas();
+	const context = toolContext(editor, {
+		layer: layerOf(editor, 'layer-2'),
 		options: {
 			...DEFAULT_TOOL_OPTIONS,
 			hardness: 1,
@@ -111,25 +88,11 @@ const createFake = (setup: Setup = {}): Fake => {
 			fill: '#ff0000',
 			...setup.options,
 		},
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: {
-			path: setup.region?.path,
-			region: setup.region,
-			set: noop,
-			update: noop,
-		},
-		host: document.createElement('div'),
-		setColor: noop,
+		screen: screenOf(screen),
+		region: fixedRegion(setup.region),
 		notify: (message) => notices.push(message),
-	};
-	const href = () =>
-		Array.from(editor.layer('layer-2')?.children ?? [])
-			.find((child) => child.localName === 'image')
-			?.getAttribute('href');
-	return { context, document: editor, labels, notices, screen, href };
+	});
+	return { context, document: editor, labels, notices, screen, href: () => hrefOf(editor) };
 };
 
 const at = (x: number, y: number): PointerSample => ({

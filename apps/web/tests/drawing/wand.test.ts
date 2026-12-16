@@ -1,13 +1,7 @@
-import {
-	DEFAULT_DRAWING_SIZE,
-	DRAWING_NAMESPACE,
-	emptyDrawing,
-	SVG_NAMESPACE,
-} from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
+import type { LayerInfo } from '../../src/drawing/document/model.js';
 import { areaOf, reachesArea, rectPath } from '../../src/drawing/tools/raster/area.js';
 import type * as AreaOps from '../../src/drawing/tools/raster/areaOps.js';
 import { combineAreas } from '../../src/drawing/tools/raster/areaOps.js';
@@ -34,6 +28,21 @@ import { regionControl } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { t } from '../../src/i18n/t.js';
 import { installFakeCanvas, registerPicture, uninstallFakeCanvas } from './fakeCanvas.js';
+import {
+	boxAt,
+	indented,
+	layerInfo,
+	layerOf,
+	liveSelection,
+	noop,
+	openDrawing,
+	rasterLayer,
+	stubDocument,
+	svgElement,
+	toolContext,
+	VECTOR_LAYER,
+	vectorDrawing,
+} from './support/tools.js';
 
 /**
  * The magic wand (docs/decisions/0004-the-interface.md): on a raster layer
@@ -78,8 +87,6 @@ vi.mock('../../src/drawing/tools/raster/space.js', async (importOriginal) => {
 		},
 	};
 });
-
-const noop = (): undefined => undefined;
 
 const sample = (x: number, y: number, overrides: Partial<PointerSample> = {}): PointerSample => ({
 	x,
@@ -178,8 +185,6 @@ describe('wandMask', () => {
 	});
 });
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /**
  * 40 × 30 pixels at (5, 7): a red square at pixels 10 to 19 by 5 to 14, a
  * near-red one at 25 to 34 by the same, a blue strip across rows 20 to 24,
@@ -217,35 +222,25 @@ type RasterSetup = Readonly<{
 
 const rasterFake = (setup: RasterSetup = {}): RasterFake => {
 	const { width, height } = setup.size ?? { width: 40, height: 30 };
-	const text = [
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 60 50" width="60" height="50">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster"${setup.layerAttributes ?? ''}><image href="${setup.href ?? picture()}" x="5" y="7" width="${width}" height="${height}" preserveAspectRatio="none"/></g>`,
-		'</svg>',
-		'',
-	].join('\n');
-	const opened = openDocument(text);
-	if (opened === undefined) throw new Error('the drawing opens');
+	const opened = openDrawing(
+		indented(
+			VECTOR_LAYER,
+			rasterLayer({
+				attributes: setup.layerAttributes,
+				picture: setup.href ?? picture(),
+				image: boxAt(width, height, 5, 7),
+			})
+		),
+		{ width: 60, height: 50 }
+	);
 	const held = observable<Region | undefined>(setup.region);
 	const notices: string[] = [];
-	const context: ToolContext = {
-		document: opened,
-		layer: opened.snapshot().layers.find((each) => each.id === 'layer-2'),
+	const context = toolContext(opened, {
+		layer: layerOf(opened, 'layer-2'),
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
 		region: regionControl(held),
-		host: document.createElement('div'),
-		setColor: noop,
 		notify: (message) => notices.push(message),
-	};
+	});
 	return { context, region: held.get, notices };
 };
 
@@ -479,20 +474,6 @@ describe('the area a wand makes, as the raster tools read it', () => {
 	});
 });
 
-const layerInfo = (overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id: 'layer-1',
-	kind: 'vector',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
-
 type VectorFake = Readonly<{
 	context: ToolContext;
 	selected: () => readonly string[];
@@ -544,76 +525,28 @@ const vectorFake = (
 		layerFill?: string;
 	}> = {}
 ): VectorFake => {
-	const parsed = new DOMParser().parseFromString(emptyDrawing({ id: 'd-1' }), 'image/svg+xml');
-	const root = parsed.documentElement as unknown as SVGSVGElement;
-	const layer = parsed.getElementById('layer-1');
-	if (layer === null) throw new Error('an empty drawing starts with layer-1');
+	const { root, layer, owner } = vectorDrawing();
 	if (setup.layerFill !== undefined) layer.setAttribute('fill', setup.layerFill);
-	Object.entries(SHAPES).forEach(([id, { tag = 'rect', ...attributes }]) => {
-		const element = parsed.createElementNS(SVG_NAMESPACE, tag);
-		element.setAttribute('id', id);
-		Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
-		layer.appendChild(element);
-	});
-	const info = layerInfo(setup.layer);
+	Object.entries(SHAPES).forEach(([id, { tag = 'rect', ...attributes }]) =>
+		layer.appendChild(svgElement(owner, tag, { id, ...attributes }))
+	);
+	const info = layerInfo('layer-1', setup.layer);
 	const notices: string[] = [];
 	const held = observable<Region | undefined>(plain('M 0 0 L 4 0 L 4 4 L 0 4 Z'));
-	let selected: readonly Element[] = (setup.selected ?? []).map(
-		(id) => parsed.getElementById(id) as Element
+	const selection = liveSelection(
+		(setup.selected ?? []).map((id) => owner.getElementById(id) as Element)
 	);
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size: DEFAULT_DRAWING_SIZE,
-		snapshot: () => ({
-			layers: [info],
-			size: DEFAULT_DRAWING_SIZE,
-			canUndo: false,
-			canRedo: false,
-			dirty: false,
-			version: 0,
-		}),
-		text: () => '',
-		layer: (id) =>
-			(root.ownerDocument.getElementById(id) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: noop,
-		undo: noop,
-		redo: noop,
-		subscribe: () => noop,
-		pending: noop,
-		settle: () => Promise.resolve(),
-	};
-	const context: ToolContext = {
-		document: editor,
+	const editor = stubDocument(root, [info], { text: () => '', execute: noop });
+	const context = toolContext(editor, {
 		layer: info,
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: {
-			get elements() {
-				return selected;
-			},
-			set: (elements) => {
-				selected = elements;
-			},
-			clear: () => {
-				selected = [];
-			},
-		},
+		selection,
 		region: regionControl(held),
-		host: document.createElement('div'),
-		setColor: noop,
 		notify: (message) => notices.push(message),
-	};
+	});
 	return {
 		context,
-		selected: () => selected.map((element) => element.id),
+		selected: () => selection.elements.map((element) => element.id),
 		region: held.get,
 		notices,
 		layer,

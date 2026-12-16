@@ -1,8 +1,6 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import type { Rgba } from '../../src/drawing/tools/raster/pixels.js';
 import {
@@ -20,6 +18,17 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	hrefOf,
+	indented,
+	layerOf,
+	openDrawing,
+	rasterLayer,
+	screenCanvas,
+	screenOf,
+	toolContext,
+	VECTOR_LAYER,
+} from './support/tools.js';
 
 /**
  * What a raster tool with a size paints on a layer its `transform` scales
@@ -46,27 +55,19 @@ vi.mock('../../src/drawing/tools/raster/space.js', () => ({
 	moveInParent: (_layer: unknown, _root: unknown, dx: number, dy: number) => [dx, dy],
 }));
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /**
  * The canvas is 80 × 60; `layer-2` is a raster layer whose picture is 40 × 30
  * of its own units, one pixel a unit, drawn twice as large by its transform.
  */
-const drawingText = (picture: string): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 80 60" width="80" height="60">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster" transform="scale(2)"><image href="${picture}" x="0" y="0" width="40" height="30" preserveAspectRatio="none"/></g>`,
-		'</svg>',
-		'',
-	].join('\n');
+const open = (picture: string): EditorDocument =>
+	openDrawing(
+		indented(VECTOR_LAYER, rasterLayer({ attributes: ' transform="scale(2)"', picture })),
+		{ width: 80, height: 60 }
+	);
 
 const RED: Rgba = [255, 0, 0, 255];
 const BLUE: Rgba = [0, 0, 255, 255];
 const CLEAR = [0, 0, 0, 0];
-
-const noop = (): undefined => undefined;
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -76,29 +77,13 @@ type Fake = Readonly<{
 }>;
 
 const createFake = (picture: string, options: Partial<ToolOptions> = {}): Fake => {
-	const opened = openDocument(drawingText(picture));
-	if (opened === undefined) throw new Error('the drawing opens');
-	const screen = document.createElement('canvas');
-	screen.width = 80;
-	screen.height = 60;
-	const context: ToolContext = {
-		document: opened,
-		layer: opened.snapshot().layers.find((each) => each.id === 'layer-2'),
+	const opened = open(picture);
+	const context = toolContext(opened, {
+		layer: layerOf(opened, 'layer-2'),
 		options: { ...DEFAULT_TOOL_OPTIONS, ...options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: { path: undefined, region: undefined, set: noop, update: noop },
-		host: document.createElement('div'),
-		setColor: noop,
-		notify: noop,
-	};
-	const href = () =>
-		Array.from(opened.layer('layer-2')?.children ?? [])
-			.find((child) => child.localName === 'image')
-			?.getAttribute('href');
-	return { context, document: opened, at: (x, y) => pictureAt(href(), x, y) };
+		screen: screenOf(screenCanvas({ width: 80, height: 60 })),
+	});
+	return { context, document: opened, at: (x, y) => pictureAt(hrefOf(opened), x, y) };
 };
 
 const sampleAt = (x: number, y: number): PointerSample => ({

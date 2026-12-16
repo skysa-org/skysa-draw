@@ -1,9 +1,8 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { styleValue } from '../../src/drawing/document/layers.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { surfaceFor } from '../../src/drawing/tools/raster/surface.js';
 import { DEFAULT_TOOL_OPTIONS, type Region } from '../../src/drawing/tools/types.js';
 import type { Box } from '../../src/drawing/tools/vector/geometry.js';
@@ -20,6 +19,7 @@ import {
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { fakeOf, installFakeCanvas, registerPicture, uninstallFakeCanvas } from './fakeCanvas.js';
+import { openDrawing } from './support/tools.js';
 
 /**
  * What each layer paints, for the move tool's alignment: the box of it in
@@ -32,8 +32,6 @@ import { fakeOf, installFakeCanvas, registerPicture, uninstallFakeCanvas } from 
  * (`fakeCanvas.ts`).
  */
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /** A picture's bytes, never decoded but by the fake canvas: the tests say what its pixels are. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
@@ -42,19 +40,7 @@ type Rgba = readonly [number, number, number, number];
 const RED: Rgba = [255, 0, 0, 255];
 const CLEAR: Rgba = [0, 0, 0, 0];
 
-const open = (layers: string): EditorDocument => {
-	const opened = openDocument(
-		[
-			'<?xml version="1.0" encoding="UTF-8"?>',
-			`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 200 100" width="200" height="100">`,
-			layers,
-			'</svg>',
-			'',
-		].join('\n')
-	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
+const open = (layers: string): EditorDocument => openDrawing(layers, { width: 200, height: 100 });
 
 /**
  * A property as the file says it, in `style` before the attribute: on the

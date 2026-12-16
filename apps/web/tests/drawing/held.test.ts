@@ -1,8 +1,7 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { asReached } from '../../src/drawing/tools/common/held.js';
 import { nudgeLayers } from '../../src/drawing/tools/common/layersMove.js';
 import { behaviorFor, toolById } from '../../src/drawing/tools/index.js';
@@ -19,6 +18,7 @@ import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
+import { noop, openDrawing } from './support/tools.js';
 
 /**
  * A layer held by a group (docs/ARCHITECTURE.md §7, "The editor"): what a
@@ -27,8 +27,6 @@ import { t } from '../../src/i18n/t.js';
  * itself, and names the nearest layer or group that holds it, in the words it
  * always used. A lock still lets a tool read the pixels; hiding does not.
  */
-
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
@@ -44,21 +42,7 @@ const nested = (outer = '', inner = '', vector = '') =>
 		'<g id="layer-5" draw:kind="vector"><rect x="50" y="50" width="20" height="20"/></g>',
 	].join('\n');
 
-const open = (layers: string): EditorDocument => {
-	const opened = openDocument(
-		[
-			'<?xml version="1.0" encoding="UTF-8"?>',
-			`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 100 100" width="100" height="100">`,
-			layers,
-			'</svg>',
-			'',
-		].join('\n')
-	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
-
-const noop = (): undefined => undefined;
+const open = (layers: string): EditorDocument => openDrawing(layers, { width: 100, height: 100 });
 
 const contextFor = (editor: EditorDocument, active: string, chosen?: readonly string[]) => {
 	const notify = vi.fn<(message: string) => void>();

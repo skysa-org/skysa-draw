@@ -10,6 +10,7 @@ import {
 } from '../../src/drawing/selectionActions.js';
 import type { Region } from '../../src/drawing/tools/types.js';
 import { messageAt, t } from '../../src/i18n/t.js';
+import { layerInfo } from './support/tools.js';
 
 /**
  * The selection's actions (docs/decisions/0004-the-interface.md, "The context
@@ -17,19 +18,8 @@ import { messageAt, t } from '../../src/i18n/t.js';
  * what is selected, the active layer and the history.
  */
 
-const layer = (overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id: 'layer-1',
-	kind: 'raster',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
+const layer = (overrides: Partial<LayerInfo> = {}): LayerInfo =>
+	layerInfo('layer-1', { kind: 'raster', ...overrides });
 
 const AREA: Region = { path: 'M 0 0 L 10 0 L 10 10 L 0 10 Z', inverted: false, feather: 0 };
 

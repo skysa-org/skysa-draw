@@ -14,22 +14,13 @@ import {
 	steppedSize,
 } from '../../src/drawing/editorState.js';
 import { DEFAULT_TOOL_OPTIONS } from '../../src/drawing/tools/types.js';
+import { layerInfo } from './support/tools.js';
 
 /** The frame's state after each of `actions`, in order. */
 const after = (...actions: EditorAction[]) => actions.reduce(editorReducer, initialEditorState);
 
-const layer = (id: string, kind: LayerInfo['kind'] = 'vector'): LayerInfo => ({
-	id,
-	kind,
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-});
+const layer = (id: string, kind: LayerInfo['kind'] = 'vector'): LayerInfo =>
+	layerInfo(id, { kind });
 
 describe('the editor state', () => {
 	it('starts with the select tool, the default options and nothing open', () => {

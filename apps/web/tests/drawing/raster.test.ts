@@ -7,7 +7,7 @@ import {
 } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
-import type { Command, EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
+import type { Command, LayerInfo } from '../../src/drawing/document/model.js';
 import type { ExtentOf } from '../../src/drawing/tools/common/snap.js';
 import { clearArea, rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import { createSelect } from '../../src/drawing/tools/raster/select.js';
@@ -22,6 +22,17 @@ import {
 } from '../../src/drawing/tools/types.js';
 import { type Box, parseTransform, transformBox } from '../../src/drawing/tools/vector/geometry.js';
 import { t } from '../../src/i18n/t.js';
+import {
+	fixedRegion,
+	layerInfo,
+	noop,
+	plainRegion,
+	recording,
+	screenOf,
+	stubDocument,
+	toolContext,
+	viewportAt,
+} from './support/tools.js';
 
 /**
  * The raster tools (docs/decisions/0004-the-interface.md; docs/ARCHITECTURE.md
@@ -320,21 +331,9 @@ const hrefOfBlob = (n: number): string => `data:image/png;base64,${btoa(`png-${n
 
 // ---- A fake editor -----------------------------------------------------------
 
-const noop = (): undefined => undefined;
-
-const layerInfo = (overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id: 'layer-2',
-	kind: 'raster',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
+/** `layer-2`, the raster layer, as the panel sees it. */
+const rasterInfo = (overrides: Partial<LayerInfo>): LayerInfo =>
+	layerInfo('layer-2', { kind: 'raster', ...overrides });
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -386,75 +385,49 @@ const createFake = (setup: Setup = {}): Fake => {
 		Object.entries(setup.image).forEach(([name, value]) => image.setAttribute(name, value));
 		layer.appendChild(image);
 	}
-	const active = setup.active === null ? undefined : layerInfo(setup.active ?? {});
-	const layers = [layerInfo({ id: 'layer-1', kind: 'vector' }), layerInfo(setup.active ?? {})];
-	const labels: string[] = [];
+	const active = setup.active === null ? undefined : rasterInfo(setup.active ?? {});
+	const layers = [layerInfo('layer-1'), rasterInfo(setup.active ?? {})];
 	const hrefs: (string | null)[] = [];
 	const notices: string[] = [];
 	const colors: [string, string][] = [];
 	const pending: Promise<unknown>[] = [];
 	const done: Command[] = [];
 	const onExecute: Fake['onExecute'] = { current: undefined };
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size,
-		snapshot: () => ({
-			layers,
+	const { document: editor, labels } = recording(
+		stubDocument(root, layers, {
 			size,
-			canUndo: done.length > 0,
-			canRedo: false,
-			dirty: done.length > 0,
-			version: done.length,
+			snapshot: () => ({
+				layers,
+				size,
+				canUndo: done.length > 0,
+				canRedo: false,
+				dirty: done.length > 0,
+				version: done.length,
+			}),
+			execute: (command) => {
+				command.apply(root);
+				done.push(command);
+				const image = imageOf(layer);
+				hrefs.push(image === undefined ? null : image.getAttribute('href'));
+			},
+			undo: () => done.pop()?.revert(root),
+			pending: (work) => {
+				pending.push(work);
+			},
+			settle: () => Promise.all(pending).then(noop),
 		}),
-		text: () => new XMLSerializer().serializeToString(root),
-		layer: (id) =>
-			(root.ownerDocument.getElementById(id) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: (command) => {
-			labels.push(command.label);
-			onExecute.current?.();
-			command.apply(root);
-			done.push(command);
-			const image = imageOf(layer);
-			hrefs.push(image === undefined ? null : image.getAttribute('href'));
-		},
-		undo: () => done.pop()?.revert(root),
-		redo: noop,
-		subscribe: () => noop,
-		pending: (work) => {
-			pending.push(work);
-		},
-		settle: () => Promise.all(pending).then(noop),
-	};
+		() => onExecute.current?.()
+	);
 	const screen = document.createElement('canvas');
-	const context: ToolContext = {
-		document: editor,
+	const context = toolContext(editor, {
 		layer: active,
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: {
-			scale: setup.scale ?? 1,
-			zoomBy: noop,
-			panBy: noop,
-			fit: noop,
-			actualSize: noop,
-		},
-		selection: { elements: [], set: noop, clear: noop },
-		region: {
-			path: setup.area,
-			region:
-				setup.area === undefined
-					? undefined
-					: { path: setup.area, inverted: false, feather: 0 },
-			set: noop,
-			update: noop,
-		},
-		host: document.createElement('div'),
+		screen: screenOf(screen),
+		viewport: viewportAt(setup.scale ?? 1),
+		region: fixedRegion(plainRegion(setup.area)),
 		setColor: (which, value) => colors.push([which, value]),
 		notify: (message) => notices.push(message),
-	};
+	});
 	return {
 		context,
 		root,

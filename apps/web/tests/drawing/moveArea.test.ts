@@ -1,18 +1,15 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renameLayer } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { HOLE_MARK } from '../../src/drawing/tools/raster/hole.js';
 import { clearArea, nudgeArea, rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import { surfaceFor } from '../../src/drawing/tools/raster/surface.js';
-import {
-	DEFAULT_TOOL_OPTIONS,
-	type PointerSample,
-	type Region,
-	type ToolBehavior,
-	type ToolContext,
+import type {
+	PointerSample,
+	Region,
+	ToolBehavior,
+	ToolContext,
 } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
 import {
@@ -22,6 +19,21 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	drawingText,
+	hrefOf,
+	indented,
+	layerOf,
+	liveRegion,
+	markupOf,
+	noop,
+	openRecording,
+	rasterLayer,
+	screenCanvas,
+	screenOf,
+	toolContext,
+	VECTOR_LAYER,
+} from './support/tools.js';
 
 /**
  * The move tool over an area on a raster layer (docs/ARCHITECTURE.md §7,
@@ -33,8 +45,6 @@ import {
  * layer's `href`. jsdom has no SVG geometry, so every layer is in the root's
  * units here, one pixel to a unit.
  */
-
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 const RED = [255, 0, 0, 255];
 const BLUE = [0, 0, 255, 255];
@@ -51,18 +61,14 @@ const halves = (): string =>
 const redLeft = (): string =>
 	registerPicture(40, 30, (x) => (x < 20 ? [255, 0, 0, 255] : [0, 0, 0, 0]));
 
-const drawingText = (picture: string, attributes: string): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 40 30" width="40" height="30">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster" draw:name="Sky"${attributes}><image href="${picture}" x="0" y="0" width="40" height="30" preserveAspectRatio="none"/></g>`,
-		`  <g id="layer-3" draw:kind="raster" draw:name="Sea"><image href="${picture}" x="0" y="0" width="40" height="30" preserveAspectRatio="none"/></g>`,
-		'</svg>',
-		'',
-	].join('\n');
-
-const noop = (): undefined => undefined;
+const drawing = (picture: string, attributes: string): string =>
+	drawingText(
+		indented(
+			VECTOR_LAYER,
+			rasterLayer({ attributes: ` draw:name="Sky"${attributes}`, picture }),
+			rasterLayer({ id: 'layer-3', attributes: ' draw:name="Sea"', picture })
+		)
+	);
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -90,73 +96,33 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup = {}): Fake => {
-	const opened = openDocument(drawingText(setup.picture ?? halves(), setup.attributes ?? ''));
-	if (opened === undefined) throw new Error('the drawing opens');
-	const labels: string[] = [];
+	const { document: editor, labels } = openRecording(
+		drawing(setup.picture ?? halves(), setup.attributes ?? '')
+	);
 	const notices: string[] = [];
-	const outlines: string[] = [];
-	const editor: EditorDocument = {
-		...opened,
-		get size() {
-			return opened.size;
-		},
-		execute: (command) => {
-			labels.push(command.label);
-			opened.execute(command);
-		},
-	};
-	let region: Region | undefined =
+	const region = liveRegion(
 		setup.region === null
 			? undefined
-			: (setup.region ?? { path: SQUARE, inverted: false, feather: 0 });
-	const screen = document.createElement('canvas');
-	screen.width = 40;
-	screen.height = 30;
-	const layerOf = (id: string) => editor.snapshot().layers.find((each) => each.id === id);
-	const contextOn = (id: string): ToolContext => ({
-		document: editor,
-		layer: layerOf(id),
-		options: DEFAULT_TOOL_OPTIONS,
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: {
-			get path() {
-				return region?.path;
-			},
-			get region() {
-				return region;
-			},
-			set: (path) => {
-				region = path === undefined ? undefined : { path, inverted: false, feather: 0 };
-			},
-			update: (change) => {
-				if (region === undefined) return;
-				region = { ...region, ...change };
-				if (change.path !== undefined) outlines.push(change.path);
-			},
-		},
-		host: document.createElement('div'),
-		setColor: noop,
-		notify: (message) => notices.push(message),
-	});
-	const hrefOf = (id = 'layer-2') =>
-		Array.from(editor.layer(id)?.children ?? [])
-			.find((child) => child.localName === 'image')
-			?.getAttribute('href');
+			: (setup.region ?? { path: SQUARE, inverted: false, feather: 0 })
+	);
+	const screen = screenCanvas();
+	const contextOn = (id: string): ToolContext =>
+		toolContext(editor, {
+			layer: layerOf(editor, id),
+			screen: screenOf(screen),
+			region: region.control,
+			notify: (message) => notices.push(message),
+		});
 	return {
 		context: contextOn('layer-2'),
 		document: editor,
 		labels,
 		notices,
-		region: () => region,
-		setRegion: (next) => {
-			region = next;
-		},
-		outlines,
-		markup: () => new XMLSerializer().serializeToString(editor.root),
-		hrefOf,
+		region: () => region.control.region,
+		setRegion: region.replace,
+		outlines: region.outlines,
+		markup: () => markupOf(editor),
+		hrefOf: (id = 'layer-2') => hrefOf(editor, id),
 		on: contextOn,
 	};
 };

@@ -1,15 +1,9 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { renameLayer } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { layerViaArea } from '../../src/drawing/tools/raster/index.js';
-import {
-	DEFAULT_TOOL_OPTIONS,
-	type Region,
-	type ToolContext,
-} from '../../src/drawing/tools/types.js';
+import type { Region, ToolContext } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
 import {
 	installFakeCanvas,
@@ -18,6 +12,18 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	drawingText,
+	fixedRegion,
+	hrefOf,
+	indented,
+	layerOf,
+	markupOf,
+	openRecording,
+	rasterLayer,
+	toolContext,
+	VECTOR_LAYER,
+} from './support/tools.js';
 
 /**
  * Layer via copy and layer via cut on a raster layer
@@ -29,8 +35,6 @@ import {
  * its `href`. The vector side is `layerVia.test.ts`.
  */
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 const RED = [255, 0, 0, 255];
 const CLEAR = [0, 0, 0, 0];
 
@@ -38,20 +42,19 @@ const CLEAR = [0, 0, 0, 0];
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
 
 /** `layer-2` holds a picture over the whole 40 × 30 canvas, and is moved, named and faded. */
-const drawingText = (layerAttributes: string, picture: string, wrap = false): string => {
-	const layer = `<g id="layer-2" draw:kind="raster" draw:name="Sky" transform="translate(3 4)" opacity="0.5"${layerAttributes}><image href="${picture}" x="0" y="0" width="40" height="30" preserveAspectRatio="none"/></g>`;
-	return [
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 40 30" width="40" height="30">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		wrap ? `  <g id="layer-4" draw:kind="group">\n    ${layer}\n  </g>` : `  ${layer}`,
-		'  <g id="layer-5" draw:kind="vector"/>',
-		'</svg>',
-		'',
-	].join('\n');
+const drawing = (layerAttributes: string, picture: string, wrap = false): string => {
+	const layer = rasterLayer({
+		attributes: ` draw:name="Sky" transform="translate(3 4)" opacity="0.5"${layerAttributes}`,
+		picture,
+	});
+	return drawingText(
+		indented(
+			VECTOR_LAYER,
+			wrap ? `<g id="layer-4" draw:kind="group">\n    ${layer}\n  </g>` : layer,
+			'<g id="layer-5" draw:kind="vector"/>'
+		)
+	);
 };
-
-const noop = (): undefined => undefined;
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -74,44 +77,24 @@ type Setup = Readonly<{
 
 const createFake = (setup: Setup = {}): Fake => {
 	const picture = setup.picture ?? registerPicture(40, 30, () => [255, 0, 0, 255]);
-	const opened = openDocument(drawingText(setup.layerAttributes ?? '', picture, setup.wrap));
-	if (opened === undefined) throw new Error('the drawing opens');
-	const labels: string[] = [];
+	const { document: editor, labels } = openRecording(
+		drawing(setup.layerAttributes ?? '', picture, setup.wrap)
+	);
 	const notices: string[] = [];
-	const editor: EditorDocument = {
-		...opened,
-		get size() {
-			return opened.size;
-		},
-		execute: (command) => {
-			labels.push(command.label);
-			opened.execute(command);
-		},
-	};
 	const region = setup.region ?? { path: SQUARE, inverted: false, feather: 0 };
-	const context: ToolContext = {
-		document: editor,
-		layer: editor.snapshot().layers.find((each) => each.id === 'layer-2'),
-		options: DEFAULT_TOOL_OPTIONS,
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: { path: region.path, region, set: noop, update: noop },
-		host: document.createElement('div'),
-		setColor: noop,
+	const context = toolContext(editor, {
+		layer: layerOf(editor, 'layer-2'),
+		region: fixedRegion(region),
 		notify: (message) => notices.push(message),
+	});
+	return {
+		context,
+		document: editor,
+		labels,
+		notices,
+		markup: () => markupOf(editor),
+		hrefOf: (id) => hrefOf(editor, id),
 	};
-	const hrefOf = (id: string) =>
-		Array.from(editor.layer(id)?.children ?? [])
-			.find((child) => child.localName === 'image')
-			?.getAttribute('href');
-	const markup = () => new XMLSerializer().serializeToString(editor.root);
-	return { context, document: editor, labels, notices, markup, hrefOf };
 };
 
 /** The layer's attributes but its id, and its `<image>`'s but the `href`. */
@@ -280,7 +263,7 @@ describe('what layer via copy and cut do not do', () => {
 		const fake = createFake();
 		const none: ToolContext = {
 			...fake.context,
-			region: { path: undefined, region: undefined, set: noop, update: noop },
+			region: fixedRegion(),
 		};
 		expect(layerViaArea(none, 'copy')).toBeUndefined();
 		const vector: ToolContext = {

@@ -1,7 +1,7 @@
-import { DEFAULT_DRAWING_SIZE, emptyDrawing, SVG_NAMESPACE } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Command, EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
+import type { Command, LayerInfo } from '../../src/drawing/document/model.js';
 import type { ExtentOf } from '../../src/drawing/tools/common/snap.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
@@ -21,6 +21,16 @@ import { attributeBox, measureOf } from '../../src/drawing/tools/vector/measure.
 import { createSelect } from '../../src/drawing/tools/vector/select.js';
 import { t } from '../../src/i18n/t.js';
 import { attributesBut, expectOnCanvasAsWritten, onCanvas, PLACEMENTS } from './placements.js';
+import {
+	layerInfo,
+	liveSelection,
+	recording,
+	stubDocument,
+	svgElement,
+	toolContext,
+	vectorDrawing,
+	viewportAt,
+} from './support/tools.js';
 
 /**
  * The vector tools (docs/decisions/0004-the-interface.md) against a fake
@@ -31,65 +41,10 @@ import { attributesBut, expectOnCanvasAsWritten, onCanvas, PLACEMENTS } from './
  * command whose `apply` runs the mutation on the layer found by id.
  */
 
-vi.mock('../../src/drawing/document/commands.js', () => ({
-	editLayer: (id: string, label: string, mutate: (layer: SVGGraphicsElement) => void) => ({
-		label,
-		bytes: 0,
-		apply: (root: SVGSVGElement) => {
-			const layer = root.ownerDocument.getElementById(id);
-			if (layer !== null) mutate(layer as unknown as SVGGraphicsElement);
-		},
-		revert: () => undefined,
-	}),
-	wrapLooseLayer: (root: SVGSVGElement, id: string) => ({
-		id: 'layer-9',
-		label: 'layers.wrap',
-		bytes: 0,
-		apply: () => {
-			const loose = root.ownerDocument.getElementById(id);
-			if (loose === null) return;
-			const g = root.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
-			g.setAttribute('id', 'layer-9');
-			loose.replaceWith(g);
-			g.appendChild(loose);
-		},
-		revert: () => undefined,
-	}),
-}));
-
-const noop = (): undefined => undefined;
-
-const svg = (owner: Document, name: string, attributes: Record<string, string>): Element => {
-	const element = owner.createElementNS(SVG_NAMESPACE, name);
-	Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
-	return element;
-};
-
-const layerInfo = (id: string, overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id,
-	kind: 'vector',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
+vi.mock('../../src/drawing/document/commands.js', () => import('./support/commandsMock.js'));
 
 /** A new drawing, whose one vector layer, `layer-1`, is given `children`. */
-const createDrawing = (children: Record<string, string>[] = []) => {
-	const parsed = new DOMParser().parseFromString(emptyDrawing({ id: 'd-1' }), 'image/svg+xml');
-	const root = parsed.documentElement as unknown as SVGSVGElement;
-	const layer = parsed.getElementById('layer-1');
-	if (layer === null) throw new Error('an empty drawing starts with layer-1');
-	children.forEach(({ tag = 'rect', ...attributes }) =>
-		layer.appendChild(svg(parsed, tag, attributes))
-	);
-	return { root, layer, owner: parsed };
-};
+const createDrawing = (children: Record<string, string>[] = []) => vectorDrawing(children);
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -109,68 +64,22 @@ const createFake = (
 	options: Partial<ToolOptions> = {},
 	scale = 1
 ): Fake => {
-	const labels: string[] = [];
-	const commands: Command[] = [];
 	const notices: string[] = [];
 	const colors: [string, string][] = [];
-	const onExecute: Fake['onExecute'] = { current: undefined };
-	const selected: { current: readonly Element[] } = { current: [] };
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size: DEFAULT_DRAWING_SIZE,
-		snapshot: () => ({
-			layers,
-			size: DEFAULT_DRAWING_SIZE,
-			canUndo: false,
-			canRedo: false,
-			dirty: false,
-			version: 0,
-		}),
-		text: () => new XMLSerializer().serializeToString(root),
-		layer: (id) =>
-			(root.ownerDocument.getElementById(id) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: (command: Command) => {
-			labels.push(command.label);
-			commands.push(command);
-			onExecute.current?.();
-			command.apply(root);
-		},
-		undo: noop,
-		redo: noop,
-		subscribe: () => noop,
-		pending: noop,
-		settle: () => Promise.resolve(),
-	};
-	const overlay = document.createElementNS(SVG_NAMESPACE, 'svg');
-	const context: ToolContext = {
+	const onExecute: Fake['onExecute'] = cell(undefined);
+	const {
 		document: editor,
+		labels,
+		commands,
+	} = recording(stubDocument(root, layers), () => onExecute.current?.());
+	const context = toolContext(editor, {
 		layer: active,
 		options: { ...DEFAULT_TOOL_OPTIONS, ...options },
-		overlay,
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: { scale, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		region: { path: undefined, region: undefined, set: noop, update: noop },
-		host: document.createElement('div'),
-		selection: {
-			get elements() {
-				return selected.current;
-			},
-			set: (elements) => {
-				selected.current = elements;
-			},
-			clear: () => {
-				selected.current = [];
-			},
-		},
+		viewport: viewportAt(scale),
+		selection: liveSelection(),
 		setColor: (which, value) => colors.push([which, value]),
 		notify: (message) => notices.push(message),
-	};
+	});
 	return { context, labels, commands, notices, colors, onExecute };
 };
 
@@ -258,7 +167,13 @@ describe('the guard', () => {
 
 	it('wraps a loose element in a layer before drawing into it', () => {
 		const { root, owner } = createDrawing();
-		const loose = svg(owner, 'rect', { id: 'r1', x: '0', y: '0', width: '10', height: '10' });
+		const loose = svgElement(owner, 'rect', {
+			id: 'r1',
+			x: '0',
+			y: '0',
+			width: '10',
+			height: '10',
+		});
 		root.appendChild(loose);
 		const info = layerInfo('r1', { loose: true });
 		const { context, labels } = createFake(root, [layerInfo('layer-1'), info], info);
@@ -272,8 +187,8 @@ describe('the guard', () => {
 
 	it('draws in the units of a layer inside a moved group, both transforms counted', () => {
 		const { root, owner } = createDrawing();
-		const group = svg(owner, 'g', { id: 'layer-2', transform: 'translate(10 0)' });
-		const inner = svg(owner, 'g', { id: 'layer-3', transform: 'translate(0 20)' });
+		const group = svgElement(owner, 'g', { id: 'layer-2', transform: 'translate(10 0)' });
+		const inner = svgElement(owner, 'g', { id: 'layer-3', transform: 'translate(0 20)' });
 		group.appendChild(inner);
 		root.appendChild(group);
 		const info = layerInfo('layer-3', { depth: 1, parentId: 'layer-2' });
@@ -291,7 +206,7 @@ describe('the guard', () => {
 
 	it('hits a loose element where it is drawn, and wraps it before moving it', () => {
 		const { root, owner } = createDrawing();
-		const loose = svg(owner, 'rect', {
+		const loose = svgElement(owner, 'rect', {
 			id: 'r1',
 			x: '0',
 			y: '0',
@@ -316,7 +231,7 @@ describe('the guard', () => {
 
 	it('erases a loose element where it is drawn, wrapping it first', () => {
 		const { root, owner } = createDrawing();
-		const loose = svg(owner, 'circle', { id: 'c1', cx: '0', cy: '0', r: '5' });
+		const loose = svgElement(owner, 'circle', { id: 'c1', cx: '0', cy: '0', r: '5' });
 		loose.setAttribute('transform', 'translate(200 200)');
 		root.appendChild(loose);
 		const info = layerInfo('c1', { loose: true });
@@ -771,9 +686,9 @@ describe('the eyedropper', () => {
 
 	it('reads a color a group gives the layers in it', () => {
 		const { root, owner } = createDrawing();
-		const group = svg(owner, 'g', { id: 'layer-2', fill: '#444444' });
-		const inner = svg(owner, 'g', { id: 'layer-3' });
-		inner.appendChild(svg(owner, 'rect', { x: '0', y: '0', width: '20', height: '20' }));
+		const group = svgElement(owner, 'g', { id: 'layer-2', fill: '#444444' });
+		const inner = svgElement(owner, 'g', { id: 'layer-3' });
+		inner.appendChild(svgElement(owner, 'rect', { x: '0', y: '0', width: '20', height: '20' }));
 		group.appendChild(inner);
 		root.appendChild(group);
 		const info = layerInfo('layer-3', { depth: 1, parentId: 'layer-2' });
@@ -924,7 +839,7 @@ describe('the select tool', () => {
 				{ id: 'a', x: '0', y: '20', width: '10', height: '10' },
 				{ id: 'b', x: '200', y: '300', width: '50', height: '50' },
 			]);
-			const other = svg(drawing.owner, 'g', { id: 'layer-2' });
+			const other = svgElement(drawing.owner, 'g', { id: 'layer-2' });
 			drawing.root.appendChild(other);
 			const info = layerInfo('layer-1');
 			const asked: string[] = [];
@@ -1069,8 +984,13 @@ describe('the select tool', () => {
 
 	it('leaves alone what is selected on another layer', () => {
 		const { root, owner } = createDrawing(THREE);
-		const other = svg(owner, 'g', { id: 'layer-2' });
-		const elsewhere = svg(owner, 'rect', { x: '300', y: '300', width: '10', height: '10' });
+		const other = svgElement(owner, 'g', { id: 'layer-2' });
+		const elsewhere = svgElement(owner, 'rect', {
+			x: '300',
+			y: '300',
+			width: '10',
+			height: '10',
+		});
 		other.appendChild(elsewhere);
 		root.appendChild(other);
 		const info = layerInfo('layer-1');
@@ -1252,8 +1172,8 @@ describe('the select tool’s double press', () => {
 		const { root, layer, owner } = createDrawing([
 			{ id: 'r', x: '0', y: '0', width: '40', height: '40' },
 		]);
-		const group = svg(owner, 'g', { id: 'g' });
-		const inner = svg(owner, 'path', { id: 'p', d: 'M 100 100 L 200 100' });
+		const group = svgElement(owner, 'g', { id: 'g' });
+		const inner = svgElement(owner, 'path', { id: 'p', d: 'M 100 100 L 200 100' });
 		group.appendChild(inner);
 		layer.appendChild(group);
 		const info = layerInfo('layer-1');
@@ -1347,25 +1267,27 @@ describe('the select tool’s double press', () => {
 describe('measureOf', () => {
 	it('reads a box from the attributes where the browser cannot measure', () => {
 		const { owner } = createDrawing();
-		expect(measureOf(svg(owner, 'circle', { cx: '10', cy: '20', r: '5' }))).toEqual({
+		expect(measureOf(svgElement(owner, 'circle', { cx: '10', cy: '20', r: '5' }))).toEqual({
 			x: 5,
 			y: 15,
 			width: 10,
 			height: 10,
 		});
-		expect(measureOf(svg(owner, 'line', { x1: '10', y1: '0', x2: '0', y2: '10' }))).toEqual({
+		expect(
+			measureOf(svgElement(owner, 'line', { x1: '10', y1: '0', x2: '0', y2: '10' }))
+		).toEqual({
 			x: 0,
 			y: 0,
 			width: 10,
 			height: 10,
 		});
-		expect(measureOf(svg(owner, 'path', { d: 'M 1 2 L 11 2 L 11 22' }))).toEqual({
+		expect(measureOf(svgElement(owner, 'path', { d: 'M 1 2 L 11 2 L 11 22' }))).toEqual({
 			x: 1,
 			y: 2,
 			width: 10,
 			height: 20,
 		});
-		expect(measureOf(svg(owner, 'text', { x: '3', y: '4' }))).toEqual({
+		expect(measureOf(svgElement(owner, 'text', { x: '3', y: '4' }))).toEqual({
 			x: 3,
 			y: 4,
 			width: 0,

@@ -40,7 +40,7 @@ import { isLive } from '../../src/store/rowStates.js';
 import { undeleteDrawing } from '../../src/store/undelete.js';
 import { freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
-import { stubWindowWidth, type Width } from './support.js';
+import { stubWindowWidth, type Width } from './support/window.js';
 
 /**
  * The frame (docs/ARCHITECTURE.md §7, "The interface"): the same pieces placed

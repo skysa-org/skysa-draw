@@ -1,8 +1,7 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import {
 	type AlignEdge,
 	alignOffsets,
@@ -26,6 +25,7 @@ import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
+import { noop, openDrawing } from './support/tools.js';
 
 /**
  * The move tool's alignment (`tools/common/align.ts`): the arithmetic of
@@ -34,8 +34,6 @@ import { t } from '../../src/i18n/t.js';
  * of the browser's. jsdom has no SVG geometry, so every layer's parent is
  * read as in the root's units, except where a test gives a group a scale.
  */
-
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 /** A picture's bytes, never decoded: the measures are given, and the move writes the layer's `<g>`. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
@@ -50,21 +48,7 @@ const LAYERS = [
 	'</g>',
 ].join('\n');
 
-const open = (layers = LAYERS): EditorDocument => {
-	const opened = openDocument(
-		[
-			'<?xml version="1.0" encoding="UTF-8"?>',
-			`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 100 100" width="100" height="100">`,
-			layers,
-			'</svg>',
-			'',
-		].join('\n')
-	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
-
-const noop = (): undefined => undefined;
+const open = (layers = LAYERS): EditorDocument => openDrawing(layers, { width: 100, height: 100 });
 
 type Setup = Readonly<{
 	active: string;
