@@ -129,6 +129,7 @@ export type ImportedDrawings = Readonly<{
 export type ImportLoss =
 	| 'textRasterized'
 	| 'textOutlined'
+	| 'textApproximated'
 	| 'textDropped'
 	| 'picturesDropped'
 	| 'effectsDropped'
@@ -140,7 +141,7 @@ export type ImportLoss =
 const PREFIX = 'draw';
 
 /** For an attribute's value, or text: XML's five, and what XML 1.0 has no place for. */
-const escape = (value: string): string =>
+export const escape = (value: string): string =>
 	value
 		.replace(/[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu, '')
 		.replace(/&/g, '&amp;')
