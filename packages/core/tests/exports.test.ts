@@ -42,6 +42,7 @@ const SURFACE = [
 	'conflictContent',
 	'conflictPath',
 	'drawingFilename',
+	'embeddedPictures',
 	'emptyDrawing',
 	'freeDrawingPrefixAmong',
 	'imageInfo',
@@ -67,6 +68,7 @@ const SURFACE = [
 	'withDrawingId',
 	'withDrawingTitle',
 	'withDrawingViewport',
+	'withPictureHrefs',
 ];
 
 /** Every type the entry offers; see the last test. */
@@ -76,6 +78,7 @@ type Types = [
 	Core.ConnectCodeCheck,
 	Core.ConnectGate,
 	Core.DrawingSize,
+	Core.EmbeddedPicture,
 	Core.EntitlementCode,
 	Core.EntitlementContext,
 	Core.EntitlementDecision,
