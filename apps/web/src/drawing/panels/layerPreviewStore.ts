@@ -1,5 +1,6 @@
 import { type Cell, cell } from '@skysa/storage';
 
+import { type Cancel, setTimer } from '../../lib/timers.js';
 import { isLayerElement } from '../document/layers.js';
 import type { EditorDocument } from '../document/model.js';
 import {
@@ -69,7 +70,7 @@ type Watch = Readonly<{
 	dirty: Set<string>;
 	/** Whether something not in a layer changed, which any picture may show. */
 	everything: Cell<boolean>;
-	timer: Cell<ReturnType<typeof setTimeout> | undefined>;
+	timer: Cell<Cancel | undefined>;
 	observer: MutationObserver;
 	standIns: StandIns;
 	/** The entries, by key, whose stand-ins were made since they were built. */
@@ -207,8 +208,8 @@ const mark = (watch: Watch, record: MutationRecord): boolean => {
 
 /** A round of builds `delay` from now, in place of one already waiting; at once for stand-ins just made. */
 const schedule = (watch: Watch, delay = PREVIEW_DELAY_MS): void => {
-	if (watch.timer.current !== undefined) clearTimeout(watch.timer.current);
-	watch.timer.current = setTimeout(() => {
+	watch.timer.current?.();
+	watch.timer.current = setTimer(() => {
 		flush(watch);
 	}, delay);
 };
@@ -239,7 +240,7 @@ const startWatch = (document: EditorDocument): Watch => {
 
 const stopWatch = (watch: Watch): void => {
 	watch.observer.disconnect();
-	if (watch.timer.current !== undefined) clearTimeout(watch.timer.current);
+	watch.timer.current?.();
 	watch.timer.current = undefined;
 	watches.delete(watch.document);
 };
