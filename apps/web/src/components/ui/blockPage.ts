@@ -1,5 +1,7 @@
 import { cell } from '@skysa/storage';
 
+import { focusBack } from './useFocusReturn.js';
+
 /**
  * The page blocked behind a cover that `blocks` (`Cover`), for as long as it
  * is there: a window out of date's (`StaleTabGate`), whose database is
@@ -112,7 +114,7 @@ const unblock = (cover: Element): void => {
 	made.current = [];
 	const back = had.current;
 	had.current = null;
-	if (back instanceof HTMLElement && back.isConnected) back.focus();
+	focusBack(back);
 };
 
 /**

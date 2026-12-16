@@ -1,8 +1,10 @@
-import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { type PointerEvent, type ReactNode, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { classes } from './classes.js';
+import { useEscape } from './useEscape.js';
+import { useFocusReturn } from './useFocusReturn.js';
 
 type Placement = 'sheet' | 'drawer' | 'dock';
 type Side = 'start' | 'end';
@@ -86,36 +88,24 @@ const Floating = ({
 	children: ReactNode;
 }) => {
 	const ref = useRef<HTMLDivElement>(null);
-	// What had the focus before anything inside took it: read as the host is
-	// laid out, before any effect of what it holds has run.
-	const opener = useRef<Element | null>(null);
-	useLayoutEffect(() => {
-		opener.current = document.activeElement;
-	}, []);
+	// Back to what had the focus before anything inside took it: read as the
+	// host is laid out, before any effect of what it holds has run.
+	useFocusReturn({ timing: 'read-early' });
 
 	// Into the host, unless something inside it took the focus as it opened,
 	// as a search field asked for by its key does (`PathBar`).
 	useEffect(() => {
-		const from = opener.current;
 		if (ref.current?.contains(document.activeElement) !== true) ref.current?.focus();
-		return () => {
-			if (from instanceof HTMLElement && from.isConnected) from.focus();
-		};
 	}, []);
 
 	// Escape closes the one on top, and not when something inside it — a
 	// field reverting, a menu closing — has already taken the key.
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape' || event.defaultPrevented) return;
+	useEscape('document', onClose, {
+		when: () => {
 			const hosts = document.querySelectorAll(`.${HOST}`);
-			if (hosts[hosts.length - 1] !== ref.current) return;
-			event.preventDefault();
-			onClose();
-		};
-		document.addEventListener('keydown', onKeyDown);
-		return () => document.removeEventListener('keydown', onKeyDown);
-	}, [onClose]);
+			return hosts[hosts.length - 1] === ref.current;
+		},
+	});
 
 	return createPortal(
 		<>
