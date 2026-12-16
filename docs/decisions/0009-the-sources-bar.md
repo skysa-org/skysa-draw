@@ -18,7 +18,8 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
 
 ## The two bars
 
-- **Tabs on the library's own screen on an expanded window** (`SourceTabs`): a tab per source, the device's own pile and each account, the one showing marked by `aria-current`, the `+` after them, and the search field at the bar's end.
+- **Tabs on the library's own screen on an expanded window** (`SourceTabs`): a tab per source, the device's own pile and each account, the one showing marked by `aria-current`, the `+` after them, a bare one with no words even before anything is connected, and the search field at the bar's end.
+  The bar is styled as skysa-notes' is: the tabs on its bottom edge, the one showing in bold over a lit edge, on the bar's own shade.
   A tab shows its source by `showConnection`, the one way a source comes to show, as a row of the list does.
   The showing tab ends in its `⋯`, the account panel's, drawn into the tab as into the showing row of the list (`AccountSlot.menuIn`), which renames it, the tab becoming the field; another source's actions are its own once it is showing.
   The account panel itself is at the head of the folders' column, drawn there through a portal, so the bar stays one row.

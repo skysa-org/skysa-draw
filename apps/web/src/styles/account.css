@@ -93,6 +93,8 @@
 .source-rename-label {
 	display: flex;
 	flex: 1;
+	/* Narrower than the field's own width where its box is: the field gives way. */
+	min-width: 0;
 }
 
 .source-rename input {

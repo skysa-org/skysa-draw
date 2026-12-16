@@ -84,7 +84,11 @@ describe('the library on an expanded window', () => {
 			expect(
 				within(tabs)
 					.getAllByRole('button', { name: /^(This device|Dropbox)$/ })
-					.map((tab) => tab.textContent)
+					// The words shown, not the hidden bold copy that holds the tab's width.
+					.map(
+						(tab) =>
+							tab.querySelector('.source-tab-name > span:first-child')?.textContent
+					)
 			).toEqual(['Dropbox', 'This device']);
 		});
 		expect(
