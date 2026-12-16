@@ -58,5 +58,6 @@ export const sweepThumbnails = async (db: DrawDatabase): Promise<void> => {
 		});
 	} catch {
 		// Left for the next sweep.
+		return undefined;
 	}
 };
