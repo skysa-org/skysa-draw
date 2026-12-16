@@ -71,9 +71,11 @@ const plainNumbers = (_key: string, value: unknown): unknown =>
  * what it holds rather than by pdf.js's object, which it sends afresh in each
  * part of the operator list: its operators as text, a nested pattern in them
  * by the number of what its cell holds, so no text holds another's; with its
- * box, which clips it, and whether it is coloured. Refuses as too large a
- * page whose cells hold more than `budget` operators, counted before any is
- * read as text, or nest past `MAX_DEPTH`.
+ * box, which clips it, and whether it is coloured. Each list sent is read
+ * as text once, which is linear in what pdf.js sent, and each content's
+ * operators are counted once however often it is sent. Refuses as too large
+ * a page whose cells hold more than `budget` operators, or nest past
+ * `MAX_DEPTH`.
  */
 export const cellsOf = (operators: Operators, budget: number): Cells => {
 	/** Each content's number, by its text. */
@@ -88,8 +90,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		const known = listed.get(list.fnArray);
 		if (known !== undefined) return known;
 		if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
-		counted.current += list.fnArray.length;
-		if (counted.current > budget) throw new ImportRefused('too-large');
 		const args = list.fnArray.map((fn, index) => {
 			const pattern = isPaintOperator(fn) ? tilingOf(argumentsAt(list, index)) : undefined;
 			return pattern === undefined
@@ -97,7 +97,11 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 				: ['cell', keyFor(pattern, found(pattern, depth + 1))];
 		});
 		const text = JSON.stringify([list.fnArray, args], plainNumbers);
-		const content = contents.get(text) ?? contents.size;
+		const was = contents.get(text);
+		// Counted where its content is new: a list sent again, in another part of the operator list, holds nothing more.
+		counted.current += was === undefined ? list.fnArray.length : 0;
+		if (counted.current > budget) throw new ImportRefused('too-large');
+		const content = was ?? contents.size;
 		contents.set(text, content);
 		listed.set(list.fnArray, content);
 		return content;

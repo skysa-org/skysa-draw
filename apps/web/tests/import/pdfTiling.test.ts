@@ -75,6 +75,8 @@ describe('the cells of a page', () => {
 			1_000
 		);
 		expect(cells.byKey.size).toBe(2);
+		// Its operators counted once, though pdf.js sent them three times.
+		expect(cells.operators).toBe(filled.fnArray.length);
 	});
 
 	it('is refused as too large where its cells hold more operators than the page may', () => {

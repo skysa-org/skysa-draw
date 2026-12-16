@@ -20,6 +20,7 @@ import {
 	MESHED,
 	meshOfTriangles,
 	PATTERNED,
+	patternedShapes,
 	pictureOf,
 	plainPdf,
 	SHADED_TEXT,
@@ -319,6 +320,15 @@ describe('an Illustrator file', () => {
 		expect(kept('pattern > use[href^="#pdf-mesh-"]')).toBe(1);
 		expect(kept('path[fill^="url(#pdf-paint-"]')).toBe(1);
 	});
+
+	it('opens a page whose pattern pdf.js sends again in each part of its operators, the cell counted once', async () => {
+		// 40,000 shapes are a hundred parts and more: the cell, counted in each, would be far past the page's operators.
+		const read = await readOne(input(patternedShapes(40_000, 40_000)), platform);
+		expect(read.lost).toBeUndefined();
+		const [shapes] = read.layers;
+		if (shapes?.kind !== 'vector') throw new Error('no shapes');
+		expect(shapes.body.match(/<clipPath id="pdf-cell-\d+-\d+-box"/g)).toHaveLength(1);
+	}, 20_000);
 
 	it('says a mesh it could not paint was left out', async () => {
 		expect((await readOne(input(MESHED), platform)).lost).toEqual(['effectsDropped']);

@@ -246,6 +246,24 @@ export const meshOfTriangles = (triangles: number): Uint8Array<ArrayBuffer> =>
 		'<< >>',
 	]);
 
+/**
+ * A page of `shapes` squares, each filled with one tiling pattern whose cell
+ * sets the line width `operators` times and fills a square: pdf.js sends the
+ * page's operators in parts of a thousand, and the pattern afresh in each.
+ */
+export const patternedShapes = (shapes: number, operators: number): Uint8Array<ArrayBuffer> =>
+	pdfOf([
+		...pageObjects(
+			`/Pattern cs\n${Array.from({ length: shapes }, () => '/P0 scn 0 0 1 1 re f').join('\n')}`,
+			'/Pattern << /P0 6 0 R >>'
+		),
+		streamOf(
+			'/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>',
+			`0 0 1 rg ${Array.from({ length: operators }, () => '1 w').join('\n')}\n0 0 5 5 re f`
+		),
+		'<< >>',
+	]);
+
 /** A file of two artboards, of which the second is not a page pdf.js can read. */
 export const BROKEN_ARTBOARD = pdfOf([
 	'<< /Type /Catalog /Pages 2 0 R >>',
