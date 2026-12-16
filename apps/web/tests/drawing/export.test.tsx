@@ -1,6 +1,7 @@
 import { emptyDrawing } from '@skysa/draw-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
@@ -244,6 +245,37 @@ describe('ExportDialog', () => {
 		await decodeNow();
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(download).not.toHaveBeenCalled();
+	});
+
+	it('in StrictMode, saves a render that ends while open, and drops one it was closed during', async () => {
+		const document = open();
+		const onClose = vi.fn();
+		const { rerender } = render(
+			<StrictMode>
+				<ExportDialog document={document} title="Floor plan" open onClose={onClose} />
+			</StrictMode>
+		);
+		await userEvent.setup().click(exportButton());
+		await decodeNow();
+		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+		expect(onClose).toHaveBeenCalledTimes(1);
+
+		release = undefined;
+		await userEvent.setup().click(exportButton());
+		rerender(
+			<StrictMode>
+				<ExportDialog
+					document={document}
+					title="Floor plan"
+					open={false}
+					onClose={onClose}
+				/>
+			</StrictMode>
+		);
+		await decodeNow();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(download).toHaveBeenCalledTimes(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
 	it('keeps the choices for the next time it opens, and the name follows the title', async () => {
