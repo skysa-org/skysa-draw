@@ -200,6 +200,11 @@ body {
 	padding: 0;
 }
 
+/* New drawing and Import…, 44 px tall as every control is (docs/decisions/0004-the-interface.md). */
+.drawing-list .pane-bar button {
+	min-height: var(--target);
+}
+
 .drawing-canvas {
 	align-items: center;
 	background: var(--surface);
@@ -380,12 +385,13 @@ button:not(.primary):hover {
  * indicator, with its Undo a full-size target and the plain border while it
  * says nothing went wrong.
  */
-.deleted-notice {
+/* Doubled, to stand over `.connect-notice` whichever stylesheet loads last. */
+.connect-notice.deleted-notice {
 	border-inline-start-color: var(--border);
 	inset-block: auto calc(var(--space-s) + env(safe-area-inset-bottom));
 }
 
-.deleted-notice.connect-notice-error {
+.connect-notice.deleted-notice.connect-notice-error {
 	border-inline-start-color: var(--bad);
 }
 
