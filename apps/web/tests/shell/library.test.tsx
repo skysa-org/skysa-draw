@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -298,6 +298,24 @@ describe('the library on a compact or medium window', () => {
 		await user.click(within(await pathBar()).getByRole('button', { name: 'Close search' }));
 		expect(screen.queryByRole('combobox', { name: 'Search drawings' })).toBeNull();
 		expect(within(await pathBar()).getByRole('button', { name: /^Folder:/ })).toBeDefined();
+	});
+
+	it('puts the focus back on the Search button as the field is put away, with no frame to wait for', async () => {
+		const user = userEvent.setup();
+		renderApp('compact', '/', freshDatabase());
+
+		const bar = await pathBar();
+		await user.click(await within(bar).findByRole('button', { name: 'Search' }));
+		act(() => {
+			fireEvent.click(within(bar).getByRole('button', { name: 'Close search' }));
+		});
+		expect(document.activeElement).toBe(within(bar).getByRole('button', { name: 'Search' }));
+
+		await user.click(within(bar).getByRole('button', { name: 'Search' }));
+		act(() => {
+			fireEvent.keyDown(searchField(), { key: 'Escape' });
+		});
+		expect(document.activeElement).toBe(within(bar).getByRole('button', { name: 'Search' }));
 	});
 
 	it('opens the search with the cursor in it at Mod+Shift+F', async () => {
