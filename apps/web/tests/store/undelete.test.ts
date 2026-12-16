@@ -228,6 +228,75 @@ describe('undeleteDrawing, where the source holds a folder in two cases', () => 
 	});
 });
 
+describe("undeleteFolder, by the provider's case rule", () => {
+	/** A source on `provider`, showing, as a connect leaves one. */
+	const onProvider = async (provider: 'gdrive' | 'dropbox' | 'onedrive') => {
+		const db = freshDatabase();
+		await db.syncState.put({ connectionId: 'c1', provider, clientId: 'this-browser' });
+		await db.prefs.put({ key: 'activeConnection', value: 'c1' });
+		return db;
+	};
+
+	/** Drive holding `Work` and its twin `work`, made elsewhere, a drawing in each. */
+	const twins = async () => {
+		const db = await onProvider('gdrive');
+		await createFolder(db, 'Work');
+		await db.folders.put(folderRow('c1', 'work', Date.now()));
+		const mine = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		const theirs = await createDrawing(db, { title: 'Plan', folderPath: 'work' });
+		// As a pull keeps it, under the name it has there.
+		await updateDrawing(db, theirs.id, {
+			path: 'work/plan.svg',
+			remoteId: 'r-theirs',
+			dirty: 0,
+		});
+		await updateDrawing(db, mine.id, { remoteId: 'r-mine', dirty: 0 });
+		await db.opQueue.clear();
+		return { db, mine, theirs };
+	};
+
+	it.each([
+		['once its delete was sent', true],
+		['while its tombstone waits', false],
+	])(
+		'on Google Drive, puts `Work` back with its drawing, %s, and leaves its twin `work` alone',
+		async (_when, sent) => {
+			const { db, mine, theirs } = await twins();
+			const gone = await deleteFolder(db, 'Work');
+			if (sent) await purged(db, mine.id);
+
+			await undeleteFolder(db, gone);
+
+			expect([...(await folderTree(db))].sort()).toEqual(['Work', 'work']);
+			expect((await getDrawing(db, mine.id))?.path).toBe('Work/plan.svg');
+			const twin = await getDrawing(db, theirs.id);
+			expect(twin?.path).toBe('work/plan.svg');
+			expect(twin?.dirty).toBe(0);
+			const queued = await ops(db);
+			expect(queued.filter(([op]) => op === 'mkdir')).toEqual([['mkdir', 'Work']]);
+			expect(queued.some(([op, path]) => op === 'move' && path?.startsWith('work/'))).toBe(
+				false
+			);
+		}
+	);
+
+	it.each(['dropbox', 'onedrive'] as const)(
+		'on %s, still goes into the folder made again meanwhile in another case',
+		async (provider) => {
+			const db = await onProvider(provider);
+			const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+			const gone = await deleteFolder(db, 'Work');
+			await purged(db, made.id);
+			await createFolder(db, 'work');
+
+			await undeleteFolder(db, gone);
+
+			expect(await folderTree(db)).toEqual(['work']);
+			expect((await getDrawing(db, made.id))?.path).toBe('work/plan.svg');
+		}
+	);
+});
+
 describe('keepInDeleted', () => {
 	it('keeps the edits the delete took in the tombstone, still deleted and owing nothing more', async () => {
 		const db = freshDatabase();
