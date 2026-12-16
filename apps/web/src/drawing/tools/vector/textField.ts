@@ -1,9 +1,9 @@
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
+import type { Point } from '../../geometry.js';
 import { inToolOptions } from '../optionsRegion.js';
 import type { ToolContext } from '../types.js';
-import type { Point } from './geometry.js';
 import { LINE_HEIGHT } from './textMarkup.js';
 
 /**

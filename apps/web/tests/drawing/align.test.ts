@@ -2,6 +2,7 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
+import type { Box } from '../../src/drawing/geometry.js';
 import {
 	type AlignEdge,
 	alignOffsets,
@@ -20,7 +21,6 @@ import {
 	type Region,
 	type ToolContext,
 } from '../../src/drawing/tools/types.js';
-import type { Box } from '../../src/drawing/tools/vector/geometry.js';
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';

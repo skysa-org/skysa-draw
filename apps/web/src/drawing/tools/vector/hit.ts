@@ -10,7 +10,7 @@ import {
 	parseTransform,
 	type Point,
 	transformBox,
-} from './geometry.js';
+} from '../../geometry.js';
 import type { Measure } from './measure.js';
 
 /**
@@ -96,25 +96,31 @@ export const elementsIn = (
 	elements.filter((element) => boxesIntersect(placedBox(measure, element, outOf), box));
 
 /**
- * A paint property as the element has it: `style` first, since CSS wins over a
+ * A property as the element sets it: `style` first, since CSS wins over a
  * presentation attribute, then the attribute, then up the tree as far as
- * `stopAt`, since `fill` and `stroke` inherit; `fallback` where nothing says.
+ * `stopAt`, for a property that inherits; none where nothing says.
  */
-export const paintedColor = (
+export const declaredUp = (
 	element: Element,
-	property: 'fill' | 'stroke',
-	stopAt: Element,
-	fallback: string
-): string => {
+	property: string,
+	stopAt: Element
+): string | undefined => {
 	const styled = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(
 		element.getAttribute('style') ?? ''
 	);
 	const own = styled?.[1]?.trim() ?? element.getAttribute(property)?.trim();
 	if (own !== undefined && own !== '') return own;
 	const parent = element.parentElement;
-	if (element === stopAt || parent === null) return fallback;
-	return paintedColor(parent, property, stopAt, fallback);
+	return element === stopAt || parent === null ? undefined : declaredUp(parent, property, stopAt);
 };
+
+/** A paint property as the element has it (`declaredUp`), `fill` and `stroke` inheriting; `fallback` where nothing says. */
+export const paintedColor = (
+	element: Element,
+	property: 'fill' | 'stroke',
+	stopAt: Element,
+	fallback: string
+): string => declaredUp(element, property, stopAt) ?? fallback;
 
 /** `style` without one property, so an attribute set beside it is what shows. */
 export const withoutStyleProperty = (style: string, property: string): string =>

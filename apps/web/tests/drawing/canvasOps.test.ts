@@ -16,7 +16,6 @@ import { renameLayer } from '../../src/drawing/document/commands.js';
 import { canvasBoxOf } from '../../src/drawing/document/crop.js';
 import type { Command, EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
-import type { LayerExtent } from '../../src/drawing/tools/common/align.js';
 import {
 	apply,
 	type Box,
@@ -27,7 +26,8 @@ import {
 	parseTransform,
 	rotate,
 	translate,
-} from '../../src/drawing/tools/vector/geometry.js';
+} from '../../src/drawing/geometry.js';
+import type { LayerExtent } from '../../src/drawing/tools/common/align.js';
 
 /**
  * The Image operations (`document/canvasOps.ts`): the fixed turns and flips,

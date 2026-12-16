@@ -11,13 +11,13 @@ import {
 } from '../document/elements.js';
 import type { LayerVia } from '../document/layerVia.js';
 import type { EditorDocument, LayerInfo } from '../document/model.js';
+import { boxCenter, intersectBoxes, type Point } from '../geometry.js';
 import { type SelectionActionId, selectionModeOf } from '../selectionActions.js';
-import { areaPolygons, rectPath } from '../tools/raster/area.js';
+import { areaPolygons, boundsOf, rectPath } from '../tools/raster/area.js';
 import { canFillArea, fillAreaWith, type FillSpec } from '../tools/raster/areaFill.js';
 import type { AreaModify } from '../tools/raster/areaOps.js';
 import { clearArea, fillArea, layerViaArea } from '../tools/raster/index.js';
 import type { ToolContext, ToolId } from '../tools/types.js';
-import type { Point } from '../tools/vector/geometry.js';
 import { activeLayerElement, guardLayer, targetLayer } from '../tools/vector/guard.js';
 import { elementsAtPositions, elementsOf, positionsIn } from '../tools/vector/hit.js';
 import { deleteSelection } from '../tools/vector/index.js';
@@ -111,44 +111,6 @@ export type SelectionCommands = Readonly<{
 	/** The middle of what is selected, in user units, for a menu the keyboard opens; none for nothing, or an inverted area. */
 	center: () => Point | undefined;
 }>;
-
-/**
- * The box around an area's outline; none for an outline with no corners. By
- * `reduce`, not `Math.min(...)`, which a magic wand's outline of more than a
- * hundred thousand corners would take past the engine's argument limit.
- */
-const areaBounds = (path: string): CanvasBox | undefined => {
-	const points = areaPolygons(path).flat();
-	const [first] = points;
-	if (first === undefined) return undefined;
-	const edges = points.reduce(
-		(box, p) => ({
-			left: Math.min(box.left, p.x),
-			top: Math.min(box.top, p.y),
-			right: Math.max(box.right, p.x),
-			bottom: Math.max(box.bottom, p.y),
-		}),
-		{ left: first.x, top: first.y, right: first.x, bottom: first.y }
-	);
-	return {
-		x: edges.left,
-		y: edges.top,
-		width: edges.right - edges.left,
-		height: edges.bottom - edges.top,
-	};
-};
-
-/** Where two boxes overlap; none where they do not, or only along an edge. */
-const overlap = (a: CanvasBox, b: CanvasBox): CanvasBox | undefined => {
-	const x = Math.max(a.x, b.x);
-	const y = Math.max(a.y, b.y);
-	const width = Math.min(a.x + a.width, b.x + b.width) - x;
-	const height = Math.min(a.y + a.height, b.y + b.height) - y;
-	return width > 0 && height > 0 ? { x, y, width, height } : undefined;
-};
-
-const middleOf = (box: CanvasBox | undefined): Point | undefined =>
-	box === undefined ? undefined : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 
 /** The actions that change a raster layer's pixels, by the name the user knows each by. */
 type PixelAction = 'fillDialog' | 'fill' | 'fillWithStroke' | 'layerViaCopy' | 'layerViaCut';
@@ -410,8 +372,8 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		const region = selection.region.get();
 		if (region === undefined || region.inverted || deps.busy()) return false;
 		const from = canvasBoxOf(document.root, document.size);
-		const bounds = areaBounds(region.path);
-		const box = bounds === undefined ? undefined : overlap(bounds, from);
+		const bounds = boundsOf(areaPolygons(region.path));
+		const box = bounds === undefined ? undefined : intersectBoxes(bounds, from);
 		if (box === undefined) {
 			notify(t('selection.cropOutside'));
 			return true;
@@ -480,11 +442,13 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 	const center = (): Point | undefined => {
 		if (mode() === 'elements') {
 			const context = deps.context();
-			return middleOf(context === undefined ? undefined : selectedBox(context));
+			const box = context === undefined ? undefined : selectedBox(context);
+			return box === undefined ? undefined : boxCenter(box);
 		}
 		const region = selection.region.get();
 		if (region === undefined || region.inverted) return undefined;
-		return middleOf(areaBounds(region.path));
+		const bounds = boundsOf(areaPolygons(region.path));
+		return bounds === undefined ? undefined : boxCenter(bounds);
 	};
 
 	return { run: (action) => ACTIONS[action](), fillWith, center };

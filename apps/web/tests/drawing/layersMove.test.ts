@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import {
+	type Box,
+	IDENTITY,
+	type Mat,
+	multiply,
+	parseTransform,
+	transformBox,
+	unionBox,
+} from '../../src/drawing/geometry.js';
+import {
 	createLayersMove,
 	layersMove,
 	movesWith,
@@ -19,15 +28,6 @@ import {
 	type ToolContext,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
-import {
-	type Box,
-	IDENTITY,
-	type Mat,
-	multiply,
-	parseTransform,
-	transformBox,
-	unionBox,
-} from '../../src/drawing/tools/vector/geometry.js';
 import { drawSelectionBox, hasSelectionBox } from '../../src/drawing/tools/vector/selection.js';
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';

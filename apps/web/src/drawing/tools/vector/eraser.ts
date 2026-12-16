@@ -1,9 +1,9 @@
 import { cell } from '@skysa/storage';
 
 import { editLayer } from '../../document/commands.js';
+import type { Mat } from '../../geometry.js';
 import { withBrushOutline } from '../common/brushOutline.js';
 import type { PointerSample, ToolBehavior } from '../types.js';
-import type { Mat } from './geometry.js';
 import { activeLayerElement, guardLayer, layerSpace, targetLayer } from './guard.js';
 import { elementsAt, elementsAtPositions, elementsOf, positionsIn } from './hit.js';
 import type { Measure } from './measure.js';

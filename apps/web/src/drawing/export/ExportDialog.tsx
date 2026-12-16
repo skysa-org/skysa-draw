@@ -8,8 +8,8 @@ import { Select } from '../../components/ui/Select.js';
 import { useSizeClass } from '../../components/ui/sizeClass.js';
 import { download } from '../../files/download.js';
 import { type MessageKey, t } from '../../i18n/t.js';
+import { canvasBoxOf } from '../document/crop.js';
 import type { EditorDocument } from '../document/model.js';
-import { canvasBox } from './box.js';
 import { fileName, REVOKE_AFTER_MS } from './download.js';
 import {
 	DEFAULT_BACKGROUND,
@@ -91,7 +91,7 @@ const ExportForm = ({
 	}, []);
 
 	const { format, scale, background } = choices;
-	const size = exportSize(canvasBox(document), Number(scale));
+	const size = exportSize(canvasBoxOf(document.root, document.size), Number(scale));
 
 	const finish = (blob: Blob | undefined) => {
 		if (!mounted.current) return;

@@ -2,8 +2,9 @@ import { cell } from '@skysa/storage';
 
 import { toHex } from '../../../components/ui/color.js';
 import { editLayer } from '../../document/commands.js';
+import { apply, lengthScale, multiply, parseTransform, type Point } from '../../geometry.js';
+import { rounded } from '../../numbers.js';
 import type { ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import { apply, type Mat, multiply, parseTransform, type Point } from './geometry.js';
 import {
 	activeLayerElement,
 	guardLayer,
@@ -12,6 +13,7 @@ import {
 	targetLayer,
 } from './guard.js';
 import {
+	declaredUp,
 	elementsAt,
 	elementsAtPositions,
 	elementsOf,
@@ -29,15 +31,7 @@ import {
 	type TextField,
 } from './textField.js';
 import { type Edited, type HiddenText, hideText } from './textHide.js';
-import {
-	fillText,
-	firstNumber,
-	isBlank,
-	LINE_HEIGHT,
-	linesIn,
-	linesOf,
-	rounded,
-} from './textMarkup.js';
+import { fillText, firstNumber, isBlank, LINE_HEIGHT, linesIn, linesOf } from './textMarkup.js';
 
 /**
  * The text tool on a vector layer (docs/decisions/0004-the-interface.md): a
@@ -143,20 +137,6 @@ type Restyle = Readonly<{ size: number | undefined; fill: string | undefined }>;
 
 const nothing = (): undefined => undefined;
 
-/** How much a matrix scales a length, as one factor: the square root of what it scales an area by. */
-const scaleOf = (m: Mat): number => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-
-/** A property as the element sets it, in `style` first, then as an attribute, else up the tree as far as `stopAt`. */
-const declaredUp = (element: Element, property: string, stopAt: Element): string | undefined => {
-	const styled = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`).exec(
-		element.getAttribute('style') ?? ''
-	);
-	const own = styled?.[1]?.trim() ?? element.getAttribute(property)?.trim();
-	if (own !== undefined && own !== '') return own;
-	const parent = element.parentElement;
-	return element === stopAt || parent === null ? undefined : declaredUp(parent, property, stopAt);
-};
-
 /** A font size in user units as a file writes it most often: a number, or pixels, which are user units. */
 const PLAIN_SIZE = /^(\d+\.?\d*|\.\d+)(?:px)?$/;
 
@@ -253,7 +233,7 @@ const existingText = (context: ToolContext, layer: Element, text: Element): Open
 	const { root } = context.document;
 	const size = fontSizeOf(context, text);
 	const color = inkOfText(text, root);
-	const unit = scaleOf(placement);
+	const unit = lengthScale(placement);
 	return {
 		target: {
 			kind: 'edit',

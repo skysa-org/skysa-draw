@@ -1,6 +1,6 @@
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
 
-import type { Box } from '../vector/geometry.js';
+import { type Box, intersectBoxes } from '../../geometry.js';
 import { type Bounds, type PixelGrid, pixelGrid } from './pixels.js';
 
 /**
@@ -29,26 +29,12 @@ export const wholePixels = (box: Box): Box => {
 	return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 };
 
-/** What two boxes share; none where they share no pixel. */
-export const intersect = (a: Box, b: Box): Box | undefined => {
-	const left = Math.max(a.x, b.x);
-	const top = Math.max(a.y, b.y);
-	const right = Math.min(a.x + a.width, b.x + b.width);
-	const bottom = Math.min(a.y + a.height, b.y + b.height);
-	return right > left && bottom > top
-		? { x: left, y: top, width: right - left, height: bottom - top }
-		: undefined;
-};
-
 /** Whether `inner` is wholly inside `outer`. */
 export const holdsBox = (outer: Box, inner: Box): boolean =>
 	inner.x >= outer.x &&
 	inner.y >= outer.y &&
 	inner.x + inner.width <= outer.x + outer.width &&
 	inner.y + inner.height <= outer.y + outer.height;
-
-export const sameBox = (a: Box, b: Box): boolean =>
-	a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** A box moved by `dx` and `dy`. */
 export const shiftBox = (box: Box, dx: number, dy: number): Box => ({
@@ -151,7 +137,7 @@ export const heldTo = (kept: Box, wanted: Box, limit: Size, prefer: Box = wanted
 
 /** What of `region` is outside `kept`, as up to four boxes: above it, below it, left and right of it. */
 export const outside = (region: Box, kept: Box): readonly Box[] => {
-	const shared = intersect(region, kept);
+	const shared = intersectBoxes(region, kept);
 	if (shared === undefined) return [region];
 	const right = region.x + region.width;
 	const bottom = region.y + region.height;

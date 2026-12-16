@@ -4,7 +4,7 @@ import { AnnotationMode, ImageKind, PDFWorker } from 'pdfjs-dist/legacy/build/pd
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?worker&url';
 
 import { onCanvas } from '../../drawing/document/canvasPixels.js';
-import { canvasToPng } from '../../drawing/export/render.js';
+import { canvasToPng } from '../../drawing/pictures/encode.js';
 import type { ImportConverter } from '../formats.js';
 import { type PdfImage, type PdfPlatform, readIllustrator } from '../pdf/read.js';
 

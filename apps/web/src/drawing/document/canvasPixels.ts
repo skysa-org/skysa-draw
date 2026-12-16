@@ -1,7 +1,7 @@
-import { canvasToPng, renderSvg } from '../export/render.js';
-import { releaseCanvas } from '../tools/raster/area.js';
-import { decodePicture, UnreadablePictureError } from '../tools/raster/surface.js';
-import type { Box } from '../tools/vector/geometry.js';
+import { renderSvg } from '../export/render.js';
+import type { Box } from '../geometry.js';
+import { canvasToPng, decodePicture, releaseCanvas } from '../pictures/encode.js';
+import { UnreadablePictureError } from '../tools/raster/surface.js';
 import type { EditorDocument } from './model.js';
 
 /**

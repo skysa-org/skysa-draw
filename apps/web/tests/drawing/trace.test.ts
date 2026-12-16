@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { addToArea, areaPolygons, rectPath } from '../../src/drawing/tools/raster/area.js';
-import { outlinePath, type PixelMask, traceMask } from '../../src/drawing/tools/raster/trace.js';
 import {
 	IDENTITY,
 	type Mat,
@@ -9,7 +7,9 @@ import {
 	rotate,
 	scale,
 	translate,
-} from '../../src/drawing/tools/vector/geometry.js';
+} from '../../src/drawing/geometry.js';
+import { addToArea, areaPolygons, rectPath } from '../../src/drawing/tools/raster/area.js';
+import { outlinePath, type PixelMask, traceMask } from '../../src/drawing/tools/raster/trace.js';
 
 /**
  * A pixel mask's outline (`trace.ts`), which the magic wand makes the area

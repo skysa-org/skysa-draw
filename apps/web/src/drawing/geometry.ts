@@ -1,11 +1,14 @@
+import { coordinate, roundTo } from './numbers.js';
+
 /**
- * The geometry the vector tools share (docs/ARCHITECTURE.md §7, "The editor"):
- * points, the path a freehand stroke becomes, the outline of a brush stroke,
- * the constraints a shape or a line keeps under Shift, and a 2D affine matrix
- * for `transform`. All of it is pure and knows no DOM, so it is tested as
- * arithmetic; jsdom has no `DOMMatrix` and no `getBBox`, and the editor needs
- * neither here. Numbers are written with two decimals, which is finer than a
- * screen pixel at any zoom the editor offers, and keeps a path short.
+ * The editor's geometry (docs/ARCHITECTURE.md §7, "The editor"): points,
+ * boxes and a 2D affine matrix for `transform`, shared by every tool, the
+ * viewport and the document's operations; and the path a freehand stroke
+ * becomes, the outline of a brush stroke and the constraints a shape or a
+ * line keeps under Shift. All of it is pure and knows no DOM, so it is tested
+ * as arithmetic; jsdom has no `DOMMatrix` and no `getBBox`, and the editor
+ * needs neither here. Numbers are written with two decimals, which is finer
+ * than a screen pixel at any zoom the editor offers, and keeps a path short.
  */
 
 export type Point = Readonly<{ x: number; y: number }>;
@@ -23,17 +26,7 @@ export const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
 /** Two points closer than this are the same point. */
 const EPSILON = 1e-9;
 
-/** A number rounded to `decimals`, with `-0` made `0` so it never prints a sign. */
-const roundTo = (n: number, decimals: number): number => {
-	const factor = 10 ** decimals;
-	const rounded = Math.round(n * factor) / factor;
-	return rounded === 0 ? 0 : rounded;
-};
-
-/** A coordinate as a path writes it: two decimals, no trailing zeros. */
-const fmt = (n: number): string => String(roundTo(n, 2));
-
-const coords = (p: Point): string => `${fmt(p.x)} ${fmt(p.y)}`;
+const coords = (p: Point): string => `${coordinate(p.x)} ${coordinate(p.y)}`;
 
 export const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
 
@@ -144,8 +137,8 @@ const cap = (center: Point, radius: number, from: number): readonly Point[] =>
 	});
 
 const circlePath = (center: Point, radius: number): string => {
-	const r = fmt(radius);
-	return `M ${fmt(center.x + radius)} ${fmt(center.y)} A ${r} ${r} 0 1 1 ${fmt(center.x - radius)} ${fmt(center.y)} A ${r} ${r} 0 1 1 ${fmt(center.x + radius)} ${fmt(center.y)} Z`;
+	const r = coordinate(radius);
+	return `M ${coordinate(center.x + radius)} ${coordinate(center.y)} A ${r} ${r} 0 1 1 ${coordinate(center.x - radius)} ${coordinate(center.y)} A ${r} ${r} 0 1 1 ${coordinate(center.x + radius)} ${coordinate(center.y)} Z`;
 };
 
 /**
@@ -250,6 +243,82 @@ export const boxContains = (box: Box, p: Point, slop = 0): boolean =>
 
 export const boxesIntersect = (a: Box, b: Box): boolean =>
 	a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
+
+/**
+ * The box around every point; none for none. By `reduce`, not
+ * `Math.min(...)`, which a magic wand's outline of more than a hundred
+ * thousand corners, or a long pencil path, would take past the engine's
+ * argument limit.
+ */
+export const pointsBounds = (points: readonly Point[]): Box | undefined => {
+	const [first] = points;
+	if (first === undefined) return undefined;
+	const edges = points.reduce(
+		(box, p) => ({
+			left: Math.min(box.left, p.x),
+			top: Math.min(box.top, p.y),
+			right: Math.max(box.right, p.x),
+			bottom: Math.max(box.bottom, p.y),
+		}),
+		{ left: first.x, top: first.y, right: first.x, bottom: first.y }
+	);
+	return {
+		x: edges.left,
+		y: edges.top,
+		width: edges.right - edges.left,
+		height: edges.bottom - edges.top,
+	};
+};
+
+/** Where two boxes overlap, where it has an inside; none where they only touch or miss. */
+export const intersectBoxes = (a: Box, b: Box): Box | undefined => {
+	const left = Math.max(a.x, b.x);
+	const top = Math.max(a.y, b.y);
+	const right = Math.min(a.x + a.width, b.x + b.width);
+	const bottom = Math.min(a.y + a.height, b.y + b.height);
+	return right > left && bottom > top
+		? { x: left, y: top, width: right - left, height: bottom - top }
+		: undefined;
+};
+
+/**
+ * Whether two boxes are the same: exactly, or, given a `slack`, each edge
+ * nearer than that, for boxes that went through the file's text.
+ */
+export const sameBox = (a: Box, b: Box, slack?: number): boolean =>
+	slack === undefined
+		? a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+		: Math.abs(a.x - b.x) < slack &&
+			Math.abs(a.y - b.y) < slack &&
+			Math.abs(a.width - b.width) < slack &&
+			Math.abs(a.height - b.height) < slack;
+
+/** A box made larger by `by` on every side. */
+export const grownBox = (box: Box, by: number): Box => ({
+	x: box.x - by,
+	y: box.y - by,
+	width: box.width + 2 * by,
+	height: box.height + 2 * by,
+});
+
+export const boxCenter = (box: Box): Point => ({
+	x: box.x + box.width / 2,
+	y: box.y + box.height / 2,
+});
+
+/** The box around a segment's two ends, grown by `radius`: what a stroke along it covers. */
+export const segmentBox = (from: Point, to: Point, radius: number): Box => ({
+	x: Math.min(from.x, to.x) - radius,
+	y: Math.min(from.y, to.y) - radius,
+	width: Math.abs(to.x - from.x) + 2 * radius,
+	height: Math.abs(to.y - from.y) + 2 * radius,
+});
+
+/** The point `t` of the way from `a` to `b`. */
+export const lerpPoint = (a: Point, b: Point, t: number): Point => ({
+	x: a.x + (b.x - a.x) * t,
+	y: a.y + (b.y - a.y) * t,
+});
 
 /** `m` after `n`: the matrix that applies `n` first, as SVG reads `transform="m n"`. */
 export const multiply = (m: Mat, n: Mat): Mat => {
@@ -361,8 +430,15 @@ export const parseTransform = (attribute: string | null): Mat =>
 		IDENTITY
 	);
 
-const isIdentity = (m: Mat): boolean =>
-	m.every((value, i) => Math.abs(value - (IDENTITY[i] ?? 0)) < 1e-9);
+/**
+ * Whether two matrices are the same, each entry nearer than `slack`: 1e-9 by
+ * default, past float noise; a caller comparing matrices that went through
+ * the file's text gives a wider one.
+ */
+export const sameMatrix = (a: Mat, b: Mat, slack = 1e-9): boolean =>
+	a.every((value, i) => Math.abs(value - (b[i] ?? 0)) < slack);
+
+const isIdentity = (m: Mat): boolean => sameMatrix(m, IDENTITY);
 
 /** `matrix(a b c d e f)` to `decimals`; the empty string for the identity, which is no attribute. */
 const matrixTo = (m: Mat, decimals: number): string =>

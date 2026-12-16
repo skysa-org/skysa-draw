@@ -2,10 +2,14 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
-import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
-import { type Box, type Point, rectFrom } from '../vector/geometry.js';
-import { type Area, areaMask, areaOf, rectPath, releaseCanvas } from './area.js';
+import { type Box, type Point, rectFrom } from '../../geometry.js';
+import { releaseCanvas } from '../../pictures/encode.js';
+import { pointOf } from '../../viewport/pointer.js';
+import { viewScale } from '../common/view.js';
+import type { ToolBehavior, ToolContext } from '../types.js';
+import { type Area, areaMask, areaOf, rectPath } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';
+import { surfacePixelBox } from './pixelBox.js';
 import { fixRedEye, type PixelBox, type RedEyeOutcome } from './redEyeFix.js';
 import type { RasterSurface } from './surface.js';
 
@@ -58,12 +62,6 @@ interface Press {
 /** Where to look for a pupil and how far it may grow, in user units, and where the user aimed. */
 type Search = Readonly<{ search: Box; reach: Box; at: Point }>;
 
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
-
-/** Screen pixels per user unit, never nothing. */
-const scaleOf = (context: ToolContext): number =>
-	context.viewport.scale > 0 ? context.viewport.scale : 1;
-
 /** A square of `side` around a point. */
 const squareAround = (at: Point, side: number): Box => ({
 	x: at.x - side / 2,
@@ -74,7 +72,7 @@ const squareAround = (at: Point, side: number): Box => ({
 
 /** What a press from `start` to `end` searches: a square on screen around a click, or the box a drag drew. */
 const searchOf = (context: ToolContext, start: Point, end: Point): Search => {
-	const scale = scaleOf(context);
+	const scale = viewScale(context);
 	const box = rectFrom(start, end);
 	if (Math.max(box.width, box.height) * scale >= CLICK_PX) {
 		const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -86,28 +84,6 @@ const searchOf = (context: ToolContext, start: Point, end: Point): Search => {
 		reach: squareAround(start, side * CLICK_REACH),
 		at: start,
 	};
-};
-
-/**
- * A box in user units as the whole pixels of the surface it covers, through
- * the layer's map, its `transform` included; kept inside the pixels, and
- * none where it misses them.
- */
-const pixelBoxOf = (surface: RasterSurface, box: Box): PixelBox | undefined => {
-	const corners = [
-		surface.toPixel(box.x, box.y),
-		surface.toPixel(box.x + box.width, box.y),
-		surface.toPixel(box.x + box.width, box.y + box.height),
-		surface.toPixel(box.x, box.y + box.height),
-	];
-	const xs = corners.map(([x]) => x);
-	const ys = corners.map(([, y]) => y);
-	const left = Math.max(0, Math.floor(Math.min(...xs)));
-	const top = Math.max(0, Math.floor(Math.min(...ys)));
-	const right = Math.min(surface.canvas.width, Math.ceil(Math.max(...xs)));
-	const bottom = Math.min(surface.canvas.height, Math.ceil(Math.max(...ys)));
-	if (right <= left || bottom <= top) return undefined;
-	return { x: left, y: top, width: right - left, height: bottom - top };
 };
 
 /** How much the area covers each pixel of `region`, as RGBA; none for no area, or where the browser cannot draw its mask. */
@@ -142,8 +118,8 @@ const correct = (context: ToolContext, press: Press, end: Point): void => {
 	const { pupilSize, darken } = context.options;
 	const work = surface
 		.paint('redEye.command', (ctx) => {
-			const region = pixelBoxOf(surface, reach);
-			const within = pixelBoxOf(surface, search);
+			const region = surfacePixelBox(surface, reach);
+			const within = surfacePixelBox(surface, search);
 			if (region === undefined || within === undefined) {
 				context.notify(NOTICES.notFound());
 				return false;

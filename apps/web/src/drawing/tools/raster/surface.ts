@@ -4,30 +4,30 @@ import { cell } from '@skysa/storage';
 import { replaceRasterImage } from '../../document/commands.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import type { Command, EditorDocument } from '../../document/model.js';
+import { XLINK_NAMESPACE } from '../../document/namespaces.js';
+import {
+	type Box,
+	intersectBoxes,
+	invert,
+	multiply,
+	sameBox,
+	transformBox,
+	translate,
+} from '../../geometry.js';
+import { canvasToPng, decodePicture, releaseCanvas } from '../../pictures/encode.js';
 import { encodeInWorker } from '../../pictures/index.js';
 import type { ToolContext } from '../types.js';
-import { type Box, invert, multiply, transformBox, translate } from '../vector/geometry.js';
-import {
-	affineOf,
-	type Area,
-	areaMask,
-	clipToArea,
-	isPlain,
-	keepCovered,
-	releaseCanvas,
-} from './area.js';
+import { affineOf, type Area, areaMask, clipToArea, isPlain, keepCovered } from './area.js';
 import {
 	boundsAt,
 	heldTo,
 	holdsBox,
 	inkExtent,
-	intersect,
 	joinBoxes,
 	keepsGrid,
 	mostPixels,
 	outside,
 	padded,
-	sameBox,
 	shiftBox,
 	wholePixels,
 } from './grow.js';
@@ -224,8 +224,6 @@ export interface RasterSurface {
 	readonly discard: () => void;
 }
 
-const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
-
 /**
  * The one `<image>` a raster layer holds, where it holds one yet: SVG's own,
  * the one `replaceRasterImage` writes, and not an element of that name in
@@ -272,9 +270,6 @@ const canvasBounds = (editor: EditorDocument): Bounds => {
 export const boundsFor = (editor: EditorDocument, image: Element | undefined): Bounds =>
 	(image === undefined ? undefined : boundsOf(image)) ?? canvasBounds(editor);
 
-const sameBounds = (a: Bounds, b: Bounds): boolean =>
-	a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-
 const blankCanvas = (width: number, height: number): HTMLCanvasElement => {
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
@@ -301,68 +296,16 @@ const relaid = (
 };
 
 /**
- * The picture decoded, ready to draw where the browser shows it, by the
- * `<image>`'s `preserveAspectRatio`. `src` is set as an attribute, and the
- * element never enters the page: it is decoded, drawn and dropped. A picture
- * the browser cannot decode rejects.
- */
-export const decodePicture = async (href: string): Promise<HTMLImageElement> => {
-	const img = document.createElement('img');
-	img.setAttribute('src', href);
-	await img.decode();
-	return img;
-};
-
-/** The canvas as a PNG blob; `null` where the browser has no `toBlob`, or it gave nothing. */
-const blobOf = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
-	new Promise((resolve) => {
-		try {
-			canvas.toBlob(resolve, 'image/png');
-		} catch {
-			resolve(null);
-		}
-	});
-
-const dataUrlOf = (blob: Blob): Promise<string> =>
-	new Promise((resolve, reject) => {
-		const reader = new FileReader();
-		reader.addEventListener(
-			'load',
-			() => {
-				if (typeof reader.result === 'string') resolve(reader.result);
-				else reject(new Error('the encoded picture could not be read back'));
-			},
-			{ once: true }
-		);
-		reader.addEventListener(
-			'error',
-			() => reject(new Error('the encoded picture could not be read back')),
-			{ once: true }
-		);
-		reader.readAsDataURL(blob);
-	});
-
-/**
- * The canvas as a `data:` URL of a PNG on this thread: through `toBlob` and a
- * `FileReader`, which do not hold the main thread for the encoding, and
- * through `toDataURL`, which does, where `toBlob` is not there or gave nothing.
- */
-const encodeHere = async (canvas: HTMLCanvasElement): Promise<string> => {
-	const blob = await blobOf(canvas);
-	return blob === null ? canvas.toDataURL('image/png') : dataUrlOf(blob);
-};
-
-/**
  * The canvas as a `data:` URL of a PNG, of its pixels as they are when this
  * is called: in the pictures worker (`../../pictures/`), from a snapshot
  * taken now and transferred to it, which leaves the page's thread neither
  * the read back nor the reading of the PNG as a `data:` URL; and here
- * (`encodeHere`) where there is no worker, or from the snapshot where the
+ * (`canvasToPng`) where there is no worker, or from the snapshot where the
  * worker failed. Either way the PNG decodes to the same bytes, a pixel that
  * is partly transparent among them.
  */
 const encodePng = (canvas: HTMLCanvasElement): Promise<string> =>
-	encodeInWorker(canvas, encodeHere) ?? encodeHere(canvas);
+	encodeInWorker(canvas, canvasToPng) ?? canvasToPng(canvas);
 
 const surfaces = new WeakMap<EditorDocument, Map<string, RasterSurface>>();
 
@@ -446,7 +389,7 @@ const createSurface = (
 
 	/** In the frame: what a write reaching `reach` may grow the pixels to. */
 	const roomIn = (reach: Box, offCanvas: boolean): Box => {
-		const on = offCanvas ? reach : intersect(reach, canvasFrame());
+		const on = offCanvas ? reach : intersectBoxes(reach, canvasFrame());
 		return on === undefined ? extent.current : heldTo(extent.current, on, limit);
 	};
 
@@ -520,7 +463,7 @@ const createSurface = (
 	 */
 	const settle = (offCanvas: boolean): void => {
 		const region =
-			dirty.current === undefined ? undefined : intersect(dirty.current, extent.current);
+			dirty.current === undefined ? undefined : intersectBoxes(dirty.current, extent.current);
 		dirty.current = undefined;
 		const ctx = ctxOf();
 		if (sameBox(extent.current, kept.current) || ctx === null) return;
@@ -661,16 +604,16 @@ const createSurface = (
 	 * nowhere. A pixel more each way than `written`, for a stamp's soft edge.
 	 */
 	const landing = (mode: CompositeMode, written: Box | undefined): Box | undefined => {
-		const box = intersect(
+		const box = intersectBoxes(
 			written === undefined
 				? strokeExtent.current
 				: padded(wholePixels(transformBox(affineOf(toFrame), written)), 1),
 			strokeExtent.current
 		);
 		if (box === undefined) return undefined;
-		const onPixels = intersect(box, extent.current);
+		const onPixels = intersectBoxes(box, extent.current);
 		if (mode === 'destination-out') return onPixels;
-		return onPixels === undefined && intersect(box, canvasFrame()) === undefined
+		return onPixels === undefined && intersectBoxes(box, canvasFrame()) === undefined
 			? undefined
 			: box;
 	};
@@ -772,7 +715,10 @@ const createSurface = (
 
 	const extendStroke = (box: Box): void => {
 		if (inert) return;
-		const reach = intersect(wholePixels(transformBox(affineOf(toFrame), box)), canvasFrame());
+		const reach = intersectBoxes(
+			wholePixels(transformBox(affineOf(toFrame), box)),
+			canvasFrame()
+		);
 		if (reach === undefined || holdsBox(strokeExtent.current, reach)) return;
 		const room = heldTo(extent.current, canvasFrame(), limit, reach);
 		relayStroke(joinBoxes(strokeExtent.current, room), true);
@@ -780,7 +726,10 @@ const createSurface = (
 
 	const extend = (box: Box): void => {
 		if (inert || !settled.current) return;
-		const reach = intersect(wholePixels(transformBox(affineOf(toFrame), box)), canvasFrame());
+		const reach = intersectBoxes(
+			wholePixels(transformBox(affineOf(toFrame), box)),
+			canvasFrame()
+		);
 		if (reach === undefined || holdsBox(extent.current, reach)) return;
 		const room = heldTo(extent.current, canvasFrame(), limit, reach);
 		if (!keepsGrid(first, grid, room)) return;
@@ -840,7 +789,7 @@ export const cachedSurface = (
 	if (element === undefined || cached === undefined) return undefined;
 	const image = imageOf(element);
 	return cached.source() === hrefOf(image) &&
-		sameBounds(cached.sourceBounds(), boundsFor(editor, image))
+		sameBox(cached.sourceBounds(), boundsFor(editor, image))
 		? cached
 		: undefined;
 };

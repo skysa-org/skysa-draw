@@ -1,6 +1,7 @@
 import { cell } from '@skysa/storage';
 
-import type { Point } from '../geometry.js';
+import { lerpPoint, type Point } from '../../../geometry.js';
+import { NUMBER_SOURCE } from '../../../numbers.js';
 import type { Anchor, PathData, Subpath } from './model.js';
 
 /**
@@ -13,16 +14,13 @@ import type { Anchor, PathData, Subpath } from './model.js';
  * that is whole, which is what a browser draws of it.
  */
 
-/** One number as a path writes it: `10`, `-.5`, `1e-3`, and `-.5.5` as two. */
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
-
 const SEPARATOR = String.raw`[\s,]*`;
 
 /** A command letter and everything up to the next: its parameters. */
 const COMMAND = /([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/gi;
 
 /** A command's numbers, one after another, for as long as they run on. */
-const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER})`, 'gy');
+const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER_SOURCE})`, 'gy');
 
 /**
  * An arc's seven parameters at a time. Its two flags are one character each
@@ -30,7 +28,7 @@ const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER})`, 'gy');
  * numbers would read as `1010`.
  */
 const ARC = new RegExp(
-	[NUMBER, NUMBER, NUMBER, '[01]', '[01]', NUMBER, NUMBER]
+	[NUMBER_SOURCE, NUMBER_SOURCE, NUMBER_SOURCE, '[01]', '[01]', NUMBER_SOURCE, NUMBER_SOURCE]
 		.map((part) => `${SEPARATOR}(${part})`)
 		.join(''),
 	'gy'
@@ -129,11 +127,6 @@ const absolute = (op: Op, from: Point): readonly number[] => {
 	return op.args.map((value, i) => value + (i % 2 === 0 ? from.x : from.y));
 };
 
-const lerp = (a: Point, b: Point, t: number): Point => ({
-	x: a.x + (b.x - a.x) * t,
-	y: a.y + (b.y - a.y) * t,
-});
-
 /** A control point turned about `about`; `about` itself where there was none to turn. */
 const reflect = (control: Point | undefined, about: Point): Point =>
 	control === undefined ? about : { x: 2 * about.x - control.x, y: 2 * about.y - control.y };
@@ -152,7 +145,7 @@ const coincide = (a: Point, b: Point): boolean =>
 const elevate = (from: Point, control: Point, to: Point): Curve =>
 	coincide(control, from) || coincide(control, to)
 		? lineTo(from, to)
-		: { c1: lerp(from, control, 2 / 3), c2: lerp(to, control, 2 / 3), to };
+		: { c1: lerpPoint(from, control, 2 / 3), c2: lerpPoint(to, control, 2 / 3), to };
 
 const angleBetween = (u: Point, v: Point): number =>
 	Math.atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y);

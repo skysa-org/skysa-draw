@@ -1,8 +1,9 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { IDENTITY, invert, type Mat, multiply, parseTransform } from '../geometry.js';
+import { NUMBER_SOURCE } from '../numbers.js';
 import { hrefOf, imageOf } from '../tools/raster/surface.js';
-import { IDENTITY, invert, type Mat, multiply, parseTransform } from '../tools/vector/geometry.js';
 import {
 	attributesOf,
 	idsReferencedIn,
@@ -10,6 +11,7 @@ import {
 	resetAttributes,
 	type SavedAttribute,
 	savedBytes,
+	setTransform,
 	SMALL_COMMAND_BYTES,
 } from './dom.js';
 import { isLayerElement, layerKindOf, layersWithin } from './layers.js';
@@ -60,9 +62,7 @@ const isIdentity = (m: Mat): boolean =>
 export const matrixText = (m: Mat): string =>
 	isIdentity(m) ? '' : `matrix(${m.map((value) => String(tidy(value))).join(' ')})`;
 
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
-
-const ONE_NUMBER = new RegExp(`^${NUMBER}$`);
+const ONE_NUMBER = new RegExp(`^${NUMBER_SOURCE}$`);
 
 const FUNCTION = /([A-Za-z]+)\s*\(([^)]*)\)/g;
 
@@ -305,12 +305,6 @@ const translation = (x: number, y: number): Mat => [1, 0, 0, 1, x, y];
 /** A raster picture made again, by its `<image>`: the new `href`, and how much its box grows each way. */
 export type Remade = Readonly<{ href: string; x: number; y: number }>;
 
-/** `transform` set, or taken off for none. */
-const writeTransform = (element: Element, value: string): void => {
-	if (value === '') element.removeAttribute('transform');
-	else element.setAttribute('transform', value);
-};
-
 const scaled = (element: Element, name: string, by: number): void => {
 	element.setAttribute(name, String(tidy(numberOf(element, name) * by)));
 };
@@ -384,7 +378,7 @@ export const movedPlan = (
 		(element): Rewrite => ({
 			element,
 			write: (live) =>
-				writeTransform(
+				setTransform(
 					live,
 					retransformed(
 						live.getAttribute('transform'),

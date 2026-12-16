@@ -1,12 +1,7 @@
-import { distance, type Point } from '../geometry.js';
+import { distance, lerpPoint, type Point } from '../../../geometry.js';
 import type { Cubic } from './model.js';
 
 /** One cubic Bézier, measured: a point at `t`, its halves either side, the point nearest another. */
-
-const lerp = (a: Point, b: Point, t: number): Point => ({
-	x: a.x + (b.x - a.x) * t,
-	y: a.y + (b.y - a.y) * t,
-});
 
 export const pointAt = (c: Cubic, t: number): Point => {
 	const [p0, p1, p2, p3] = c;
@@ -24,12 +19,12 @@ export const pointAt = (c: Cubic, t: number): Point => {
 /** De Casteljau's construction at `t`: the two cubics either side of it, which draw the same curve. */
 export const splitCubic = (c: Cubic, t: number): readonly [Cubic, Cubic] => {
 	const [p0, p1, p2, p3] = c;
-	const a = lerp(p0, p1, t);
-	const b = lerp(p1, p2, t);
-	const e = lerp(p2, p3, t);
-	const ab = lerp(a, b, t);
-	const be = lerp(b, e, t);
-	const at = lerp(ab, be, t);
+	const a = lerpPoint(p0, p1, t);
+	const b = lerpPoint(p1, p2, t);
+	const e = lerpPoint(p2, p3, t);
+	const ab = lerpPoint(a, b, t);
+	const be = lerpPoint(b, e, t);
+	const at = lerpPoint(ab, be, t);
 	return [
 		[p0, a, ab, at],
 		[at, be, e, p3],

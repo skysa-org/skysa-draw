@@ -5,6 +5,7 @@ import { type ClipPreview, keepingClips, previewClips } from '../../document/cli
 import { attributeCommand, compound } from '../../document/commands.js';
 import type { Command, LayerInfo } from '../../document/model.js';
 import { layerDisplayName } from '../../layerName.js';
+import { NUMBER_SOURCE } from '../../numbers.js';
 import { moveInParent } from '../raster/space.js';
 import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import { hideSelection } from '../vector/region.js';
@@ -57,16 +58,13 @@ import { createDragSnap, type ExtentOf } from './snap.js';
 /** Enough places that a move survives a round trip through the file, and no float noise. */
 const round = (value: number): number => Number(value.toFixed(3));
 
-/** A number as a transform list writes one. */
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
-
 /**
  * A transform list that begins with a translation: its x, its y where it
  * gives one, and the comma or the spaces after it, which part it from the
  * rest.
  */
 const LEADING_TRANSLATE = new RegExp(
-	String.raw`^translate\s*\(\s*(${NUMBER})(?:\s*,?\s*(${NUMBER}))?\s*\)\s*,?\s*`
+	String.raw`^translate\s*\(\s*(${NUMBER_SOURCE})(?:\s*,?\s*(${NUMBER_SOURCE}))?\s*\)\s*,?\s*`
 );
 
 /** The translation a transform list begins with, a y of 0 where it gives none, and what follows it; none where it begins with another. */

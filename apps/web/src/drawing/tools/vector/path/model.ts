@@ -1,4 +1,5 @@
-import { apply, type Box, type Mat, type Point } from '../geometry.js';
+import { apply, type Box, type Mat, type Point, pointsBounds } from '../../../geometry.js';
+import { rounded } from '../../../numbers.js';
 
 /**
  * A path's points as the pen makes them and the node tool edits them
@@ -30,15 +31,9 @@ export type HandleRef = AnchorRef & Readonly<{ side: Side }>;
 /** A segment, by its subpath and the anchor it starts from: the last of a closed one runs back to the first. */
 export type SegmentRef = Readonly<{ subpath: number; segment: number }>;
 
-/** A number as a path writes it: two decimals, finer than a screen pixel at any zoom the editor offers, and `-0` as `0`. */
-export const roundForPath = (n: number): number => {
-	const rounded = Math.round(n * 100) / 100;
-	return rounded === 0 ? 0 : rounded;
-};
-
 /** Whether two points are the same once written: what makes a handle sit on its anchor. */
 export const samePlace = (a: Point, b: Point): boolean =>
-	roundForPath(a.x) === roundForPath(b.x) && roundForPath(a.y) === roundForPath(b.y);
+	rounded(a.x) === rounded(b.x) && rounded(a.y) === rounded(b.y);
 
 /** A segment whose handles both sit on its anchors is a straight line. */
 export const isLine = (c: Cubic): boolean => samePlace(c[0], c[1]) && samePlace(c[2], c[3]);
@@ -126,26 +121,9 @@ export const mapAnchors = (m: Mat, anchors: readonly Anchor[]): readonly Anchor[
  * points, so this holds it, a little generously where a handle reaches out.
  * None for a path with no points.
  */
-export const boundsOf = (data: PathData): Box | undefined => {
-	const points = data.flatMap((subpath) =>
-		subpath.anchors.flatMap((anchor) => [anchor.point, anchor.in, anchor.out])
+export const boundsOf = (data: PathData): Box | undefined =>
+	pointsBounds(
+		data.flatMap((subpath) =>
+			subpath.anchors.flatMap((anchor) => [anchor.point, anchor.in, anchor.out])
+		)
 	);
-	const [first] = points;
-	if (first === undefined) return undefined;
-	// By `reduce`, not `Math.min(...)`, which a long pencil path would take past the engine's argument limit.
-	const edges = points.reduce(
-		(box, p) => ({
-			left: Math.min(box.left, p.x),
-			top: Math.min(box.top, p.y),
-			right: Math.max(box.right, p.x),
-			bottom: Math.max(box.bottom, p.y),
-		}),
-		{ left: first.x, top: first.y, right: first.x, bottom: first.y }
-	);
-	return {
-		x: edges.left,
-		y: edges.top,
-		width: edges.right - edges.left,
-		height: edges.bottom - edges.top,
-	};
-};

@@ -7,7 +7,8 @@ import {
 	type Mat,
 	multiply,
 	parseTransform,
-} from '../tools/vector/geometry.js';
+	sameMatrix,
+} from '../geometry.js';
 import { keepingClips } from './clip.js';
 import {
 	compound,
@@ -176,11 +177,6 @@ const placementOf = (root: Element, container: Element | null): Mat =>
 				placementOf(root, container.parentElement),
 				parseTransform(container.getAttribute('transform'))
 			);
-
-const EPSILON = 1e-9;
-
-const sameMatrix = (one: Mat, other: Mat): boolean =>
-	one.every((value, i) => Math.abs(value - (other[i] ?? 0)) < EPSILON);
 
 /**
  * The layer's own `transform` given the difference between where it was drawn

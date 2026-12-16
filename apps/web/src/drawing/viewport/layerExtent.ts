@@ -3,18 +3,6 @@ import { cell } from '@skysa/storage';
 
 import { isLayerElement, layerKindOf } from '../document/layers.js';
 import type { EditorDocument } from '../document/model.js';
-import type { LayerExtent } from '../tools/common/align.js';
-import { affineOf, releaseCanvas } from '../tools/raster/area.js';
-import { inkExtent, padded } from '../tools/raster/grow.js';
-import { type PixelGrid, pixelGrid, placePicture } from '../tools/raster/pixels.js';
-import {
-	boundsFor,
-	cachedSurface,
-	decodePicture,
-	hrefOf,
-	imageOf,
-	UnreadablePictureError,
-} from '../tools/raster/surface.js';
 import {
 	type Box,
 	IDENTITY,
@@ -24,7 +12,19 @@ import {
 	parseTransform,
 	transformBox,
 	unionBox,
-} from '../tools/vector/geometry.js';
+} from '../geometry.js';
+import { decodePicture, releaseCanvas } from '../pictures/encode.js';
+import type { LayerExtent } from '../tools/common/align.js';
+import { affineOf } from '../tools/raster/area.js';
+import { inkExtent, padded } from '../tools/raster/grow.js';
+import { type PixelGrid, pixelGrid, placePicture } from '../tools/raster/pixels.js';
+import {
+	boundsFor,
+	cachedSurface,
+	hrefOf,
+	imageOf,
+	UnreadablePictureError,
+} from '../tools/raster/surface.js';
 import { type Measure, measureOf } from '../tools/vector/measure.js';
 
 /**

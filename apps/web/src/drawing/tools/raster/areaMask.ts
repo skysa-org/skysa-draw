@@ -1,6 +1,6 @@
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
 
-import type { Box, Mat } from '../vector/geometry.js';
+import type { Box, Mat } from '../../geometry.js';
 import type { Point } from './pixels.js';
 import { outlinePath, traceMask } from './trace.js';
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
+import type * as Geometry from '../../src/drawing/geometry.js';
 import { rectPath } from '../../src/drawing/tools/raster/area.js';
 import { CLICK_SEARCH_PX, redEyeBehavior } from '../../src/drawing/tools/raster/redEye.js';
 import {
@@ -20,7 +21,6 @@ import {
 	type ToolContext,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
-import type * as Geometry from '../../src/drawing/tools/vector/geometry.js';
 import { t } from '../../src/i18n/t.js';
 import {
 	installFakeCanvas,
@@ -51,9 +51,7 @@ import {
  */
 
 vi.mock('../../src/drawing/tools/raster/space.js', async (importOriginal) => {
-	const geometry = await vi.importActual<typeof Geometry>(
-		'../../src/drawing/tools/vector/geometry.js'
-	);
+	const geometry = await vi.importActual<typeof Geometry>('../../src/drawing/geometry.js');
 	return {
 		...(await importOriginal<typeof Space>()),
 		toLocal: (

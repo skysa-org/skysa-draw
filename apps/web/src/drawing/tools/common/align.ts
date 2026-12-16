@@ -1,10 +1,10 @@
 import { t } from '../../../i18n/t.js';
 import { outermostLayers } from '../../document/arrange.js';
+import { canvasBoxOf } from '../../document/crop.js';
 import { layerById } from '../../document/layers.js';
-import { canvasBox } from '../../export/box.js';
+import { type Box, unionBox } from '../../geometry.js';
 import { areaPolygons, boundsOf } from '../raster/area.js';
 import type { AlignTo, ToolContext } from '../types.js';
-import { type Box, unionBox } from '../vector/geometry.js';
 import { draggingLayers, mayMove, movedIds, moveLayersBy } from './layersMove.js';
 
 /**
@@ -272,12 +272,14 @@ const measure = async (
 const areaBox = (context: ToolContext): Box | undefined => {
 	const region = context.region.region;
 	if (region === undefined) return undefined;
-	return region.inverted ? canvasBox(context.document) : boundsOf(areaPolygons(region.path));
+	return region.inverted
+		? canvasBoxOf(context.document.root, context.document.size)
+		: boundsOf(areaPolygons(region.path));
 };
 
 /** What the layers line up with: the canvas, or the selection (the area, else their box together, else the canvas). */
 const alignTarget = (context: ToolContext, alignTo: AlignTo, boxes: readonly Box[]): Box => {
-	const canvas = canvasBox(context.document);
+	const canvas = canvasBoxOf(context.document.root, context.document.size);
 	if (alignTo === 'canvas') return canvas;
 	return areaBox(context) ?? (boxes.length > 1 ? unionBox(boxes) : undefined) ?? canvas;
 };
@@ -294,7 +296,9 @@ export const arrangementOffsets = (
 		: distributeOffsets(
 				boxes,
 				arrangement.how,
-				alignTo === 'canvas' ? canvasBox(context.document) : undefined
+				alignTo === 'canvas'
+					? canvasBoxOf(context.document.root, context.document.size)
+					: undefined
 			);
 
 /**

@@ -1,6 +1,7 @@
 import type { DrawingSize } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { NUMBER_SOURCE } from '../numbers.js';
 import {
 	attributesOf,
 	resetAttributes,
@@ -21,9 +22,13 @@ import type { Command } from './model.js';
 
 export type CanvasBox = Readonly<{ x: number; y: number; width: number; height: number }>;
 
-/** The root's `viewBox` as four numbers, a positive width and height, or nothing. */
-const viewBoxOf = (root: Element): CanvasBox | undefined => {
-	const numbers = (root.getAttribute('viewBox') ?? '')
+/**
+ * A `viewBox` attribute as numbers: four of them, a positive width and
+ * height, or nothing. The one reading of it, for the live root here and for
+ * the attribute the viewport holds (`../Viewport.tsx`).
+ */
+export const parseViewBox = (value: string | null | undefined): CanvasBox | undefined => {
+	const numbers = (value ?? '')
 		.trim()
 		.split(/[\s,]+/)
 		.map(Number);
@@ -38,12 +43,17 @@ const viewBoxOf = (root: Element): CanvasBox | undefined => {
 
 /** The canvas in user units: the root's `viewBox`, or the size the file was opened at from the origin. */
 export const canvasBoxOf = (root: Element, opened: DrawingSize): CanvasBox =>
-	viewBoxOf(root) ?? { x: 0, y: 0, width: opened.width, height: opened.height };
+	parseViewBox(root.getAttribute('viewBox')) ?? {
+		x: 0,
+		y: 0,
+		width: opened.width,
+		height: opened.height,
+	};
 
 /** Enough places for any canvas, and no float noise. */
 const round = (value: number): number => Number(value.toFixed(3)) + 0;
 
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i;
+const LENGTH = new RegExp(String.raw`^\s*(${NUMBER_SOURCE})\s*([a-z]*)\s*$`, 'i');
 
 /**
  * A `width` or `height` scaled by `factor` in its own unit, `210mm` to

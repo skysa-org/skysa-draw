@@ -1,4 +1,5 @@
-import { apply, type Mat } from '../vector/geometry.js';
+import { apply, type Mat } from '../../geometry.js';
+import { coordinate } from '../../numbers.js';
 
 /**
  * A pixel mask's outline (docs/ARCHITECTURE.md §7, "Tools"): what the magic
@@ -158,12 +159,6 @@ export const traceMask = (mask: PixelMask): Outline => {
 };
 /* eslint-enable functional/immutable-data */
 
-/** A coordinate as the area writes one (`area.ts`): two decimals, never `-0`. */
-const fmt = (n: number): string => {
-	const rounded = Math.round(n * 100) / 100;
-	return String(rounded === 0 ? 0 : rounded);
-};
-
 /**
  * An outline as the area's path (`Region.path`): one subpath a loop,
  * absolute, straight, closed, each corner taken from the mask's pixels by
@@ -182,7 +177,7 @@ export const outlinePath = (
 	const pointAt = (corner: number): string => {
 		const x = corner % stride;
 		const p = apply(matrix, { x, y: (corner - x) / stride });
-		return `${fmt(p.x)} ${fmt(p.y)}`;
+		return `${coordinate(p.x)} ${coordinate(p.y)}`;
 	};
 	return Array.from(ends, (end, loop) => {
 		const own = corners.subarray(loop === 0 ? 0 : (ends[loop - 1] ?? 0), end);

@@ -1,8 +1,8 @@
 import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type { MenuPoint } from '../../components/ui/ContextMenu.js';
+import type { Point } from '../geometry.js';
 import { isTyping } from '../keys.js';
-import type { Point } from '../tools/vector/geometry.js';
 import { toScreen, type View } from './transform.js';
 
 /**

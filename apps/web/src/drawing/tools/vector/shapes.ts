@@ -1,11 +1,19 @@
 import { cell } from '@skysa/storage';
 
 import { editLayer } from '../../document/commands.js';
+import {
+	apply,
+	constrainLine,
+	constrainRect,
+	distance,
+	type Point,
+	rectFrom,
+} from '../../geometry.js';
+import { rounded } from '../../numbers.js';
+import { pointOf } from '../../viewport/pointer.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import { apply, constrainLine, constrainRect, distance, type Point, rectFrom } from './geometry.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, inkOf, opacityOf, paintOf, setAttributes } from './svg.js';
-import { rounded } from './textMarkup.js';
 
 /**
  * The shape tools on a vector layer (docs/decisions/0004-the-interface.md): a
@@ -29,8 +37,6 @@ const ELEMENT: Readonly<Record<ShapeKind, string>> = {
 const LEAST_DRAG = 1;
 
 type Drag = Readonly<{ from: Point; preview: SVGElement }>;
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 const attributesOf = (
 	kind: ShapeKind,

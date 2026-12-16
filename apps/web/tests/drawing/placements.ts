@@ -9,7 +9,7 @@ import {
 	parseTransform,
 	rotate,
 	translate,
-} from '../../src/drawing/tools/vector/geometry.js';
+} from '../../src/drawing/geometry.js';
 
 /**
  * The placements a layer is given that are more than a move, for the tests of

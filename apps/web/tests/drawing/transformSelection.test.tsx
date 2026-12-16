@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { Cover } from '../../src/components/ui/Cover.js';
 import type { DocumentSnapshot, EditorDocument } from '../../src/drawing/document/model.js';
+import { apply, IDENTITY, rotate, scale, translate } from '../../src/drawing/geometry.js';
 import { isCommitKey } from '../../src/drawing/keys.js';
 import { areaPolygons } from '../../src/drawing/tools/raster/area.js';
 import {
@@ -19,13 +20,6 @@ import {
 	type Tool,
 	type ToolBehavior,
 } from '../../src/drawing/tools/types.js';
-import {
-	apply,
-	IDENTITY,
-	rotate,
-	scale,
-	translate,
-} from '../../src/drawing/tools/vector/geometry.js';
 import type { ViewportHandle, ViewportProps } from '../../src/drawing/types.js';
 import { Viewport } from '../../src/drawing/Viewport.js';
 import { createViewportSelection } from '../../src/drawing/viewport/selectionState.js';

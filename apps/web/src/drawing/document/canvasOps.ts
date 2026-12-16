@@ -1,16 +1,19 @@
 import { type DrawingSize, RASTER_MAX_SIDE } from '@skysa/draw-core';
 
-import type { LayerExtent } from '../tools/common/align.js';
-import { pixelGrid } from '../tools/raster/pixels.js';
-import { hrefOf, imageOf } from '../tools/raster/surface.js';
 import {
 	type Box,
+	intersectBoxes,
 	type Mat,
 	multiply,
 	rotate,
+	sameBox,
 	translate,
 	unionBox,
-} from '../tools/vector/geometry.js';
+} from '../geometry.js';
+import { NUMBER_SOURCE } from '../numbers.js';
+import type { LayerExtent } from '../tools/common/align.js';
+import { pixelGrid } from '../tools/raster/pixels.js';
+import { hrefOf, imageOf } from '../tools/raster/surface.js';
 import {
 	browserComposite,
 	browserResampler,
@@ -112,12 +115,6 @@ const SLACK = 1e-6;
 const wholeSize = (value: number): number | undefined =>
 	Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value)) : undefined;
 
-const sameBox = (one: CanvasBox, other: CanvasBox): boolean =>
-	Math.abs(one.x - other.x) < SLACK &&
-	Math.abs(one.y - other.y) < SLACK &&
-	Math.abs(one.width - other.width) < SLACK &&
-	Math.abs(one.height - other.height) < SLACK;
-
 /** No change, which costs nothing and which the document does not record. */
 const unchanged = (label: string): Command => compound(label, []);
 
@@ -136,7 +133,7 @@ const moveDrawing = (
 	remade?: ReadonlyMap<Element, Remade>
 ): Command =>
 	compound(label, [
-		...(sameBox(from, to) ? [] : [cropCanvas(to, from)]),
+		...(sameBox(from, to, SLACK) ? [] : [cropCanvas(to, from)]),
 		keepingClips(rewriteCommand(label, (live) => movedPlan(live, matrix, remade))),
 	]);
 
@@ -237,7 +234,7 @@ export const resizeCanvas = (
 		width,
 		height,
 	};
-	return sameBox(from, to) ? unchanged(label) : compound(label, [cropCanvas(to, from)]);
+	return sameBox(from, to, SLACK) ? unchanged(label) : compound(label, [cropCanvas(to, from)]);
 };
 
 /** A picture to make again: its `<image>`, its `href`, and how much the scale stretches each of its axes. */
@@ -247,7 +244,7 @@ type PictureJob = Readonly<{
 	by: Readonly<{ x: number; y: number }>;
 }>;
 
-const PLAIN_NUMBER = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*$/;
+const PLAIN_NUMBER = new RegExp(String.raw`^\s*${NUMBER_SOURCE}\s*$`);
 
 /** Whether the attribute is a plain number, or absent where `optional`. */
 const isPlain = (image: Element, name: string, optional: boolean): boolean => {
@@ -375,17 +372,6 @@ const wholeUnits = (box: Box, origin: Readonly<{ x: number; y: number }>): Box =
 	};
 };
 
-/** Where two boxes overlap; none where they do not. */
-const overlap = (one: Box, other: Box): Box | undefined => {
-	const left = Math.max(one.x, other.x);
-	const top = Math.max(one.y, other.y);
-	const right = Math.min(one.x + one.width, other.x + other.width);
-	const bottom = Math.min(one.y + one.height, other.y + other.height);
-	return right > left && bottom > top
-		? { x: left, y: top, width: right - left, height: bottom - top }
-		: undefined;
-};
-
 type Measured = Box | undefined | 'unrenderable';
 
 /** The box around what every shown layer at the root paints, groups with what is in them. */
@@ -456,7 +442,7 @@ const setCanvas = (
 	from: CanvasBox,
 	to: CanvasBox
 ): CanvasJob => {
-	if (sameBox(from, to)) return 'nothing';
+	if (sameBox(from, to, SLACK)) return 'nothing';
 	document.execute(compound(label, [cropCanvas(to, from)]));
 	return 'done';
 };
@@ -487,7 +473,8 @@ export const trimCanvas = (
 				? paintedBox(document, extent)
 				: unlikeBox(document, from, basis, composite),
 		(found, from) => {
-			const trim = found === undefined ? undefined : overlap(wholeUnits(found, from), from);
+			const trim =
+				found === undefined ? undefined : intersectBoxes(wholeUnits(found, from), from);
 			if (trim === undefined) return 'nothing';
 			return setCanvas(document, 'image.undo.trim', from, trimmedSides(from, trim, sides));
 		}

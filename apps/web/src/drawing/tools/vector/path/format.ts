@@ -1,12 +1,6 @@
-import type { Point } from '../geometry.js';
-import {
-	type Cubic,
-	isLine,
-	type PathData,
-	roundForPath,
-	segmentsOf,
-	type Subpath,
-} from './model.js';
+import type { Point } from '../../../geometry.js';
+import { rounded } from '../../../numbers.js';
+import { type Cubic, isLine, type PathData, segmentsOf, type Subpath } from './model.js';
 
 /**
  * Anchors written back as a compact `d`: a moveto for each subpath, an `L` for
@@ -15,7 +9,7 @@ import {
  * straight. Every number to two decimals, as the other vector tools write
  * them (`geometry.ts`).
  */
-const coords = (p: Point): string => `${roundForPath(p.x)} ${roundForPath(p.y)}`;
+const coords = (p: Point): string => `${rounded(p.x)} ${rounded(p.y)}`;
 
 const segmentText = (c: Cubic): string =>
 	isLine(c) ? `L ${coords(c[3])}` : `C ${coords(c[1])} ${coords(c[2])} ${coords(c[3])}`;

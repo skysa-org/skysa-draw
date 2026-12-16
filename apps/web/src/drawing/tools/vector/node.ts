@@ -3,7 +3,6 @@ import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
 import { editLayer } from '../../document/commands.js';
-import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import {
 	boxContains,
 	constrainLine,
@@ -14,7 +13,9 @@ import {
 	multiply,
 	parseTransform,
 	type Point,
-} from './geometry.js';
+} from '../../geometry.js';
+import { pointOf } from '../../viewport/pointer.js';
+import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import { activeLayerElement, guardLayer, layerSpace, targetLayer } from './guard.js';
 import { paintedColor } from './hit.js';
 import {
@@ -109,8 +110,6 @@ type Drag =
 	| (Base & Readonly<{ kind: 'anchors'; refs: readonly AnchorRef[]; inserted: boolean }>)
 	| (Base & Readonly<{ kind: 'handle'; handle: HandleRef; smooth: boolean }>)
 	| (Base & Readonly<{ kind: 'alt'; ref: AnchorRef }>);
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 /** The elements under a layer that have points, in paint order: into plain groups, never into what only defines things. */
 const editableIn = (element: Element): readonly Element[] => {

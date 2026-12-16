@@ -1,5 +1,5 @@
 import type { LayerInfo } from '../../document/model.js';
-import { type Box, type Mat, type Point, rotate, scale as scaleBy } from './geometry.js';
+import { type Box, type Mat, type Point, rotate, scale as scaleBy } from '../../geometry.js';
 import { CHROME_STYLE, createSvg } from './svg.js';
 
 /**

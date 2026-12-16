@@ -1,14 +1,18 @@
 import { canvasBoxOf } from '../../document/crop.js';
-import type { Region, ToolContext } from '../types.js';
 import {
 	type Box,
 	boxContains,
 	boxesIntersect,
+	grownBox,
 	invert,
 	type Mat,
 	multiply,
+	pointsBounds,
 	transformBox,
-} from '../vector/geometry.js';
+} from '../../geometry.js';
+import { coordinate, MINUS_NUMBER_SOURCE } from '../../numbers.js';
+import type { Region, ToolContext } from '../types.js';
+import { surfacePixelBox } from './pixelBox.js';
 import type { Point } from './pixels.js';
 import type { RasterSurface } from './surface.js';
 
@@ -38,12 +42,6 @@ import type { RasterSurface } from './surface.js';
  * The canvas's own edge, which bounds an inverse, is never feathered.
  */
 
-/** A coordinate as the area writes it: two decimals, finer than a pixel at any zoom. */
-const fmt = (n: number): string => {
-	const rounded = Math.round(n * 100) / 100;
-	return String(rounded === 0 ? 0 : rounded);
-};
-
 /** Twice the signed area: positive for a polygon wound clockwise on a y-down screen. */
 const signedArea2 = (points: readonly Point[]): number =>
 	points.reduce((sum, p, i) => {
@@ -68,7 +66,7 @@ export const polygonPath = (points: readonly Point[]): string | undefined => {
 	if (Math.abs(twice) / 2 < LEAST_AREA) return undefined;
 	const [first, ...rest] = twice > 0 ? kept : [...kept].reverse();
 	if (first === undefined) return undefined;
-	return `M ${fmt(first.x)} ${fmt(first.y)} ${rest.map((p) => `L ${fmt(p.x)} ${fmt(p.y)}`).join(' ')} Z`;
+	return `M ${coordinate(first.x)} ${coordinate(first.y)} ${rest.map((p) => `L ${coordinate(p.x)} ${coordinate(p.y)}`).join(' ')} Z`;
 };
 
 const cornersOf = (box: Box): readonly Point[] => [
@@ -85,10 +83,10 @@ export const rectPath = (box: Box): string | undefined => polygonPath(cornersOf(
 export const addToArea = (existing: string | undefined, added: string): string =>
 	existing === undefined ? added : `${existing} ${added}`;
 
-const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
+const NUMBER = new RegExp(MINUS_NUMBER_SOURCE, 'gi');
 
 /** One number of a path, kept by a split. */
-const NUMBER_PART = /(-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)/i;
+const NUMBER_PART = new RegExp(`(${MINUS_NUMBER_SOURCE})`, 'i');
 
 /**
  * The outline moved by `dx` and `dy` in user units, every number of it, as
@@ -107,7 +105,7 @@ export const translatePath = (d: string, dx: number, dy: number): string =>
 				.map((part, i) => {
 					if (i % 2 === 0) return part;
 					const along = ((i - 1) / 2) % 2 === 0 ? dx : dy;
-					return fmt(Number(part) + along);
+					return coordinate(Number(part) + along);
 				})
 				.join('')
 		)
@@ -133,34 +131,8 @@ export const areaPolygons = (d: string): readonly (readonly Point[])[] =>
  * not `Math.min(...)`, which a magic wand's outline of more than a hundred
  * thousand corners would take past the engine's argument limit.
  */
-export const boundsOf = (polygons: readonly (readonly Point[])[]): Box | undefined => {
-	const points = polygons.flat();
-	const [first] = points;
-	if (first === undefined) return undefined;
-	const edges = points.reduce(
-		(box, p) => ({
-			left: Math.min(box.left, p.x),
-			top: Math.min(box.top, p.y),
-			right: Math.max(box.right, p.x),
-			bottom: Math.max(box.bottom, p.y),
-		}),
-		{ left: first.x, top: first.y, right: first.x, bottom: first.y }
-	);
-	return {
-		x: edges.left,
-		y: edges.top,
-		width: edges.right - edges.left,
-		height: edges.bottom - edges.top,
-	};
-};
-
-/** A box made larger by `by` on every side. */
-const grown = (box: Box, by: number): Box => ({
-	x: box.x - by,
-	y: box.y - by,
-	width: box.width + 2 * by,
-	height: box.height + 2 * by,
-});
+export const boundsOf = (polygons: readonly (readonly Point[])[]): Box | undefined =>
+	pointsBounds(polygons.flat());
 
 /** How many times a polygon winds around `p`, signed: 0 outside it under `nonzero`. */
 const windingOf = (polygon: readonly Point[], p: Point): number =>
@@ -259,7 +231,7 @@ export const areaOf = (context: ToolContext): Area | undefined => {
 			? canvas
 			: outline === undefined
 				? undefined
-				: grown(outline, feather * FEATHER_REACH),
+				: grownBox(outline, feather * FEATHER_REACH),
 		shape: typeof Path2D === 'function' ? new Path2D(path) : undefined,
 	};
 };
@@ -294,7 +266,7 @@ export const reachesArea = (area: Area | undefined, box: Box): boolean => {
 	if (area === undefined) return true;
 	if (area.bounds === undefined || !boxesIntersect(area.bounds, box)) return false;
 	if (!area.inverted) return true;
-	const held = grown(box, area.feather * FEATHER_REACH);
+	const held = grownBox(box, area.feather * FEATHER_REACH);
 	const corners = cornersOf(held);
 	const crossed = area.polygons.some(
 		(polygon) => polygon.some((p) => boxContains(held, p)) || edgesMeet(polygon, corners)
@@ -472,15 +444,6 @@ export const eraseCovered = (ctx: CanvasRenderingContext2D, mask: HTMLCanvasElem
 	ctx.restore();
 };
 
-/**
- * A canvas's pixels let go of now, rather than when it is collected: Safari
- * counts every canvas still held against one limit for the page.
- */
-export const releaseCanvas = (canvas: HTMLCanvasElement): void => {
-	canvas.width = 0;
-	canvas.height = 0;
-};
-
 /** Whether any pixel in `box` on `ctx` has color, and, with `cover`, a mask the same size covers it. */
 export const holdsColor = (
 	ctx: CanvasRenderingContext2D,
@@ -493,18 +456,8 @@ export const holdsColor = (
 };
 
 /** The area's box in the surface's pixels, whole pixels and inside the canvas; none where it misses. */
-export const areaPixelBox = (surface: Grid, area: Area): Box | undefined => {
-	if (area.bounds === undefined) return undefined;
-	const corners = cornersOf(area.bounds).map((p) => surface.toPixel(p.x, p.y));
-	const xs = corners.map(([x]) => x);
-	const ys = corners.map(([, y]) => y);
-	const left = Math.max(0, Math.floor(Math.min(...xs)));
-	const top = Math.max(0, Math.floor(Math.min(...ys)));
-	const right = Math.min(surface.canvas.width, Math.ceil(Math.max(...xs)));
-	const bottom = Math.min(surface.canvas.height, Math.ceil(Math.max(...ys)));
-	if (right <= left || bottom <= top) return undefined;
-	return { x: left, y: top, width: right - left, height: bottom - top };
-};
+export const areaPixelBox = (surface: Grid, area: Area): Box | undefined =>
+	area.bounds === undefined ? undefined : surfacePixelBox(surface, area.bounds);
 
 /**
  * Whether the area covers any of a surface's pixels: its box meets them, and

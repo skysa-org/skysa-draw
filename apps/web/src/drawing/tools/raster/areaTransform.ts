@@ -1,12 +1,14 @@
 import {
 	apply,
 	type Box,
+	boxCenter,
 	boxContains,
 	IDENTITY,
 	type Mat,
 	type Point,
 	translate,
-} from '../vector/geometry.js';
+} from '../../geometry.js';
+import { coordinate } from '../../numbers.js';
 import {
 	anchorOf,
 	type Handle,
@@ -47,20 +49,10 @@ export type Grip = Handle | 'move';
 /** Half a handle's target on the screen, in CSS pixels: 44 px across, a finger's, for every pointer. */
 const GRIP_PX = 22;
 
-/** A coordinate as the area writes it: two decimals, never `-0`. */
-const fmt = (n: number): string => {
-	const rounded = Math.round(n * 100) / 100;
-	return String(rounded === 0 ? 0 : rounded);
-};
-
-/** Two matrices the same, as far as a drag can tell. */
-export const sameMatrix = (a: Mat, b: Mat): boolean =>
-	a.every((value, i) => Math.abs(value - (b[i] ?? 0)) < 1e-9);
-
 const subpathOf = (points: readonly Point[]): string => {
 	const [first, ...rest] = points;
 	if (first === undefined) return '';
-	return `M ${fmt(first.x)} ${fmt(first.y)} ${rest.map((p) => `L ${fmt(p.x)} ${fmt(p.y)}`).join(' ')} Z`;
+	return `M ${coordinate(first.x)} ${coordinate(first.y)} ${rest.map((p) => `L ${coordinate(p.x)} ${coordinate(p.y)}`).join(' ')} Z`;
 };
 
 /**
@@ -90,8 +82,6 @@ export const transformPath = (d: string, matrix: Mat): string =>
 /** The box around an area's outline; none for one with no subpath. */
 export const outlineBox = (d: string): Box | undefined =>
 	placeOutline(areaPolygons(d), IDENTITY).box;
-
-const centerOf = (box: Box): Point => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
 /** The middle half of a box, where a press always moves it. */
 const middleOf = (box: Box): Box => ({
@@ -147,8 +137,8 @@ export const gripMatrix = (drag: GripDrag, to: Point, keys: DragKeys, scale: num
 		const by = keys.shiftKey ? heldMove(dx, dy) : { x: dx, y: dy };
 		return translate(by.x, by.y);
 	}
-	if (grip === 'rotate') return rotateMatrix({ from, center: centerOf(box) }, to, keys.shiftKey);
-	const anchor = keys.altKey ? centerOf(box) : anchorOf(box, grip, scale);
+	if (grip === 'rotate') return rotateMatrix({ from, center: boxCenter(box) }, to, keys.shiftKey);
+	const anchor = keys.altKey ? boxCenter(box) : anchorOf(box, grip, scale);
 	return resizeMatrix({ from, handle: grip, anchor }, to, keys.shiftKey);
 };
 

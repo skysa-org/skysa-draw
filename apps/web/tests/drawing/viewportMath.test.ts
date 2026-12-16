@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { parseViewBox } from '../../src/drawing/document/crop.js';
 import {
 	type GestureEffect,
 	type GestureEvent,
@@ -13,6 +14,7 @@ import {
 	IS_MAC,
 	isMacPlatform,
 	type PointerEventLike,
+	pointOf,
 	sampleFrom,
 } from '../../src/drawing/viewport/pointer.js';
 import {
@@ -27,7 +29,6 @@ import {
 	MAX_SCALE,
 	MIN_SCALE,
 	panBy,
-	parseViewBox,
 	stageTransform,
 	toScreen,
 	toUser,
@@ -255,6 +256,7 @@ describe('a pointer sample', () => {
 		expect(sample.x).toBe(10);
 		expect(sample.y).toBe(10);
 		expect(sample.time).toBe(1234);
+		expect(pointOf(sample)).toEqual({ x: 10, y: 10 });
 	});
 
 	it('gives a mouse the default pressure whatever it says, and a pen or a finger its own', () => {

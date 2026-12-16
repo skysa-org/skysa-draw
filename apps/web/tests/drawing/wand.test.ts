@@ -2,6 +2,7 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LayerInfo } from '../../src/drawing/document/model.js';
+import type * as Geometry from '../../src/drawing/geometry.js';
 import { areaOf, reachesArea, rectPath } from '../../src/drawing/tools/raster/area.js';
 import type * as AreaOps from '../../src/drawing/tools/raster/areaOps.js';
 import { combineAreas } from '../../src/drawing/tools/raster/areaOps.js';
@@ -21,7 +22,6 @@ import {
 	type ToolContext,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
-import type * as Geometry from '../../src/drawing/tools/vector/geometry.js';
 import { attributeBox } from '../../src/drawing/tools/vector/measure.js';
 import { createWand } from '../../src/drawing/tools/vector/wand.js';
 import { regionControl } from '../../src/drawing/viewport/context.js';
@@ -68,9 +68,7 @@ vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 const lastMet = () => vi.mocked(combineAreas).mock.lastCall;
 
 vi.mock('../../src/drawing/tools/raster/space.js', async (importOriginal) => {
-	const geometry = await vi.importActual<typeof Geometry>(
-		'../../src/drawing/tools/vector/geometry.js'
-	);
+	const geometry = await vi.importActual<typeof Geometry>('../../src/drawing/geometry.js');
 	return {
 		...(await importOriginal<typeof Space>()),
 		toLocal: (

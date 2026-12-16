@@ -1,8 +1,6 @@
 import { t } from '../../../i18n/t.js';
 import { wrapLooseLayer } from '../../document/commands.js';
 import type { LayerInfo } from '../../document/model.js';
-import { heldBy } from '../common/held.js';
-import type { ToolContext } from '../types.js';
 import {
 	formatFineTransform,
 	IDENTITY,
@@ -10,7 +8,9 @@ import {
 	type Mat,
 	multiply,
 	parseTransform,
-} from './geometry.js';
+} from '../../geometry.js';
+import { heldBy } from '../common/held.js';
+import type { ToolContext } from '../types.js';
 
 /**
  * What every vector tool checks before it touches a layer (docs/ARCHITECTURE.md
