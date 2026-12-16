@@ -285,6 +285,31 @@ describe('the pen', () => {
 		expect(layer.firstElementChild?.getAttribute('d')).toBe('M 0 0 L 60 0');
 	});
 
+	it('draws the path again one microtask after a cancel emptied the overlay, and not in the same turn', async () => {
+		const { context, pen } = setUp();
+		click(pen, context, 0, 0);
+		pen.begin(context, at(50, 50));
+		pen.cancel(context);
+		context.overlay.replaceChildren();
+		expect(context.overlay.children.length).toBe(0);
+		await Promise.resolve();
+		expect(context.overlay.children.length).toBe(1);
+	});
+
+	it('does not draw the path again after a cancel when it was finished meanwhile', async () => {
+		const { context, labels, layer, pen } = setUp();
+		click(pen, context, 0, 0);
+		click(pen, context, 40, 0);
+		pen.begin(context, at(80, 0));
+		pen.cancel(context);
+		press('Enter');
+		context.overlay.replaceChildren();
+		await Promise.resolve();
+		expect(context.overlay.children.length).toBe(0);
+		expect(labels).toEqual(['tools.pen']);
+		expect(layer.firstElementChild?.getAttribute('d')).toBe('M 0 0 L 40 0');
+	});
+
 	it('finishes the path when the overlay is emptied under it, the tool or the layer changed', async () => {
 		const { context, labels, layer, pen } = setUp();
 		click(pen, context, 0, 0);

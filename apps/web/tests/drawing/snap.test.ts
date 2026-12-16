@@ -569,4 +569,26 @@ describe('one drag’s snapping', () => {
 		// Its right edge, at 118, 2 short of layer 2's left.
 		expect(snap.move(context, at(), [108, 0])).toEqual([110, 0]);
 	});
+
+	it('snaps a box given on a layer from its first move after the turn that began it, never in that turn', async () => {
+		const { extentOf } = measured();
+		const snap = createDragSnap(extentOf);
+		const context = contextFor(open());
+		const beside = { x: 40, y: 0, width: 50, height: 10 };
+		snap.beginBox(context, { x: 0, y: 30, width: 10, height: 10 }, 'layer-1', [beside]);
+		expect(snap.move(context, at(), [38, 0])).toEqual([38, 0]);
+		await Promise.resolve();
+		expect(snap.move(context, at(), [38, 0])).toEqual([40, 0]);
+	});
+
+	it('moves only the second box when a second drag of a box begins in the same turn', async () => {
+		const { extentOf } = measured();
+		const snap = createDragSnap(extentOf);
+		const context = contextFor(open());
+		const beside = { x: 40, y: 0, width: 50, height: 10 };
+		snap.beginBox(context, { x: 0, y: 30, width: 10, height: 10 }, 'layer-1', [beside]);
+		snap.beginBox(context, { x: 15, y: 30, width: 10, height: 10 }, 'layer-1', [beside]);
+		await Promise.resolve();
+		expect(snap.move(context, at(), [18, 0])).toEqual([20, 0]);
+	});
 });
