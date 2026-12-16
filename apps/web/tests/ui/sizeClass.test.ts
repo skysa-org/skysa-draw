@@ -14,7 +14,10 @@ import {
 /**
  * The window's size class (docs/ARCHITECTURE.md §7, "The interface"):
  * Material's edges, read from `matchMedia` and kept current by its `change`
- * event, and `expanded` where there is no `matchMedia` at all, as in jsdom.
+ * event, and `expanded` where there is no `matchMedia` at all. jsdom has one
+ * of its own, so a test of a window without one takes it away
+ * (`withoutMatchMedia`), and every test leaves the window with jsdom's: what a
+ * test sees does not hang on which ran before it.
  */
 
 type Stubbed = Readonly<{
@@ -70,8 +73,20 @@ const stubMatchMedia = (initial: number): Stubbed => {
 	return { queries, lists, removals, resize };
 };
 
+/** jsdom's own, put back after each test. */
+const jsdomMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+
+/** A window with no `matchMedia`, as an old browser's, until the test ends. */
+const withoutMatchMedia = () => {
+	Reflect.deleteProperty(window, 'matchMedia');
+	expect(typeof window.matchMedia).toBe('undefined');
+};
+
 afterEach(() => {
 	Reflect.deleteProperty(window, 'matchMedia');
+	if (jsdomMatchMedia !== undefined) {
+		Object.defineProperty(window, 'matchMedia', jsdomMatchMedia);
+	}
 });
 
 describe('sizeClassFor', () => {
@@ -124,7 +139,7 @@ describe('useSizeClass', () => {
 	});
 
 	it('is expanded where there is no matchMedia', () => {
-		expect(typeof window.matchMedia).toBe('undefined');
+		withoutMatchMedia();
 		expect(renderHook(useSizeClass).result.current).toBe('expanded');
 	});
 });
@@ -140,6 +155,7 @@ describe('useMinWidth', () => {
 	});
 
 	it('is true where there is no matchMedia, as an expanded window is wide', () => {
+		withoutMatchMedia();
 		expect(renderHook(() => useMinWidth(LARGE_MIN_WIDTH)).result.current).toBe(true);
 	});
 });
