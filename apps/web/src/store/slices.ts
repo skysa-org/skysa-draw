@@ -12,24 +12,3 @@
  * that was one piece.
  */
 export const SLICE_MS = 8;
-
-/**
- * The thread handed back for a turn, so whatever is waiting — a key, a frame —
- * goes before the next slice. A message rather than `setTimeout(0)`, which
- * browsers hold back to 4 ms once timeouts have nested five deep: work of a
- * hundred slices would spend half as long again doing nothing.
- */
-export const handBack = (): Promise<void> =>
-	new Promise((resolve) => {
-		const { port1, port2 } = new MessageChannel();
-		port1.addEventListener(
-			'message',
-			() => {
-				port1.close();
-				resolve();
-			},
-			{ once: true }
-		);
-		port1.start();
-		port2.postMessage(null);
-	});
