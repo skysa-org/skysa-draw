@@ -19,6 +19,9 @@ import { t } from '../../src/i18n/t.js';
  * chooses what it reads.
  */
 
+/** The tests in their order even in a shuffled run (`--sequence.shuffle`). */
+const IN_ORDER = { shuffle: false } as const;
+
 const open = (
 	setup: Readonly<{
 		options?: Partial<ToolOptions>;
@@ -52,7 +55,7 @@ const open = (
 const swatchOf = (radio: HTMLElement): string | undefined =>
 	radio.parentElement?.querySelector<HTMLElement>('.fill-swatch')?.style.color;
 
-describe('the fill dialog', () => {
+describe('the fill dialog', IN_ORDER, () => {
 	it('first opens at the fill color, in normal, at full opacity, with the focus on it', async () => {
 		const { dialog, radio, mode, slider, percent, preserve } = open();
 		expect(dialog.classList.contains('panel-drawer')).toBe(true);

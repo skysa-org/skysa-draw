@@ -22,6 +22,9 @@ import { t } from '../../src/i18n/t.js';
  * chooses what it reads.
  */
 
+/** The tests in their order even in a shuffled run (`--sequence.shuffle`). */
+const IN_ORDER = { shuffle: false } as const;
+
 // The real one, watched, so a test sees what it was asked; one test makes it leave nothing.
 vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 	const real = await importOriginal<typeof areaOps>();
@@ -60,7 +63,7 @@ const open = (
 	return { onApply, onClose, dialog, way, slider, field, apply, view };
 };
 
-describe('the modify dialog', () => {
+describe('the modify dialog', IN_ORDER, () => {
 	beforeEach(() => {
 		vi.mocked(areaOps.modifyArea).mockClear();
 	});
