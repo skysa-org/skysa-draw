@@ -1,3 +1,4 @@
+import { ROOT } from '@skysa/storage';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -110,5 +111,29 @@ describe('groupedUnder', () => {
 			['Ideas', ['Ideas/b.svg', 'Ideas/a.svg']],
 			['New', ['New/z.svg']],
 		]);
+	});
+});
+
+describe('a big library', () => {
+	// What every save and every sync run asks again: a thousand folders, ten
+	// thousand drawings. Quadratic, it took about two seconds each.
+	const folders = Array.from({ length: 1000 }, (_, at) => `F${String(at % 50)}/G${String(at)}`);
+	const drawings = Array.from({ length: 10_000 }, (_, at) => ({
+		path: `${folders[at % folders.length] ?? ''}/d${String(at)}.svg`,
+	}));
+
+	it('builds the tree and groups the list in well under a tenth of a second', () => {
+		const started = performance.now();
+		const tree = withPins(
+			buildFolderTree({ paths: folders, drawingPaths: drawings.map((each) => each.path) }),
+			new Set(['F1']),
+			new Set()
+		);
+		const groups = groupedUnder(drawings, ROOT, tree);
+		const took = performance.now() - started;
+
+		expect(groups).toHaveLength(1000);
+		expect(groups.reduce((sum, group) => sum + group.items.length, 0)).toBe(10_000);
+		expect(took).toBeLessThan(100);
 	});
 });

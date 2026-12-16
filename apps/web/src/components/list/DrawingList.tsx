@@ -1,5 +1,5 @@
 import { ROOT } from '@skysa/storage';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { importDrawing, type ImportOutcome } from '../../import/importDrawing.js';
@@ -108,7 +108,18 @@ export const DrawingList = ({
 	const tree = useFolderTree();
 	const pinned = useLibraryPrefs()?.pins.drawings;
 	const isPinned = (drawing: DrawingRecord) => pinned?.has(drawing.id) === true;
-	const groups = groupedUnder(drawings ?? [], folderPath, tree, isPinned);
+	// Grouped again only when what it is grouped from changes, not at every
+	// draw of the list: a busy or a notice is no reason to walk every drawing.
+	const groups = useMemo(
+		() =>
+			groupedUnder(
+				drawings ?? [],
+				folderPath,
+				tree,
+				(drawing) => pinned?.has(drawing.id) === true
+			),
+		[drawings, folderPath, tree, pinned]
+	);
 	const picker = useRef<HTMLInputElement>(null);
 	const [busy, setBusy] = useState(false);
 	const [notices, setNotices] = useState<readonly string[]>([]);

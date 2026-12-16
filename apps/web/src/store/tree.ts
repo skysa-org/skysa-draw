@@ -28,39 +28,52 @@ export interface BuildFolderTreeInput {
 	readonly drawingPaths?: readonly string[];
 }
 
-/** How many of `paths` each folder holds directly. */
+/** How many of `paths` each folder holds directly: one pass, as skysa-notes counts. */
 const countsByFolder = (paths: readonly string[]): ReadonlyMap<string, number> =>
-	new Map(
-		[...new Set(paths.map(parentPath))].map((folder) => [
-			folder,
-			paths.filter((path) => parentPath(path) === folder).length,
-		])
+	paths.reduce(
+		(counts, path) => counts.set(parentPath(path), (counts.get(parentPath(path)) ?? 0) + 1),
+		new Map<string, number>()
 	);
+
+/**
+ * `items` by the folder each is in, in one pass: the folders in the order their
+ * first item came, and each one's items in the order they came. Added to in
+ * place, as skysa-notes' `byParent` is: a copy of a folder's list for each item
+ * added to it is half a million copies for a folder of a thousand, on every
+ * save and every sync run.
+ */
+const byParent = <T>(items: readonly T[], pathOf: (item: T) => string): Map<string, T[]> =>
+	items.reduce((groups, item) => {
+		const folder = parentPath(pathOf(item));
+		const group = groups.get(folder);
+		if (group === undefined) return groups.set(folder, [item]);
+		// eslint-disable-next-line functional/immutable-data -- a list this reduce made, seen by nothing else yet
+		group.push(item);
+		return groups;
+	}, new Map<string, T[]>());
 
 /**
  * The tree from the folder rows, and from every folder a drawing's path
  * implies: a drawing can sit in a folder whose row has not arrived from a sync
  * yet, and it should still be found somewhere rather than vanish. Siblings by
- * name.
+ * name. Each folder is put under its parent once, so a library of a thousand
+ * folders is a thousand steps, not a million.
  */
 export const buildFolderTree = (input: BuildFolderTreeInput): FolderNode[] => {
 	const drawingPaths = input.drawingPaths ?? [];
 	const counts = countsByFolder(drawingPaths);
 	const seed = [...input.paths, ...drawingPaths.map(parentPath)].filter((path) => path !== ROOT);
-	const all = [...new Set(seed.flatMap((path) => [...ancestorPaths(path), path]))].sort((a, b) =>
-		a.localeCompare(b)
-	);
-	const parents = new Set(all.map(parentPath));
-	const under = new Map(
-		[...parents].map((parent) => [parent, all.filter((path) => parentPath(path) === parent)])
-	);
+	const all = [...new Set(seed.flatMap((path) => [...ancestorPaths(path), path]))];
+	const under = byParent(all, (path) => path);
 	const childrenOf = (parent: string): FolderNode[] =>
-		(under.get(parent) ?? []).map((path) => ({
-			path,
-			name: basename(path),
-			children: childrenOf(path),
-			drawingCount: counts.get(path) ?? 0,
-		}));
+		[...(under.get(parent) ?? [])]
+			.sort((a, b) => a.localeCompare(b))
+			.map((path) => ({
+				path,
+				name: basename(path),
+				children: childrenOf(path),
+				drawingCount: counts.get(path) ?? 0,
+			}));
 	return childrenOf(ROOT);
 };
 
@@ -181,11 +194,13 @@ export const groupedUnder = <T extends Readonly<{ path: string }>>(
 			: node === undefined
 				? [folder]
 				: inSidebarOrder(node);
-	const folders = [...new Set(items.map((item) => parentPath(item.path)))];
+	const byFolder = byParent(items, (item) => item.path);
 	const inTree = new Set(known);
-	const unknown = folders.filter((path) => !inTree.has(path)).sort((a, b) => a.localeCompare(b));
+	const unknown = [...byFolder.keys()]
+		.filter((path) => !inTree.has(path))
+		.sort((a, b) => a.localeCompare(b));
 	return [...known, ...unknown].flatMap((path) => {
-		const here = items.filter((item) => parentPath(item.path) === path);
+		const here = byFolder.get(path) ?? [];
 		return here.length === 0
 			? []
 			: [
