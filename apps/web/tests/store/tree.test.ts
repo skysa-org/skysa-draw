@@ -122,7 +122,10 @@ describe('a big library', () => {
 		path: `${folders[at % folders.length] ?? ''}/d${String(at)}.svg`,
 	}));
 
-	it('builds the tree and groups the list in well under a tenth of a second', () => {
+	// Linear, it takes tens of milliseconds, more under the coverage run's
+	// instrumentation on a shared runner; the bound sits well clear of that
+	// and well under the two seconds the quadratic version took.
+	it('builds the tree and groups the list in well under half a second', () => {
 		const started = performance.now();
 		const tree = withPins(
 			buildFolderTree({ paths: folders, drawingPaths: drawings.map((each) => each.path) }),
@@ -134,6 +137,6 @@ describe('a big library', () => {
 
 		expect(groups).toHaveLength(1000);
 		expect(groups.reduce((sum, group) => sum + group.items.length, 0)).toBe(10_000);
-		expect(took).toBeLessThan(100);
+		expect(took).toBeLessThan(500);
 	});
 });
