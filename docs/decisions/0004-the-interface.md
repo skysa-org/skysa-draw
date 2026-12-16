@@ -18,6 +18,7 @@ On expanded the panels are a dock the canvas sits beside, layers over properties
 An open drawing fills the window on every size, and the library of folders and drawings is the screen before it on compact and a drawer from the top bar elsewhere, as a gallery is to a canvas.
 
 Every control is at least 44 CSS px in either direction on every size and for every pointer: Apple's minimum, a hair under Material's 48, and the size a finger needs whether or not a mouse is also attached.
+The library's rows are too, its folders' and its drawings' (record 0007, "The tree"), which were shorter while the library was a plain list.
 Input is Pointer Events only, never touch or mouse events, so one handler sees a finger, a pen and a mouse alike with `pointerType` to tell them apart, `pressure`, `tiltX` and `tiltY` where the device gives them, and `getCoalescedEvents()` so a fast stroke keeps every sample.
 A pen draws; a finger draws unless a pen is down, which is palm rejection; two fingers pan and pinch to zoom; a two-finger tap undoes and a three-finger tap redoes, as in Procreate; a wheel scrolls and zooms with Ctrl or ⌘; Space held pans.
 Space presses a control the keyboard is on, as a browser's button takes it, and pans everywhere else, the tool just clicked included, which keeps the focus in Chrome; `:focus-visible` cannot tell the two apart, since Chrome turns it on at the first key, so the viewport remembers what the last pointer press was in (`viewport/pointerPressed.ts`).

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AccountProvider } from '../components/account/AccountPanel.js';
 import { DrawingList } from '../components/list/DrawingList.js';
 import { ConnectNotice } from '../components/shell/ConnectNotice.js';
+import { DeletedNotice } from '../components/shell/DeletedNotice.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
 import { PlacementProvider } from '../components/shell/placement.js';
 import { Sidebar } from '../components/sidebar/Sidebar.js';
@@ -19,6 +20,8 @@ import {
 	useEnterCode,
 } from './-home/connectNotice.js';
 import { useKeepOnInstall } from './-home/keepOnInstall.js';
+import { useOpenPlace } from './-home/useOpenPlace.js';
+import { useUndoDelete } from './-home/useUndoDelete.js';
 
 /**
  * The one route: the library — the sources, the folders and the drawings in
@@ -56,12 +59,29 @@ const Home = () => {
 	useCodeAskedAgain(connect);
 	const enterCode = useEnterCode(enter);
 	useKeepOnInstall();
+	// The folder open last in the source showing, where the address names no place.
+	useOpenPlace(folderPath, f !== undefined || d !== undefined, (folder) => {
+		void navigate({
+			search: ({ f: _was, ...rest }) => (folder === ROOT ? rest : { ...rest, f: folder }),
+			replace: true,
+		});
+	});
+	const undoing = useUndoDelete(({ folder, drawing }) => {
+		void navigate({
+			search: {
+				...(folder === ROOT ? {} : { f: folder }),
+				...(drawing === undefined ? {} : { d: drawing }),
+			},
+			replace: true,
+		});
+	});
 
 	const library = (
 		<>
 			<Sidebar
 				folderPath={folderPath}
 				enterCode={enterCode}
+				onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
 				onOpen={(path) => {
 					void navigate({ search: path === ROOT ? {} : { f: path } });
 				}}
@@ -99,6 +119,7 @@ const Home = () => {
 							open === id ? rest : { ...rest, d: open },
 					});
 				}}
+				onDeleted={(drawing, at) => undoing.wasDeleted({ kind: 'drawing', drawing }, at)}
 				onReplaced={(id) => {
 					// In place of the drawing deleted from under its edits, which
 					// a step back would only find not here.
@@ -118,6 +139,17 @@ const Home = () => {
 			<PlacementProvider value={sizeClass === 'compact' ? 'sheet' : 'drawer'}>
 				{screen}
 				<ConnectNotice notice={connectNotice} onDismiss={dismissConnect} />
+				{undoing.notice !== undefined && (
+					<DeletedNotice
+						// A second delete is a new notice with a new clock.
+						key={undoing.notice.key}
+						message={undoing.notice.message}
+						error={undoing.notice.error}
+						keep={undoing.notice.error !== undefined}
+						onUndo={undoing.undo}
+						onDismiss={undoing.dismiss}
+					/>
+				)}
 			</PlacementProvider>
 		</AccountProvider>
 	);

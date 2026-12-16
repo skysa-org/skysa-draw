@@ -474,6 +474,10 @@ const ChevronRightIcon = (props: IconProps) => (
 	</Icon>
 );
 
+/** A tree's disclosure, as the sidebar's folders have it: down while open, toward the line's end while shut. */
+export const DisclosureIcon = ({ open, ...props }: IconProps & Readonly<{ open: boolean }>) =>
+	open ? <ChevronDownIcon {...props} /> : <ChevronRightIcon {...props} />;
+
 export const CloseIcon = (props: IconProps) => (
 	<Icon {...props}>
 		<path d="M6 6l12 12M18 6L6 18" />

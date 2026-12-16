@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { ROOT } from '@skysa/storage';
+import { useMemo, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { importDrawing, type ImportOutcome } from '../../import/importDrawing.js';
@@ -6,8 +7,10 @@ import { IMPORT_ACCEPT, IMPORT_FORMATS } from '../../import/registry.js';
 import { useDb } from '../../store/database.js';
 import { type DrawDatabase, type DrawingRecord, LOCAL_CONNECTION_ID } from '../../store/db.js';
 import { createDrawing } from '../../store/drawings.js';
-import { useDrawings } from '../../store/hooks.js';
+import { useDrawings, useFolderTree, useLibraryPrefs } from '../../store/hooks.js';
 import { keeping } from '../../store/keeping.js';
+import { groupedUnder } from '../../store/tree.js';
+import { DRAWING_TYPE } from '../sidebar/FolderTree.js';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -44,7 +47,53 @@ const keepIfLocal = (db: DrawDatabase, made: DrawingRecord): void => {
 	if (made.connectionId === LOCAL_CONNECTION_ID) void keeping.ask(db, 'first-drawing');
 };
 
-/** The drawings in the open folder, newest change first, and the ways to make one: new, or imported from a file. */
+/** A group's heading: its folder's path from the open folder, as skysa-notes' list has it (`Projects/Q3` under `Work`). */
+const pathFrom = (folder: string, path: string): string =>
+	folder === ROOT ? path : path.slice(folder.length + 1);
+
+const DrawingRow = ({
+	drawing,
+	open,
+	pinned,
+	onOpen,
+}: Readonly<{
+	drawing: DrawingRecord;
+	open: boolean;
+	pinned: boolean;
+	onOpen: (id: string) => void;
+}>) => (
+	<li>
+		<button
+			type="button"
+			className="drawing-row"
+			data-pinned={pinned || undefined}
+			aria-current={open ? 'true' : undefined}
+			draggable
+			onDragStart={(event) => {
+				// Onto a folder in the sidebar, which moves it there; the menu's
+				// Move to folder… in the editor does the same without a drag.
+				event.dataTransfer.setData(DRAWING_TYPE, drawing.id);
+				event.dataTransfer.effectAllowed = 'move';
+			}}
+			onClick={() => onOpen(drawing.id)}
+		>
+			<span className="drawing-row-title">{drawing.title}</span>
+			{pinned && <span className="visually-hidden">{t('drawings.pinned')}</span>}
+			<span className="drawing-row-when">
+				{t('drawings.changed', { when: when.format(drawing.updatedAt) })}
+			</span>
+		</button>
+	</li>
+);
+
+/**
+ * The drawings under the open folder and the ways to make one: new, or
+ * imported from a file. The folder's own drawings first, then those of each
+ * folder inside it, at any depth, together under its path, in the sidebar's
+ * order (`groupedUnder`); "All drawings" is every drawing in the source, the
+ * ones in no folder first. Newest made first in each group
+ * (docs/decisions/0007-folders.md).
+ */
 export const DrawingList = ({
 	folderPath,
 	openId,
@@ -56,6 +105,21 @@ export const DrawingList = ({
 }) => {
 	const db = useDb();
 	const drawings = useDrawings(folderPath);
+	const tree = useFolderTree();
+	const pinned = useLibraryPrefs()?.pins.drawings;
+	const isPinned = (drawing: DrawingRecord) => pinned?.has(drawing.id) === true;
+	// Grouped again only when what it is grouped from changes, not at every
+	// draw of the list: a busy or a notice is no reason to walk every drawing.
+	const groups = useMemo(
+		() =>
+			groupedUnder(
+				drawings ?? [],
+				folderPath,
+				tree,
+				(drawing) => pinned?.has(drawing.id) === true
+			),
+		[drawings, folderPath, tree, pinned]
+	);
 	const picker = useRef<HTMLInputElement>(null);
 	const [busy, setBusy] = useState(false);
 	const [notices, setNotices] = useState<readonly string[]>([]);
@@ -144,23 +208,40 @@ export const DrawingList = ({
 			{drawings !== undefined && drawings.length === 0 && (
 				<p className="pane-empty">{t('drawings.none')}</p>
 			)}
-			<ul>
-				{(drawings ?? []).map((drawing) => (
-					<li key={drawing.id}>
-						<button
-							type="button"
-							className="drawing-row"
-							aria-current={drawing.id === openId ? 'true' : undefined}
-							onClick={() => onOpen(drawing.id)}
-						>
-							<span className="drawing-row-title">{drawing.title}</span>
-							<span className="drawing-row-when">
-								{t('drawings.changed', { when: when.format(drawing.updatedAt) })}
-							</span>
-						</button>
-					</li>
-				))}
-			</ul>
+			{groups.map((group) =>
+				group.path === folderPath ? (
+					<ul key={group.path}>
+						{group.items.map((drawing) => (
+							<DrawingRow
+								key={drawing.id}
+								drawing={drawing}
+								open={drawing.id === openId}
+								pinned={isPinned(drawing)}
+								onOpen={onOpen}
+							/>
+						))}
+					</ul>
+				) : (
+					<section
+						key={group.path}
+						className="drawing-group"
+						aria-label={pathFrom(folderPath, group.path)}
+					>
+						<h3 className="drawing-group-path">{pathFrom(folderPath, group.path)}</h3>
+						<ul>
+							{group.items.map((drawing) => (
+								<DrawingRow
+									key={drawing.id}
+									drawing={drawing}
+									open={drawing.id === openId}
+									pinned={isPinned(drawing)}
+									onOpen={onOpen}
+								/>
+							))}
+						</ul>
+					</section>
+				)
+			)}
 		</section>
 	);
 };

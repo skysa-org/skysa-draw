@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { DrawingView } from '../components/drawing/DrawingView.js';
+import { MoveDrawingDialog } from '../components/sidebar/MoveDialog.js';
 import { ApplyingProvider } from '../components/ui/Applying.js';
 import type { MenuItem } from '../components/ui/Menu.js';
 import { Notice } from '../components/ui/Notice.js';
@@ -24,7 +25,8 @@ import {
 import { ToolBar } from '../components/ui/ToolBar.js';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
-import { renameDrawing } from '../store/drawings.js';
+import type { DrawingRecord } from '../store/db.js';
+import { getDrawing, renameDrawing } from '../store/drawings.js';
 import { canvasBoxOf } from './document/crop.js';
 import type { DocumentSnapshot, EditorDocument } from './document/model.js';
 import { useDocumentSnapshot } from './document/useDocument.js';
@@ -59,6 +61,7 @@ import type { AreaModify } from './tools/raster/areaOps.js';
 import type { Region, Tool } from './tools/types.js';
 import { TopBar } from './TopBar.js';
 import type { ViewportHandle } from './types.js';
+import { useDrawingPin } from './useDrawingPin.js';
 import { useOpenDrawing } from './useOpenDrawing.js';
 import { Viewport } from './Viewport.js';
 import { NO_SELECTION } from './viewport/context.js';
@@ -479,9 +482,15 @@ type EditorProps = Readonly<{
 	onElsewhere?: (id: string) => void;
 	/** The folders and the drawings, in a drawer on medium and expanded. */
 	library: ReactNode;
+	/**
+	 * The drawing has been deleted, as it was before, with what the editor
+	 * held: for the notice that offers it back (`useUndoDelete`), told when
+	 * the delete was made, by `performance.now()`, since it comes later.
+	 */
+	onDeleted?: (drawing: DrawingRecord, at: number) => void;
 }>;
 
-const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorProps) => {
+const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted }: EditorProps) => {
 	const sizeClass = useSizeClass();
 	const db = useDb();
 	const {
@@ -496,11 +505,14 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorPr
 		elsewhere,
 		written,
 		remove,
+		keptInDeleted,
 	} = useOpenDrawing(id);
 	const snapshot = useDocumentSnapshot(document);
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 	const [scale, setScale] = useState(1);
 	const [exporting, setExporting] = useState(false);
+	const [moving, setMoving] = useState(false);
+	const pin = useDrawingPin(row);
 	const viewport = useRef<ViewportHandle>(null);
 	const pictureField = useRef<HTMLInputElement>(null);
 	const activeLayerId = activeLayerIn(snapshot?.layers ?? [], state.activeLayerId);
@@ -609,11 +621,17 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorPr
 				await written();
 				await renameDrawing(db, id, next, { connectionId });
 			}}
+			onMove={row === undefined ? undefined : () => setMoving(true)}
+			pin={pin}
 			onDelete={async () => {
-				// Through the open drawing, so that the edits not yet saved go
-				// with it rather than being kept as a drawing of their own.
+				// Through the open drawing, its unsaved edits with it; the editor
+				// goes at once, and the notice offering it back once those edits,
+				// a stroke still being encoded among them, are in it.
+				const at = performance.now();
+				const before = await getDrawing(db, id, { connectionId });
 				await remove();
 				onBack();
+				if (before !== undefined) onDeleted?.(await keptInDeleted(before), at);
 			}}
 			{...fileActions}
 			imageItems={imageItems}
@@ -631,6 +649,14 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorPr
 				{library}
 			</Panel>
 		</PanelHost>
+	);
+	const moveDialog = moving && row !== undefined && (
+		<MoveDrawingDialog
+			row={row}
+			placement={sizeClass === 'compact' ? 'sheet' : 'drawer'}
+			onFailed={() => dispatch({ type: 'notify', message: t('folders.failed') })}
+			onClose={() => setMoving(false)}
+		/>
 	);
 	const tool = toolById(state.toolId);
 
@@ -654,6 +680,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorPr
 					topBar={topBar()}
 				/>
 				{libraryDrawer}
+				{moveDialog}
 			</>
 		);
 	}
@@ -675,6 +702,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library }: EditorPr
 				placing={placing}
 			/>
 			{libraryDrawer}
+			{moveDialog}
 			<ExportDialog
 				document={document}
 				title={title}

@@ -239,7 +239,19 @@ fileBytes    [connectionId+id], connectionId, [pinned+lastUsedAt]
 - `renameDrawing`: into the file's `<title>` and into the filename; a `move` queued where the name changed, and a `write`.
 - `deleteDrawing`: a tombstone now (`deletedLocally`), shown nowhere; its writes withdrawn and a `delete` queued, which the push sends where the provider has the file and settles with nothing sent where it never did; the pile's tombstones are dropped when the pile goes into a connection.
 - `createFolder`: refused where the parent has the name however it is cased.
+- `moveFolder` and `renameFolder`: a `move` for each drawing in the folder and a `move-file` for each file, a `mkdir` where each folder lands, and an `rmdir` behind them for each directory left; refused onto a folder that is there however it is cased (`FolderExistsError`).
+- `deleteFolder`: each drawing in it a tombstone, owed its `delete`, and each folder in it removed, an `rmdir` behind the deletes; a file that is not a drawing is kept, with the folders that hold it.
+- `moveDrawing`: into another folder under its filename or a free one beside it, a `move` queued where the provider has the file.
+- `undeleteDrawing` and `undeleteFolder` (`store/undelete.ts`): the undo the notice after a delete offers for ten seconds; a tombstone restored, or a drawing whose delete has been sent made again from the notice's copy, under its id, in the source it was deleted from.
+  Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
+
+### Kept on this device
+
+`prefs` also keeps, per source and never synced, how this device shows the source's library (`decisions/0007-folders.md`, "Kept on this device"): the folders open in the tree (`store/openFolders.ts`), the folders pinned to the top or the bottom of their level and the drawings pinned to the top of their group (`store/pins.ts`), and the folder open last (`store/lastOpen.ts`), each a row keyed `<name>:<connectionId>` (`store/prefs.ts`).
+Folders are kept by path, moved with a folder that a rename, a move or a pull moves, and let go of with one deleted, in the same transaction; drawings by id, which a move does not change.
+They go where the source's drawings go (`store/sourcePrefs.ts`): held for the account when its source leaves the device and given back when the account is connected again under any id, carried with the device's own drawings into the source they go into, and forgotten with a source whose account was never named.
+The drawings opened lately are in `prefs` too (§7, "Search"), but as one list for every source, by source and id: carried with the rows `moveRowsTo` moves, under the id each has after, and taken out with a source let go of rather than held for its account (`store/recentDrawings.ts`).
 
 ### Sync engine
 
@@ -525,6 +537,8 @@ expanded   ┌ top bar ───────────────────
 ```
 
 An open drawing fills the window on every size; the library (folders and drawings) is the screen before it on compact and a drawer from the top bar elsewhere, as a gallery is to a canvas.
+A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
+The folders are a tree down the side (`components/sidebar/FolderTree.tsx`): a folder's folders show while it is open, by its chevron or Right and Left on its row, each row counts the drawings under it, and its `⋯` menu has New folder, Rename, Move… and Delete; a folder or a drawing moves by a dialog of destinations, and by a drag onto a folder's row (`decisions/0007-folders.md`, "The tree").
 On compact the zoom and the saving status are under More, to keep the bar to one row; the options row comes after the canvas in the page there and before it elsewhere, so reading order is the order seen.
 The color panel is a drawer on medium and expanded alike; the dock holds layers and properties, follows the 1200 px rule until the layers button is pressed, and then stays as the user left it.
 The two colors are one tool button at the foot of the tool bar, on the rail and on compact alike (`ColorPair`; `decisions/0004-the-interface.md`, "The two colors"): its face shows both, and a press opens the color panel and the next closes it (`togglePanel` in `editorState.ts`).
@@ -656,7 +670,6 @@ Known gaps in what is built, each for an issue:
 
 - Tested under jsdom, which has no 2D canvas, no `getBBox`, no `DOMMatrix` and no stylesheets from an SVG `<style>`, and driven once by hand in headless Chromium under the real Content-Security-Policy (vector and raster strokes, smudge, pen, text, merge down, rasterize, undo, PNG export, the frame at three widths); not yet on a touch screen, with a stylus, or in Safari or Firefox.
 - Renaming a drawing reopens it and loses its undo history, since `renameDrawing` rewrites the row's text; an edit made while the rename's save is on its way, or a pending save the store refuses, is met in the renamed row as an edit under a change from elsewhere, and kept in a conflict copy (#18).
-- The library drawer's own rows (`Sidebar`, `DrawingList`) are below the 44 px target.
 - The brush's outline's crosshair, and whether its circle is too small to show, are read at the zoom of the pointer's last move, so a zoom by the keys or the wheel with the pointer still shows them at the old zoom until it moves; the viewport telling the tool in hand of a new view would fix it.
 - A stroke still under way when the editor reopens on a change from elsewhere is lost, and the page does not ask about it as it goes; an undo pressed while a raster stroke is encoding is overtaken when the stroke lands.
 - A drawing's `@font-face` does not apply inside the shadow root in Chromium, so its embedded fonts may not show in the editor.
@@ -665,7 +678,8 @@ Known gaps in what is built, each for an issue:
 - The Image menu's turns, flips and Image size leave the root's own `mask`, `clip-path` and `filter` as they are, do not see a `transform` set in a style or a stylesheet, and do not follow a `textPath`, `feImage` or `mpath` reference; Image size with Resample redraws a picture with the browser's smoothing, which Firefox does not refine.
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
 - A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
-- Per-source preferences (skysa-notes' `sourcePrefs`) are not kept.
+- A folder's delete lets go of its pins and of whether it is open, which its undo does not give back.
+- An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
 - A save, or a new drawing, the store refuses for any reason but a delete says nothing on screen (`drawing/useOpenDrawing.ts`); a refused save is tried again at the next change, or when the editor is asked to settle, and is counted as held until it goes in, or until the editor closes, when it is tried once more and then goes with it.
 - Saves go one at a time, so a save the store never answers holds every later one back; nothing goes with it, since the drawing is counted as held, but its edits reach the store only once that save answers (#33).
 - Strokes still waiting on the autosave's pause are lost when the user closes the tab or reloads it and leaves at the browser's prompt, or where the browser does not ask, as a phone's seldom does: the save started at `pagehide` opens no transaction before the page is gone, since it hashes the text first (#16).

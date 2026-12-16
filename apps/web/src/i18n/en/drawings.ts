@@ -16,8 +16,15 @@ export const drawings = {
 	title: 'Title',
 	save: 'Save',
 	delete: 'Delete',
-	/** Asked before a drawing is deleted. */
-	confirmDelete: 'Delete “{title}”? This cannot be undone on this device.',
+	/** The top bar's More: moves the open drawing to another folder. */
+	move: 'Move to folder…',
+	/** Pinned on this device: first in its folder's list. */
+	pin: 'Pin to top',
+	unpin: 'Unpin',
+	/** Said after a pinned drawing's title in the list. */
+	pinned: 'Pinned',
+	/** Asked before a drawing is deleted, which a notice then offers back for a few seconds. */
+	confirmDelete: 'Delete “{title}”?',
 	/** A list row, for a screen reader: the title and when it last changed. */
 	changed: 'Changed {when}',
 } as const;

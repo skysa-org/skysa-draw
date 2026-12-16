@@ -18,7 +18,7 @@ body {
 
 .home {
 	display: grid;
-	grid-template-columns: 14rem 18rem minmax(0, 1fr);
+	grid-template-columns: 16rem 18rem minmax(0, 1fr);
 	height: 100%;
 }
 
@@ -68,9 +68,100 @@ body {
 	flex-direction: column;
 	font: inherit;
 	gap: var(--space-3xs);
+	justify-content: center;
+	min-height: var(--target);
 	padding: var(--row-block) var(--space-s);
 	text-align: start;
 	width: 100%;
+}
+
+/*
+ * A folder's row in the tree (`FolderTree`): its disclosure where it has
+ * folders inside it, its name and count, and its menu, each a full target,
+ * indented a step for each folder it is in. The disclosure keeps its column
+ * whether or not the row has one, so the names at a level line up.
+ */
+.folder-item {
+	align-items: center;
+	border-radius: var(--radius-s);
+	display: grid;
+	grid-template-columns: calc(var(--depth, 0) * 0.85rem) var(--target) minmax(0, 1fr) var(
+			--target
+		);
+}
+
+.folder-item > .folder-disclosure {
+	grid-column: 2;
+}
+
+.folder-item > .folder-row {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--space-s);
+	grid-column: 3;
+	justify-content: space-between;
+}
+
+.folder-item > .menu {
+	grid-column: 4;
+}
+
+/* The root's row, which has no disclosure and no menu: the whole width. */
+.folder-item:not(:has(.menu)) > .folder-row {
+	grid-column: 1 / -1;
+}
+
+.folder-row-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.folder-row-count {
+	color: var(--muted);
+	font-size: var(--text-xs);
+	font-variant-numeric: tabular-nums;
+}
+
+.folder-row[aria-current] .folder-row-count {
+	color: inherit;
+}
+
+.folder-disclosure {
+	align-items: center;
+	background: none;
+	border: 0;
+	display: flex;
+	justify-content: center;
+	min-height: var(--target);
+	padding: 0;
+	width: var(--target);
+}
+
+/* A row a drag would drop on. */
+.folder-item[data-drop] {
+	outline: 2px solid var(--brand);
+	outline-offset: -2px;
+}
+
+.folder-list ul {
+	padding: 0;
+}
+
+.folder-form {
+	padding-block: var(--space-3xs);
+}
+
+.folder-new {
+	align-self: flex-start;
+	min-height: var(--target);
+}
+
+/* Pinned on this device (`store/pins.ts`): a mark down the row's start edge,
+   which the hover and the current row's colors leave showing. */
+.folder-item[data-pinned] > .folder-row,
+.drawing-row[data-pinned] {
+	box-shadow: inset 3px 0 0 var(--brand);
 }
 
 .folder-row:hover,
@@ -107,6 +198,11 @@ body {
 .drawing-list .pane-bar {
 	border: 0;
 	padding: 0;
+}
+
+/* New drawing and Import…, 44 px tall as every control is (docs/decisions/0004-the-interface.md). */
+.drawing-list .pane-bar button {
+	min-height: var(--target);
 }
 
 .drawing-canvas {
@@ -280,5 +376,45 @@ button:not(.primary):hover {
 }
 
 .tab-gate-actions button {
+	min-height: var(--target);
+}
+
+/*
+ * The undo of a delete (`DeletedNotice`): the connect notice's card
+ * (`account.css`), along the foot as a snackbar is, clear of the home
+ * indicator, with its Undo a full-size target and the plain border while it
+ * says nothing went wrong.
+ */
+/* Doubled, to stand over `.connect-notice` whichever stylesheet loads last. */
+.connect-notice.deleted-notice {
+	border-inline-start-color: var(--border);
+	inset-block: auto calc(var(--space-s) + env(safe-area-inset-bottom));
+}
+
+.connect-notice.deleted-notice.connect-notice-error {
+	border-inline-start-color: var(--bad);
+}
+
+.deleted-notice > button:not(.icon-button) {
+	min-height: var(--target);
+}
+
+/* A folder's drawings inside the open one, under its path from there (`DrawingList`). */
+.drawing-group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3xs);
+}
+
+.drawing-group-path {
+	color: var(--muted);
+	font-size: var(--text-xs);
+	font-weight: 600;
+	margin: var(--space-s) var(--space-s) 0;
+	overflow-wrap: anywhere;
+}
+
+.folder-form input,
+.folder-form button {
 	min-height: var(--target);
 }

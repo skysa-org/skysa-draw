@@ -19,9 +19,15 @@ import * as areaOps from '../../src/drawing/tools/raster/areaOps.js';
 import { AUTOSAVE_DEBOUNCE_MS } from '../../src/drawing/useOpenDrawing.js';
 import { bindConnection, showConnection } from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
-import { type DrawDatabase, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
+import {
+	type DrawDatabase,
+	type DrawingRecord,
+	drawingRef,
+	LOCAL_CONNECTION_ID,
+} from '../../src/store/db.js';
 import type * as drawings from '../../src/store/drawings.js';
 import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
+import { createFolder } from '../../src/store/folders.js';
 import {
 	editorsRegistered,
 	FLUSH_WAIT_MS,
@@ -29,7 +35,9 @@ import {
 	settleEditors,
 } from '../../src/store/heldEdits.js';
 import { leavingHeld } from '../../src/store/leaving.js';
+import { getPins } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
+import { undeleteDrawing } from '../../src/store/undelete.js';
 import { freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
 import { stubWindowWidth, type Width } from './support.js';
@@ -215,11 +223,18 @@ const Routed = ({
 	first,
 	onBack,
 	onReplaced,
-}: Readonly<{ first: string; onBack: () => void; onReplaced: (id: string) => void }>) => {
+	onDeleted,
+}: Readonly<{
+	first: string;
+	onBack: () => void;
+	onReplaced: (id: string) => void;
+	onDeleted?: (drawing: DrawingRecord, at: number) => void;
+}>) => {
 	const [id, setId] = useState(first);
 	return (
 		<Editor
 			id={id}
+			onDeleted={onDeleted}
 			onBack={onBack}
 			onReplaced={(next) => {
 				onReplaced(next);
@@ -245,9 +260,10 @@ const renderEditor = async (
 	});
 	const onBack = vi.fn();
 	const onReplaced = vi.fn();
+	const onDeleted = vi.fn<(drawing: DrawingRecord, at: number) => void>();
 	const editor = (
 		<DatabaseProvider database={db}>
-			<Routed first={made.id} onBack={onBack} onReplaced={onReplaced} />
+			<Routed first={made.id} onBack={onBack} onReplaced={onReplaced} onDeleted={onDeleted} />
 		</DatabaseProvider>
 	);
 	const view = render(strict ? <StrictMode>{editor}</StrictMode> : editor);
@@ -255,7 +271,7 @@ const renderEditor = async (
 	// The title is in the bar as soon as the row is, and the document opens
 	// from the row a moment later: until then the frame has no tools.
 	if (title !== BROKEN) await screen.findByRole('toolbar', { name: 'Tools' });
-	return { db, made, onBack, onReplaced, view };
+	return { db, made, onBack, onReplaced, onDeleted, view };
 };
 
 /** Long enough for a pending save to have fired, and for anything it led to. */
@@ -2863,6 +2879,73 @@ describe('placing a picture and exporting', () => {
 	});
 });
 
+describe('Move to folder… under More', () => {
+	it('offers every folder but its own and the top level, and moves the drawing there', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded', 'Harbor', 'Work');
+		await createFolder(db, 'Sketches');
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		// The folder made after the editor opened reaches the dialog through the live list: wait for it before reading the choices.
+		await within(dialog).findByRole('radio', { name: 'Sketches' });
+		const choices = within(dialog)
+			.getAllByRole('radio')
+			.map((radio) => radio.closest('label')?.textContent);
+		expect(choices).toEqual(['Top level', 'Sketches']);
+		await user.click(within(dialog).getByRole('radio', { name: 'Sketches' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+		await waitFor(async () =>
+			expect((await getDrawing(db, made.id))?.path).toBe('Sketches/harbor.svg')
+		);
+	});
+
+	it('cannot move a drawing at the top level where there is no folder to move it to', async () => {
+		const user = userEvent.setup();
+		await renderEditor('expanded', 'Harbor');
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		expect(within(dialog).queryAllByRole('radio')).toEqual([]);
+		expect(within(dialog).getByRole('button', { name: 'Move' })).toHaveProperty(
+			'disabled',
+			true
+		);
+	});
+
+	it('moves a drawing at the top level into the first folder offered, as soon as one is', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded', 'Harbor');
+		await createFolder(db, 'Sketches');
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		const sketches = await within(dialog).findByRole('radio', { name: 'Sketches' });
+		// Chosen without a press: the only place it can go.
+		expect(sketches).toHaveProperty('checked', true);
+		expect(within(dialog).queryByRole('radio', { name: 'Top level' })).toBeNull();
+		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+		await waitFor(async () =>
+			expect((await getDrawing(db, made.id))?.path).toBe('Sketches/harbor.svg')
+		);
+	});
+});
+
+describe('Pin to top under More', () => {
+	it('pins the drawing on this device, and unpins it', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded');
+		const pinned = async () => (await getPins(db, made.connectionId)).drawings.has(made.id);
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Pin to top' }));
+		await waitFor(async () => expect(await pinned()).toBe(true));
+
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Unpin' }));
+		await waitFor(async () => expect(await pinned()).toBe(false));
+	});
+});
+
 describe('the Image operations under More', () => {
 	beforeEach(() => {
 		fake.settings.kind = 'vector';
@@ -2899,6 +2982,8 @@ describe('the Image operations under More', () => {
 			'Reveal all',
 			'—',
 			'Rename',
+			'Move to folder…',
+			'Pin to top',
 			'Delete',
 		]);
 	});
@@ -2999,5 +3084,67 @@ describe('the Image operations under More', () => {
 		expect(
 			screen.getByRole('menuitem', { name: 'Export…' }).getAttribute('aria-disabled')
 		).toBeNull();
+	});
+});
+
+describe("the user's own delete, offered back", () => {
+	/** Delete, from the More menu, confirmed. */
+	const deleteIt = async (user: ReturnType<typeof userEvent.setup>) => {
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		await user.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' })
+		);
+	};
+
+	it('offers back the edit made just before it, not yet saved, and the undo brings it back', async () => {
+		const user = userEvent.setup();
+		const { db, made, onBack, onDeleted } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		act(() => lastOpened().edit(mine));
+
+		await deleteIt(user);
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		expect(onBack).toHaveBeenCalled();
+		const offered = onDeleted.mock.calls[0]?.[0];
+		expect(offered?.text).toBe(mine);
+		// Kept in the tombstone, which stays one.
+		expect((await getDrawing(db, made.id))?.deletedLocally).toBe(1);
+		expect(await rowText(db, made.id)).toBe(mine);
+		if (offered === undefined) throw new Error('nothing offered');
+		await undeleteDrawing(db, offered);
+		expect(await liveRows(db)).toEqual([expect.objectContaining({ id: made.id, text: mine })]);
+	});
+
+	it('goes at once with a stroke still being encoded, and offers it back once it lands', async () => {
+		const user = userEvent.setup();
+		const { db, made, onBack, onDeleted, view } = await renderEditor('expanded');
+		const stroke = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const document = lastOpened();
+		const encoding = Promise.withResolvers<void>();
+		act(() => document.pending(encoding.promise));
+		vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
+
+		const pressed = performance.now();
+		await deleteIt(user);
+		await waitFor(() => expect(onBack).toHaveBeenCalled());
+		expect(onDeleted).not.toHaveBeenCalled();
+		view.unmount();
+		const landing = performance.now();
+		// The stroke lands after the editor has gone.
+		act(() => {
+			document.edit(stroke);
+			encoding.resolve();
+		});
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		expect(onDeleted.mock.calls[0]?.[0].text).toBe(stroke);
+		// Told when the delete was made, not when the stroke landed: a notice
+		// of a delete made meanwhile is not taken over by this one.
+		expect(onDeleted.mock.calls[0]?.[1]).toBeGreaterThanOrEqual(pressed);
+		expect(onDeleted.mock.calls[0]?.[1]).toBeLessThan(landing);
+		expect(await rowText(db, made.id)).toBe(stroke);
+		expect(await liveRows(db)).toEqual([]);
 	});
 });

@@ -8,7 +8,15 @@ import {
 	uniqueFilename,
 	withDrawingTitle,
 } from '@skysa/draw-core';
-import { basename, joinPath, parentPath, replaceBasename, ROOT } from '@skysa/storage';
+import {
+	basename,
+	isWithin,
+	joinPath,
+	normalizePath,
+	parentPath,
+	replaceBasename,
+	ROOT,
+} from '@skysa/storage';
 import Dexie from 'dexie';
 
 import {
@@ -16,12 +24,13 @@ import {
 	type ConnectionScope,
 	type DrawDatabase,
 	type DrawingKey,
+	drawingKey,
 	type DrawingRecord,
 } from './db.js';
 import { deletedHere } from './deletedHere.js';
 import { digestText } from './digest.js';
-import { ensureFolder } from './folders.js';
-import { foldPath } from './naming.js';
+import { ensureFolder, storedSpelling } from './folders.js';
+import { foldPath, freeName } from './naming.js';
 import { queueDelete, queueMove, queueWrite } from './queue.js';
 import { rowsOf } from './rows.js';
 import { isLive, isTombstone } from './rowStates.js';
@@ -152,17 +161,47 @@ export const createDrawing = async (
 		text === undefined
 			? await digestText(emptyDrawing({ id: ownId, title }))
 			: await digestText(text, ownId);
-	return db.transaction('rw', writerTables(db), async () => {
+	return placeDrawing(
+		db,
+		{ id: ownId, title: named, text: content, hash },
+		{ folderPath, ...(connectionId === undefined ? {} : { connectionId }), filename, now }
+	);
+};
+
+/** A drawing's text read and hashed (`digestText`), ready to be placed. */
+export interface DigestedDrawing {
+	readonly id: string;
+	readonly title: string;
+	readonly text: string;
+	readonly hash: string;
+}
+
+/**
+ * The writing half of `createDrawing`, for a caller already in a transaction
+ * that has hashed the text before it: a hash is worked out off Dexie's
+ * promises, which a transaction does not wait through (`store/undelete.ts`).
+ */
+export const placeDrawing = (
+	db: DrawDatabase,
+	{ id, title, text, hash }: DigestedDrawing,
+	{
+		folderPath = ROOT,
+		connectionId,
+		filename,
+		now = Date.now,
+	}: Pick<NewDrawing, 'folderPath' | 'connectionId' | 'filename' | 'now'>
+): Promise<DrawingRecord> =>
+	db.transaction('rw', writerTables(db), async () => {
 		const source = connectionId ?? (await activeConnectionId(db));
 		const taken = await takenNamesIn(db, source, folderPath);
-		const path = joinPath(folderPath, filename?.(taken) ?? uniqueFilename(named, taken));
+		const path = joinPath(folderPath, filename?.(taken) ?? uniqueFilename(title, taken));
 		const at = now();
 		const record: DrawingRecord = {
-			id: ownId,
+			id,
 			connectionId: source,
 			path,
-			title: named,
-			text: content,
+			title,
+			text,
 			contentHash: hash,
 			dirty: 1,
 			deletedLocally: 0,
@@ -174,7 +213,6 @@ export const createDrawing = async (
 		await queueWrite(db, record);
 		return record;
 	});
-};
 
 /**
  * What a save came to: written; the same text the row holds already, so
@@ -294,6 +332,37 @@ export const renameDrawing = async (
 };
 
 /**
+ * The drawing into another folder, `ROOT` for the top of the source, under the
+ * filename it has, or a free one beside it where the folder has that name
+ * already (`freeName`, folded, as the providers compare). Metadata only: the
+ * text, the title and the dirty flag stay as they are, and a `move` is queued
+ * where the provider has the file. Moving it where it is changes nothing.
+ * Answers the moved row. skysa-notes' `moveNote`.
+ */
+export const moveDrawing = async (
+	db: DrawDatabase,
+	id: string,
+	to: string,
+	scope: ConnectionScope = {}
+): Promise<DrawingRecord> =>
+	db.transaction('rw', writerTables(db), async () => {
+		const current = await liveRow(db, await keyFor(db, id, scope));
+		if (foldPath(parentPath(current.path)) === foldPath(to)) return current;
+		const folderPath = await storedSpelling(db, current.connectionId, normalizePath(to));
+		const taken = await takenNamesIn(db, current.connectionId, folderPath, id);
+		const path = joinPath(folderPath, freeName(basename(current.path), taken));
+		// Inside the transaction, so a move that fails leaves no empty folder
+		// behind for a drawing that never reached it.
+		if (folderPath !== ROOT) {
+			await ensureFolder(db, folderPath, { connectionId: current.connectionId });
+		}
+		const moved: DrawingRecord = { ...current, path };
+		await db.drawings.put(moved);
+		await queueMove(db, moved, current.path);
+		return moved;
+	});
+
+/**
  * Gone from the user's sight now, and from the provider at the next push. The
  * row survives as a tombstone until sync has pushed the delete, so the
  * deletion is not lost if the app is closed before it reaches the provider;
@@ -317,16 +386,69 @@ export const deleteDrawing = async (
 	});
 };
 
-/** The live drawings directly in a folder of the source showing, newest change first. */
-export const drawingsIn = async (
+/**
+ * The edits the user's own delete took, written into its tombstone once they
+ * have landed, so that the undo, which restores the tombstone, brings them
+ * back with it (skysa-notes' `deleteForUndo`). The tombstone stays deleted and
+ * owes the remote nothing more: its `delete` is what is queued. Answers the
+ * drawing as deleted, edits and all, for the notice that offers it back,
+ * which makes it again from that should the delete have been sent and the
+ * tombstone gone. A drawing live again, or other text in the tombstone by a
+ * pull meanwhile, is not written over: the undo keeps the edits beside it.
+ *
+ * With no edits, `deleted` as it was, clean where it was: a drawing the remote
+ * has as it is holds nothing an undo should keep beside a pull's text.
+ */
+export const keepInDeleted = async (
+	db: DrawDatabase,
+	deleted: DrawingRecord,
+	text: string,
+	now: () => number = Date.now
+): Promise<DrawingRecord> => {
+	const { hash, text: content } = await digestText(text, deleted.id);
+	if (hash === deleted.contentHash) return deleted;
+	return db.transaction('rw', db.drawings, async () => {
+		const row = await db.drawings.get(drawingKey(deleted));
+		const edits = {
+			text: content,
+			title: titleOf(content, deleted.path),
+			contentHash: hash,
+			dirty: 1,
+			updatedAt: now(),
+		} as const;
+		if (row === undefined || !isTombstone(row) || row.contentHash !== deleted.contentHash) {
+			return { ...deleted, ...edits };
+		}
+		const tombstone: DrawingRecord = { ...row, ...edits };
+		await db.drawings.put(tombstone);
+		return tombstone;
+	});
+};
+
+/**
+ * The order a list has its drawings in: newest made first, as the owner chose
+ * (docs/decisions/0007-folders.md). A file says nothing of when it was made, so
+ * `createdAt` is when this device made the drawing or first saw it, and a
+ * library pulled in one go is all of one time: those are by path, which every
+ * device agrees on.
+ */
+export const newestFirst = (a: DrawingRecord, b: DrawingRecord): number =>
+	b.createdAt - a.createdAt || a.path.localeCompare(b.path);
+
+/**
+ * The live drawings under a folder of the source showing, at any depth, the
+ * root's being every one in the source, newest made first (`newestFirst`). A
+ * list groups them by the folder each is in (`groupedUnder` in `store/tree.ts`).
+ */
+export const drawingsUnder = async (
 	db: DrawDatabase,
 	folderPath: string,
 	connectionId?: string
 ): Promise<DrawingRecord[]> => {
 	const source = connectionId ?? (await activeConnectionId(db));
 	return (await rowsOf(db.drawings, source).toArray())
-		.filter((row) => isLive(row) && parentPath(row.path) === folderPath)
-		.sort((a, b) => b.updatedAt - a.updatedAt);
+		.filter((row) => isLive(row) && isWithin(row.path, folderPath))
+		.sort(newestFirst);
 };
 
 export interface DrawingFileInput {

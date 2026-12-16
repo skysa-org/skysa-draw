@@ -10,6 +10,7 @@ import { type DrawDatabase, drawingKey } from '../src/store/db.js';
 import { createDrawing } from '../src/store/drawings.js';
 import { KEEP_ASKED_KEY } from '../src/store/keeping.js';
 import { isTombstone } from '../src/store/rowStates.js';
+import { holdCredential } from './support/connection.js';
 import { freshDatabase } from './support/db.js';
 
 /**
@@ -108,6 +109,26 @@ describe('the app', () => {
 		});
 		expect(await screen.findByRole('heading', { name: 'Untitled' })).toBeDefined();
 		expect(router.state.location.search).toMatchObject({ f: 'Work' });
+	});
+
+	it('lists every drawing under All drawings, and a folder’s inner ones under their paths', async () => {
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Deep', folderPath: 'Work/Q3', now: () => 1 });
+		await createDrawing(db, { title: 'Own', folderPath: 'Work', now: () => 2 });
+		await createDrawing(db, { title: 'Loose', now: () => 3 });
+		renderApp('/', db);
+
+		const list = await screen.findByRole('region', { name: 'Drawings' });
+		const q3 = await within(list).findByRole('region', { name: 'Work/Q3' });
+		expect(within(q3).getByRole('button', { name: /^Deep/ })).toBeDefined();
+		const work = within(list).getByRole('region', { name: 'Work' });
+		expect(within(work).getByRole('button', { name: /^Own/ })).toBeDefined();
+		// The loose one first, under no heading, then each folder in the sidebar's order.
+		expect(
+			within(list)
+				.getAllByRole('button', { name: /^(Deep|Own|Loose)/ })
+				.map((row) => row.querySelector('.drawing-row-title')?.textContent)
+		).toEqual(['Loose', 'Own', 'Deep']);
 	});
 
 	it('has the sources at the top of the library, on the home screen and in the editor’s drawer', async () => {
@@ -209,6 +230,18 @@ describe('the app', () => {
 		// Kept as a tombstone, for the delete to reach the source's storage.
 		expect(await liveDrawings(db)).toBe(0);
 		expect(router.state.location.search).toEqual({});
+
+		// And offered back, for a few seconds: Undo brings it back, open.
+		const notice = await screen.findByText('“After” deleted.');
+		await user.click(
+			within(notice.closest('.deleted-notice') as HTMLElement).getByRole('button', {
+				name: 'Undo',
+			})
+		);
+		expect(await opened('After')).toBeDefined();
+		expect(await liveDrawings(db)).toBe(1);
+		expect(router.state.location.search).toEqual({ d: made.id });
+		expect(screen.queryByText('“After” deleted.')).toBeNull();
 	});
 });
 
@@ -265,6 +298,9 @@ describe('asking the browser to keep the drawings', () => {
 		const db = freshDatabase();
 		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox', accountId: 'dbid:1' });
 		await finishImport(db, 'c1');
+		// Held, or the account's check lets the source go for having none, and a
+		// slow run makes the drawing in the device's own pile.
+		await holdCredential(db, 'c1');
 		renderApp('/', db);
 
 		await user.click(await screen.findByRole('button', { name: 'New drawing' }));

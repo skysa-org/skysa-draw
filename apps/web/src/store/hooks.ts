@@ -3,13 +3,22 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { startTransition, useEffect, useMemo, useState } from 'react';
 
 import { useDb } from './database.js';
-import { activeConnectionId, type DrawingRecord, type FolderRecord } from './db.js';
-import { drawingsIn, getDrawing } from './drawings.js';
+import {
+	activeConnectionId,
+	type DrawDatabase,
+	type DrawingRecord,
+	type FolderRecord,
+} from './db.js';
+import { drawingsUnder, getDrawing } from './drawings.js';
 import { foldersOf } from './folders.js';
+import { getOpenFolders } from './openFolders.js';
+import { getPins, type Pins } from './pins.js';
 import { listRecentDrawings } from './recentDrawings.js';
-import { foundOf } from './rowStates.js';
+import { rowsOf } from './rows.js';
+import { foundOf, isLive } from './rowStates.js';
 import type * as Search from './search.js';
 import type { DrawingHit, DrawingSearch } from './search.js';
+import { buildFolderTree, type FolderNode, keptTree, withPins } from './tree.js';
 import { type FoundDrawing, searchRows } from './words.js';
 
 /**
@@ -24,9 +33,65 @@ export const useFolders = (): FolderRecord[] | undefined => {
 	return useLiveQuery(() => foldersOf(db), [db]);
 };
 
+/** Every live drawing under a folder, at any depth, newest made first (`drawingsUnder`). */
 export const useDrawings = (folderPath: string): DrawingRecord[] | undefined => {
 	const db = useDb();
-	return useLiveQuery(() => drawingsIn(db, folderPath), [db, folderPath]);
+	return useLiveQuery(() => drawingsUnder(db, folderPath), [db, folderPath]);
+};
+
+/** The last tree each database's query answered, for the next to keep what has not changed. */
+const lastTrees = new WeakMap<DrawDatabase, readonly FolderNode[]>();
+
+/**
+ * The folders of the source showing as a tree (`buildFolderTree`): the rows,
+ * and the folders the live drawings' paths imply, each counting the drawings
+ * directly in it, those pinned on this device first or last at their level
+ * (`withPins`). A folder that has not changed is the node it was
+ * (`keptTree`), so a row drawn from it is drawn again only when it changes.
+ */
+export const useFolderTree = (): readonly FolderNode[] | undefined => {
+	const db = useDb();
+	return useLiveQuery(async () => {
+		const source = await activeConnectionId(db);
+		const [folders, drawings, pins] = await Promise.all([
+			rowsOf(db.folders, source).toArray(),
+			rowsOf(db.drawings, source).toArray(),
+			getPins(db, source),
+		]);
+		const built = withPins(
+			buildFolderTree({
+				paths: folders.map((folder) => folder.path),
+				drawingPaths: drawings.filter(isLive).map((drawing) => drawing.path),
+			}),
+			pins.folders,
+			pins.bottomFolders
+		);
+		const kept = keptTree(lastTrees.get(db), built);
+		lastTrees.set(db, kept);
+		return kept;
+	}, [db]);
+};
+
+/** What this device keeps of how the source showing is shown (docs/decisions/0007-folders.md). */
+export interface LibraryPrefs {
+	readonly connectionId: string;
+	/** The folders open in the tree (`store/openFolders.ts`). */
+	readonly open: ReadonlySet<string>;
+	/** What is pinned (`store/pins.ts`). */
+	readonly pins: Pins;
+}
+
+/** The library's prefs for the source showing: `undefined` until the store has answered. */
+export const useLibraryPrefs = (): LibraryPrefs | undefined => {
+	const db = useDb();
+	return useLiveQuery(async () => {
+		const connectionId = await activeConnectionId(db);
+		const [open, pins] = await Promise.all([
+			getOpenFolders(db, connectionId),
+			getPins(db, connectionId),
+		]);
+		return { connectionId, open: new Set(open), pins };
+	}, [db]);
 };
 
 /** The source the app is showing (`activeConnectionId`): `undefined` until the store has answered. */
