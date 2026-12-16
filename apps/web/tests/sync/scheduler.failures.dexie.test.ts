@@ -12,7 +12,7 @@ import type { DrawDatabase, OpQueueRecord } from '../../src/store/db.js';
 import { createDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { dexieDevice } from '../support/dexieDevice.js';
 import { svgOf } from '../support/drawingRows.js';
-import { bound, started } from '../support/scheduler.js';
+import { bound, editArmed, started } from '../support/scheduler.js';
 
 // A sync failing, over this app's database and with its own scheduler: the
 // suite the kit runs over the ports in memory (`scheduler.failures.test.ts`).
@@ -29,6 +29,7 @@ describe('failures, in this app', () => {
 		const h = started(db);
 		await reaches(h.scheduler, 'idle');
 		await saveDrawing(db, drawing.id, svgOf('more\n'));
+		await editArmed(h);
 		h.remote.fake.setFault((call) => (call.op === 'write' ? new Error('nope') : undefined));
 
 		const phases = await [1, 2, 3, 4, 5, 6, 7, 8, 9].reduce<Promise<SyncPhase[]>>(
@@ -73,6 +74,7 @@ describe('failures, in this app', () => {
 			});
 			await reaches(h.scheduler, 'idle');
 			await saveDrawing(db, drawing.id, svgOf('two\n'));
+			await editArmed(h);
 			h.remote.fake.setFault((call) => (call.op === 'write' ? new Error('503') : undefined));
 			await [1, 2, 3].reduce(async (prior) => {
 				await prior;
