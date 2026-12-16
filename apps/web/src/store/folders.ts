@@ -20,6 +20,8 @@ import {
 } from './db.js';
 import { deletedHere } from './deletedHere.js';
 import { foldPath, freePath, pathDepth } from './naming.js';
+import { forgetOpenFolders, moveOpenFolders } from './openFolders.js';
+import { forgetFolderPins, moveFolderPins } from './pins.js';
 import {
 	queueDelete,
 	queueMkdir,
@@ -59,7 +61,7 @@ const ancestorsOf = (path: string): string[] =>
  * folder: counted, it would keep its folder's name reserved until the delete
  * reaches the remote.
  */
-const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExtended<string[]> =>
+export const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExtended<string[]> =>
 	// Dexie's own promises, which it follows through a transaction however
 	// deep the caller is (`queue.ts` says why).
 	rowsOf(db.folders, connectionId)
@@ -306,6 +308,9 @@ export const moveFolder = async (
 		);
 
 		await withdrawMkdirs(db, connectionId, source);
+		// Open and pinned where they are now, on this device (`store/folderPaths.ts`).
+		await moveOpenFolders(db, connectionId, source, target);
+		await moveFolderPins(db, connectionId, source, target);
 
 		// Last, so the drawings are out of them before the engine looks, and
 		// every directory left, outermost first: one queued op per directory is
@@ -393,6 +398,13 @@ export const deleteFolder = async (
 		});
 
 		await inTurn(leaving, (folder) => withdrawMkdirs(db, connectionId, folder.path));
+		// Neither open nor pinned, so one made later at the path starts as a new
+		// one does; a folder kept for a file in it keeps both.
+		await inTurn(leaving, (folder) =>
+			forgetOpenFolders(db, connectionId, folder.path).then(() =>
+				forgetFolderPins(db, connectionId, folder.path)
+			)
+		);
 		// Behind the deletes, which are what empty the directories. The engine
 		// refuses to remove one that still holds a file, so a drawing another
 		// device wrote into the folder meanwhile keeps it.

@@ -157,6 +157,13 @@ body {
 	min-height: var(--target);
 }
 
+/* Pinned on this device (`store/pins.ts`): a mark down the row's start edge,
+   which the hover and the current row's colors leave showing. */
+.folder-item[data-pinned] > .folder-row,
+.drawing-row[data-pinned] {
+	box-shadow: inset 3px 0 0 var(--brand);
+}
+
 .folder-row:hover,
 .drawing-row:hover {
 	background: var(--hover-bg);

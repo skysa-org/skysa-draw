@@ -59,3 +59,18 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
   A drop of a folder into itself is refused, saying so.
 - **The open folder follows its folder**: renamed or moved, the folder open in the list, or one inside it, stays open where it went; deleted, its parent opens.
 - **Every row is 44 px tall** (record 0004), a folder's chevron and its menu 44 px square beside it, and each level inside indented by a step.
+
+## Kept on this device
+
+- **Which folders are open, the pins, and the folder open last are this device's, per source**, rows of `prefs`, never synced, as skysa-notes keeps them (its `notebookPaths.ts`, `openNotebooks.ts`, `pins.ts`, `lastOpen.ts`, `sourcePrefs.ts`): two devices reading one library are two people's places, or one person's in two, and a path or an id in one source names nothing in another.
+- **Open rather than shut is what is kept** (`store/openFolders.ts`), so a folder nobody opened is shut wherever it came from; the folders the open one is in are opened with it, once for each opening, and kept so (skysa-notes' record 0004).
+- **A folder is pinned to the top or the bottom of the folders beside it**, from its menu, one end at a time, and its row is marked at its start edge and says so after its count; **a drawing is pinned to the top of its group**, from the editor's More (skysa-notes' record 0005).
+  A pin to the bottom is skysa-notes' too, for a folder of old work kept out of the way.
+- **Kept by path, and so moved with the folder**: a rename, a move and a pull that moves it carry its pins and whether it is open, and every folder's inside it, in the transaction that moves it; a delete lets go of them, but not of a folder the delete kept for a file in it.
+  A drawing's pin is kept by its id, which nothing changes, and is let go of the next time a pin changes once its row is gone, so a drawing deleted and brought back keeps it.
+  An undo of a folder's delete does not give back its pins or whether it was open.
+- **The folder open last is opened where nothing more specific asks**: the app opened at an address that names no folder or drawing, or another source shown (`useOpenPlace` in `routes/-home/`); All drawings where the folder is gone.
+  An address that names a place wins, so a link opens what it says.
+  skysa-notes also remembers the note open last in each notebook and opens it; a drawing here opens only when it is chosen, so only the folder is kept.
+- **They go where the source's drawings go** (`store/sourcePrefs.ts`): held under the account (`heldFor`) when its source leaves the device, and given back when the account is connected again under any id, at the bind or once the account is named; carried with the device's own drawings into the first source they go into, once its import is done; merged where they meet what is there, the newer's last in a list and its end for a folder pinned at both.
+  A source whose account was never named has nothing to come back to, and its prefs are forgotten with it.

@@ -32,7 +32,15 @@ import {
 	moveFolder,
 	renameFolder,
 } from '../../store/folders.js';
-import { drawingsUnderNode, type FolderNode, folderPathsOf } from '../../store/tree.js';
+import { useLibraryPrefs } from '../../store/hooks.js';
+import { setFoldersOpen } from '../../store/openFolders.js';
+import { setFolderPin } from '../../store/pins.js';
+import {
+	drawingsUnderNode,
+	type FolderNode,
+	folderPathsOf,
+	type FolderPin,
+} from '../../store/tree.js';
 import { useFloatingPlacement } from '../shell/placement.js';
 import { DisclosureIcon, MoreIcon } from '../ui/icons.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
@@ -41,6 +49,8 @@ import { MoveDialog } from './MoveDialog.js';
 /** What is dragged from the library: a folder by its path, a drawing by its id. */
 export const FOLDER_TYPE = 'application/x-skysa-folder';
 export const DRAWING_TYPE = 'application/x-skysa-drawing';
+
+const SHUT: ReadonlySet<string> = new Set();
 
 /** What the tree is asking of the user, one thing at a time. */
 type Asking =
@@ -186,6 +196,7 @@ interface Tree {
 	readonly folderPath: string;
 	readonly setAsking: (asking: Asking) => void;
 	readonly setFolderOpen: (path: string, isOpen: boolean) => void;
+	readonly pin: (path: string, pin: FolderPin | undefined) => void;
 	readonly done: () => void;
 	readonly rename: (path: string, name: string) => void;
 	readonly remove: (path: string) => void;
@@ -203,6 +214,7 @@ const TreeContext = createContext<Tree>({
 	folderPath: ROOT,
 	setAsking: () => undefined,
 	setFolderOpen: () => undefined,
+	pin: () => undefined,
 	done: () => undefined,
 	rename: () => undefined,
 	remove: () => undefined,
@@ -218,51 +230,137 @@ const TreeContext = createContext<Tree>({
 	setDragged: () => undefined,
 });
 
-const FolderRow = ({ node, depth }: Readonly<{ node: FolderNode; depth: number }>) => {
-	const {
-		open,
-		asking,
-		refused,
-		folderPath,
-		setAsking,
-		setFolderOpen,
-		done,
-		rename,
-		remove,
-		create,
-		dropTarget,
-		onOpen,
-		onRowKey,
-		setDragged,
-	} = useContext(TreeContext);
+/** A row's `⋯` menu: what can be done to the folder, its pins as they stand. */
+const menuOf = (
+	node: FolderNode,
+	setAsking: (asking: Asking) => void,
+	pin: (path: string, pin: FolderPin | undefined) => void
+): readonly MenuItem[] => [
+	{
+		id: 'new',
+		label: t('folders.new'),
+		onSelect: () => setAsking({ kind: 'new', parent: node.path }),
+	},
+	{
+		id: 'rename',
+		label: t('folders.rename'),
+		onSelect: () => setAsking({ kind: 'rename', path: node.path }),
+	},
+	{
+		id: 'move',
+		label: t('folders.move'),
+		onSelect: () => setAsking({ kind: 'move', path: node.path }),
+	},
+	...(node.pinned === 'top'
+		? []
+		: [
+				{
+					id: 'pin-top',
+					label: t('folders.pinTop'),
+					separatorBefore: true,
+					onSelect: () => pin(node.path, 'top'),
+				},
+			]),
+	...(node.pinned === 'bottom'
+		? []
+		: [
+				{
+					id: 'pin-bottom',
+					label: t('folders.pinBottom'),
+					separatorBefore: node.pinned === 'top',
+					onSelect: () => pin(node.path, 'bottom'),
+				},
+			]),
+	...(node.pinned === undefined
+		? []
+		: [{ id: 'unpin', label: t('folders.unpin'), onSelect: () => pin(node.path, undefined) }]),
+	{
+		id: 'delete',
+		label: t('folders.delete'),
+		danger: true,
+		separatorBefore: true,
+		onSelect: () => setAsking({ kind: 'delete', path: node.path }),
+	},
+];
+
+/** A folder's row as it stands: its chevron, its name and count, and its menu. */
+const FolderItem = ({
+	node,
+	depth,
+	isOpen,
+}: Readonly<{ node: FolderNode; depth: number; isOpen: boolean }>) => {
+	const { folderPath, setAsking, setFolderOpen, pin, dropTarget, onOpen, onRowKey, setDragged } =
+		useContext(TreeContext);
 	const countId = useId();
+	const pinnedId = useId();
 	const hasChildren = node.children.length > 0;
-	const isOpen = hasChildren && open.has(node.path);
 	const drop = dropTarget(node.path);
-	const items: readonly MenuItem[] = [
-		{
-			id: 'new',
-			label: t('folders.new'),
-			onSelect: () => setAsking({ kind: 'new', parent: node.path }),
-		},
-		{
-			id: 'rename',
-			label: t('folders.rename'),
-			onSelect: () => setAsking({ kind: 'rename', path: node.path }),
-		},
-		{
-			id: 'move',
-			label: t('folders.move'),
-			onSelect: () => setAsking({ kind: 'move', path: node.path }),
-		},
-		{
-			id: 'delete',
-			label: t('folders.delete'),
-			danger: true,
-			separatorBefore: true,
-			onSelect: () => setAsking({ kind: 'delete', path: node.path }),
-		},
-	];
+	const items = menuOf(node, setAsking, pin);
+	return (
+		<div
+			className="folder-item"
+			data-drop={drop.over || undefined}
+			data-pinned={node.pinned}
+			style={{ '--depth': depth } as CSSProperties}
+			onDragOver={drop.onDragOver}
+			onDragLeave={drop.onDragLeave}
+			onDrop={drop.onDrop}
+		>
+			{hasChildren && (
+				<button
+					type="button"
+					className="folder-disclosure"
+					tabIndex={-1}
+					aria-label={t('folders.inside', { name: node.name })}
+					aria-expanded={isOpen}
+					onClick={() => setFolderOpen(node.path, !isOpen)}
+				>
+					<DisclosureIcon open={isOpen} />
+				</button>
+			)}
+			<button
+				type="button"
+				className="folder-row"
+				data-path={node.path}
+				aria-current={folderPath === node.path ? 'page' : undefined}
+				aria-expanded={hasChildren ? isOpen : undefined}
+				aria-describedby={node.pinned === undefined ? countId : `${countId} ${pinnedId}`}
+				draggable
+				onDragStart={(event) => {
+					event.dataTransfer.setData(FOLDER_TYPE, node.path);
+					event.dataTransfer.effectAllowed = 'move';
+					setDragged(node.path);
+				}}
+				onDragEnd={() => setDragged(undefined)}
+				onClick={() => onOpen(node.path)}
+				onKeyDown={(event) => onRowKey(event, node)}
+			>
+				<span className="folder-row-name">{node.name}</span>
+				<span className="folder-row-count" aria-hidden="true">
+					{drawingsUnderNode(node)}
+				</span>
+			</button>
+			<span id={countId} hidden>
+				{t('folders.count', { count: drawingsUnderNode(node) })}
+			</span>
+			{node.pinned !== undefined && (
+				<span id={pinnedId} hidden>
+					{node.pinned === 'top' ? t('folders.pinnedTop') : t('folders.pinnedBottom')}
+				</span>
+			)}
+			<Menu
+				label={t('folders.more', { name: node.name })}
+				icon={<MoreIcon />}
+				items={items}
+				align="end"
+			/>
+		</div>
+	);
+};
+
+const FolderRow = ({ node, depth }: Readonly<{ node: FolderNode; depth: number }>) => {
+	const { open, asking, refused, done, rename, remove, create } = useContext(TreeContext);
+	const isOpen = node.children.length > 0 && open.has(node.path);
 	const here = asking !== undefined && 'path' in asking && asking.path === node.path;
 	return (
 		<li>
@@ -277,58 +375,7 @@ const FolderRow = ({ node, depth }: Readonly<{ node: FolderNode; depth: number }
 			) : here && asking.kind === 'delete' ? (
 				<DeleteQuestion node={node} onDelete={() => remove(node.path)} onCancel={done} />
 			) : (
-				<div
-					className="folder-item"
-					data-drop={drop.over || undefined}
-					style={{ '--depth': depth } as CSSProperties}
-					onDragOver={drop.onDragOver}
-					onDragLeave={drop.onDragLeave}
-					onDrop={drop.onDrop}
-				>
-					{hasChildren && (
-						<button
-							type="button"
-							className="folder-disclosure"
-							tabIndex={-1}
-							aria-label={t('folders.inside', { name: node.name })}
-							aria-expanded={isOpen}
-							onClick={() => setFolderOpen(node.path, !isOpen)}
-						>
-							<DisclosureIcon open={isOpen} />
-						</button>
-					)}
-					<button
-						type="button"
-						className="folder-row"
-						data-path={node.path}
-						aria-current={folderPath === node.path ? 'page' : undefined}
-						aria-expanded={hasChildren ? isOpen : undefined}
-						aria-describedby={countId}
-						draggable
-						onDragStart={(event) => {
-							event.dataTransfer.setData(FOLDER_TYPE, node.path);
-							event.dataTransfer.effectAllowed = 'move';
-							setDragged(node.path);
-						}}
-						onDragEnd={() => setDragged(undefined)}
-						onClick={() => onOpen(node.path)}
-						onKeyDown={(event) => onRowKey(event, node)}
-					>
-						<span className="folder-row-name">{node.name}</span>
-						<span className="folder-row-count" aria-hidden="true">
-							{drawingsUnderNode(node)}
-						</span>
-					</button>
-					<span id={countId} hidden>
-						{t('folders.count', { count: drawingsUnderNode(node) })}
-					</span>
-					<Menu
-						label={t('folders.more', { name: node.name })}
-						icon={<MoreIcon />}
-						items={items}
-						align="end"
-					/>
-				</div>
+				<FolderItem node={node} depth={depth} isOpen={isOpen} />
 			)}
 			{(isOpen || (asking?.kind === 'new' && asking.parent === node.path)) && (
 				<ul>
@@ -372,7 +419,9 @@ export const FolderTree = ({
 	const db = useDb();
 	const placement = useFloatingPlacement();
 	const nav = useRef<HTMLUListElement>(null);
-	const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(ancestorPaths(folderPath)));
+	const prefs = useLibraryPrefs();
+	const connectionId = prefs?.connectionId;
+	const open = prefs?.open ?? SHUT;
 	const [asking, setAsking] = useState<Asking | undefined>(undefined);
 	const [refused, setRefused] = useState<string | undefined>(undefined);
 	const [said, setSaid] = useState<string | undefined>(undefined);
@@ -380,19 +429,24 @@ export const FolderTree = ({
 	const [over, setOver] = useState<string | undefined>(undefined);
 
 	// The folder opened is always reachable: those it is in open, once for
-	// each opening, so shutting one afterwards stays done. Asked as the open
-	// folder changes, while drawing, as React has a value derived from a prop.
-	const [opened, setOpened] = useState(folderPath);
-	if (opened !== folderPath) {
-		setOpened(folderPath);
-		setOpen((current) => new Set([...current, ...ancestorPaths(folderPath)]));
-	}
+	// each opening, so shutting one afterwards stays done (skysa-notes'
+	// record 0004). Kept on this device, per source (`store/openFolders.ts`).
+	useEffect(() => {
+		const inside = ancestorPaths(folderPath);
+		if (connectionId === undefined || inside.length === 0) return;
+		// Best effort: a folder left shut is opened by a click.
+		void setFoldersOpen(db, connectionId, inside, true).catch(() => undefined);
+	}, [db, connectionId, folderPath]);
 
-	const setFolderOpen = (path: string, isOpen: boolean) =>
-		setOpen((current) => {
-			const others = [...current].filter((each) => each !== path);
-			return new Set(isOpen ? [...others, path] : others);
-		});
+	const setFolderOpen = (path: string, isOpen: boolean) => {
+		if (connectionId !== undefined) void setFoldersOpen(db, connectionId, [path], isOpen);
+	};
+
+	const pin = (path: string, end: FolderPin | undefined) => {
+		if (connectionId === undefined) return;
+		setSaid(undefined);
+		void setFolderPin(db, connectionId, path, end).catch(() => setSaid(t('folders.failed')));
+	};
 
 	const done = () => {
 		setAsking(undefined);
@@ -551,6 +605,7 @@ export const FolderTree = ({
 		folderPath,
 		setAsking,
 		setFolderOpen,
+		pin,
 		done,
 		rename,
 		remove,

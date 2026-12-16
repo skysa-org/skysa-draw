@@ -246,6 +246,12 @@ fileBytes    [connectionId+id], connectionId, [pinned+lastUsedAt]
   Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
 
+### Kept on this device
+
+`prefs` also keeps, per source and never synced, how this device shows the source's library (`decisions/0007-folders.md`, "Kept on this device"): the folders open in the tree (`store/openFolders.ts`), the folders pinned to the top or the bottom of their level and the drawings pinned to the top of their group (`store/pins.ts`), and the folder open last (`store/lastOpen.ts`), each a row keyed `<name>:<connectionId>` (`store/prefs.ts`).
+Folders are kept by path, moved with a folder that a rename, a move or a pull moves, and let go of with one deleted, in the same transaction; drawings by id, which a move does not change.
+They go where the source's drawings go (`store/sourcePrefs.ts`): held for the account when its source leaves the device and given back when the account is connected again under any id, carried with the device's own drawings into the source they go into, and forgotten with a source whose account was never named.
+
 ### Sync engine
 
 The engine is the kit's (`@skysa/sync`, [kit §7](https://github.com/skysa-org/skysa-kit/blob/main/docs/ARCHITECTURE.md#sync-engine)), and so is the scheduler that runs one per connection (`@skysa/client`).
@@ -671,7 +677,7 @@ Known gaps in what is built, each for an issue:
 - The Image menu's turns, flips and Image size leave the root's own `mask`, `clip-path` and `filter` as they are, do not see a `transform` set in a style or a stylesheet, and do not follow a `textPath`, `feImage` or `mpath` reference; Image size with Resample redraws a picture with the browser's smoothing, which Firefox does not refine.
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
 - A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
-- Per-source preferences (skysa-notes' `sourcePrefs`) are not kept.
+- A folder's delete lets go of its pins and of whether it is open, which its undo does not give back.
 - An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
 - A save, or a new drawing, the store refuses for any reason but a delete says nothing on screen (`drawing/useOpenDrawing.ts`); a refused save is tried again at the next change, or when the editor is asked to settle, and is counted as held until it goes in, or until the editor closes, when it is tried once more and then goes with it.
 - Saves go one at a time, so a save the store never answers holds every later one back; nothing goes with it, since the drawing is counted as held, but its edits reach the store only once that save answers (#33).

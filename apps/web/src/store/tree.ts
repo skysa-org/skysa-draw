@@ -9,7 +9,7 @@ import { ancestorPaths, basename, parentPath, ROOT } from '@skysa/storage';
  */
 
 /** Which end of the folders beside it a folder is pinned to (`store/pins.ts`). */
-type FolderPin = 'top' | 'bottom';
+export type FolderPin = 'top' | 'bottom';
 
 export interface FolderNode {
 	readonly path: string;

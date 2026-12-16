@@ -7,7 +7,7 @@ import { IMPORT_ACCEPT, IMPORT_FORMATS } from '../../import/registry.js';
 import { useDb } from '../../store/database.js';
 import { type DrawDatabase, type DrawingRecord, LOCAL_CONNECTION_ID } from '../../store/db.js';
 import { createDrawing } from '../../store/drawings.js';
-import { useDrawings, useFolderTree } from '../../store/hooks.js';
+import { useDrawings, useFolderTree, useLibraryPrefs } from '../../store/hooks.js';
 import { keeping } from '../../store/keeping.js';
 import { groupedUnder } from '../../store/tree.js';
 import { DRAWING_TYPE } from '../sidebar/FolderTree.js';
@@ -54,12 +54,19 @@ const pathFrom = (folder: string, path: string): string =>
 const DrawingRow = ({
 	drawing,
 	open,
+	pinned,
 	onOpen,
-}: Readonly<{ drawing: DrawingRecord; open: boolean; onOpen: (id: string) => void }>) => (
+}: Readonly<{
+	drawing: DrawingRecord;
+	open: boolean;
+	pinned: boolean;
+	onOpen: (id: string) => void;
+}>) => (
 	<li>
 		<button
 			type="button"
 			className="drawing-row"
+			data-pinned={pinned || undefined}
 			aria-current={open ? 'true' : undefined}
 			draggable
 			onDragStart={(event) => {
@@ -71,6 +78,7 @@ const DrawingRow = ({
 			onClick={() => onOpen(drawing.id)}
 		>
 			<span className="drawing-row-title">{drawing.title}</span>
+			{pinned && <span className="visually-hidden">{t('drawings.pinned')}</span>}
 			<span className="drawing-row-when">
 				{t('drawings.changed', { when: when.format(drawing.updatedAt) })}
 			</span>
@@ -98,7 +106,9 @@ export const DrawingList = ({
 	const db = useDb();
 	const drawings = useDrawings(folderPath);
 	const tree = useFolderTree();
-	const groups = groupedUnder(drawings ?? [], folderPath, tree);
+	const pinned = useLibraryPrefs()?.pins.drawings;
+	const isPinned = (drawing: DrawingRecord) => pinned?.has(drawing.id) === true;
+	const groups = groupedUnder(drawings ?? [], folderPath, tree, isPinned);
 	const picker = useRef<HTMLInputElement>(null);
 	const [busy, setBusy] = useState(false);
 	const [notices, setNotices] = useState<readonly string[]>([]);
@@ -195,6 +205,7 @@ export const DrawingList = ({
 								key={drawing.id}
 								drawing={drawing}
 								open={drawing.id === openId}
+								pinned={isPinned(drawing)}
 								onOpen={onOpen}
 							/>
 						))}
@@ -212,6 +223,7 @@ export const DrawingList = ({
 									key={drawing.id}
 									drawing={drawing}
 									open={drawing.id === openId}
+									pinned={isPinned(drawing)}
 									onOpen={onOpen}
 								/>
 							))}

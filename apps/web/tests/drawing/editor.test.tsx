@@ -30,6 +30,7 @@ import {
 	settleEditors,
 } from '../../src/store/heldEdits.js';
 import { leavingHeld } from '../../src/store/leaving.js';
+import { getPins } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
@@ -2884,6 +2885,21 @@ describe('Move to folder… under More', () => {
 	});
 });
 
+describe('Pin to top under More', () => {
+	it('pins the drawing on this device, and unpins it', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded');
+		const pinned = async () => (await getPins(db, made.connectionId)).drawings.has(made.id);
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Pin to top' }));
+		await waitFor(async () => expect(await pinned()).toBe(true));
+
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Unpin' }));
+		await waitFor(async () => expect(await pinned()).toBe(false));
+	});
+});
+
 describe('the Image operations under More', () => {
 	beforeEach(() => {
 		fake.settings.kind = 'vector';
@@ -2921,6 +2937,7 @@ describe('the Image operations under More', () => {
 			'—',
 			'Rename',
 			'Move to folder…',
+			'Pin to top',
 			'Delete',
 		]);
 	});

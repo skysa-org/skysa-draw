@@ -39,6 +39,8 @@ type TopBarProps = Readonly<{
 	onDelete: () => Promise<void>;
 	/** Asks where to move the drawing (`MoveDialog`). */
 	onMove?: () => void;
+	/** Whether the drawing is pinned on this device, and the way to change it; absent until known. */
+	pin?: Readonly<{ pinned: boolean; toggle: () => void }> | undefined;
 	/** Opens the export dialog; absent while there is no drawing to export. */
 	onExport?: () => void;
 	/** Asks for a picture to place as a new layer; absent while there is no drawing to place it in. */
@@ -161,6 +163,7 @@ export const TopBar = ({
 	onRename,
 	onDelete,
 	onMove,
+	pin,
 	onExport,
 	onPlacePicture,
 	imageItems = [],
@@ -190,6 +193,12 @@ export const TopBar = ({
 				label: t('drawings.move'),
 				disabled: onMove === undefined,
 				onSelect: () => onMove?.(),
+			},
+			{
+				id: 'pin',
+				label: pin?.pinned === true ? t('drawings.unpin') : t('drawings.pin'),
+				disabled: pin === undefined,
+				onSelect: () => pin?.toggle(),
 			},
 			{
 				id: 'delete',

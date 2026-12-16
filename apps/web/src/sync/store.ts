@@ -34,6 +34,8 @@ import { drawingFile, drawingRecordFromFile } from '../store/drawings.js';
 import { heldBytesAreCurrent } from '../store/files.js';
 import { folderRow } from '../store/folders.js';
 import { foldPath } from '../store/naming.js';
+import { forgetOpenFolders, moveOpenFolders } from '../store/openFolders.js';
+import { forgetFolderPins, moveFolderPins } from '../store/pins.js';
 import { opsFor, opsForFile, queueMove, queueWrite } from '../store/queue.js';
 import { rowsOf } from '../store/rows.js';
 import { isLive, isLiveSource, isTombstone } from '../store/rowStates.js';
@@ -644,6 +646,9 @@ export const createDexieSyncStore = (
 					: file
 			)
 		);
+		// Open and pinned where it is now, on this device (`store/folderPaths.ts`).
+		await moveOpenFolders(scope, connectionId, from, to);
+		await moveFolderPins(scope, connectionId, from, to);
 	};
 
 	/**
@@ -719,6 +724,9 @@ export const createDexieSyncStore = (
 
 		const folders = (await foldersOf(scope)).filter((folder) => isWithin(folder.path, path));
 		await scope.folders.bulkDelete(folders.map((folder) => [connectionId, folder.path]));
+		// Neither open nor pinned, so one made later at the path starts as a new one does.
+		await forgetOpenFolders(scope, connectionId, path);
+		await forgetFolderPins(scope, connectionId, path);
 
 		// A clean drawing goes with its folder. A dirty one is the user's writing and
 		// exists nowhere else, so it stays, cut loose from the file that is gone.

@@ -20,6 +20,7 @@ import {
 	useEnterCode,
 } from './-home/connectNotice.js';
 import { useKeepOnInstall } from './-home/keepOnInstall.js';
+import { useOpenPlace } from './-home/useOpenPlace.js';
 import { useUndoDelete } from './-home/useUndoDelete.js';
 
 /**
@@ -58,6 +59,13 @@ const Home = () => {
 	useCodeAskedAgain(connect);
 	const enterCode = useEnterCode(enter);
 	useKeepOnInstall();
+	// The folder open last in the source showing, where the address names no place.
+	useOpenPlace(folderPath, f !== undefined || d !== undefined, (folder) => {
+		void navigate({
+			search: ({ f: _was, ...rest }) => (folder === ROOT ? rest : { ...rest, f: folder }),
+			replace: true,
+		});
+	});
 	const undoing = useUndoDelete(({ folder, drawing }) => {
 		void navigate({
 			search: {

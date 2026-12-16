@@ -22,6 +22,13 @@ export const folders = {
 	save: 'Save',
 	move: 'Move…',
 	delete: 'Delete',
+	/** Pins, on this device: a pinned folder is first, or last, among the folders beside it. */
+	pinTop: 'Pin to top',
+	pinBottom: 'Pin to bottom',
+	unpin: 'Unpin',
+	/** Said after a pinned folder's name. */
+	pinnedTop: 'Pinned to the top',
+	pinnedBottom: 'Pinned to the bottom',
 	/** Asked before a folder is deleted, which a notice then offers back for a few seconds. */
 	confirmDelete: {
 		one: 'Delete the folder “{name}” and the {count} drawing in it?',

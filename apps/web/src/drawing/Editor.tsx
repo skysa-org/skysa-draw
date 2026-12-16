@@ -61,6 +61,7 @@ import type { AreaModify } from './tools/raster/areaOps.js';
 import type { Region, Tool } from './tools/types.js';
 import { TopBar } from './TopBar.js';
 import type { ViewportHandle } from './types.js';
+import { useDrawingPin } from './useDrawingPin.js';
 import { useOpenDrawing } from './useOpenDrawing.js';
 import { Viewport } from './Viewport.js';
 import { NO_SELECTION } from './viewport/context.js';
@@ -509,6 +510,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 	const [scale, setScale] = useState(1);
 	const [exporting, setExporting] = useState(false);
 	const [moving, setMoving] = useState(false);
+	const pin = useDrawingPin(row);
 	const viewport = useRef<ViewportHandle>(null);
 	const pictureField = useRef<HTMLInputElement>(null);
 	const activeLayerId = activeLayerIn(snapshot?.layers ?? [], state.activeLayerId);
@@ -618,6 +620,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 				await renameDrawing(db, id, next, { connectionId });
 			}}
 			onMove={row === undefined ? undefined : () => setMoving(true)}
+			pin={pin}
 			onDelete={async () => {
 				// The drawing as the store has it, for the notice that offers it
 				// back; then through the open drawing, so that the edits not yet
