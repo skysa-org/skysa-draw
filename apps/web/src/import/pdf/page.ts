@@ -461,9 +461,11 @@ const fresh = (graphics: Graphics, serial: number): Walk => ({
  * `currentColor`, its own colours left aside. What it defines is named for
  * a scope of its own, inside the one it is written in, so a cell written in
  * two layers, or in a soft mask written again in each, defines nothing
- * twice. Each walk of it counts against the page's operators, so a large
- * cell written in many layers is not walked past `PAGE_LIMITS.operators`:
- * past them, its pattern is left out and said. Text in it that is not written as outlines is left out and said:
+ * twice. Each walk of it counts against what the page's operators leave
+ * of `PAGE_LIMITS.operators`, by what walking it costs, its arguments
+ * counted with its operators as its first read counts them (`Cell`, `sizeOf`),
+ * so a large cell, or one long path, written in many layers is not walked
+ * past them: past them, its pattern is left out and said. Text in it that is not written as outlines is left out and said:
  * no picture of the page paints it there.
  */
 const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined => {
@@ -473,10 +475,10 @@ const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined
 	const id = `pdf-cell-${cell.number}-${scope}`;
 	const defined = `${scope}:cell:${cell.number}`;
 	if (context.defined.has(defined)) return { walk: outer, id, defs: '' };
-	if (pattern.cell.fnArray.length > context.left.current) {
+	if (cell.size > context.left.current) {
 		return { walk: { ...outer, effectsDropped: true }, id: undefined, defs: '' };
 	}
-	context.left.current -= pattern.cell.fnArray.length;
+	context.left.current -= cell.size;
 	const paint = pattern.uncoloured ? CURRENT_COLOR : BLACK;
 	const start: Walk = {
 		...fresh(

@@ -197,7 +197,7 @@ export type Context = Readonly<{
 	repeated: ReadonlySet<string>;
 	/** The page's patterns' cells. */
 	cells: Cells;
-	/** The operators the page's cells may yet walk, each walk of one in each run or soft mask counted: what `PAGE_LIMITS.operators` leaves past the page's own. */
+	/** What the page's cells may yet walk, in elements (`tiling.ts`, `sizeOf`), each walk of one in each run or soft mask counted, its arguments with its operators: what `PAGE_LIMITS.operators` leaves past the page's own. */
 	left: Cell<number>;
 	/** The cell being walked, where one is. */
 	cell?: InCell;
@@ -547,14 +547,22 @@ export const paintsUnsupported = (
 	(fill !== undefined && !isDrawable(graphics.fill, context)) ||
 	(stroke && !isDrawable(graphics.stroke, context));
 
-/** The box of a path's points, its control points with them, in its own space: every number of its data, in pairs. */
+/**
+ * The box of a path's points, its control points with them, in its own
+ * space: every number of its data, in pairs. Folded rather than spread into
+ * `Math.min`, whose arguments a long path's numbers would overflow.
+ */
 const extentOf = (d: string): Box | undefined => {
 	const numbers = (d.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? []).map(Number);
-	const xs = numbers.filter((_, at) => at % 2 === 0);
-	const ys = numbers.filter((_, at) => at % 2 === 1);
-	return xs.length === 0 || ys.length === 0
+	return numbers.length < 2
 		? undefined
-		: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+		: numbers.reduce<Box>(
+				(box, value, at) =>
+					at % 2 === 0
+						? [Math.min(box[0], value), box[1], Math.max(box[2], value), box[3]]
+						: [box[0], Math.min(box[1], value), box[2], Math.max(box[3], value)],
+				[Infinity, Infinity, -Infinity, -Infinity]
+			);
 };
 
 /** A path painted: filled by `rule`, stroked, or both, with `also` its attributes and definitions; nothing where neither paints. */
