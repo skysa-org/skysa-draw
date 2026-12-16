@@ -23,8 +23,22 @@ import type {
 } from '../layers.js';
 import { dataUrlOf } from '../picture.js';
 import { pngOf, type RowOf } from '../png.js';
+import {
+	adjustedAll,
+	adjustedRun,
+	fadedBy,
+	type MappedAdjustments,
+	mapPsdAdjustment,
+} from './psdAdjustments.js';
 import { type Box, gradientPaintOf, type Paint } from './psdGradient.js';
-import { densityOf, maskDataOf, type MaskPlan, maskPlanOf } from './psdMasks.js';
+import {
+	densityOf,
+	hasUserMask,
+	hasVectorMask,
+	maskDataOf,
+	type MaskPlan,
+	maskPlanOf,
+} from './psdMasks.js';
 import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
 
 /**
@@ -35,9 +49,12 @@ import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
  * and gradient overlays painted into the pixels they cover (`psdGradient.ts`), a clipping mask as the editor's
  * own clip, a layer mask as an SVG `<mask>`, a vector mask as a `<clipPath>`
  * (`psdMasks.ts`), and the drop shadows, glows, strokes and inner shadows of
- * its styles as a filter of its own (`psdStyles.ts`). What a drawing cannot
+ * its styles as a filter of its own (`psdStyles.ts`), and an adjustment layer
+ * as the editor's own adjustments where it has them (`psdAdjustments.ts`),
+ * on the layers it applies to. What a drawing cannot
  * hold is left out and named: a text layer is kept as the pixels Photoshop
- * drew it with, adjustment layers are dropped, and so are the other layer
+ * drew it with, the adjustment layers the editor has no adjustment for are
+ * dropped, and so are the other layer
  * styles and the blend modes CSS has no name for. A file whose
  * layers show nothing of their own, as a flattened one, is its composite
  * picture. Each layer's pixels are written as a PNG by the app's own encoder
@@ -106,6 +123,10 @@ const PASS_THROUGH: PsdBlendMode = 'pass through';
 const isGroup = (layer: Layer): boolean => layer.children !== undefined;
 
 const isAdjustment = (layer: Layer): boolean => layer.adjustment !== undefined;
+
+/** Whether a group is drawn on its own and then blended, not passing its layers' blends through to what is under it. */
+const isolates = (group: Layer): boolean =>
+	group.blendMode !== undefined && group.blendMode !== PASS_THROUGH;
 
 /**
  * Whether the layer's overlays can be painted into its pixels: a layer of
@@ -176,7 +197,12 @@ const blendLost = (layer: Layer): boolean =>
 	BLENDS[layer.blendMode] === undefined;
 
 /** What the file says of its lighting and canvas, which every layer is converted against. */
-type Context = Readonly<{ canvas: Canvas; angle: number }>;
+type Context = Readonly<{
+	canvas: Canvas;
+	angle: number;
+	/** The adjustment layers whose masks hide some of them (`masksHide`), each decoded once. */
+	masked: ReadonlySet<Layer>;
+}>;
 
 /**
  * How opaque the layer's own paint is under its styles: its fill's opacity,
@@ -220,8 +246,11 @@ const overlaysLost = (layer: Layer, context: Context): boolean => {
  * Whether a layer is clipped to the one under it, and to what: to the
  * nearest layer below it among its siblings that is not clipped itself, as
  * Photoshop clips each of a run of clipped layers to the one under the run;
- * not at all with none below it, as Photoshop draws it. An adjustment layer,
- * which is dropped, takes its clip with it, and that is said.
+ * not at all with none below it, as Photoshop draws it. A layer clipped to
+ * an adjustment layer is not clipped: an adjustment layer covers the whole
+ * canvas, so that is the clip, where it is shown whole, with no mask, at
+ * full opacity and in normal blend; otherwise the clip is lost, and that is
+ * said.
  */
 type Clip = 'none' | 'clipped' | 'lost';
 
@@ -234,10 +263,17 @@ const clipBaseOf = (layers: readonly Layer[], index: number): Layer | undefined 
 				.find((each) => each.clipping !== true)
 		: undefined;
 
-const clipOf = (layers: readonly Layer[], index: number): Clip => {
+const clipOf = (layers: readonly Layer[], index: number, context: Context): Clip => {
 	const base = clipBaseOf(layers, index);
 	if (base === undefined) return 'none';
-	return isAdjustment(base) ? 'lost' : 'clipped';
+	if (!isAdjustment(base)) return 'clipped';
+	return plainAdjustment(base, context) ? 'none' : 'lost';
+};
+
+/** Whether the layer at `index` is an adjustment layer clipped to a layer that is not one. */
+const clippedToLayer = (layers: readonly Layer[], index: number): boolean => {
+	const base = clipBaseOf(layers, index);
+	return base !== undefined && !isAdjustment(base);
 };
 
 /**
@@ -267,7 +303,7 @@ const effectsLostIn = (layers: readonly Layer[], context: Context): boolean =>
 	layers.some(
 		(layer, index) =>
 			!isAdjustment(layer) &&
-			(layerLost(layer, clipOf(layers, index), context) ||
+			(layerLost(layer, clipOf(layers, index, context), context) ||
 				clipWidened(layers, index, context) ||
 				effectsLostIn(layer.children ?? [], context))
 	);
@@ -276,14 +312,42 @@ const effectsLostIn = (layers: readonly Layer[], context: Context): boolean =>
 const everyLayer = (layers: readonly Layer[]): readonly Layer[] =>
 	layers.flatMap((layer) => [layer, ...everyLayer(layer.children ?? [])]);
 
+/**
+ * What of the adjustment layers did not come through as they were: one
+ * left out, or one drawn only near Photoshop, which includes one not
+ * clipped inside a group that passes its layers through, as it applies in
+ * Photoshop to what is under the group too, and here to the group's layers.
+ */
+const adjustmentLossesIn = (
+	layers: readonly Layer[],
+	isolated: boolean,
+	context: Context
+): readonly ImportLoss[] =>
+	layers.flatMap((layer, index): readonly ImportLoss[] => {
+		if (isGroup(layer))
+			return adjustmentLossesIn(layer.children ?? [], isolates(layer), context);
+		if (!isAdjustment(layer)) return [];
+		const kept = keptAdjustmentsOf(layer, context);
+		if (kept === undefined) return ['adjustmentsDropped'];
+		const spills = !isolated && !clippedToLayer(layers, index);
+		// Clipped to a layer with styles, it is drawn over the styles too,
+		// where Photoshop changes the layer's own pixels and leaves them.
+		const base = clippedToLayer(layers, index) ? clipBaseOf(layers, index) : undefined;
+		const overStyles = base !== undefined && styledOf(base, context).filter !== undefined;
+		return kept.list.length > 0 && (kept.near || spills || overStyles)
+			? ['adjustmentsNear']
+			: [];
+	});
+
 /** What of the layers did not come through, each kind once. */
 const lostOf = (layers: readonly Layer[], context: Context): readonly ImportLoss[] => {
-	const all = everyLayer(layers);
-	const kept = all.filter((layer) => !isAdjustment(layer));
+	const kept = everyLayer(layers).filter((layer) => !isAdjustment(layer));
+	const adjustments = adjustmentLossesIn(layers, true, context);
 	return [
 		kept.some((layer) => layer.text !== undefined) ? (['textRasterized'] as const) : [],
 		effectsLostIn(layers, context) ? (['effectsDropped'] as const) : [],
-		all.some(isAdjustment) ? (['adjustmentsDropped'] as const) : [],
+		adjustments.includes('adjustmentsDropped') ? (['adjustmentsDropped'] as const) : [],
+		adjustments.includes('adjustmentsNear') ? (['adjustmentsNear'] as const) : [],
 	].flat();
 };
 
@@ -538,18 +602,79 @@ const maskOf = (layer: Layer, plan: MaskPlan, crop: Box | undefined): ImportedMa
 	return image === undefined && outside >= 1 ? undefined : { image, outside };
 };
 
+/** A blend that draws a layer as it is: normal, as an adjustment layer's mostly is. */
+const plainBlend = (layer: Layer): boolean =>
+	layer.blendMode === undefined ||
+	layer.blendMode === 'normal' ||
+	layer.blendMode === PASS_THROUGH;
+
+/**
+ * Whether the layer's masks hide any of it: a vector mask with a shape, or a
+ * layer mask with a grey in it darker than white at more than no density.
+ * Photoshop gives each adjustment layer a white layer mask, which hides
+ * nothing, and is read as none: a mask with no box, its one grey white, or
+ * a box of white decoded and seen to be.
+ */
+const masksHide = (layer: Layer): boolean => {
+	if (hasVectorMask(layer)) return true;
+	const mask = layer.mask;
+	if (!hasUserMask(layer) || mask === undefined || densityOf(layer, 'user') === 0) return false;
+	if ((mask.defaultColor ?? 0) < 255) return true;
+	const box = maskBoxOf(mask);
+	if (box.width === 0 || box.height === 0) return false;
+	const pixels = getLayerMaskImageData(layer);
+	if (pixels === undefined) return true;
+	const rows = rowsOf(pixels);
+	return Array.from({ length: pixels.height }, (_, y) => rows(y)).some((row) =>
+		row.some((value, index) => index % 4 === 0 && value < 255)
+	);
+};
+
+/** Whether an adjustment layer is drawn whole: shown, unmasked, at full opacity, in normal blend. */
+const plainAdjustment = (layer: Layer, context: Context): boolean =>
+	layer.hidden !== true &&
+	!context.masked.has(layer) &&
+	(layer.opacity ?? 1) * (layer.fillOpacity ?? 1) >= 1 &&
+	plainBlend(layer);
+
+/**
+ * What an adjustment layer comes through as: the editor's adjustments for
+ * it, at its opacity, near where its blend is not normal; or none where it
+ * is left out: hidden, as it changes nothing then and a group of it would
+ * hide what it holds; masked, as the editor's adjustments apply to a whole
+ * layer and a mask of the adjustment's own would hide the layers it adjusts
+ * where it should leave them as they are; or of a kind the editor has no
+ * adjustment for.
+ */
+const keptAdjustmentsOf = (layer: Layer, context: Context): MappedAdjustments | undefined => {
+	if (layer.adjustment === undefined || layer.hidden === true || context.masked.has(layer))
+		return undefined;
+	const mapped = mapPsdAdjustment(layer.adjustment);
+	if (mapped === undefined) return undefined;
+	const faded = fadedBy(mapped, (layer.opacity ?? 1) * (layer.fillOpacity ?? 1));
+	return { ...faded, near: faded.near || !plainBlend(layer) };
+};
+
 /**
  * The layers, bottom first, as a drawing's are and as `ag-psd` hands them
  * over: a PSD's first layer record is its bottom layer, and `ag-psd` reads
  * the records from the last and puts each before the ones read, so a
  * `children[0]` is the bottom, though Photoshop's panel shows the top first;
- * adjustment layers left out. One layer's pixels are decoded and encoded
- * after another's, not all of them at once.
+ * each adjustment layer applied to the layers under it that it applies to
+ * (`adjustedRun`, `adjustedAll`), or left out. One layer's pixels are
+ * decoded and encoded after another's, not all of them at once.
  */
 const layersOf = (layers: readonly Layer[], context: Context): readonly ImportedLayer[] =>
-	layers.flatMap((layer, index) =>
-		isAdjustment(layer) ? [] : [layerOf(layer, clipOf(layers, index), context)]
-	);
+	layers.reduce<readonly ImportedLayer[]>((below, layer, index) => {
+		if (!isAdjustment(layer))
+			return [...below, layerOf(layer, clipOf(layers, index, context), context)];
+		const kept = keptAdjustmentsOf(layer, context);
+		if (kept === undefined || kept.list.length === 0) return below;
+		const named = layer.name === undefined ? {} : { name: layer.name };
+		return clippedToLayer(layers, index)
+			? adjustedRun(below, kept.list, named)
+			: adjustedAll(below, kept.list, named);
+	}, []);
 
 const layerOf = (layer: Layer, clip: Clip, context: Context): ImportedLayer => {
 	const { filter } = styledOf(layer, context);
@@ -660,8 +785,8 @@ const withinBudget = (layers: readonly Layer[], header: Header): void => {
 	const shown = everyLayer(layers).filter(
 		(layer) => !isGroup(layer) && !isAdjustment(layer) && showsPixels(layer, canvas)
 	);
+	// An adjustment layer's mask is decoded too, to see whether it hides anything.
 	const masks = everyLayer(layers)
-		.filter((layer) => !isAdjustment(layer))
 		.flatMap((layer) => [layer.mask, layer.realMask])
 		.filter((mask): mask is LayerMaskData => mask !== undefined && mask.disabled !== true)
 		.map(maskBoxOf)
@@ -732,12 +857,15 @@ export const readPsdDrawing = (bytes: Uint8Array, stem: string | undefined): Imp
 		const psd = structureOf(bytes);
 		const canvas = { width: psd.width, height: psd.height };
 		const angle = psd.imageResources?.globalAngle;
+		const children = psd.children ?? [];
+		withinBudget(children, header);
 		const context = {
 			canvas,
 			angle: angle === undefined || !Number.isFinite(angle) ? DEFAULT_ANGLE : angle,
+			masked: new Set(
+				everyLayer(children).filter((each) => isAdjustment(each) && masksHide(each))
+			),
 		};
-		const children = psd.children ?? [];
-		withinBudget(children, header);
 		const flat = isFlat(children, canvas);
 		const layers = flat ? compositeOf(psd, stem) : layersOf(children, context);
 		// A flattened file's composite is what it looks like, adjustments and all.

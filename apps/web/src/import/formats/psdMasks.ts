@@ -85,7 +85,7 @@ const clipPathOf = (layer: Layer): ImportedClipPath | undefined => {
 };
 
 /** Whether the layer has a vector mask that is on and has a shape to it. */
-const hasVectorMask = (layer: Layer): boolean =>
+export const hasVectorMask = (layer: Layer): boolean =>
 	layer.vectorMask !== undefined &&
 	layer.vectorMask.disable !== true &&
 	layer.vectorMask.paths.some((path) => path.knots.length > 1);
@@ -94,7 +94,7 @@ const hasVectorMask = (layer: Layer): boolean =>
  * The layer mask, where it is one of its own: on, and not only the
  * rendering of the vector mask, which Photoshop keeps in the same record.
  */
-const hasUserMask = (layer: Layer): boolean =>
+export const hasUserMask = (layer: Layer): boolean =>
 	isOn(layer.mask) && layer.mask.fromVectorData !== true;
 
 /**
