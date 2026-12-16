@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
+import { useLatest } from '../../hooks/useLatest.js';
 import type { Handover, ToolBehavior, ToolContext, ToolId, ToolOptions } from '../tools/types.js';
 
 /**
@@ -54,15 +55,15 @@ export const useToolHandover = ({ toolId, options, onTool, inHand, keep }: Deps)
 
 	// New options for the tool in hand; the first render's are not new.
 	const told = useRef(options);
-	const tell = useEffectEvent(() => {
+	const tell = useLatest(() => {
 		const now = inHand();
 		now?.behavior.optionsChanged?.(now.context);
 	});
 	useEffect(() => {
 		if (told.current === options) return;
 		told.current = options;
-		tell();
-	}, [options]);
+		tell.current();
+	}, [options, tell]);
 
 	return {
 		useTool:

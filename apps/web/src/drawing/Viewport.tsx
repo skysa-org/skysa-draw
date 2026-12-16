@@ -1,9 +1,9 @@
 import type { DrawingSize } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 import {
 	type PointerEvent as ReactPointerEvent,
 	useCallback,
 	useEffect,
-	useEffectEvent,
 	useImperativeHandle,
 	useMemo,
 	useRef,
@@ -12,6 +12,8 @@ import {
 } from 'react';
 
 import { ContextMenu } from '../components/ui/ContextMenu.js';
+import { useLatest } from '../hooks/useLatest.js';
+import { useListener } from '../hooks/useListener.js';
 import { t } from '../i18n/t.js';
 import { parseViewBox } from './document/crop.js';
 import type { EditorDocument, LayerInfo } from './document/model.js';
@@ -197,7 +199,7 @@ export const Viewport = ({
 	const transformed = useRef<SVGSVGElement>(null);
 	const screen = useRef<HTMLCanvasElement>(null);
 	// The layers over the one a live stroke paints, lifted over it (`viewport/cover.ts`).
-	const { host: covered, lift } = useCover(document.root, mount, screen);
+	const { host: covered, lift, putBack } = useCover(document.root, mount, screen);
 	const stroke = useRef<Stroke | undefined>(undefined);
 	// The last stroke begun, ended or not, or the tool last given a context
 	// outside one (`viewport/toolHandover.ts`): its tool is told when it is
@@ -224,7 +226,26 @@ export const Viewport = ({
 	);
 	// The view, never panned so far that the canvas leaves the window (`viewport/heldView.ts`).
 	const views = useHeldView(region, box);
-	const view = useSyncExternalStore(views.subscribe, views.get);
+	const tellScale = useCallback(
+		(changed: () => void) => {
+			const told = cell(Number.NaN);
+			const tell = () => {
+				const { scale } = views.get();
+				if (scale === told.current) return;
+				told.current = scale;
+				onScale?.(scale);
+			};
+			tell();
+			const offView = views.subscribe(changed);
+			const offScale = views.subscribe(tell);
+			return () => {
+				offView();
+				offScale();
+			};
+		},
+		[views, onScale]
+	);
+	const view = useSyncExternalStore(tellScale, views.get);
 
 	// Before layout, and always in a test, this is 0 × 0: the view functions
 	// give the identity for that.
@@ -285,14 +306,18 @@ export const Viewport = ({
 	// The root goes into the page, inside the mount's shadow, and comes out
 	// when the document or the viewport does. Appended, not copied: it is the
 	// document's live element.
-	useEffect(() => {
-		const host = mount.current;
-		if (host === null) return undefined;
-		shadowOf(host).appendChild(document.root);
-		return () => {
-			document.root.remove();
-		};
-	}, [document]);
+	const mounted = useCallback(
+		(host: HTMLDivElement) => {
+			mount.current = host;
+			shadowOf(host).appendChild(document.root);
+			return () => {
+				putBack();
+				document.root.remove();
+				mount.current = null;
+			};
+		},
+		[document, putBack]
+	);
 
 	// An area is the drawing's it was made on: another drawing starts with none.
 	useEffect(() => {
@@ -302,19 +327,15 @@ export const Viewport = ({
 	// Fitted to the window for each document and each change of its user
 	// units, as soon as the viewport measures something: now, or at the first
 	// size the resize observer reports, if layout had not given it one yet.
-	const fitOnce = useEffectEvent(() => {
+	const fitOnce = useLatest(() => {
 		const done = fitted.current;
 		if (done?.document === document && done.box === box) return;
 		fit();
 		if (measurable(measure())) fitted.current = { document, box };
 	});
 	useEffect(() => {
-		fitOnce();
-	}, [document, box]);
-
-	useEffect(() => {
-		onScale?.(view.scale);
-	}, [onScale, view.scale]);
+		fitOnce.current();
+	}, [document, box, fitOnce]);
 
 	// A tool put down leaves nothing behind: not a stroke, not a preview, not
 	// what it left open after its last stroke, and not a selection unless the
@@ -338,7 +359,7 @@ export const Viewport = ({
 			lastStroke.current = { behavior, context };
 		},
 	});
-	const arrive = useEffectEvent(() => {
+	const arrive = useLatest(() => {
 		handover.arrived();
 	});
 	useEffect(() => {
@@ -348,8 +369,8 @@ export const Viewport = ({
 		cancelStroke();
 		overlay.current?.replaceChildren();
 		if (!SELECTION_TOOLS.has(toolId)) selections.set(NO_SELECTION);
-		arrive();
-	}, [toolId, cancelStroke, selections]);
+		arrive.current();
+	}, [toolId, cancelStroke, selections, arrive]);
 
 	// What is selected is the active layer's and in the drawing, and its box
 	// goes with what is let go of, under a press too (`viewport/selectionFollows.ts`).
@@ -365,30 +386,32 @@ export const Viewport = ({
 
 	// The screen canvas in device pixels, as big as the viewport; set only
 	// when the size changed, since setting a canvas's size clears it.
-	useEffect(() => {
-		const element = region.current;
-		const canvas = screen.current;
-		if (element === null || canvas === null) return undefined;
-		const resize = () => {
-			const ratio = window.devicePixelRatio;
-			const nextWidth = Math.round(element.clientWidth * ratio);
-			const nextHeight = Math.round(element.clientHeight * ratio);
-			if (canvas.width !== nextWidth) canvas.width = nextWidth;
-			if (canvas.height !== nextHeight) canvas.height = nextHeight;
-			// A window grown or shrunk moves its middle: the view is held to the new one.
-			views.set(views.get());
-			fitOnce();
-		};
-		resize();
-		if (typeof ResizeObserver !== 'function') return undefined;
-		const observer = new ResizeObserver(resize);
-		observer.observe(element);
-		return () => {
-			observer.disconnect();
-		};
-	}, [views]);
+	const sized = useCallback(
+		(element: HTMLDivElement) => {
+			const canvas = screen.current;
+			if (canvas === null) return () => undefined;
+			const resize = () => {
+				const ratio = window.devicePixelRatio;
+				const nextWidth = Math.round(element.clientWidth * ratio);
+				const nextHeight = Math.round(element.clientHeight * ratio);
+				if (canvas.width !== nextWidth) canvas.width = nextWidth;
+				if (canvas.height !== nextHeight) canvas.height = nextHeight;
+				// A window grown or shrunk moves its middle: the view is held to the new one.
+				views.set(views.get());
+				fitOnce.current();
+			};
+			resize();
+			if (typeof ResizeObserver !== 'function') return () => undefined;
+			const observer = new ResizeObserver(resize);
+			observer.observe(element);
+			return () => {
+				observer.disconnect();
+			};
+		},
+		[views, fitOnce]
+	);
 
-	useWheel(region, views);
+	const wheeled = useWheel(views);
 
 	const corner = (): Readonly<{ left: number; top: number }> => {
 		const rect = region.current?.getBoundingClientRect();
@@ -491,7 +514,7 @@ export const Viewport = ({
 	// the selection's other keys; select-all and deselect are always taken
 	// from the browser, whose own would select the page. Space held makes the
 	// next stroke the hand's.
-	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+	const onKeyDown = (event: KeyboardEvent) => {
 		if (transform.key(event, pointerPressed())) return;
 		// The arrows nudge, with the move tool, what a drag of it would move, before anything else reads them.
 		const nudge = event.defaultPrevented || toolId !== 'select' ? undefined : nudgeFor(event);
@@ -519,28 +542,16 @@ export const Viewport = ({
 		if (!isHandKey(event, pointerPressed())) return;
 		event.preventDefault();
 		setSpaceHeld(true);
-	});
+	};
 
 	// The window losing focus lets go of Space, since its keyup will never arrive.
-	useEffect(() => {
-		const keyDown = (event: KeyboardEvent) => {
-			onKeyDown(event);
-		};
-		const keyUp = (event: KeyboardEvent) => {
-			if (event.key === ' ') setSpaceHeld(false);
-		};
-		const blur = () => {
-			setSpaceHeld(false);
-		};
-		window.addEventListener('keydown', keyDown);
-		window.addEventListener('keyup', keyUp);
-		window.addEventListener('blur', blur);
-		return () => {
-			window.removeEventListener('keydown', keyDown);
-			window.removeEventListener('keyup', keyUp);
-			window.removeEventListener('blur', blur);
-		};
-	}, []);
+	useListener('window', 'keydown', onKeyDown);
+	useListener('window', 'keyup', (event) => {
+		if (event.key === ' ') setSpaceHeld(false);
+	});
+	useListener('window', 'blur', () => {
+		setSpaceHeld(false);
+	});
 
 	const applyEffect = (effect: GestureEffect) => {
 		if (effect === 'cancelStroke') {
@@ -597,6 +608,22 @@ export const Viewport = ({
 		},
 	});
 	const menuItems = selectionActions(facts, perform, IS_MAC);
+	const { attach: attachMenu } = menu;
+	const placed = useCallback(
+		(element: HTMLDivElement) => {
+			region.current = element;
+			const offSize = sized(element);
+			const offWheel = wheeled(element);
+			const offMenu = attachMenu(element);
+			return () => {
+				offSize();
+				offWheel();
+				offMenu();
+				region.current = null;
+			};
+		},
+		[sized, wheeled, attachMenu]
+	);
 
 	/**
 	 * The layer the tool picks for this press, other than the active one
@@ -729,7 +756,7 @@ export const Viewport = ({
 	return (
 		<>
 			<div
-				ref={region}
+				ref={placed}
 				className="viewport"
 				role="region"
 				aria-label={t('editor.panes.canvas')}
@@ -756,7 +783,7 @@ export const Viewport = ({
 					}}
 				>
 					<div className="viewport-paper" style={{ backgroundSize: checkerSize(view) }} />
-					<div className="viewport-mount" ref={mount} />
+					<div className="viewport-mount" ref={mounted} />
 				</div>
 				<LiveCanvas ref={screen} view={view} box={box} />
 				<StageCover view={view} box={box} host={covered} />

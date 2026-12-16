@@ -1,5 +1,5 @@
 import { slugify } from '@skysa/draw-core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { ColorField } from '../../components/ui/ColorField.js';
 import { DialogForm } from '../../components/ui/DialogForm.js';
@@ -82,19 +82,13 @@ const ExportForm = ({
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
 	// Closed while it rendered: the result is dropped, and nothing is saved.
-	const mounted = useRef(true);
-	useEffect(() => {
-		mounted.current = true;
-		return () => {
-			mounted.current = false;
-		};
-	}, []);
+	const form = useRef<HTMLDivElement>(null);
 
 	const { format, scale, background } = choices;
 	const size = exportSize(canvasBoxOf(document.root, document.size), Number(scale));
 
 	const finish = (blob: Blob | undefined) => {
-		if (!mounted.current) return;
+		if (form.current === null) return;
 		setBusy(false);
 		if (blob === undefined) {
 			setFailed(true);
@@ -155,7 +149,7 @@ const ExportForm = ({
 					onChange={(next) => onChoose({ ...choices, background: next })}
 				/>
 			)}
-			<div className="export-name">
+			<div ref={form} className="export-name">
 				<label htmlFor={nameId} className="field-label">
 					{t('exporting.name')}
 				</label>

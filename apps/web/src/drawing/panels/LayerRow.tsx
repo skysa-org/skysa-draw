@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, useEffect, useRef } from 'react';
+import { type KeyboardEvent, type MouseEvent, type RefObject, useRef, useState } from 'react';
 
 import type { MenuPoint } from '../../components/ui/ContextMenu.js';
 import { IconButton } from '../../components/ui/IconButton.js';
@@ -14,6 +14,7 @@ import {
 	UnlockIcon,
 	VectorIcon,
 } from '../../components/ui/icons.js';
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { setLayerHidden, setLayerLocked } from '../document/commands.js';
 import type { EditorDocument, LayerInfo } from '../document/model.js';
@@ -63,7 +64,25 @@ import type { PointerHandlers } from './useLayerDrag.js';
  */
 
 /** A row's button id, for moving the focus to it. */
-const pickId = (layerId: string): string => `layer-pick-${layerId}`;
+export const pickId = (layerId: string): string => `layer-pick-${layerId}`;
+
+const useRenameEnded = (
+	renaming: boolean,
+	item: RefObject<HTMLLIElement | null>,
+	pick: RefObject<HTMLButtonElement | null>
+) => {
+	const [seen, setSeen] = useState(renaming);
+	const [ended, setEnded] = useState<object | undefined>(undefined);
+	if (seen !== renaming) {
+		setSeen(renaming);
+		if (!renaming) setEnded({});
+	}
+	useFocusOnMount(item, {
+		on: ended,
+		enabled: ended !== undefined,
+		pick: () => (window.document.activeElement === window.document.body ? pick.current : null),
+	});
+};
 
 export const focusPick = (layerId: string | undefined) => {
 	if (layerId !== undefined) window.document.getElementById(pickId(layerId))?.focus();
@@ -323,16 +342,13 @@ export const LayerRow = ({
 	// The preview is in the layer's button unless it is the layer's disclosure; a group has its folder.
 	const withPreview = layer.kind !== 'group' && disclosure === 'none';
 	const pick = useRef<HTMLButtonElement>(null);
-	const wasRenaming = useRef(false);
+	const item = useRef<HTMLLIElement>(null);
 	// Back to the row once the name is in, where the field took the focus
 	// away with it; a rename ended by a press elsewhere leaves the focus there.
-	useEffect(() => {
-		const ended = wasRenaming.current && !renaming;
-		wasRenaming.current = renaming;
-		if (ended && window.document.activeElement === window.document.body) pick.current?.focus();
-	}, [renaming]);
+	useRenameEnded(renaming, item, pick);
 	return (
 		<li
+			ref={item}
 			className="layer-row"
 			data-layer-id={layer.id}
 			data-depth={layer.depth}

@@ -1,5 +1,6 @@
 import { cell } from '@skysa/storage';
 
+import { afterThis } from '../../../lib/timers.js';
 import { editLayer } from '../../document/commands.js';
 import { constrainLine, distance, type Point } from '../../geometry.js';
 import { isTyping } from '../../keys.js';
@@ -377,7 +378,7 @@ export const createPen = (): ToolBehavior => {
 			if (current === undefined) return;
 			drawing.current = { ...settled(current), restoring: true };
 			// The viewport empties the overlay once this returns; the path is still being drawn.
-			queueMicrotask(() => {
+			afterThis(() => {
 				const now = drawing.current;
 				if (now?.restoring !== true) return;
 				show({ ...now, restoring: false });

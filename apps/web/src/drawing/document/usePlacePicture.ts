@@ -1,6 +1,7 @@
-import { type DragEvent, useEffect, useEffectEvent } from 'react';
+import type { DragEvent } from 'react';
 
 import { useApply } from '../../components/ui/Applying.js';
+import { useListener } from '../../hooks/useListener.js';
 import { t } from '../../i18n/t.js';
 import { placePicture } from '../export/place.js';
 import { isTyping } from '../keys.js';
@@ -61,20 +62,14 @@ export const usePlacePicture = (
 	};
 
 	// A picture pasted anywhere but into a field, where a paste is the field's.
-	const onPaste = useEffectEvent((event: ClipboardEvent) => {
+	const onPaste = (event: ClipboardEvent) => {
 		if (event.defaultPrevented || isTyping(event.target)) return;
 		const picture = firstPicture(event.clipboardData?.files);
 		if (picture === undefined) return;
 		event.preventDefault();
 		place(picture);
-	});
-	useEffect(() => {
-		const listener = (event: ClipboardEvent) => {
-			onPaste(event);
-		};
-		window.addEventListener('paste', listener);
-		return () => window.removeEventListener('paste', listener);
-	}, []);
+	};
+	useListener('window', 'paste', onPaste);
 
 	return {
 		place,

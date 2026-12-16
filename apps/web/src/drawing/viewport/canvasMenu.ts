@@ -1,6 +1,8 @@
-import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type RefObject, useCallback, useRef, useState } from 'react';
 
 import type { MenuPoint } from '../../components/ui/ContextMenu.js';
+import { useLatest } from '../../hooks/useLatest.js';
+import { useListener } from '../../hooks/useListener.js';
 import type { Point } from '../geometry.js';
 import { isTyping } from '../keys.js';
 import { toScreen, type View } from './transform.js';
@@ -105,6 +107,7 @@ export type CanvasMenu = Readonly<{
 	 * draws nothing. Read in the press's own handler.
 	 */
 	dismissing: () => boolean;
+	attach: (target: HTMLElement) => () => void;
 }>;
 
 export const useCanvasMenu = ({ element, keyboardAt, mayOpen }: CanvasMenuDeps): CanvasMenu => {
@@ -116,7 +119,7 @@ export const useCanvasMenu = ({ element, keyboardAt, mayOpen }: CanvasMenuDeps):
 	const pressedOpen = useRef(false);
 	const menuKey = useRef(false);
 
-	const onContextMenu = useEffectEvent((event: MouseEvent) => {
+	const onContextMenu = useLatest((event: MouseEvent) => {
 		event.preventDefault();
 		if (!mayOpen(event)) return;
 		open.current = true;
@@ -127,7 +130,7 @@ export const useCanvasMenu = ({ element, keyboardAt, mayOpen }: CanvasMenuDeps):
 		);
 	});
 
-	const onCanvasKey = useEffectEvent((event: KeyboardEvent) => {
+	const onCanvasKey = useLatest((event: KeyboardEvent) => {
 		if (!isShiftF10(event)) return;
 		event.preventDefault();
 		// A menu event of no pointer, to be asked as the browser's would be: never during a stroke.
@@ -136,35 +139,44 @@ export const useCanvasMenu = ({ element, keyboardAt, mayOpen }: CanvasMenuDeps):
 		setAt(keyboardAt());
 	});
 
-	useEffect(() => {
-		const target = element.current;
-		if (target === null) return undefined;
-		const onMenu = (event: MouseEvent) => {
-			onContextMenu(event);
-		};
-		const onKey = (event: KeyboardEvent) => {
+	useListener(
+		'window',
+		'keydown',
+		(event) => {
 			menuKey.current = isMenuKey(event);
-		};
-		const onCanvasKeyDown = (event: KeyboardEvent) => {
-			onCanvasKey(event);
-		};
-		// The window's capture phase comes before every other listener: the
-		// menu's, which closes it, and the canvas's, which reads this.
-		const onPress = (event: PointerEvent) => {
+		},
+		{ capture: true }
+	);
+	// The window's capture phase comes before every other listener: the
+	// menu's, which closes it, and the canvas's, which reads this.
+	useListener(
+		'window',
+		'pointerdown',
+		(event) => {
 			pressedOpen.current = open.current;
-			if (event.composedPath().includes(target)) menuKey.current = false;
-		};
-		target.addEventListener('contextmenu', onMenu);
-		target.addEventListener('keydown', onCanvasKeyDown);
-		window.addEventListener('keydown', onKey, true);
-		window.addEventListener('pointerdown', onPress, true);
-		return () => {
-			target.removeEventListener('contextmenu', onMenu);
-			target.removeEventListener('keydown', onCanvasKeyDown);
-			window.removeEventListener('keydown', onKey, true);
-			window.removeEventListener('pointerdown', onPress, true);
-		};
-	}, [element]);
+			const target = element.current;
+			if (target !== null && event.composedPath().includes(target)) menuKey.current = false;
+		},
+		{ capture: true }
+	);
+
+	const attach = useCallback(
+		(target: HTMLElement) => {
+			const onMenu = (event: MouseEvent) => {
+				onContextMenu.current(event);
+			};
+			const onCanvasKeyDown = (event: KeyboardEvent) => {
+				onCanvasKey.current(event);
+			};
+			target.addEventListener('contextmenu', onMenu);
+			target.addEventListener('keydown', onCanvasKeyDown);
+			return () => {
+				target.removeEventListener('contextmenu', onMenu);
+				target.removeEventListener('keydown', onCanvasKeyDown);
+			};
+		},
+		[onContextMenu, onCanvasKey]
+	);
 
 	const close = useCallback(() => {
 		open.current = false;
@@ -173,5 +185,5 @@ export const useCanvasMenu = ({ element, keyboardAt, mayOpen }: CanvasMenuDeps):
 
 	const dismissing = useCallback(() => pressedOpen.current, []);
 
-	return { at, close, dismissing };
+	return { at, close, dismissing, attach };
 };

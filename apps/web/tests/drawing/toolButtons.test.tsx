@@ -175,6 +175,57 @@ describe('the groups', () => {
 		expect(barText(container)).not.toContain('▾');
 	});
 
+	it('measures as the bar is first laid out, again as the observer reports, and lets the observer go with the bar', () => {
+		const made: ResizeObserverCallback[] = [];
+		const disconnected: number[] = [];
+		class CountedResizeObserver {
+			constructor(callback: ResizeObserverCallback) {
+				made.push(callback);
+			}
+			observe = () => undefined;
+			unobserve = () => undefined;
+			disconnect = () => {
+				disconnected.push(made.length);
+			};
+		}
+		vi.stubGlobal('ResizeObserver', CountedResizeObserver);
+		vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(44);
+		vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(44);
+		const room = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1055);
+		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1055);
+		const props = { tool: toolById('select'), layerKind: 'vector' as const };
+		const { container, rerender, unmount } = renderButtons(props);
+		expect(barText(container)).toContain('| Brush▾ |');
+		expect(made).toHaveLength(1);
+
+		room.mockReturnValue(2000);
+		act(() => {
+			made[0]?.([], {} as ResizeObserver);
+		});
+		expect(barText(container)).not.toContain('▾');
+
+		rerender(
+			<ToolBar orientation="horizontal" label="Tools">
+				<ToolButtons
+					tool={props.tool}
+					layerKind="vector"
+					orientation="horizontal"
+					fill="#111827"
+					stroke="none"
+					colorsOpen={false}
+					layersOpen={false}
+					dispatch={vi.fn()}
+					onLayers={vi.fn()}
+				/>
+			</ToolBar>
+		);
+		expect(disconnected).toEqual([1]);
+		expect(made).toHaveLength(2);
+		expect(barText(container)).toContain('| Brush▾ |');
+		unmount();
+		expect(disconnected).toEqual([1, 2]);
+	});
+
 	it('shows folded the tool in hand, and the one last used after the hand moves on', () => {
 		const measured = laidOut();
 		const { container, rerender } = renderButtons({

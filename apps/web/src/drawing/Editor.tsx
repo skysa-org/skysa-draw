@@ -3,7 +3,6 @@ import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
-	useEffectEvent,
 	useReducer,
 	useRef,
 	useState,
@@ -23,7 +22,9 @@ import {
 	useSizeClass,
 } from '../components/ui/sizeClass.js';
 import { ToolBar } from '../components/ui/ToolBar.js';
+import { useLatest } from '../hooks/useLatest.js';
 import { t } from '../i18n/t.js';
+import { setTimer } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
 import type { DrawingRecord } from '../store/db.js';
 import { getDrawing, renameDrawing } from '../store/drawings.js';
@@ -97,11 +98,15 @@ const step = (
 
 /** A notice stays `NOTICE_MS` from the last time it was said. */
 const useNoticeTimeout = (notice: EditorState['notice'], dispatch: Dispatch<EditorAction>) => {
-	useEffect(() => {
-		if (notice === undefined) return undefined;
-		const timer = setTimeout(() => dispatch({ type: 'clearNotice' }), NOTICE_MS);
-		return () => clearTimeout(timer);
-	}, [notice, dispatch]);
+	useEffect(
+		() =>
+			notice === undefined
+				? undefined
+				: setTimer(() => {
+						dispatch({ type: 'clearNotice' });
+					}, NOTICE_MS),
+		[notice, dispatch]
+	);
 };
 
 type FramePanelsProps = Readonly<{
@@ -518,6 +523,28 @@ const useLibraryDrawer = (
 		},
 	] as const;
 
+const useOpenedAnew = (id: string, dispatch: Dispatch<EditorAction>) => {
+	const [openedId, setOpenedId] = useState(id);
+	if (openedId !== id) {
+		setOpenedId(id);
+		dispatch({ type: 'setLibraryOpen', open: false });
+		dispatch({ type: 'setCollapsedGroups', ids: [] });
+		dispatch({ type: 'setExpandedLayers', ids: [] });
+	}
+};
+
+const useKeptCopyTold = (
+	keptCopy: Readonly<{ title: string }> | undefined,
+	dispatch: Dispatch<EditorAction>
+) => {
+	const [toldCopy, setToldCopy] = useState<typeof keptCopy>(undefined);
+	if (toldCopy !== keptCopy) {
+		setToldCopy(keptCopy);
+		if (keptCopy !== undefined)
+			dispatch({ type: 'notify', message: t('editor.keptCopy', { title: keptCopy.title }) });
+	}
+};
+
 const EditorScreen = (props: EditorProps) => {
 	const { id, onBack, onReplaced, onElsewhere, library, drawer, onDeleted } = props;
 	const sizeClass = useSizeClass();
@@ -529,12 +556,12 @@ const EditorScreen = (props: EditorProps) => {
 		unreadable,
 		saving,
 		keptCopy,
-		replacement,
 		connectionId,
 		elsewhere,
 		written,
 		remove,
 		keptInDeleted,
+		replacement,
 	} = useOpenDrawing(id);
 	const snapshot = useDocumentSnapshot(document);
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
@@ -562,42 +589,35 @@ const EditorScreen = (props: EditorProps) => {
 
 	// Another drawing opened from the library: the drawer has done its job,
 	// and the groups collapsed and the layers expanded were the last drawing's.
-	useEffect(() => {
-		dispatch({ type: 'setLibraryOpen', open: false });
-		dispatch({ type: 'setCollapsedGroups', ids: [] });
-		dispatch({ type: 'setExpandedLayers', ids: [] });
-	}, [id]);
+	useOpenedAnew(id, dispatch);
 
 	// The drawing changed elsewhere under unsaved edits, which were kept as a
 	// copy beside it: the user is told where they went.
-	useEffect(() => {
-		if (keptCopy === undefined) return;
-		dispatch({ type: 'notify', message: t('editor.keptCopy', { title: keptCopy.title }) });
-	}, [keptCopy]);
+	useKeptCopyTold(keptCopy, dispatch);
 
 	// The drawing was deleted elsewhere under unsaved edits, which became a
 	// drawing of their own: the editor moves to it, and says so. The notice is
 	// the frame's, so it is still there when the drawing opens.
-	const moveTo = useEffectEvent(onReplaced);
+	const moveTo = useLatest(onReplaced);
 	useEffect(() => {
 		if (replacement === undefined) return;
 		dispatch({
 			type: 'notify',
 			message: t('editor.keptDeleted', { title: replacement.title }),
 		});
-		moveTo(replacement.id);
-	}, [replacement]);
+		moveTo.current(replacement.id);
+	}, [replacement, moveTo]);
 
 	// Another source shows now: the drawing is not in the library beside it,
 	// so the editor goes, as Back takes it, and writes what it holds into the
 	// drawing's own source as it closes (#18).
-	const leave = useEffectEvent(() => {
+	const leave = useLatest(() => {
 		if (onElsewhere === undefined) onBack();
 		else onElsewhere(id);
 	});
 	useEffect(() => {
-		if (elsewhere) leave();
-	}, [elsewhere]);
+		if (elsewhere) leave.current();
+	}, [elsewhere, leave]);
 
 	const title = row?.title ?? '';
 	// Placing a picture and exporting need a drawing open to work on.

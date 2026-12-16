@@ -231,6 +231,22 @@ describe('the layers panel', () => {
 		expect(window.document.activeElement).toBe(pick('Sky'));
 	});
 
+	it('leaves the focus where a press ended the rename, and a row that comes takes none', async () => {
+		const user = userEvent.setup();
+		const document = open();
+		render(<Harness document={document} />);
+		expect(window.document.activeElement).toBe(window.document.body);
+
+		await user.dblClick(pick('Layer 1'));
+		const field = within(list()).getByRole('textbox', { name: 'Name' });
+		await user.type(field, 'Sky');
+		const lock = screen.getByRole('button', { name: 'Lock layer' });
+		await user.click(lock);
+
+		await waitFor(() => expect(rows()).toEqual(['Sky']));
+		expect(window.document.activeElement).toBe(lock);
+	});
+
 	it('renames with F2, and Escape leaves the name as it was', async () => {
 		const user = userEvent.setup();
 		const document = open();
@@ -1100,6 +1116,42 @@ describe('dragging layers', () => {
 		expect(document.text()).toBe(before);
 	});
 
+	it('takes the Escape that puts a drag down before anything on the page hears it', () => {
+		render(<Harness document={stacked()} />);
+		layOut();
+		const heard = vi.fn();
+		window.addEventListener('keydown', heard);
+		const from = row('Layer 4');
+
+		drag(from, [[100, yOf(3, 0.8)]]);
+		fireEvent.keyDown(from, { key: 'Escape' });
+		expect(list().getAttribute('data-dragging')).toBeNull();
+		expect(heard).not.toHaveBeenCalled();
+		lift(from);
+
+		fireEvent.keyDown(from, { key: 'Escape' });
+		expect(heard).toHaveBeenCalledTimes(1);
+		window.removeEventListener('keydown', heard);
+	});
+
+	it('leaves no frame of scrolling waiting once the panel is put away mid-drag', async () => {
+		const { unmount } = render(<Harness document={stacked()} />);
+		layOut();
+		const asked = vi.spyOn(globalThis, 'requestAnimationFrame');
+		const cancelled = vi.spyOn(globalThis, 'cancelAnimationFrame');
+		const from = row('Layer 4');
+
+		drag(from, [[100, yOf(3, 0.8)]]);
+		expect(asked).toHaveBeenCalledTimes(1);
+		unmount();
+
+		expect(cancelled).toHaveBeenCalledTimes(1);
+		await new Promise((done) => setTimeout(done, 50));
+		expect(asked).toHaveBeenCalledTimes(1);
+		asked.mockRestore();
+		cancelled.mockRestore();
+	});
+
 	it('leaves a finger on the layer to scroll the list, and drags by the grip', async () => {
 		render(<Harness document={stacked()} />);
 		layOut();
@@ -1602,6 +1654,21 @@ describe('collapsing groups', () => {
 				.getAllByRole('textbox', { name: 'Name' })
 				.some((field) => field.getAttribute('placeholder') === 'Layer 4')
 		).toBe(true);
+	});
+
+	it('gives the focus to the group once, and not again on a later change', async () => {
+		const document = nested();
+		render(<Harness document={document} />);
+		row('Layer 4').focus();
+
+		fireEvent.click(disclosure('Group 2'));
+		await waitFor(() => expect(window.document.activeElement).toBe(row('Group 2')));
+
+		row('Layer 6').focus();
+		fireEvent.click(screen.getAllByRole('button', { name: 'Lock layer' })[0] as HTMLElement);
+		row('Layer 6').focus();
+		await waitFor(() => expect(document.text()).toContain('draw:locked="true"'));
+		expect(window.document.activeElement).toBe(row('Layer 6'));
 	});
 
 	it('chooses every row shown with Ctrl A, and an active layer inside a collapsed group with them', () => {

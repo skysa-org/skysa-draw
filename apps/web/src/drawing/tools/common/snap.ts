@@ -1,5 +1,6 @@
 import { cell } from '@skysa/storage';
 
+import { afterThis } from '../../../lib/timers.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import type { EditorDocument, LayerInfo } from '../../document/model.js';
 import { type Box, unionBox } from '../../geometry.js';
@@ -393,7 +394,7 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 			// Once the press's turn is over, as a layer's measure would come in,
 			// so a drag of elements snaps as a drag of layers does: from its
 			// first move, never in the turn that began it.
-			void Promise.resolve().then(() => {
+			afterThis(() => {
 				if (serial.current === drag) moving.current = box;
 			});
 			const layers = context.document.snapshot().layers;

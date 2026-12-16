@@ -1,5 +1,5 @@
 import { cell } from '@skysa/storage';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { covered } from '../../components/ui/Cover.js';
 import {
@@ -386,8 +386,18 @@ export const useAreaTransform = ({
 			abandon,
 		})
 	);
-	const cursor = useSyncExternalStore(machine.cursors.subscribe, machine.cursors.get);
-	useEffect(() => machine.connect(), [machine]);
+	const subscribe = useCallback(
+		(changed: () => void) => {
+			const off = machine.cursors.subscribe(changed);
+			const stop = machine.connect();
+			return () => {
+				off();
+				stop();
+			};
+		},
+		[machine]
+	);
+	const cursor = useSyncExternalStore(subscribe, machine.cursors.get);
 	useEffect(() => {
 		machine.apply();
 	}, [machine, toolId, layerId]);

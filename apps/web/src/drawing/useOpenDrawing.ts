@@ -1,8 +1,10 @@
 import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
 import { basename, type Cell, cell, conflictStamp, parentPath } from '@skysa/storage';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { liveQuery } from 'dexie';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import { t } from '../i18n/t.js';
+import { type Cancel, setTimer } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
 import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
 import {
@@ -13,7 +15,7 @@ import {
 	saveDrawing,
 } from '../store/drawings.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
-import { useDrawing, useShowing } from '../store/hooks.js';
+import { useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
 import { rememberRecent } from '../store/recentDrawings.js';
 import { foundOf } from '../store/rowStates.js';
@@ -34,7 +36,7 @@ import { openDocument } from './document/openDocument.js';
  * (`remove`), so that it is told from that one, and takes the edits with it.
  *
  * All of that lives in a session object with cells inside, started and
- * stopped by one effect and read through `useSyncExternalStore`, rather than
+ * stopped by its store's subscribe and read through `useSyncExternalStore`, rather than
  * in React state set from effects: the opening, the saving and the row
  * watching are one piece of state machinery, and a test can drive it without
  * a component.
@@ -83,6 +85,8 @@ type Opened = Readonly<{
 	replacement: KeptCopy | undefined;
 	/** The row was deleted, and nothing open here was left to keep: not found. */
 	gone: boolean;
+	found: Found;
+	failed: Readonly<{ error: unknown }> | undefined;
 }>;
 
 const NOTHING_OPEN: Opened = {
@@ -92,6 +96,8 @@ const NOTHING_OPEN: Opened = {
 	keptCopy: undefined,
 	replacement: undefined,
 	gone: false,
+	found: 'loading',
+	failed: undefined,
 };
 
 interface Session {
@@ -101,8 +107,6 @@ interface Session {
 	readonly getSnapshot: () => Opened;
 	/** Raster work still pending landed, then the pending save, and any it set off, in the store. */
 	readonly written: () => Promise<void>;
-	/** Listens for the page going away; returns the stop. */
-	readonly start: () => () => void;
 	/** The user's own delete of the drawing, unsaved edits and all. */
 	readonly remove: () => Promise<void>;
 	/** After `remove`: the edits it took, landed and kept in the tombstone (`keptInDeleted`). */
@@ -160,7 +164,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	 * (`expected`): until it lands, it is not saved.
 	 */
 	const sending = cell<string | undefined>(undefined);
-	const timer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const timer = cell<Cancel | undefined>(undefined);
 	/** Stops the document opened last telling of its edits: called as another opens in its place. */
 	const unsubscribe = cell<(() => void) | undefined>(undefined);
 	const firstChangeAt = cell<number | undefined>(undefined);
@@ -397,7 +401,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	};
 
 	const stopTimer = () => {
-		if (timer.current !== undefined) clearTimeout(timer.current);
+		timer.current?.();
 		timer.current = undefined;
 		firstChangeAt.current = undefined;
 	};
@@ -411,12 +415,12 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		const now = Date.now();
 		const since = firstChangeAt.current ?? now;
 		firstChangeAt.current = since;
-		if (timer.current !== undefined) clearTimeout(timer.current);
+		timer.current?.();
 		const wait = Math.max(
 			0,
 			Math.min(AUTOSAVE_DEBOUNCE_MS, since + AUTOSAVE_MAX_WAIT_MS - now)
 		);
-		timer.current = setTimeout(() => {
+		timer.current = setTimer(() => {
 			void save(document);
 		}, wait);
 	};
@@ -504,7 +508,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	/**
 	 * The row as the store has it now, taken as the one last seen. The live
 	 * query hands a row to `offer` only some time after the store took it —
-	 * a query, a render, and then its effect — so a decision made on `latest`
+	 * the query runs again before it answers — so a decision made on `latest`
 	 * alone, as raster work lands meanwhile, is made on a row the store has
 	 * since changed: a change put back would reopen the drawing twice, on the
 	 * change and on the row put back, and with it the user's undo.
@@ -540,6 +544,14 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			return;
 		}
 		if (!shows(document, current.text)) open(current.text);
+	};
+
+	const moveTo = (replacement: KeptCopy | undefined): void => {
+		if (replacement === undefined) {
+			set({ gone: true });
+			return;
+		}
+		set({ replacement });
 	};
 
 	/**
@@ -594,7 +606,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				// Deleted while the copy was written: the copy is all there is
 				// of the drawing now, and the editor moves to it, unless the
 				// delete was the user's own.
-				set(deleting.current ? { gone: true } : { replacement: { id: copyId, title } });
+				moveTo(deleting.current ? undefined : { id: copyId, title });
 				return;
 			}
 			keeping.current = false;
@@ -641,7 +653,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				connectionId: row.connectionId,
 			});
 			await keepUp(document, keptId, keptText, text);
-			set({ replacement: { id: keptId, title } });
+			moveTo({ id: keptId, title });
 		} catch {
 			// The store would not take the new drawing. The edits stay open,
 			// with no row to save them into: a store that refuses a new row is
@@ -734,7 +746,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const flush = (): Promise<void> => {
 		const document = state.current.document;
 		if (timer.current !== undefined && document !== undefined) {
-			clearTimeout(timer.current);
+			timer.current();
 			return save(document);
 		}
 		return queued.current ?? inFlight.current ?? Promise.resolve();
@@ -881,7 +893,24 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		};
 		window.addEventListener('pagehide', onPageHide);
 		window.document.addEventListener('visibilitychange', onVisibility);
+		const arrived = cell(false);
+		const failed = (error: unknown) => {
+			set({ failed: { error } });
+		};
+		const watched = liveQuery(async () => getDrawing(db, id, scope)).subscribe((answer) => {
+			const found = foundOf(answer);
+			set({ found });
+			offer(found);
+			// Opened, on this device: the head of the drawings opened lately, which an
+			// empty search field lists (`store/recentDrawings.ts`). Once a drawing,
+			// as its row first comes, and not again at each save.
+			// A list not written is nothing lost: the drawing is open all the same.
+			const record = found !== 'missing';
+			if (record && !arrived.current) rememberRecent(db, source, id).catch(() => undefined);
+			arrived.current = record;
+		}, failed);
 		return () => {
+			watched.unsubscribe();
 			closed.current = true;
 			window.removeEventListener('pagehide', onPageHide);
 			window.document.removeEventListener('visibilitychange', onVisibility);
@@ -900,20 +929,21 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	return {
 		offer,
 		subscribe: (listener) => {
+			const stop = start();
 			listeners.add(listener);
 			return () => {
+				stop();
 				listeners.delete(listener);
 			};
 		},
 		getSnapshot: () => state.current,
 		written,
-		start,
 		remove,
 		keptInDeleted,
 	};
 };
 
-type OpenDrawing = Opened &
+type OpenDrawing = Omit<Opened, 'found' | 'failed'> &
 	Readonly<{
 		row: DrawingRecord | undefined;
 		/** The store has answered that there is no such drawing: never was, or not any more. */
@@ -963,26 +993,14 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 	const [pin, setPin] = useState<Pin | undefined>(undefined);
 	if (showing !== undefined && pin?.id !== id) setPin({ id, source: showing });
 	const source = pin?.id === id ? pin.source : undefined;
-	const found = useDrawing(id, source);
 	const session = useMemo(
 		() => (source === undefined ? undefined : createSession(db, id, source)),
 		[db, id, source]
 	);
-	useEffect(() => session?.start(), [session]);
-	useEffect(() => {
-		if (source !== undefined) session?.offer(found);
-	}, [session, source, found]);
 	const live = session ?? NO_SESSION;
-	const opened = useSyncExternalStore(live.subscribe, live.getSnapshot);
+	const { found, failed, ...opened } = useSyncExternalStore(live.subscribe, live.getSnapshot);
+	if (failed !== undefined) throw failed.error;
 	const row = source === undefined || typeof found === 'string' ? undefined : found;
-	// Opened, on this device: the head of the drawings opened lately, which an
-	// empty search field lists (`store/recentDrawings.ts`). Once a drawing,
-	// as its row first comes, and not again at each save.
-	const arrived = row !== undefined;
-	useEffect(() => {
-		// A list not written is nothing lost: the drawing is open all the same.
-		if (arrived && source !== undefined) rememberRecent(db, source, id).catch(() => undefined);
-	}, [db, id, source, arrived]);
 	return {
 		row,
 		// With a document open, the session says whether the row's going left

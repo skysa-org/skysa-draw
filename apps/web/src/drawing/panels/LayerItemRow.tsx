@@ -40,7 +40,7 @@ import type { PointerHandlers } from './useLayerDrag.js';
  */
 
 /** An item's button id, for moving the focus to it. */
-const itemPickId = (layerId: string, position: number): string =>
+export const itemPickId = (layerId: string, position: number): string =>
 	`layer-item-${layerId}-${String(position)}`;
 
 export const focusItem = (layerId: string, position: number) => {

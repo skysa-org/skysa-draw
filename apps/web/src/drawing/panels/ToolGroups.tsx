@@ -1,5 +1,5 @@
 import type { LayerKind } from '@skysa/draw-core';
-import { Fragment, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 
 import { ContextMenu, type MenuPoint } from '../../components/ui/ContextMenu.js';
 import { ICONS } from '../../components/ui/icons.js';
@@ -71,24 +71,25 @@ const measure = (box: HTMLElement, orientation: Orientation): BarMetrics | undef
  * nothing folds.
  */
 const useBarMetrics = (
-	box: RefObject<HTMLDivElement | null>,
 	orientation: Orientation
-): BarMetrics | undefined => {
+): readonly [BarMetrics | undefined, (element: HTMLDivElement) => () => void] => {
 	const [metrics, setMetrics] = useState<BarMetrics | undefined>(undefined);
-	useLayoutEffect(() => {
-		const element = box.current;
-		if (element === null || typeof ResizeObserver !== 'function') return undefined;
-		const update = () => {
-			setMetrics(measure(element, orientation));
-		};
-		update();
-		const observer = new ResizeObserver(update);
-		observer.observe(element);
-		return () => {
-			observer.disconnect();
-		};
-	}, [box, orientation]);
-	return metrics;
+	const ref = useCallback(
+		(element: HTMLDivElement) => {
+			if (typeof ResizeObserver !== 'function') return () => undefined;
+			const update = () => {
+				setMetrics(measure(element, orientation));
+			};
+			update();
+			const observer = new ResizeObserver(update);
+			observer.observe(element);
+			return () => {
+				observer.disconnect();
+			};
+		},
+		[orientation]
+	);
+	return [metrics, ref];
 };
 
 /**
@@ -179,8 +180,7 @@ export const ToolGroups = ({
 	orientation: Orientation;
 	onChoose: Choose;
 }>) => {
-	const box = useRef<HTMLDivElement>(null);
-	const metrics = useBarMetrics(box, orientation);
+	const [metrics, box] = useBarMetrics(orientation);
 	const last = useLastOfGroups(inHand);
 	const [open, setOpen] = useState<Open | undefined>(undefined);
 	const groups = groupsFor(layerKind, inHand);

@@ -2,7 +2,7 @@ import {
 	Fragment,
 	type KeyboardEvent,
 	type MouseEvent,
-	useEffect,
+	useCallback,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -11,6 +11,7 @@ import {
 import { ContextMenu, type MenuPoint } from '../../components/ui/ContextMenu.js';
 import type { MenuItem } from '../../components/ui/MenuList.js';
 import { Panel } from '../../components/ui/Panel.js';
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { canPlaceLayers, placeLayers, removeLayers } from '../document/arrange.js';
 import { isLayerHeld } from '../document/elements.js';
@@ -39,6 +40,7 @@ import {
 	focusPick,
 	isMenuKey,
 	LayerRow,
+	pickId,
 	plainKey,
 	ROW_STEPS,
 	type RowDrop,
@@ -203,7 +205,7 @@ export const LayersPanel = ({
 	const [menuAt, setMenuAt] = useState<MenuPoint | undefined>(undefined);
 	const list = useRef<HTMLUListElement>(null);
 	/** The row whose button has the focus back once a change has rendered. */
-	const refocus = useRef<string | undefined>(undefined);
+	const [refocus, setRefocus] = useState<Readonly<{ id: string }> | undefined>(undefined);
 	const layers = snapshot.layers;
 	const activeIndex = layers.findIndex((layer) => layer.id === activeLayerId);
 	const active = layers[activeIndex];
@@ -224,6 +226,7 @@ export const LayersPanel = ({
 	const selection = useSyncExternalStore(selectedElements.subscribe, selectedElements.get);
 	const itemRows = useItemRows({
 		document,
+		list,
 		layers,
 		entries,
 		selection,
@@ -235,17 +238,17 @@ export const LayersPanel = ({
 	const expandable = (layer: LayerInfo): boolean =>
 		layer.kind === 'vector' && items.countOf(layer.id) >= ITEMS_LEAST;
 
-	useEffect(() => {
-		const id = refocus.current;
-		refocus.current = undefined;
-		focusPick(id);
+	useFocusOnMount(list, {
+		on: refocus,
+		pick: () =>
+			refocus === undefined ? null : window.document.getElementById(pickId(refocus.id)),
 	});
 
 	/** A row with the focus that `shut` hides in `after` gives it to the group's row that hides it. */
 	const keepFocusShown = (after: readonly LayerInfo[], shut: ReadonlySet<string>) => {
 		const focused = focusedRow(list.current);
 		const hider = focused === undefined ? undefined : shutAncestor(after, focused, shut);
-		if (hider !== undefined) refocus.current = hider;
+		if (hider !== undefined) setRefocus({ id: hider });
 	};
 
 	/** The groups shown collapsed from now on, groups of the drawing alone. */
@@ -315,6 +318,17 @@ export const LayersPanel = ({
 	};
 
 	const drag = useLayerDrag<PanelDrag>({ list, onDrop });
+	const { letGo } = drag;
+	const listed = useCallback(
+		(element: HTMLUListElement) => {
+			list.current = element;
+			return () => {
+				letGo();
+				list.current = null;
+			};
+		},
+		[letGo]
+	);
 	const dragging = drag.drag;
 	const layersDrag = dragging?.kind === 'layers' ? dragging : undefined;
 	const itemDrag = {
@@ -335,7 +349,7 @@ export const LayersPanel = ({
 		);
 		if (place === undefined) return;
 		document.execute(placeLayers(document.root, ids, place));
-		refocus.current = id;
+		setRefocus({ id });
 		if (chosen.includes(id)) keepChosen(ids);
 		else onActivate(id);
 	};
@@ -503,7 +517,7 @@ export const LayersPanel = ({
 			className="layers-panel"
 		>
 			<ul
-				ref={list}
+				ref={listed}
 				className="layer-list"
 				aria-label={t('layers.title')}
 				data-dragging={dragging === undefined ? undefined : ''}

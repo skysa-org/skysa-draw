@@ -3148,3 +3148,172 @@ describe("the user's own delete, offered back", () => {
 		expect(await liveRows(db)).toEqual([]);
 	});
 });
+
+describe('what the frame does as the session tells it', () => {
+	const NOTICE_MS = 3_000;
+	const NOT_A_PICTURE = new File(['words'], 'notes.txt', { type: 'text/plain' });
+	const CANNOT_PLACE =
+		'This file cannot be placed. A picture in PNG, JPEG, GIF, WebP or SVG can.';
+
+	const dropText = () => {
+		const canvas = screen.getByRole('region', { name: 'Canvas' }).parentElement;
+		if (canvas === null) throw new Error('the canvas is in a frame');
+		fireEvent.drop(canvas, { dataTransfer: { files: [NOT_A_PICTURE], types: ['Files'] } });
+	};
+
+	it('lets a notice go NOTICE_MS after it was last said, and leaves no timer of its own once the editor goes', async () => {
+		const { view } = await renderEditor('expanded');
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const timers = vi.spyOn(globalThis, 'setTimeout');
+			const cleared = vi.spyOn(globalThis, 'clearTimeout');
+			dropText();
+			expect(screen.getByText(CANNOT_PLACE)).toBeDefined();
+			act(() => {
+				vi.advanceTimersByTime(NOTICE_MS - 1_000);
+			});
+			dropText();
+			act(() => {
+				vi.advanceTimersByTime(NOTICE_MS - 1_000);
+			});
+			expect(screen.getByText(CANNOT_PLACE)).toBeDefined();
+			act(() => {
+				vi.advanceTimersByTime(1_000);
+			});
+			expect(screen.queryByText(CANNOT_PLACE)).toBeNull();
+
+			dropText();
+			const last = timers.mock.results
+				.filter((_, at) => timers.mock.calls[at]?.[1] === NOTICE_MS)
+				.at(-1)?.value as unknown;
+			expect(last).toBeDefined();
+			view.unmount();
+			expect(cleared).toHaveBeenCalledWith(last);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('closes its own library drawer as another drawing opens in it', async () => {
+		const user = userEvent.setup();
+		stubWindowWidth('medium');
+		const db = freshDatabase();
+		const first = await createDrawing(db, { title: 'Harbor' });
+		const second = await createDrawing(db, { title: 'Pier' });
+		const editor = (id: string) => (
+			<DatabaseProvider database={db}>
+				<Editor
+					id={id}
+					onBack={vi.fn()}
+					onReplaced={vi.fn()}
+					library={<p>The library</p>}
+				/>
+			</DatabaseProvider>
+		);
+		const view = render(editor(first.id));
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		await user.click(screen.getByRole('button', { name: 'Drawings' }));
+		expect(await screen.findByRole('dialog', { name: 'Drawings' })).toBeDefined();
+
+		view.rerender(editor(second.id));
+
+		expect(await screen.findByRole('heading', { name: 'Pier' })).toBeDefined();
+		await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Drawings' })).toBeNull());
+	});
+
+	it('says where edits under a change from elsewhere went, in StrictMode too', async () => {
+		const { db, made } = await renderEditor('expanded', 'Harbor', ROOT, { strict: true });
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		act(() => lastOpened().edit(mine, true));
+		await saveDrawing(db, made.id, theirs);
+
+		expect(await screen.findAllByText(/your edits were kept in a copy/)).toHaveLength(1);
+		await pastTheSave();
+		expect(screen.getAllByText(/your edits were kept in a copy/)).toHaveLength(1);
+		expect(await liveRows(db)).toHaveLength(2);
+	});
+
+	it('does not move to the edits kept in place of a drawing deleted elsewhere once the editor has gone', async () => {
+		const { db, made, onReplaced, view } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const held = Promise.withResolvers<void>();
+		const settle = vi.spyOn(document, 'settle').mockReturnValueOnce(held.promise);
+
+		await deleteDrawing(db, made.id);
+		await waitFor(() => expect(settle).toHaveBeenCalled());
+		view.unmount();
+		held.resolve();
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(1));
+		const [kept] = await liveRows(db);
+		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+		await pastTheSave();
+		expect(onReplaced).not.toHaveBeenCalled();
+	});
+
+	it('does not move to a copy being written when the user deletes the drawing meanwhile', async () => {
+		const user = userEvent.setup();
+		const { db, made, onBack, onReplaced } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const held = Promise.withResolvers<void>();
+		const settle = vi
+			.spyOn(document, 'settle')
+			.mockReturnValueOnce(Promise.resolve())
+			.mockReturnValueOnce(held.promise);
+
+		await saveDrawing(db, made.id, theirs);
+		await waitFor(() => expect(settle).toHaveBeenCalledTimes(2));
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		await user.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' })
+		);
+		await waitFor(() => expect(onBack).toHaveBeenCalled());
+		held.resolve();
+
+		await pastTheSave();
+		expect(onReplaced).not.toHaveBeenCalled();
+		expect(screen.queryByText(/This drawing was deleted elsewhere/)).toBeNull();
+	});
+
+	it('leaves once as another source comes to show, and not once it has moved to a drawing of that source', async () => {
+		stubWindowWidth('expanded');
+		const db = freshDatabase();
+		const mine = await createDrawing(db, { title: 'Harbor' });
+		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox' });
+		await showConnection(db, LOCAL_CONNECTION_ID);
+		const theirs = { ...mine, id: crypto.randomUUID(), connectionId: 'c1', title: 'There' };
+		await db.drawings.put(theirs);
+		const onBack = vi.fn();
+		const onElsewhere = vi.fn();
+		const editor = (id: string) => (
+			<DatabaseProvider database={db}>
+				<Editor
+					id={id}
+					onBack={onBack}
+					onReplaced={vi.fn()}
+					onElsewhere={onElsewhere}
+					library={<p>The library</p>}
+				/>
+			</DatabaseProvider>
+		);
+		const view = render(<StrictMode>{editor(mine.id)}</StrictMode>);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+
+		await showConnection(db, 'c1');
+		await waitFor(() => expect(onElsewhere).toHaveBeenCalledExactlyOnceWith(mine.id));
+		view.rerender(<StrictMode>{editor(theirs.id)}</StrictMode>);
+
+		expect(await screen.findByRole('heading', { name: 'There' })).toBeDefined();
+		await pastTheSave();
+		expect(onElsewhere).toHaveBeenCalledOnce();
+		expect(onBack).not.toHaveBeenCalled();
+		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+});

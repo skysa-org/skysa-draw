@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject } from 'react';
-import { useEffect } from 'react';
 
 import { useSearchKey } from '../components/search/useSearchKey.js';
+import { useListener } from '../hooks/useListener.js';
 import type { EditorDocument } from './document/model.js';
 import type { EditorAction } from './editorState.js';
 import { type EditAction, editActionFor, isTyping, toolFor } from './keys.js';
@@ -98,26 +98,23 @@ export const useEditorKeys = (
 	/** The tool in hand, which a letter shared by a group keeps, and Shift with it moves on from. */
 	toolId: ToolId
 ) => {
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || isTyping(event.target)) return;
-			const nextTool = toolFor(event, IS_MAC, toolId);
-			if (nextTool !== undefined) {
-				// A key for a tool not built yet does nothing, rather than leaving
-				// the frame holding a tool the viewport has no behavior for.
-				if (toolById(nextTool) === undefined) return;
-				event.preventDefault();
-				dispatch({ type: 'setTool', toolId: nextTool });
-				return;
-			}
-			const action = editActionFor(event, IS_MAC);
-			if (action === undefined) return;
-			const context = { document, viewport: viewport.current, dispatch };
-			if (EDIT_ACTIONS[action](context)) event.preventDefault();
-		};
-		window.addEventListener('keydown', onKeyDown);
-		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [document, viewport, dispatch, toolId]);
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.defaultPrevented || isTyping(event.target)) return;
+		const nextTool = toolFor(event, IS_MAC, toolId);
+		if (nextTool !== undefined) {
+			// A key for a tool not built yet does nothing, rather than leaving
+			// the frame holding a tool the viewport has no behavior for.
+			if (toolById(nextTool) === undefined) return;
+			event.preventDefault();
+			dispatch({ type: 'setTool', toolId: nextTool });
+			return;
+		}
+		const action = editActionFor(event, IS_MAC);
+		if (action === undefined) return;
+		const context = { document, viewport: viewport.current, dispatch };
+		if (EDIT_ACTIONS[action](context)) event.preventDefault();
+	};
+	useListener('window', 'keydown', onKeyDown);
 };
 
 /**

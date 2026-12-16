@@ -521,6 +521,15 @@ A drawing that is not open in the editor, in the list, as a thumbnail, or one th
 Behind a drawing, in the editor and as an image, is Photoshop's transparency grid, white and light gray squares (`--checker-grid`), so what is clear or has nothing on it shows as such; it is the page's, never the drawing's, and an export is as clear as the drawing is.
 In the editor its squares are 8 CSS px on screen at every zoom: the paper is in the stage the view scales, so its tile is set in user units, 16 px over the scale (`checkerSize`).
 
+**After a commit.**
+The editor's work that follows a change goes where its cause is (§7, "Effects and timers"; `decisions/0011-hardening.md`).
+What a render can work out is worked out in it, as state adjusted during render where it must be remembered, as the library drawer and the panels' disclosure are reset for another drawing.
+What a press, a key or a drop causes is done in that handler, and a listener on the window or the document goes through `useListener`.
+Work bound to an element's life, the drawing's root in the mount's shadow, the canvas sized to its region, the wheel and the canvas menu on the region, goes in that element's ref callback and its cleanup.
+The open drawing's session, the transform's connection and the scale told to the frame start in their store's `subscribe`, so `useSyncExternalStore` starts and stops them with the component that reads them.
+What reacts to the frame's committed state with no element or handler of its own, the tool put down and told its options, the transform applied to another tool or layer, the selection following the layer and shown, the area cleared and the view fitted for another drawing, the view held to another box, a preview reverted on its drawing, the notice's expiry and the editor leaving when another source shows, stays an effect and is listed in the baseline with its reason.
+Timers and one-turn deferrals go through `lib/timers.ts` (`setTimer`, `nextFrame`, `afterThis`, `handBack`).
+
 ### The interface
 
 Decided 2026-11-04; see [`decisions/0004-the-interface.md`](decisions/0004-the-interface.md), and for the library's frame [`decisions/0009-the-sources-bar.md`](decisions/0009-the-sources-bar.md).
@@ -628,7 +637,8 @@ Keys on every size, since a tablet may have a keyboard: a letter per tool and th
 
 Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening.md).
 Product code outside the editor sets no timer and runs no effect of its own: timers go through `lib/timers.ts`, and effects through `hooks/useLatest.ts`, `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, which the kit's `skysa/no-effects` and `skysa/no-timers` enforce once `@skysa/eslint-config` 1.2.0 is taken.
-The editor, `drawing/**`, is not yet migrated, pending the owner's decision.
+The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit"); what it could not move without changing behaviour stays an effect, listed in the record and kept in the baseline.
+`useLatest` writes its value at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
 
 ### The app's words
 

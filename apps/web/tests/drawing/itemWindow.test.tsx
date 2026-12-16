@@ -202,5 +202,31 @@ describe('ItemRows', () => {
 			await scrolled(4444);
 			expect(container.querySelector('li[data-position="900"]')).toBe(row);
 		});
+
+		it('measures a scroll at most once a frame, and nothing once put away', async () => {
+			const { container, unmount } = await mount({ count: 1000 });
+			const body = shown('.panel-body');
+			const asked = vi.spyOn(globalThis, 'requestAnimationFrame');
+			const cancelled = vi.spyOn(globalThis, 'cancelAnimationFrame');
+			Object.defineProperty(body, 'scrollTop', {
+				configurable: true,
+				writable: true,
+				value: 22000,
+			});
+			body.dispatchEvent(new Event('scroll'));
+			body.dispatchEvent(new Event('scroll'));
+			expect(asked).toHaveBeenCalledTimes(1);
+			await act(async () => {
+				await new Promise((done) => setTimeout(done, 50));
+			});
+			expect(drawn(container)).toEqual([999, ...positions(1000, 493, 515), 0]);
+
+			body.dispatchEvent(new Event('scroll'));
+			expect(asked).toHaveBeenCalledTimes(2);
+			unmount();
+			expect(cancelled).toHaveBeenCalledTimes(1);
+			body.dispatchEvent(new Event('scroll'));
+			expect(asked).toHaveBeenCalledTimes(2);
+		});
 	});
 });
