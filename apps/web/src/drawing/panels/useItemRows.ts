@@ -81,7 +81,6 @@ export const useItemRows = ({
 	onNotify,
 }: Readonly<{
 	document: EditorDocument;
-	/** The list of rows, which the focus is moved inside. */
 	list: RefObject<HTMLUListElement | null>;
 	/** The layers, in document order, as the snapshot has them. */
 	layers: readonly LayerInfo[];
