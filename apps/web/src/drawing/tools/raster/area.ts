@@ -1,14 +1,16 @@
 import { canvasBoxOf } from '../../document/crop.js';
-import type { Region, ToolContext } from '../types.js';
 import {
 	type Box,
 	boxContains,
 	boxesIntersect,
+	grownBox,
 	invert,
 	type Mat,
 	multiply,
+	pointsBounds,
 	transformBox,
-} from '../vector/geometry.js';
+} from '../../geometry.js';
+import type { Region, ToolContext } from '../types.js';
 import type { Point } from './pixels.js';
 import type { RasterSurface } from './surface.js';
 
@@ -133,34 +135,8 @@ export const areaPolygons = (d: string): readonly (readonly Point[])[] =>
  * not `Math.min(...)`, which a magic wand's outline of more than a hundred
  * thousand corners would take past the engine's argument limit.
  */
-export const boundsOf = (polygons: readonly (readonly Point[])[]): Box | undefined => {
-	const points = polygons.flat();
-	const [first] = points;
-	if (first === undefined) return undefined;
-	const edges = points.reduce(
-		(box, p) => ({
-			left: Math.min(box.left, p.x),
-			top: Math.min(box.top, p.y),
-			right: Math.max(box.right, p.x),
-			bottom: Math.max(box.bottom, p.y),
-		}),
-		{ left: first.x, top: first.y, right: first.x, bottom: first.y }
-	);
-	return {
-		x: edges.left,
-		y: edges.top,
-		width: edges.right - edges.left,
-		height: edges.bottom - edges.top,
-	};
-};
-
-/** A box made larger by `by` on every side. */
-const grown = (box: Box, by: number): Box => ({
-	x: box.x - by,
-	y: box.y - by,
-	width: box.width + 2 * by,
-	height: box.height + 2 * by,
-});
+export const boundsOf = (polygons: readonly (readonly Point[])[]): Box | undefined =>
+	pointsBounds(polygons.flat());
 
 /** How many times a polygon winds around `p`, signed: 0 outside it under `nonzero`. */
 const windingOf = (polygon: readonly Point[], p: Point): number =>
@@ -259,7 +235,7 @@ export const areaOf = (context: ToolContext): Area | undefined => {
 			? canvas
 			: outline === undefined
 				? undefined
-				: grown(outline, feather * FEATHER_REACH),
+				: grownBox(outline, feather * FEATHER_REACH),
 		shape: typeof Path2D === 'function' ? new Path2D(path) : undefined,
 	};
 };
@@ -294,7 +270,7 @@ export const reachesArea = (area: Area | undefined, box: Box): boolean => {
 	if (area === undefined) return true;
 	if (area.bounds === undefined || !boxesIntersect(area.bounds, box)) return false;
 	if (!area.inverted) return true;
-	const held = grown(box, area.feather * FEATHER_REACH);
+	const held = grownBox(box, area.feather * FEATHER_REACH);
 	const corners = cornersOf(held);
 	const crossed = area.polygons.some(
 		(polygon) => polygon.some((p) => boxContains(held, p)) || edgesMeet(polygon, corners)

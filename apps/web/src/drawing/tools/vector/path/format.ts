@@ -1,4 +1,4 @@
-import type { Point } from '../geometry.js';
+import type { Point } from '../../../geometry.js';
 import {
 	type Cubic,
 	isLine,

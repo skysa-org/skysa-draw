@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { styleValue } from '../../src/drawing/document/layers.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
+import type { Box } from '../../src/drawing/geometry.js';
 import { surfaceFor } from '../../src/drawing/tools/raster/surface.js';
 import { DEFAULT_TOOL_OPTIONS, type Region } from '../../src/drawing/tools/types.js';
-import type { Box } from '../../src/drawing/tools/vector/geometry.js';
 import { attributeBox } from '../../src/drawing/tools/vector/measure.js';
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import {

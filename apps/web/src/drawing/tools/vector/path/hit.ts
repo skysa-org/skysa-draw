@@ -1,4 +1,4 @@
-import { distance, type Point } from '../geometry.js';
+import { distance, type Point } from '../../../geometry.js';
 import { flatten, type Nearest, nearestOnCubic } from './bezier.js';
 import {
 	anchorAt,

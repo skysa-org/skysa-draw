@@ -3,6 +3,16 @@ import { cell } from '@skysa/storage';
 
 import { isLayerElement, layerKindOf } from '../document/layers.js';
 import type { EditorDocument } from '../document/model.js';
+import {
+	type Box,
+	IDENTITY,
+	invert,
+	type Mat,
+	multiply,
+	parseTransform,
+	transformBox,
+	unionBox,
+} from '../geometry.js';
 import { decodePicture, releaseCanvas } from '../pictures/encode.js';
 import type { LayerExtent } from '../tools/common/align.js';
 import { affineOf } from '../tools/raster/area.js';
@@ -15,16 +25,6 @@ import {
 	imageOf,
 	UnreadablePictureError,
 } from '../tools/raster/surface.js';
-import {
-	type Box,
-	IDENTITY,
-	invert,
-	type Mat,
-	multiply,
-	parseTransform,
-	transformBox,
-	unionBox,
-} from '../tools/vector/geometry.js';
 import { type Measure, measureOf } from '../tools/vector/measure.js';
 
 /**

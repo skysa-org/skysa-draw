@@ -1,6 +1,6 @@
+import { smoothPath } from '../../geometry.js';
 import { withBrushOutline } from '../common/brushOutline.js';
 import type { ToolBehavior } from '../types.js';
-import { smoothPath } from './geometry.js';
 import { createStrokeBehavior } from './stroke.js';
 import { inkOf, opacityOf } from './svg.js';
 

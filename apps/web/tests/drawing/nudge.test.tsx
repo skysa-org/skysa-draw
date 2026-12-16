@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editLayer } from '../../src/drawing/document/commands.js';
 import { transformElements } from '../../src/drawing/document/elements.js';
 import type { Command, EditorDocument } from '../../src/drawing/document/model.js';
+import { apply, multiply, parseTransform, type Point } from '../../src/drawing/geometry.js';
 import { toolById } from '../../src/drawing/tools/index.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
@@ -13,12 +14,6 @@ import {
 	type ToolContext,
 } from '../../src/drawing/tools/types.js';
 import { arrangeElements } from '../../src/drawing/tools/vector/alignElements.js';
-import {
-	apply,
-	multiply,
-	parseTransform,
-	type Point,
-} from '../../src/drawing/tools/vector/geometry.js';
 import { layerSpace } from '../../src/drawing/tools/vector/guard.js';
 import { attributeBox } from '../../src/drawing/tools/vector/measure.js';
 import { Viewport } from '../../src/drawing/Viewport.js';

@@ -2,9 +2,9 @@ import { cell } from '@skysa/storage';
 
 import { canvasBoxOf } from '../../document/crop.js';
 import type { EditorDocument, LayerInfo } from '../../document/model.js';
+import { type Box, unionBox } from '../../geometry.js';
 import { layerExtentIn } from '../../viewport/layerExtent.js';
 import type { PointerSample, ToolContext } from '../types.js';
-import { type Box, unionBox } from '../vector/geometry.js';
 import { createSvg } from '../vector/svg.js';
 import type { LayerExtent, Offset } from './align.js';
 

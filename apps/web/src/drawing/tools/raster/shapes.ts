@@ -1,8 +1,8 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { type Box, constrainLine, constrainRect, distance, rectFrom } from '../../geometry.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import { type Box, constrainLine, constrainRect, distance, rectFrom } from '../vector/geometry.js';
 import { inkOf } from '../vector/svg.js';
 import { type Area, areaOf, reachesArea } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';

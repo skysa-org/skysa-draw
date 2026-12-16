@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { distance, type Point } from '../../src/drawing/tools/vector/geometry.js';
+import { distance, type Point } from '../../src/drawing/geometry.js';
 import { nearestOnCubic, pointAt, splitCubic } from '../../src/drawing/tools/vector/path/bezier.js';
 import {
 	insertPoint,

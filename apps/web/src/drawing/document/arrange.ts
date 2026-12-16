@@ -7,7 +7,7 @@ import {
 	type Mat,
 	multiply,
 	parseTransform,
-} from '../tools/vector/geometry.js';
+} from '../geometry.js';
 import { keepingClips } from './clip.js';
 import {
 	compound,

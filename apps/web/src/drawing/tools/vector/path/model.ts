@@ -1,4 +1,4 @@
-import { apply, type Box, type Mat, type Point } from '../geometry.js';
+import { apply, type Box, type Mat, type Point, pointsBounds } from '../../../geometry.js';
 
 /**
  * A path's points as the pen makes them and the node tool edits them
@@ -126,26 +126,9 @@ export const mapAnchors = (m: Mat, anchors: readonly Anchor[]): readonly Anchor[
  * points, so this holds it, a little generously where a handle reaches out.
  * None for a path with no points.
  */
-export const boundsOf = (data: PathData): Box | undefined => {
-	const points = data.flatMap((subpath) =>
-		subpath.anchors.flatMap((anchor) => [anchor.point, anchor.in, anchor.out])
+export const boundsOf = (data: PathData): Box | undefined =>
+	pointsBounds(
+		data.flatMap((subpath) =>
+			subpath.anchors.flatMap((anchor) => [anchor.point, anchor.in, anchor.out])
+		)
 	);
-	const [first] = points;
-	if (first === undefined) return undefined;
-	// By `reduce`, not `Math.min(...)`, which a long pencil path would take past the engine's argument limit.
-	const edges = points.reduce(
-		(box, p) => ({
-			left: Math.min(box.left, p.x),
-			top: Math.min(box.top, p.y),
-			right: Math.max(box.right, p.x),
-			bottom: Math.max(box.bottom, p.y),
-		}),
-		{ left: first.x, top: first.y, right: first.x, bottom: first.y }
-	);
-	return {
-		x: edges.left,
-		y: edges.top,
-		width: edges.right - edges.left,
-		height: edges.bottom - edges.top,
-	};
-};

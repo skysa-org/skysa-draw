@@ -1,5 +1,5 @@
+import type { Point } from '../../geometry.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import type { Point } from '../vector/geometry.js';
 import { createSvg, setAttributes } from '../vector/svg.js';
 
 /**

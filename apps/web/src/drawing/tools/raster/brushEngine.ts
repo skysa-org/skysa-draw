@@ -1,5 +1,5 @@
+import { type Box, lengthScale, type Mat, transformBox } from '../../geometry.js';
 import type { ScreenCanvas, ToolContext } from '../types.js';
-import { type Box, lengthScale, type Mat, transformBox } from '../vector/geometry.js';
 import { affineOf, type Area, clipToArea, clipToInverse, takeOutline } from './area.js';
 import { parseColor, type Point, stampsAlong, stampSpacing } from './pixels.js';
 import type { RasterSurface } from './surface.js';

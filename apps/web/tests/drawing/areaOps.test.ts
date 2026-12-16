@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Box } from '../../src/drawing/geometry.js';
 import {
 	addToArea,
 	type Area,
@@ -16,7 +17,6 @@ import {
 } from '../../src/drawing/tools/raster/areaOps.js';
 import { outlinePath, type PixelMask, traceMask } from '../../src/drawing/tools/raster/trace.js';
 import type { Region } from '../../src/drawing/tools/types.js';
-import type { Box } from '../../src/drawing/tools/vector/geometry.js';
 
 /**
  * What is done to an area's outline as a whole (`areaOps.ts`): the

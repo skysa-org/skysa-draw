@@ -6,8 +6,8 @@ import {
 	type Shrink,
 	STAND_IN_MOST,
 } from '../../src/drawing/panels/previewPictures.js';
-import type * as Pictures from '../../src/drawing/pictures/index.js';
 import type * as Encode from '../../src/drawing/pictures/encode.js';
+import type * as Pictures from '../../src/drawing/pictures/index.js';
 
 /**
  * The stand-ins for the pictures in a drawing's own bytes

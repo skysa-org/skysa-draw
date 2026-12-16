@@ -1,8 +1,8 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { IDENTITY, invert, type Mat, multiply, parseTransform } from '../geometry.js';
 import { hrefOf, imageOf } from '../tools/raster/surface.js';
-import { IDENTITY, invert, type Mat, multiply, parseTransform } from '../tools/vector/geometry.js';
 import {
 	attributesOf,
 	idsReferencedIn,

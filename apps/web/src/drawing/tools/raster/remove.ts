@@ -1,10 +1,19 @@
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
+import {
+	type Box,
+	intersectBoxes,
+	type Mat,
+	multiply,
+	sameBox,
+	segmentBox,
+	translate,
+	unionBox,
+} from '../../geometry.js';
 import { releaseCanvas } from '../../pictures/encode.js';
 import { withBrushOutline } from '../common/brushOutline.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import { type Box, type Mat, multiply, translate, unionBox } from '../vector/geometry.js';
 import { affineOf, type Area, areaOf, reachesArea } from './area.js';
 import {
 	type Coverage,
@@ -13,7 +22,7 @@ import {
 	type MakeAgainWords,
 	makingAgain,
 } from './areaFill.js';
-import { intersect, sameBox, shiftBox } from './grow.js';
+import { shiftBox } from './grow.js';
 import { claimScreen, clearScreen, guardedSurface, releaseScreen, reportFailure } from './guard.js';
 import type { Point } from './pixels.js';
 import {
@@ -23,7 +32,6 @@ import {
 	pixelBoxOf,
 	showSweep,
 	sweep,
-	sweepBox,
 } from './removeFootprint.js';
 import type { RasterSurface } from './surface.js';
 
@@ -125,7 +133,7 @@ const extend = (context: ToolContext, stroke: Stroke, to: Point): Stroke => {
 	const ctx = stroke.footprint.getContext('2d');
 	if (ctx !== null) sweep(ctx, stroke.toFootprint, last, to, radius, FOOTPRINT);
 	showSweep(context.screen, area, last, to, radius, HIGHLIGHT);
-	const swept = sweepBox(last, to, radius);
+	const swept = segmentBox(last, to, radius);
 	return {
 		...stroke,
 		last: to,
@@ -175,7 +183,7 @@ const coverageOf = (surface: RasterSurface, stroke: Stroke, box: Box): Coverage 
 	const reach = shiftBox(box, stroke.frame.x + ox, stroke.frame.y + oy);
 	const frame = shiftBox(surface.room(reach), -ox, -oy);
 	const inFrame = shiftBox(box, stroke.frame.x - frame.x, stroke.frame.y - frame.y);
-	const kept = intersect(inFrame, { x: 0, y: 0, width: frame.width, height: frame.height });
+	const kept = intersectBoxes(inFrame, { x: 0, y: 0, width: frame.width, height: frame.height });
 	if (kept === undefined) return undefined;
 	const canvas = sameBox(frame, stroke.frame)
 		? footprint
@@ -210,7 +218,7 @@ export const removeBehavior = (): ToolBehavior => {
 				toFootprint: multiply(translate(-room.x, -room.y), affineOf(surface.toPixel)),
 				radius,
 				last: at,
-				box: sweepBox(at, at, radius),
+				box: segmentBox(at, at, radius),
 				reached: false,
 				serial,
 			};

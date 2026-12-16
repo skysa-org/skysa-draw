@@ -4,7 +4,7 @@ import { dataUrlOf, declaredType, pictureOf, stemOf } from '../../import/picture
 import { addLayer, compound, renameLayer, replaceRasterImage } from '../document/commands.js';
 import { canvasBoxOf } from '../document/crop.js';
 import type { Command, EditorDocument } from '../document/model.js';
-import type { Box } from '../tools/vector/geometry.js';
+import type { Box } from '../geometry.js';
 
 /**
  * A picture placed in a drawing from a file, a paste or a drop

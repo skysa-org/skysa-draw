@@ -4,23 +4,29 @@ import { cell } from '@skysa/storage';
 import { replaceRasterImage } from '../../document/commands.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import type { Command, EditorDocument } from '../../document/model.js';
+import {
+	type Box,
+	intersectBoxes,
+	invert,
+	multiply,
+	sameBox,
+	transformBox,
+	translate,
+} from '../../geometry.js';
 import { canvasToPng, decodePicture, releaseCanvas } from '../../pictures/encode.js';
 import { encodeInWorker } from '../../pictures/index.js';
 import type { ToolContext } from '../types.js';
-import { type Box, invert, multiply, transformBox, translate } from '../vector/geometry.js';
 import { affineOf, type Area, areaMask, clipToArea, isPlain, keepCovered } from './area.js';
 import {
 	boundsAt,
 	heldTo,
 	holdsBox,
 	inkExtent,
-	intersect,
 	joinBoxes,
 	keepsGrid,
 	mostPixels,
 	outside,
 	padded,
-	sameBox,
 	shiftBox,
 	wholePixels,
 } from './grow.js';
@@ -265,9 +271,6 @@ const canvasBounds = (editor: EditorDocument): Bounds => {
 export const boundsFor = (editor: EditorDocument, image: Element | undefined): Bounds =>
 	(image === undefined ? undefined : boundsOf(image)) ?? canvasBounds(editor);
 
-const sameBounds = (a: Bounds, b: Bounds): boolean =>
-	a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-
 const blankCanvas = (width: number, height: number): HTMLCanvasElement => {
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
@@ -387,7 +390,7 @@ const createSurface = (
 
 	/** In the frame: what a write reaching `reach` may grow the pixels to. */
 	const roomIn = (reach: Box, offCanvas: boolean): Box => {
-		const on = offCanvas ? reach : intersect(reach, canvasFrame());
+		const on = offCanvas ? reach : intersectBoxes(reach, canvasFrame());
 		return on === undefined ? extent.current : heldTo(extent.current, on, limit);
 	};
 
@@ -461,7 +464,7 @@ const createSurface = (
 	 */
 	const settle = (offCanvas: boolean): void => {
 		const region =
-			dirty.current === undefined ? undefined : intersect(dirty.current, extent.current);
+			dirty.current === undefined ? undefined : intersectBoxes(dirty.current, extent.current);
 		dirty.current = undefined;
 		const ctx = ctxOf();
 		if (sameBox(extent.current, kept.current) || ctx === null) return;
@@ -602,16 +605,16 @@ const createSurface = (
 	 * nowhere. A pixel more each way than `written`, for a stamp's soft edge.
 	 */
 	const landing = (mode: CompositeMode, written: Box | undefined): Box | undefined => {
-		const box = intersect(
+		const box = intersectBoxes(
 			written === undefined
 				? strokeExtent.current
 				: padded(wholePixels(transformBox(affineOf(toFrame), written)), 1),
 			strokeExtent.current
 		);
 		if (box === undefined) return undefined;
-		const onPixels = intersect(box, extent.current);
+		const onPixels = intersectBoxes(box, extent.current);
 		if (mode === 'destination-out') return onPixels;
-		return onPixels === undefined && intersect(box, canvasFrame()) === undefined
+		return onPixels === undefined && intersectBoxes(box, canvasFrame()) === undefined
 			? undefined
 			: box;
 	};
@@ -713,7 +716,10 @@ const createSurface = (
 
 	const extendStroke = (box: Box): void => {
 		if (inert) return;
-		const reach = intersect(wholePixels(transformBox(affineOf(toFrame), box)), canvasFrame());
+		const reach = intersectBoxes(
+			wholePixels(transformBox(affineOf(toFrame), box)),
+			canvasFrame()
+		);
 		if (reach === undefined || holdsBox(strokeExtent.current, reach)) return;
 		const room = heldTo(extent.current, canvasFrame(), limit, reach);
 		relayStroke(joinBoxes(strokeExtent.current, room), true);
@@ -721,7 +727,10 @@ const createSurface = (
 
 	const extend = (box: Box): void => {
 		if (inert || !settled.current) return;
-		const reach = intersect(wholePixels(transformBox(affineOf(toFrame), box)), canvasFrame());
+		const reach = intersectBoxes(
+			wholePixels(transformBox(affineOf(toFrame), box)),
+			canvasFrame()
+		);
 		if (reach === undefined || holdsBox(extent.current, reach)) return;
 		const room = heldTo(extent.current, canvasFrame(), limit, reach);
 		if (!keepsGrid(first, grid, room)) return;
@@ -781,7 +790,7 @@ export const cachedSurface = (
 	if (element === undefined || cached === undefined) return undefined;
 	const image = imageOf(element);
 	return cached.source() === hrefOf(image) &&
-		sameBounds(cached.sourceBounds(), boundsFor(editor, image))
+		sameBox(cached.sourceBounds(), boundsFor(editor, image))
 		? cached
 		: undefined;
 };

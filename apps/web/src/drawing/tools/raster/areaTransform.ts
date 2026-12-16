@@ -1,12 +1,13 @@
 import {
 	apply,
 	type Box,
+	boxCenter,
 	boxContains,
 	IDENTITY,
 	type Mat,
 	type Point,
 	translate,
-} from '../vector/geometry.js';
+} from '../../geometry.js';
 import {
 	anchorOf,
 	type Handle,
@@ -91,8 +92,6 @@ export const transformPath = (d: string, matrix: Mat): string =>
 export const outlineBox = (d: string): Box | undefined =>
 	placeOutline(areaPolygons(d), IDENTITY).box;
 
-const centerOf = (box: Box): Point => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-
 /** The middle half of a box, where a press always moves it. */
 const middleOf = (box: Box): Box => ({
 	x: box.x + box.width / 4,
@@ -147,8 +146,8 @@ export const gripMatrix = (drag: GripDrag, to: Point, keys: DragKeys, scale: num
 		const by = keys.shiftKey ? heldMove(dx, dy) : { x: dx, y: dy };
 		return translate(by.x, by.y);
 	}
-	if (grip === 'rotate') return rotateMatrix({ from, center: centerOf(box) }, to, keys.shiftKey);
-	const anchor = keys.altKey ? centerOf(box) : anchorOf(box, grip, scale);
+	if (grip === 'rotate') return rotateMatrix({ from, center: boxCenter(box) }, to, keys.shiftKey);
+	const anchor = keys.altKey ? boxCenter(box) : anchorOf(box, grip, scale);
 	return resizeMatrix({ from, handle: grip, anchor }, to, keys.shiftKey);
 };
 

@@ -1,8 +1,15 @@
 import { cell } from '@skysa/storage';
 
 import { editLayer } from '../../document/commands.js';
+import {
+	apply,
+	constrainLine,
+	constrainRect,
+	distance,
+	type Point,
+	rectFrom,
+} from '../../geometry.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import { apply, constrainLine, constrainRect, distance, type Point, rectFrom } from './geometry.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, inkOf, opacityOf, paintOf, setAttributes } from './svg.js';
 import { rounded } from './textMarkup.js';

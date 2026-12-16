@@ -9,6 +9,7 @@ import {
 	setLayerLocked,
 } from '../../document/commands.js';
 import type { Command } from '../../document/model.js';
+import { type Box, constrainRect, type Point, rectFrom, simplify } from '../../geometry.js';
 import { areaModeOf, type Held } from '../../keys.js';
 import { releaseCanvas } from '../../pictures/encode.js';
 import type {
@@ -20,7 +21,6 @@ import type {
 	ToolContext,
 	ToolOptions,
 } from '../types.js';
-import { type Box, constrainRect, type Point, rectFrom, simplify } from '../vector/geometry.js';
 import {
 	type Area,
 	areaHolds,

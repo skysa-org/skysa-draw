@@ -2,8 +2,8 @@ import { withDrawingViewport } from '@skysa/draw-core';
 
 import { canvasBoxOf } from '../document/crop.js';
 import type { EditorDocument } from '../document/model.js';
+import type { Box } from '../geometry.js';
 import { blobOf, decodePicture } from '../pictures/encode.js';
-import type { Box } from '../tools/vector/geometry.js';
 
 /**
  * A drawing rendered to pixels (docs/ARCHITECTURE.md §7, "Export"): its SVG

@@ -1,14 +1,15 @@
 import { cell } from '@skysa/storage';
 
-import { softEdge, withBrushOutline } from '../common/brushOutline.js';
-import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import {
 	type Box,
 	distance,
 	followsPressure,
 	pressureWidth,
+	segmentBox,
 	unionBox,
-} from '../vector/geometry.js';
+} from '../../geometry.js';
+import { softEdge, withBrushOutline } from '../common/brushOutline.js';
+import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { inkOf } from '../vector/svg.js';
 import { type Area, areaOf, reachesArea } from './area.js';
 import { type Brush, paintSegment, paintStamp, targetsOf } from './brushEngine.js';
@@ -60,14 +61,6 @@ const BLACK = '#000000';
 
 /** How far behind the pointer a stroke at full smoothing is drawn, in screen pixels. */
 const SLACK_PX = 24;
-
-/** What a segment's stamps cover, in user units: the box around its two ends, grown by the radius. */
-const segmentBox = (from: Point, to: Point, radius: number): Box => ({
-	x: Math.min(from.x, to.x) - radius,
-	y: Math.min(from.y, to.y) - radius,
-	width: Math.abs(to.x - from.x) + 2 * radius,
-	height: Math.abs(to.y - from.y) + 2 * radius,
-});
 
 /**
  * The brush for one sample. The width is a diameter; on the brush, a pen's

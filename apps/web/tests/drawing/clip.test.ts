@@ -8,6 +8,15 @@ import { duplicateLayer, removeLayer, renameLayer } from '../../src/drawing/docu
 import { ungroupLayer } from '../../src/drawing/document/groups.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
+import {
+	type Box,
+	IDENTITY,
+	invert,
+	type Mat,
+	multiply,
+	parseTransform,
+	translate,
+} from '../../src/drawing/geometry.js';
 import { arrangeLayers, type LayerExtent } from '../../src/drawing/tools/common/align.js';
 import { layersMove, nudgeLayers } from '../../src/drawing/tools/common/layersMove.js';
 import { createSelect } from '../../src/drawing/tools/raster/select.js';
@@ -17,15 +26,6 @@ import {
 	type Region,
 	type ToolContext,
 } from '../../src/drawing/tools/types.js';
-import {
-	type Box,
-	IDENTITY,
-	invert,
-	type Mat,
-	multiply,
-	parseTransform,
-	translate,
-} from '../../src/drawing/tools/vector/geometry.js';
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';

@@ -1,4 +1,4 @@
-import { apply, type Mat } from '../vector/geometry.js';
+import { apply, type Mat } from '../../geometry.js';
 
 /**
  * A pixel mask's outline (docs/ARCHITECTURE.md §7, "Tools"): what the magic

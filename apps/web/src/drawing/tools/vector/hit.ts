@@ -10,7 +10,7 @@ import {
 	parseTransform,
 	type Point,
 	transformBox,
-} from './geometry.js';
+} from '../../geometry.js';
 import type { Measure } from './measure.js';
 
 /**

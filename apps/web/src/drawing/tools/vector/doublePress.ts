@@ -1,5 +1,5 @@
+import { distance, type Point } from '../../geometry.js';
 import type { PointerSample } from '../types.js';
-import { distance, type Point } from './geometry.js';
 
 /**
  * A double press (docs/decisions/0004-the-interface.md): the canvas hears

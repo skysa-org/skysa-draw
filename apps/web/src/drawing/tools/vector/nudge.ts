@@ -1,6 +1,6 @@
 import { transformElements } from '../../document/elements.js';
+import { formatTransform, parseTransform, translate } from '../../geometry.js';
 import type { ToolContext } from '../types.js';
-import { formatTransform, parseTransform, translate } from './geometry.js';
 import { activeLayerElement, layerSpace, targetLayer } from './guard.js';
 import { elementsAtPositions, positionsIn } from './hit.js';
 import { showSelection } from './region.js';

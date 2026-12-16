@@ -1,9 +1,9 @@
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
+import { invert } from '../../geometry.js';
 import { areaModeOf } from '../../keys.js';
 import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
-import { invert } from '../vector/geometry.js';
 import { affineOf } from './area.js';
 import { guardedLayer } from './guard.js';
 import { colorDistance, type Rgba } from './pixels.js';

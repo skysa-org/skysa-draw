@@ -18,12 +18,7 @@ import { giveLayerIds, layerById, layersOf } from '../../src/drawing/document/la
 import type { Command, EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { parseDrawing } from '../../src/drawing/document/sanitize.js';
-import {
-	IDENTITY,
-	type Mat,
-	multiply,
-	parseTransform,
-} from '../../src/drawing/tools/vector/geometry.js';
+import { IDENTITY, type Mat, multiply, parseTransform } from '../../src/drawing/geometry.js';
 
 /**
  * The layers moved as a selection (docs/ARCHITECTURE.md §3, "Layers"): placed

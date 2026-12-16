@@ -3,10 +3,10 @@ import { cell } from '@skysa/storage';
 
 import type { Args, At } from '../../../i18n/catalog.js';
 import { type English, type MessageKey, t } from '../../../i18n/t.js';
+import { transformBox } from '../../geometry.js';
 import { inpaint } from '../../inpaint/index.js';
 import { releaseCanvas } from '../../pictures/encode.js';
 import type { ToolContext } from '../types.js';
-import { transformBox } from '../vector/geometry.js';
 import { inkOf } from '../vector/svg.js';
 import {
 	affineOf,

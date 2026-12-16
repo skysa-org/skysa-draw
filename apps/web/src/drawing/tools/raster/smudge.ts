@@ -1,8 +1,8 @@
 import { cell } from '@skysa/storage';
 
+import { type Box, unionBox } from '../../geometry.js';
 import { softEdge, withBrushOutline } from '../common/brushOutline.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
-import { type Box, unionBox } from '../vector/geometry.js';
 import { type Area, areaMask, areaOf, pixelsToScreen, reachesArea } from './area.js';
 import { pixelsPerUnit } from './brushEngine.js';
 import { claimScreen, clearScreen, guardedSurface, releaseScreen, reportFailure } from './guard.js';

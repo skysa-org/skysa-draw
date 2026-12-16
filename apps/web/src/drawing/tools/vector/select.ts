@@ -2,11 +2,6 @@ import { cell } from '@skysa/storage';
 
 import { editLayer } from '../../document/commands.js';
 import { setTransform, transformElements } from '../../document/elements.js';
-import { layerExtentIn } from '../../viewport/layerExtent.js';
-import type { Offset } from '../common/align.js';
-import { createDragSnap, type ExtentOf, raiseGuides } from '../common/snap.js';
-import type { Handover, PointerSample, ToolBehavior, ToolContext, ToolId } from '../types.js';
-import { isDoublePress, near, type Press, pressOf } from './doublePress.js';
 import {
 	type Box,
 	formatTransform,
@@ -17,7 +12,12 @@ import {
 	rectFrom,
 	translate,
 	unionBox,
-} from './geometry.js';
+} from '../../geometry.js';
+import { layerExtentIn } from '../../viewport/layerExtent.js';
+import type { Offset } from '../common/align.js';
+import { createDragSnap, type ExtentOf, raiseGuides } from '../common/snap.js';
+import type { Handover, PointerSample, ToolBehavior, ToolContext, ToolId } from '../types.js';
+import { isDoublePress, near, type Press, pressOf } from './doublePress.js';
 import {
 	activeLayerElement,
 	guardLayer,

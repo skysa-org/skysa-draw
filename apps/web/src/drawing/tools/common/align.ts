@@ -2,9 +2,9 @@ import { t } from '../../../i18n/t.js';
 import { outermostLayers } from '../../document/arrange.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import { layerById } from '../../document/layers.js';
+import { type Box, unionBox } from '../../geometry.js';
 import { areaPolygons, boundsOf } from '../raster/area.js';
 import type { AlignTo, ToolContext } from '../types.js';
-import { type Box, unionBox } from '../vector/geometry.js';
 import { draggingLayers, mayMove, movedIds, moveLayersBy } from './layersMove.js';
 
 /**

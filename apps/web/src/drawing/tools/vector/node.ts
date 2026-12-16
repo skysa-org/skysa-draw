@@ -3,7 +3,6 @@ import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
 import { editLayer } from '../../document/commands.js';
-import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import {
 	boxContains,
 	constrainLine,
@@ -14,7 +13,8 @@ import {
 	multiply,
 	parseTransform,
 	type Point,
-} from './geometry.js';
+} from '../../geometry.js';
+import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import { activeLayerElement, guardLayer, layerSpace, targetLayer } from './guard.js';
 import { paintedColor } from './hit.js';
 import {

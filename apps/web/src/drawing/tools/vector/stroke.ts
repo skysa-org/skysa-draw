@@ -1,8 +1,8 @@
 import { cell } from '@skysa/storage';
 
 import { editLayer } from '../../document/commands.js';
+import { apply, type Point } from '../../geometry.js';
 import type { PointerSample, ToolBehavior, ToolOptions } from '../types.js';
-import { apply, type Point } from './geometry.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, setAttributes } from './svg.js';
 

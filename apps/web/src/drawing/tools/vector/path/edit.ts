@@ -1,4 +1,4 @@
-import { distance, type Point } from '../geometry.js';
+import { distance, type Point } from '../../../geometry.js';
 import { pointAt, splitCubic } from './bezier.js';
 import {
 	type Anchor,

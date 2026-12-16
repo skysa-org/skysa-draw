@@ -1,8 +1,8 @@
 import { t } from '../../../i18n/t.js';
 import { transformElements } from '../../document/elements.js';
+import { formatTransform, parseTransform, translate } from '../../geometry.js';
 import { type Arrangement, arrangementOffsets } from '../common/align.js';
 import type { AlignTo, ToolContext } from '../types.js';
-import { formatTransform, parseTransform, translate } from './geometry.js';
 import { activeLayerElement, guardLayer, layerSpace, targetLayer } from './guard.js';
 import { elementsAtPositions, placedBox, positionsIn } from './hit.js';
 import type { Measure } from './measure.js';

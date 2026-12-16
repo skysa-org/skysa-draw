@@ -1,8 +1,8 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import type { Box } from '../../geometry.js';
 import { releaseCanvas } from '../../pictures/encode.js';
-import type { Box } from '../vector/geometry.js';
 import type { RasterSurface } from './surface.js';
 
 /**

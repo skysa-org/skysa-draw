@@ -2,6 +2,7 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
+import type { Box } from '../../src/drawing/geometry.js';
 import type { Arrangement, LayerExtent } from '../../src/drawing/tools/common/align.js';
 import { arrange, arrangedCount } from '../../src/drawing/tools/common/arrange.js';
 import {
@@ -10,7 +11,6 @@ import {
 	type ToolContext,
 } from '../../src/drawing/tools/types.js';
 import { arrangeElements } from '../../src/drawing/tools/vector/alignElements.js';
-import type { Box } from '../../src/drawing/tools/vector/geometry.js';
 import { layerSpace } from '../../src/drawing/tools/vector/guard.js';
 import { placedBox } from '../../src/drawing/tools/vector/hit.js';
 import { attributeBox, type Measure } from '../../src/drawing/tools/vector/measure.js';

@@ -16,13 +16,7 @@ import { layerById } from '../../src/drawing/document/layers.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { serializeDrawing } from '../../src/drawing/document/serialize.js';
-import {
-	invert,
-	type Mat,
-	multiply,
-	parseTransform,
-	rotate,
-} from '../../src/drawing/tools/vector/geometry.js';
+import { invert, type Mat, multiply, parseTransform, rotate } from '../../src/drawing/geometry.js';
 import { elementsOf } from '../../src/drawing/tools/vector/hit.js';
 import { t } from '../../src/i18n/t.js';
 import { onCanvas } from './placements.js';

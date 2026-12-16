@@ -1,4 +1,4 @@
-import type { Box } from './geometry.js';
+import type { Box } from '../../geometry.js';
 
 /**
  * How big an element is, in its own user units and before its own `transform`,

@@ -7,7 +7,7 @@ import {
 	type Mat,
 	multiply,
 	parseTransform,
-} from '../tools/vector/geometry.js';
+} from '../geometry.js';
 import { layerSpace } from '../tools/vector/guard.js';
 import { elementsAtPositions, elementsOf } from '../tools/vector/hit.js';
 import { compound, copyOf, editLayer } from './commands.js';

@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import type { Command, LayerInfo } from '../../src/drawing/document/model.js';
+import { type Box, parseTransform, transformBox } from '../../src/drawing/geometry.js';
 import type { ExtentOf } from '../../src/drawing/tools/common/snap.js';
 import { clearArea, rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import { createSelect } from '../../src/drawing/tools/raster/select.js';
@@ -20,7 +21,6 @@ import {
 	type ToolId,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
-import { type Box, parseTransform, transformBox } from '../../src/drawing/tools/vector/geometry.js';
 import { t } from '../../src/i18n/t.js';
 import {
 	fixedRegion,

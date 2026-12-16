@@ -1,5 +1,5 @@
+import { type Box, intersectBoxes } from '../../geometry.js';
 import type { AreaMode, Region } from '../types.js';
-import type { Box } from '../vector/geometry.js';
 import { addToArea, areaPolygons, boundsOf } from './area.js';
 import {
 	type AreaGrid,
@@ -77,14 +77,8 @@ const finiteBox = (box: Box | undefined): Box | undefined =>
 		: undefined;
 
 /** What two boxes share, where it has an inside; none where they only touch or miss. */
-const overlapOf = (a: Box | undefined, b: Box | undefined): Box | undefined => {
-	if (a === undefined || b === undefined) return undefined;
-	const x = Math.max(a.x, b.x);
-	const y = Math.max(a.y, b.y);
-	const width = Math.min(a.x + a.width, b.x + b.width) - x;
-	const height = Math.min(a.y + a.height, b.y + b.height) - y;
-	return width > 0 && height > 0 ? { x, y, width, height } : undefined;
-};
+const overlapOf = (a: Box | undefined, b: Box | undefined): Box | undefined =>
+	a === undefined || b === undefined ? undefined : intersectBoxes(a, b);
 
 /** Two outlines as one, an empty one being none. */
 const joined = (a: string, b: string): string => (a === '' ? b : addToArea(a, b));

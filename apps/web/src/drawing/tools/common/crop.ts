@@ -3,6 +3,7 @@ import { type Cell, cell } from '@skysa/storage';
 
 import { type CanvasBox, canvasBoxOf, cropCanvas } from '../../document/crop.js';
 import type { EditorDocument } from '../../document/model.js';
+import { sameBox } from '../../geometry.js';
 import { isTyping } from '../../keys.js';
 import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 
@@ -166,9 +167,6 @@ const rounded = (box: CanvasBox): CanvasBox => ({
 	width: Number(box.width.toFixed(3)),
 	height: Number(box.height.toFixed(3)),
 });
-
-const sameBox = (a: CanvasBox, b: CanvasBox): boolean =>
-	a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 const svg = (name: string, attributes: Readonly<Record<string, string | number>>): SVGElement => {
 	const element = window.document.createElementNS(SVG_NAMESPACE, name);

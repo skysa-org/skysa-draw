@@ -2,6 +2,7 @@ import { cell } from '@skysa/storage';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Command, LayerInfo } from '../../src/drawing/document/model.js';
+import { apply, parseTransform, type Point, rotate } from '../../src/drawing/geometry.js';
 import type { ExtentOf } from '../../src/drawing/tools/common/snap.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
@@ -10,12 +11,6 @@ import {
 	type ToolContext,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
-import {
-	apply,
-	parseTransform,
-	type Point,
-	rotate,
-} from '../../src/drawing/tools/vector/geometry.js';
 import { createVectorBehaviors, deleteSelection } from '../../src/drawing/tools/vector/index.js';
 import { attributeBox, measureOf } from '../../src/drawing/tools/vector/measure.js';
 import { createSelect } from '../../src/drawing/tools/vector/select.js';

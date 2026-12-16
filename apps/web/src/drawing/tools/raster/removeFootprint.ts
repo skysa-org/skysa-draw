@@ -1,6 +1,14 @@
+import {
+	type Box,
+	distance,
+	grownBox,
+	type Mat,
+	multiply,
+	segmentBox,
+	transformBox,
+} from '../../geometry.js';
 import { releaseCanvas } from '../../pictures/encode.js';
 import type { ScreenCanvas } from '../types.js';
-import { type Box, distance, type Mat, multiply, transformBox } from '../vector/geometry.js';
 import {
 	affineOf,
 	type Area,
@@ -25,14 +33,6 @@ import type { Point } from './pixels.js';
  * through an affine map from user units, so a layer scaled, turned or skewed
  * by its `transform` gets the ellipse the disk makes on its pixels.
  */
-
-/** What a segment's sweep covers, in user units: the box around its two ends, grown by the radius. */
-export const sweepBox = (from: Point, to: Point, radius: number): Box => ({
-	x: Math.min(from.x, to.x) - radius,
-	y: Math.min(from.y, to.y) - radius,
-	width: Math.abs(to.x - from.x) + 2 * radius,
-	height: Math.abs(to.y - from.y) + 2 * radius,
-});
 
 /**
  * The frame whose x axis runs from `from` toward `to`, a unit of it a user
@@ -77,14 +77,6 @@ export const sweep = (
 	ctx.fill();
 };
 
-/** A box made larger by `by` on every side. */
-const grown = (box: Box, by: number): Box => ({
-	x: box.x - by,
-	y: box.y - by,
-	width: box.width + 2 * by,
-	height: box.height + 2 * by,
-});
-
 /**
  * One segment of the stroke shown on the screen canvas, kept to the area as
  * the coverage will be, as the brush's live stroke is (`brushEngine.ts`):
@@ -109,7 +101,7 @@ export const showSweep = (
 	if (area !== undefined && !area.inverted) clipToArea(ctx, area, screen.toScreen);
 	if (inverse) {
 		// A pixel more than the sweep on every side, for its anti-aliased edge.
-		const near = grown(transformBox(matrix, sweepBox(from, to, radius)), 1);
+		const near = grownBox(transformBox(matrix, segmentBox(from, to, radius)), 1);
 		clipToInverse(ctx, area, screen.toScreen, near);
 	}
 	sweep(ctx, matrix, from, to, radius, color);

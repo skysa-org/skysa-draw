@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	apply,
+	boxCenter,
 	boxContains,
 	boxesIntersect,
 	constrainLine,
@@ -9,23 +10,29 @@ import {
 	distance,
 	followsPressure,
 	formatTransform,
+	grownBox,
 	IDENTITY,
+	intersectBoxes,
 	invert,
+	lerpPoint,
 	type Mat,
 	multiply,
 	parseTransform,
 	type Point,
+	pointsBounds,
 	pressureWidth,
 	rectFrom,
 	rotate,
+	sameBox,
 	scale,
+	segmentBox,
 	simplify,
 	smoothPath,
 	strokeOutline,
 	transformBox,
 	translate,
 	unionBox,
-} from '../../src/drawing/tools/vector/geometry.js';
+} from '../../src/drawing/geometry.js';
 
 /**
  * The vector tools' geometry (docs/ARCHITECTURE.md §7, "The editor"): what a
@@ -309,5 +316,63 @@ describe('matrices', () => {
 			multiply(scale(1.5, 0.75), translate(7, -1))
 		);
 		expectMatrix(parseTransform(formatTransform(m)), m, 1e-3);
+	});
+});
+
+describe('box helpers', () => {
+	const box = { x: 10, y: 20, width: 30, height: 40 };
+
+	it('bounds points, and none for none', () => {
+		expect(
+			pointsBounds([
+				{ x: 3, y: -1 },
+				{ x: -2, y: 4 },
+				{ x: 1, y: 1 },
+			])
+		).toEqual({ x: -2, y: -1, width: 5, height: 5 });
+		expect(pointsBounds([])).toBeUndefined();
+	});
+
+	it('bounds more points than a call can take arguments', () => {
+		const points = Array.from({ length: 200_000 }, (_, i) => ({ x: i, y: -i }));
+		expect(pointsBounds(points)).toEqual({
+			x: 0,
+			y: -199_999,
+			width: 199_999,
+			height: 199_999,
+		});
+	});
+
+	it('intersects two boxes, and none where they only touch or miss', () => {
+		expect(intersectBoxes(box, { x: 30, y: 50, width: 100, height: 100 })).toEqual({
+			x: 30,
+			y: 50,
+			width: 10,
+			height: 10,
+		});
+		expect(intersectBoxes(box, { x: 40, y: 20, width: 5, height: 5 })).toBeUndefined();
+		expect(intersectBoxes(box, { x: 100, y: 100, width: 5, height: 5 })).toBeUndefined();
+	});
+
+	it('compares boxes exactly, or within a slack', () => {
+		expect(sameBox(box, { ...box })).toBe(true);
+		expect(sameBox(box, { ...box, width: 30 + 1e-9 })).toBe(false);
+		expect(sameBox(box, { ...box, width: 30 + 1e-9 }, 1e-6)).toBe(true);
+		expect(sameBox(box, { ...box, width: 30 + 1e-6 }, 1e-6)).toBe(false);
+	});
+
+	it('grows a box, finds its centre, and boxes a segment', () => {
+		expect(grownBox(box, 2)).toEqual({ x: 8, y: 18, width: 34, height: 44 });
+		expect(boxCenter(box)).toEqual({ x: 25, y: 40 });
+		expect(segmentBox({ x: 5, y: 1 }, { x: 1, y: 7 }, 2)).toEqual({
+			x: -1,
+			y: -1,
+			width: 8,
+			height: 10,
+		});
+	});
+
+	it('finds the point part of the way between two', () => {
+		expect(lerpPoint({ x: 0, y: 10 }, { x: 4, y: 2 }, 0.25)).toEqual({ x: 1, y: 8 });
 	});
 });

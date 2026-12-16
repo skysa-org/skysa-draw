@@ -7,6 +7,7 @@ import { PanelHost } from '../../components/ui/PanelHost.js';
 import type { Floating } from '../../components/ui/placement.js';
 import { SliderField } from '../../components/ui/SliderField.js';
 import { t } from '../../i18n/t.js';
+import type { Box } from '../geometry.js';
 import {
 	type AreaModify,
 	MODIFY_LIMITS,
@@ -14,7 +15,6 @@ import {
 	modifyRadius,
 } from '../tools/raster/areaOps.js';
 import type { Region } from '../tools/types.js';
-import type { Box } from '../tools/vector/geometry.js';
 
 /**
  * Modify… (docs/decisions/0004-the-interface.md, "The context menu"):
