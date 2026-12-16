@@ -8,6 +8,7 @@ import {
 	createThumbnailTexts,
 	THUMBNAIL_MOST,
 	THUMBNAIL_PICTURE_LEAST,
+	THUMBNAIL_TEXT_MOST,
 } from '../../src/components/list/thumbnailTexts.js';
 import {
 	createObjectUrlCache,
@@ -17,7 +18,7 @@ import type * as PreviewPictures from '../../src/drawing/panels/previewPictures.
 import type { Shrink } from '../../src/drawing/panels/previewPictures.js';
 import { routeTree } from '../../src/routeTree.gen';
 import { DatabaseProvider } from '../../src/store/database.js';
-import { drawingKey } from '../../src/store/db.js';
+import { type DrawDatabase, drawingKey } from '../../src/store/db.js';
 import { createDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { freshDatabase } from '../support/db.js';
 
@@ -86,6 +87,23 @@ afterEach(() => {
 	held.shrink = undefined;
 });
 
+/** Drawings on the device with these hashes, as a text is stored only while one has its hash. */
+const drawn = (db: DrawDatabase, ...hashes: string[]) =>
+	db.drawings.bulkPut(
+		hashes.map((hash) => ({
+			id: hash,
+			connectionId: 'local',
+			path: `${hash}.svg`,
+			title: hash,
+			text: '',
+			contentHash: hash,
+			dirty: 0 as const,
+			deletedLocally: 0 as const,
+			createdAt: 0,
+			updatedAt: 0,
+		}))
+	);
+
 describe('a thumbnail’s text', () => {
 	it('has each large raster picture swapped for its stand-in, and the rest as they were', async () => {
 		const db = freshDatabase();
@@ -132,22 +150,67 @@ describe('a thumbnail’s text', () => {
 		expect(texts.textOf(text, 'h1')).toBe(text);
 	});
 
-	it('keeps a picture that will not shrink as it is, and does not keep the text past the page', async () => {
+	it('is the drawing’s own text where a picture will not shrink, kept on the page as a mark and not past it', async () => {
 		const db = freshDatabase();
+		await drawn(db, 'h1');
 		const { asked, shrink } = fakeShrink(new Set([PHOTO]));
 		const texts = createThumbnailTexts({ store: db, shrink });
 		const text = svg(image(PHOTO) + image(OTHER));
 
-		expect(await texts.textOf(text, 'h1')).toBe(svg(image(PHOTO) + image(small(OTHER))));
-		// Asked again on the page: what was made, nothing tried again.
-		expect(await texts.textOf(text, 'h1')).toBe(svg(image(PHOTO) + image(small(OTHER))));
+		expect(await texts.textOf(text, 'h1')).toBe(text);
+		// Asked again on the page: the row's own text, at once, and nothing tried again.
+		expect(texts.textOf(text, 'h1')).toBe(text);
 		expect(asked).toHaveLength(2);
+		expect(texts.hashes()).toEqual(['h1']);
 		// Not in the database: a reload tries again.
+		expect(await db.thumbnails.count()).toBe(0);
+	});
+
+	it('is the drawing’s own text, with nothing made, where it is too long without its pictures', async () => {
+		const db = freshDatabase();
+		await drawn(db, 'h1');
+		const { asked, shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const paths = '<path d="M0 0L1 1"/>'.repeat(THUMBNAIL_TEXT_MOST / 10);
+		const text = svg(image(PHOTO) + paths);
+
+		expect(texts.textOf(text, 'h1')).toBe(text);
+		expect(asked).toEqual([]);
+		expect(texts.hashes()).toEqual([]);
+		expect(await db.thumbnails.count()).toBe(0);
+	});
+
+	it('is the drawing’s own text, kept nowhere, where its stand-ins leave it too long', async () => {
+		const db = freshDatabase();
+		await drawn(db, 'h1');
+		const asked: string[] = [];
+		const texts = createThumbnailTexts({
+			store: db,
+			shrink: (href) => {
+				asked.push(href);
+				return Promise.resolve(`data:image/png;base64,${'Z'.repeat(THUMBNAIL_TEXT_MOST)}`);
+			},
+		});
+		const text = svg(image(PHOTO));
+
+		expect(await texts.textOf(text, 'h1')).toBe(text);
+		expect(texts.textOf(text, 'h1')).toBe(text);
+		expect(asked).toHaveLength(1);
+		expect(await db.thumbnails.count()).toBe(0);
+	});
+
+	it('is not stored for a hash no drawing on the device has', async () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+
+		expect(await texts.textOf(svg(image(PHOTO)), 'h-none')).toBe(svg(image(small(PHOTO))));
 		expect(await db.thumbnails.count()).toBe(0);
 	});
 
 	it('is kept in the database by the text’s hash, and the oldest let go past the bound', async () => {
 		const db = freshDatabase();
+		await drawn(db, 'h1', 'h2', 'h3');
 		const { shrink } = fakeShrink();
 		const clock = { now: 0 };
 		const texts = createThumbnailTexts({
@@ -205,6 +268,7 @@ describe('a thumbnail’s text', () => {
 describe('a thumbnail of a drawing with a photo in it', () => {
 	it('is drawn from the smaller text, made once on the page and once across a reload', async () => {
 		const db = freshDatabase();
+		await drawn(db, 'h1');
 		const { asked, shrink } = fakeShrink();
 		const text = svg(image(PHOTO));
 		const { made, urls } = factory();
