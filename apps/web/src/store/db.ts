@@ -269,7 +269,8 @@ export interface OpQueueRecord {
  * (`components/list/thumbnailTexts.ts`;
  * docs/decisions/0010-the-address-and-thumbnails.md, "Thumbnails"). Derived,
  * and only ever made again from the drawing's text: never a drawing's row,
- * never synced, never queued, and the oldest let go of past a few hundred.
+ * never synced, never queued, the oldest let go of past a few hundred, and
+ * swept once a source has gone (`store/thumbnails.ts`).
  * Only a drawing with such a picture has one; any other is drawn from its
  * own text.
  */
@@ -373,12 +374,19 @@ export const createDatabase = (name: string): DrawDatabase => {
 		fileBytes: '[connectionId+id], connectionId, [pinned+lastUsedAt]',
 	});
 	// Version 2: the library's pictures' texts, by the hash of the text each was
-	// made from, indexed by when, for letting the oldest go. A table added is
-	// all it is: every other table, and every row in it, is kept as it was, so
-	// it needs no `upgrade()`. Not by connection: a picture is the text's,
-	// whichever source holds it, and the table is kept small rather than let go
-	// with a source (`store/scopes.ts`).
-	made.version(2).stores({ thumbnails: 'hash, madeAt' });
+	// made from, indexed by when, for letting the oldest go; and the drawings
+	// indexed by their `contentHash`, so the texts no drawing has any more are
+	// found without reading every drawing's text (`store/thumbnails.ts`). A
+	// table and an index added are all it is: Dexie builds the index from the
+	// rows there, and every row is kept as it was, so it needs no `upgrade()`.
+	// Not by connection: a picture is the text's, whichever source holds it,
+	// and the table is swept once a source has gone rather than let go with it
+	// (`store/scopes.ts`).
+	made.version(2).stores({
+		drawings:
+			'[connectionId+id], id, connectionId, path, [connectionId+path], dirty, deletedLocally, updatedAt, remoteId, contentHash',
+		thumbnails: 'hash, madeAt',
+	});
 	return made;
 };
 

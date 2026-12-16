@@ -38,6 +38,7 @@ import { rowsOf } from './rows.js';
 import { isLive, isLiveSource, isTombstone } from './rowStates.js';
 import { sourceTables } from './scopes.js';
 import { carrySourcePrefs, heldFor, holdSourcePrefs } from './sourcePrefs.js';
+import { sweepThumbnails } from './thumbnails.js';
 import { isEmpty, type Seen, unseenIn, type Unsynced, unsyncedIn, wasSeen } from './unsynced.js';
 
 /**
@@ -1207,8 +1208,9 @@ export const abandonImport = (db: DrawDatabase, connectionId: string): Promise<A
 		await forgetSource(db, connectionId);
 		await db.prefs.put({ key: ACTIVE_CONNECTION_KEY, value: state.importing.returnTo });
 		return { outcome: 'abandoned', gone: state };
-	}).then(({ outcome, gone }) => {
+	}).then(async ({ outcome, gone }) => {
 		remember(gone);
+		await sweepThumbnails(db);
 		return outcome;
 	});
 
@@ -1347,8 +1349,9 @@ export const detachConnection = (db: DrawDatabase, input: DetachInput): Promise<
 		// have to decide about, and moving them off it would hide it again.
 		await db.syncState.put(detachedFrom(state, input.reason ?? 'revoked', Date.now()));
 		return { applied: true, gone: undefined };
-	}).then(({ applied, gone }) => {
+	}).then(async ({ applied, gone }) => {
 		remember(gone);
+		await sweepThumbnails(db);
 		return applied;
 	});
 
@@ -1455,8 +1458,9 @@ export const releaseConnection = (db: DrawDatabase, input: ReleaseInput): Promis
 		await forgetRows(db, connectionId);
 		await forgetSource(db, connectionId);
 		return { outcome: 'released', gone: state };
-	}).then(({ outcome, gone }) => {
+	}).then(async ({ outcome, gone }) => {
 		remember(gone);
+		await sweepThumbnails(db);
 		return outcome;
 	});
 
@@ -1606,8 +1610,9 @@ export const moveUnsyncedTo = (db: DrawDatabase, input: MoveInput): Promise<Move
 		await db.credentials.delete(connectionId);
 		await db.syncState.put(detachedFrom(state, 'disconnected', Date.now()));
 		return { outcome: held.length > 0 ? 'holding' : 'detached' };
-	}).then(({ outcome, gone }) => {
+	}).then(async ({ outcome, gone }) => {
 		remember(gone);
+		await sweepThumbnails(db);
 		return outcome;
 	});
 

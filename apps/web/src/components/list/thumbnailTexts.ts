@@ -3,6 +3,7 @@ import { cell } from '@skysa/storage';
 
 import { browserShrink, canShrink, type Shrink } from '../../drawing/panels/previewPictures.js';
 import type { DrawDatabase } from '../../store/db.js';
+import { watchThumbnailSweeps } from '../../store/thumbnails.js';
 
 /**
  * The text a drawing's picture in the list is drawn from
@@ -26,7 +27,8 @@ import type { DrawDatabase } from '../../store/db.js';
  * What is made is kept by the hash of the text it was made from: on the page,
  * so a row drawn again asks for nothing, and in the database's `thumbnails`
  * table, so a reload makes nothing again, the oldest let go of past
- * `THUMBNAIL_TEXTS_KEPT`. One whose shrink failed is kept on the page only,
+ * `THUMBNAIL_TEXTS_KEPT`, and those no drawing has any more swept from both
+ * once a source has gone (`store/thumbnails.ts`). One whose shrink failed is kept on the page only,
  * so a worker that failed once is tried again after a reload. It is derived:
  * made again from the text whenever it is not there.
  */
@@ -53,6 +55,10 @@ export type ThumbnailTexts = Readonly<{
 	 * where not. Never rejects.
 	 */
 	textOf: (text: string, hash: string) => string | Promise<string>;
+	/** The hashes the page holds a text for, made or being made. */
+	hashes: () => readonly string[];
+	/** Let go of the page's texts of `hashes`; one still being made is not stored once it is. */
+	forget: (hashes: readonly string[]) => void;
 }>;
 
 type Options = Readonly<{
@@ -115,8 +121,13 @@ export const createThumbnailTexts = ({
 		});
 	};
 
-	/** The text kept, and the oldest let go past `kept`. Where the database will not, nothing: it is made again. */
+	/**
+	 * The text kept, and the oldest let go past `kept`. Not where the page let
+	 * go of it while it was made, as a sweep does once its drawing has gone;
+	 * where the database will not, nothing: it is made again.
+	 */
 	const remember = async (hash: string, text: string): Promise<void> => {
+		if (!page.has(hash)) return;
 		await store
 			.transaction('rw', store.thumbnails, async () => {
 				await store.thumbnails.put({ hash, text, madeAt: now() });
@@ -181,6 +192,12 @@ export const createThumbnailTexts = ({
 			});
 			return making;
 		},
+		hashes: () => [...page.keys()],
+		forget: (hashes) => {
+			hashes.forEach((hash) => {
+				page.delete(hash);
+			});
+		},
 	};
 };
 
@@ -196,5 +213,7 @@ export const thumbnailTextsOf = (db: DrawDatabase): ThumbnailTexts => {
 		shrink: canShrink() ? browserShrink : undefined,
 	});
 	forDatabase.set(db, made);
+	// For the page's life, as `made` is: nothing lets go of a database's texts but the page going.
+	watchThumbnailSweeps(db, made);
 	return made;
 };

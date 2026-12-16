@@ -74,10 +74,14 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
   A value that reads two ways is left as it is: one not in quotes, or whose quote never closes, or with a reference XML does not know, or a `<`; so is an `<image>` without a `width` and a `height` of its own, whose box would shrink with its picture.
   The stand-ins are made as the layers panel's are (`browserShrink`), in the pictures worker where it can, two at a time however many rows come into view, in the order they came; a picture the browser cannot shrink stands for itself, as in the panel.
   A drawing with no such picture, most of them, is drawn from its own text as before, with nothing made and nothing kept.
-- **What is made is kept by the hash of the text it was made from**, on the page and in a table of its own, `thumbnails` (Dexie version 2, a table added and nothing else changed), so neither a scroll nor a reload makes it again; the table lets the oldest go past 300.
+- **What is made is kept by the hash of the text it was made from**, on the page and in a table of its own, `thumbnails` (Dexie version 2, which adds it and an index, and changes no row), so neither a scroll nor a reload makes it again; the table lets the oldest go past 300.
   A text one of whose shrinks failed is kept on the page only, so a worker that failed once is tried again after a reload.
   It is derived data: never a drawing's row, never synced, never queued, and made again whenever it is not there; a test holds the row and the queue to what they were.
-  It is not let go of with its source, since a picture is its text's whichever source holds it, and a table keyed by source joins every transaction that moves one (`store/scopes.ts`); it is kept small instead, and what it holds is a drawing's text less its large pictures.
+  It does not outlive its source: what it holds is a drawing's text less its large pictures.
+  The table is no source's, since a picture is its text's whichever source holds it, and a table keyed by source would join every transaction that moves one (`store/scopes.ts`).
+  Instead, every path that removes a source's rows — `detachConnection`, `releaseConnection`, `moveUnsyncedTo` and `abandonImport` — sweeps it once its own transaction has committed, in a transaction of its own, so a sweep that failed never undoes a disconnect (`sweepThumbnails` in `store/thumbnails.ts`).
+  The sweep deletes every stored text whose hash no drawing left on the device has, in any source, found by an index on the drawings' `contentHash` that version 2 adds, and the page's memory forgets the same; a text being made meanwhile is not stored once it is.
+  A test holds a disconnected source's texts to gone and another source's to kept.
 
 ## Rejected
 

@@ -209,7 +209,7 @@ A Durable Object per connection that tells the connection's other devices "somet
 `apps/web/src/store/db.ts`, database `skysa-draw`, version 2:
 
 ```
-drawings     [connectionId+id], id, connectionId, path, [connectionId+path], dirty, deletedLocally, updatedAt, remoteId
+drawings     [connectionId+id], id, connectionId, path, [connectionId+path], dirty, deletedLocally, updatedAt, remoteId, contentHash
 folders      [connectionId+path], connectionId, path
 syncState    connectionId
 opQueue      ++seq, connectionId, drawingId, path, fileId
@@ -223,11 +223,11 @@ thumbnails   hash, madeAt
 - A `DrawingRecord` holds the SVG text whole, its title, its path, its `contentHash`, the `syncedHash` it last agreed on with the provider, the provider's `remoteId` and `remoteVersion`, and `dirty` as 0/1 (IndexedDB cannot index a boolean).
 - Each connected account is its own silo, keyed by connection and `draw:id`; `local` is the device's own pile, written in while nothing is connected, and the source showing is the pref `sync.activeConnection`.
 - `syncState` holds one row per connection; `credentials` holds the `sk1_…` credential, whose SHA-256 alone reaches the server (§6); `files` and `fileBytes` hold the files beside a drawing and the bytes cached of them.
-- `thumbnails` holds the texts the library's pictures are drawn from, by the `contentHash` of the drawing's text each was made from (§7, "The interface"): derived, made again whenever it is not there, never a drawing's row, never synced or queued, and the oldest let go of past 300.
+- `thumbnails` holds the texts the library's pictures are drawn from, by the `contentHash` of the drawing's text each was made from (§7, "The interface"): derived, made again whenever it is not there, never a drawing's row, never synced or queued, the oldest let go of past 300, and swept once a source has gone (`store/thumbnails.ts`).
 - The database's name is data identity and not brand: a deployment that renames the app keeps it (§8).
 - A later version adds a `version(n).stores()` with an `upgrade()` and never edits an earlier one.
   Version 1 was rewritten in place once, for the sync port, since it had never shipped; its shape is skysa-notes' store without the clipboard, picture and key tables.
-  Version 2 adds `thumbnails` and changes no other table, so it has no `upgrade()`.
+  Version 2 adds `thumbnails` and an index on the drawings' `contentHash`, which Dexie builds from the rows there, so it has no `upgrade()`.
 
 ### What the app does to drawings
 
@@ -682,6 +682,7 @@ Carried over; the SVG-specific lines are new.
   The CSP is the backstop behind it: an inline script that got through would still not run.
   The drawing list's thumbnails are `<img>`s of `blob:` URLs of each drawing's stored text, never put into the DOM, never parsed or written (`components/list/Thumbnail.tsx`); `img-src` already allowed `blob:`, so the policy did not change for them (`decisions/0010-the-address-and-thumbnails.md`).
   Where a large picture in the text is swapped for its stand-in, the text is still the file's, read by a scanner and changed only in its `href` values, each written back escaped for its quotes (`withPictureHrefs`), and still drawn only through the `<img>`; a stand-in is a PNG `data:` URL the page made itself, decoded as the layers panel's are.
+  Such a text is a drawing's text less its large pictures, so it does not outlive its source: once a source's rows are removed — a disconnect, a release, a move of its unsent work, a cancelled import — a sweep in a transaction of its own, after that one commits, deletes every stored text whose hash no drawing left on the device has, found by the drawings' `contentHash` index, and the page forgets the same (`sweepThumbnails` in `store/thumbnails.ts`); a text still being made then is not stored once it is.
   The layers panel's previews are `<img>`s of `blob:` URLs too, each a standalone SVG copied from the sanitized root (`panels/layerPreviews.ts`), so nothing of the drawing enters the panel's DOM; a raster picture's stand-in is decoded in a worker from its own `data:` URL's bytes, read there without a `fetch`, which `connect-src` refuses, or by an `<img>` that never enters the page, and drawn on a canvas the picture cannot taint.
   The sanitized drawing is mounted in a shadow root, so its `<style>` cannot restyle the app or lay a `position: fixed` box over it (§7, "The editor").
   `connect-src` and `img-src` say where an `<image>` may load from; a drawing from elsewhere may name any `https:` picture, as SVG does.
