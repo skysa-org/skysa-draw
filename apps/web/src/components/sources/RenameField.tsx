@@ -20,13 +20,16 @@ export const RenameField = ({
 	mark: ReactNode;
 	/** The row's box, which the field takes so nothing moves: a list's row or a bar's tab. */
 	className?: string;
-	/** What was typed, or `undefined` where the user went back on it. */
-	onDone: (chosen: string | undefined) => void;
+	/**
+	 * What was typed, or `undefined` where the user went back on it, and
+	 * whether the focus went on to something else, which keeps it there.
+	 */
+	onDone: (chosen: string | undefined, focusMoved: boolean) => void;
 }>) => {
 	// Once: a second answer, from the blur that follows Enter taking the row
 	// away, is not an answer.
-	const finish = (chosen: string | undefined) => {
-		if (settle()) onDone(chosen);
+	const finish = (chosen: string | undefined, focusMoved = false) => {
+		if (settle()) onDone(chosen, focusMoved);
 	};
 	// Escape is not stopped here: the bar around goes by it being marked as
 	// handled (`PathBar`).
@@ -52,8 +55,8 @@ export const RenameField = ({
 					maxLength={LABEL_LIMIT}
 					onChange={onChange}
 					onKeyDown={onKeyDown}
-					onBlur={() => {
-						finish(value);
+					onBlur={(event) => {
+						finish(value, event.relatedTarget !== null);
 					}}
 				/>
 			</label>

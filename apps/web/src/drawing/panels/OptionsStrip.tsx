@@ -373,8 +373,6 @@ const AlignBar = ({
 	);
 };
 
-/** Whether the keys are written as a Mac's, read once, as the editor reads it. */
-
 export const OptionsStrip = ({
 	tool,
 	options,

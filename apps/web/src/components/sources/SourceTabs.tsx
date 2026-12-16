@@ -88,8 +88,8 @@ export const SourceTabs = ({
 					name={tabWords}
 					mark={mark}
 					className="source-tab source-rename"
-					onDone={(chosen) => {
-						focusBack(source.connectionId);
+					onDone={(chosen, focusMoved) => {
+						if (!focusMoved) focusBack(source.connectionId);
 						setRenaming(false);
 						storeSourceName(db, source.connectionId, tabWords, chosen);
 					}}

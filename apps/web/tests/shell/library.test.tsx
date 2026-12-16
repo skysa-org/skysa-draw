@@ -158,6 +158,25 @@ describe('the library on an expanded window', () => {
 		});
 	});
 
+	it('keeps the focus where a click took it while a tab was renamed, keeping the name', async () => {
+		const user = userEvent.setup();
+		const db = await twoSources();
+		renderApp('expanded', '/', db);
+
+		const tabs = await screen.findByRole('navigation', { name: 'Sources' });
+		await user.click(
+			await within(tabs).findByRole('button', { name: 'Options for “Dropbox”' })
+		);
+		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+		const field = await within(tabs).findByRole('textbox', { name: 'Source name' });
+		await user.clear(field);
+		await user.type(field, 'Work');
+		await user.click(searchField());
+
+		expect(await within(tabs).findByRole('button', { name: 'Work' })).toBeDefined();
+		expect(document.activeElement).toBe(searchField());
+	});
+
 	it('puts the cursor in the search at Mod+Shift+F', async () => {
 		const user = userEvent.setup();
 		renderApp('expanded', '/', freshDatabase());

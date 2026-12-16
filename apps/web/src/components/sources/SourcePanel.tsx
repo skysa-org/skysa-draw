@@ -119,8 +119,13 @@ export const SourcePanel = ({
 	const list = useRef<HTMLUListElement>(null);
 	const focusBack = useRenameFocus(list, renaming !== null);
 
-	const renamed = (connectionId: string, was: string, chosen: string | undefined) => {
-		focusBack(connectionId);
+	const renamed = (
+		connectionId: string,
+		was: string,
+		chosen: string | undefined,
+		focusMoved: boolean
+	) => {
+		if (!focusMoved) focusBack(connectionId);
 		setRenaming(null);
 		storeSourceName(db, connectionId, was, chosen);
 	};
@@ -188,8 +193,8 @@ export const SourcePanel = ({
 				<RenameField
 					name={name}
 					mark={mark}
-					onDone={(chosen) => {
-						renamed(source.connectionId, name, chosen);
+					onDone={(chosen, focusMoved) => {
+						renamed(source.connectionId, name, chosen, focusMoved);
 					}}
 				/>
 			);
