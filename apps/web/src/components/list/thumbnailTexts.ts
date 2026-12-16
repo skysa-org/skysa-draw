@@ -1,5 +1,6 @@
 import { type EmbeddedPicture, embeddedPictures, withPictureHrefs } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
+import type { RefObject } from 'react';
 
 import { browserShrink, canShrink, type Shrink } from '../../drawing/panels/previewPictures.js';
 import type { DrawDatabase } from '../../store/db.js';
@@ -220,6 +221,45 @@ export const createThumbnailTexts = ({
 				page.delete(hash);
 			});
 		},
+	};
+};
+
+/** What a row reads its picture's text from (`useSyncExternalStore`): nothing until it is asked, once subscribed. */
+export type AskedText = Readonly<{
+	subscribe: (listener: () => void) => () => void;
+	peek: () => string | undefined;
+}>;
+
+/**
+ * One row's ask of `texts` for the text of `hash`, made from what `text`
+ * holds as it is subscribed, and its listener told once the answer is there;
+ * an answer that comes after it lets go tells nothing.
+ */
+export const askText = (
+	texts: ThumbnailTexts,
+	hash: string,
+	text: Readonly<RefObject<string>>
+): AskedText => {
+	const answer = cell<string | undefined>(undefined);
+	return {
+		subscribe: (listener) => {
+			const asked = texts.textOf(text.current, hash);
+			if (typeof asked === 'string') {
+				answer.current = asked;
+				listener();
+				return () => undefined;
+			}
+			const live = cell(true);
+			void asked.then((made) => {
+				if (!live.current) return;
+				answer.current = made;
+				listener();
+			});
+			return () => {
+				live.current = false;
+			};
+		},
+		peek: () => answer.current,
 	};
 };
 

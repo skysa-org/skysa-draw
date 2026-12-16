@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Thumbnail } from '../../src/components/list/Thumbnail.js';
 import {
+	askText,
 	createThumbnailTexts,
 	THUMBNAIL_MOST,
 	THUMBNAIL_PICTURE_LEAST,
@@ -261,6 +262,53 @@ describe('a thumbnail’s text', () => {
 			expect(all.done).toBe(true);
 		});
 		expect(running.most).toBe(2);
+	});
+});
+
+describe('a row’s ask for its thumbnail’s text', () => {
+	it('tells its subscriber once the text is made, and the made text is what it reads', async () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const asked = askText(texts, 'h1', { current: svg(image(PHOTO)) });
+		const told = vi.fn();
+
+		expect(asked.peek()).toBeUndefined();
+		asked.subscribe(told);
+		expect(asked.peek()).toBeUndefined();
+		await vi.waitFor(() => {
+			expect(told).toHaveBeenCalledTimes(1);
+		});
+		expect(asked.peek()).toBe(svg(image(small(PHOTO))));
+	});
+
+	it('is the text itself, told at once, where there is nothing to make', () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const text = svg('<rect width="5" height="5"/>');
+		const asked = askText(texts, 'h1', { current: text });
+		const told = vi.fn();
+
+		asked.subscribe(told);
+		expect(told).toHaveBeenCalledTimes(1);
+		expect(asked.peek()).toBe(text);
+	});
+
+	it('tells nothing, and keeps nothing, of an answer that comes after it let go', async () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const text = svg(image(PHOTO));
+		const stale = askText(texts, 'h1', { current: text });
+		const told = vi.fn();
+
+		const unsubscribe = stale.subscribe(told);
+		unsubscribe();
+		await texts.textOf(text, 'h1');
+		await Promise.resolve();
+		expect(told).not.toHaveBeenCalled();
+		expect(stale.peek()).toBeUndefined();
 	});
 });
 
