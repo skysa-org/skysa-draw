@@ -47,6 +47,9 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 	const db = useDb();
 	const [deleted, setDeleted] = useState<Deleted | undefined>(undefined);
 	const [failed, setFailed] = useState<string | undefined>(undefined);
+	// The delete whose undo is on its way: the notice goes at the first press,
+	// so a second has nothing to press, and comes back only if the undo fails.
+	const [undoing, setUndoing] = useState<string | undefined>(undefined);
 
 	const wasDeleted = useCallback((next: Deleted) => {
 		setFailed(undefined);
@@ -58,7 +61,8 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 	}, []);
 
 	const undo = () => {
-		if (deleted === undefined) return;
+		if (deleted === undefined || undoing === key(deleted)) return;
+		setUndoing(key(deleted));
 		const back: Promise<Place> =
 			deleted.kind === 'drawing'
 				? undeleteDrawing(db, deleted.drawing).then((row) => ({
@@ -74,11 +78,13 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 					current !== undefined && key(current) === key(deleted) ? undefined : current
 				);
 				setFailed(undefined);
+				setUndoing(undefined);
 				// Back where it was, open, if its source is the one showing: the
 				// notice outlives a change of source, and it is back in its own.
 				if ((await activeConnectionId(db)) === from) go(place);
 			},
 			(error: unknown) => {
+				setUndoing(undefined);
 				setFailed(
 					error instanceof SourceGoneError
 						? t('shell.deleted.sourceGone')
@@ -92,7 +98,7 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 		deleted,
 		/** What the notice says, and the key it is drawn under: a new delete is a new clock. */
 		notice:
-			deleted === undefined
+			deleted === undefined || undoing === key(deleted)
 				? undefined
 				: { key: key(deleted), message: deletedMessage(deleted), error: failed },
 		wasDeleted,

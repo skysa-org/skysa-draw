@@ -102,6 +102,35 @@ describe('undeleteDrawing', () => {
 		expect((await getDrawing(db, made.id))?.text).toContain('theirs');
 	});
 
+	it('keeps the edit once however many times Undo is pressed, at once or one after another', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		await saveDrawing(db, made.id, svgOf('mine'));
+		const row = await deleted(db, made.id);
+		await updateDrawing(db, made.id, { text: svgOf('theirs', made.id), contentHash: 'other' });
+
+		await Promise.all([undeleteDrawing(db, row), undeleteDrawing(db, row)]);
+		await undeleteDrawing(db, row);
+
+		expect(await listDrawings(db)).toHaveLength(2);
+	});
+
+	it('leaves the drawing deleted where its edit cannot be kept beside it, and so can be tried again', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		await saveDrawing(db, made.id, svgOf('mine'));
+		const row = await deleted(db, made.id);
+		await updateDrawing(db, made.id, { text: svgOf('theirs', made.id), contentHash: 'other' });
+		// A copy whose text names no drawing cannot be made.
+		const broken = { ...row, text: 'not a drawing' };
+
+		await expect(undeleteDrawing(db, broken)).rejects.toThrow();
+		expect(await listDrawings(db)).toEqual([]);
+
+		await undeleteDrawing(db, row);
+		expect(await listDrawings(db)).toHaveLength(2);
+	});
+
 	it('refuses a source gone from the device, and leaves the drawing as deleted as it was', async () => {
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Plan' });

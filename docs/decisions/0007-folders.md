@@ -31,7 +31,8 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 - **The undo is one transaction** (`store/undelete.ts`).
   A tombstone still there is restored, its `delete` withdrawn and a `write` owed, and whatever took its name meanwhile moves to a free one beside it.
   One already gone, its delete sent, is made again from the notice's copy: the same id, cut loose from the remote file, dirty, a `write` queued, at its path or a free one beside it, in the source it was deleted from.
-  Where a pull put other text into the tombstone meanwhile and the drawing held an edit never sent, the edit is kept beside it as a conflict copy.
+  Where a pull put other text into the tombstone meanwhile and the drawing held an edit never sent, the edit is kept beside it as a conflict copy, in the same transaction and only by the undo that brought the drawing back, so a second press makes no second copy and a copy that cannot be made leaves the drawing deleted, to be tried again.
+- **Undo is pressed once**: the notice goes at the press and comes back, saying so, only if the undo failed.
   A folder's undo puts its folder rows back, each owed a `mkdir`, which withdraws an `rmdir` not yet sent, and brings each of its drawings back the same way, into a folder made again meanwhile at the path however it is cased.
 - **Never into another source.**
   Undo brings a drawing back to the source it was deleted from, and opens it there only if that source is the one showing.

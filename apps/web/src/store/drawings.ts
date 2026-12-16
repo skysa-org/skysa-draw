@@ -160,17 +160,47 @@ export const createDrawing = async (
 		text === undefined
 			? await digestText(emptyDrawing({ id: ownId, title }))
 			: await digestText(text, ownId);
-	return db.transaction('rw', writerTables(db), async () => {
+	return placeDrawing(
+		db,
+		{ id: ownId, title: named, text: content, hash },
+		{ folderPath, ...(connectionId === undefined ? {} : { connectionId }), filename, now }
+	);
+};
+
+/** A drawing's text read and hashed (`digestText`), ready to be placed. */
+export interface DigestedDrawing {
+	readonly id: string;
+	readonly title: string;
+	readonly text: string;
+	readonly hash: string;
+}
+
+/**
+ * The writing half of `createDrawing`, for a caller already in a transaction
+ * that has hashed the text before it: a hash is worked out off Dexie's
+ * promises, which a transaction does not wait through (`store/undelete.ts`).
+ */
+export const placeDrawing = (
+	db: DrawDatabase,
+	{ id, title, text, hash }: DigestedDrawing,
+	{
+		folderPath = ROOT,
+		connectionId,
+		filename,
+		now = Date.now,
+	}: Pick<NewDrawing, 'folderPath' | 'connectionId' | 'filename' | 'now'>
+): Promise<DrawingRecord> =>
+	db.transaction('rw', writerTables(db), async () => {
 		const source = connectionId ?? (await activeConnectionId(db));
 		const taken = await takenNamesIn(db, source, folderPath);
-		const path = joinPath(folderPath, filename?.(taken) ?? uniqueFilename(named, taken));
+		const path = joinPath(folderPath, filename?.(taken) ?? uniqueFilename(title, taken));
 		const at = now();
 		const record: DrawingRecord = {
-			id: ownId,
+			id,
 			connectionId: source,
 			path,
-			title: named,
-			text: content,
+			title,
+			text,
 			contentHash: hash,
 			dirty: 1,
 			deletedLocally: 0,
@@ -182,7 +212,6 @@ export const createDrawing = async (
 		await queueWrite(db, record);
 		return record;
 	});
-};
 
 /**
  * What a save came to: written; the same text the row holds already, so
