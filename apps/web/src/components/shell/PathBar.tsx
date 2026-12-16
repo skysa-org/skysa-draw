@@ -58,7 +58,6 @@ const Step = ({
 		className="path-step"
 		data-pane={pane}
 		aria-label={label}
-		aria-haspopup="true"
 		aria-expanded={panel === pane}
 		{...(panel === pane ? { 'aria-controls': controls } : {})}
 		title={words}
@@ -146,9 +145,11 @@ export const PathBar = ({
 	if (searchWanted && !searchOpen && !searchBeside) setSearchOpen(true);
 	useEffect(() => {
 		if (!searchWanted) return;
+		// The field takes the steps' place: a panel open under one goes with them.
+		onPanel(null);
 		fieldRef.current?.focus();
 		onSearchTaken?.();
-	}, [searchWanted, onSearchTaken]);
+	}, [searchWanted, onSearchTaken, onPanel]);
 
 	// The field appears because it was asked for, so the cursor goes into it;
 	// a keyboard user would otherwise have to find what they just opened.
@@ -157,8 +158,16 @@ export const PathBar = ({
 	}, [searchOpen]);
 
 	// Into the panel as it opens, so Tab goes on from inside it.
+	// And back to its step once it closes with the focus inside it — a folder or
+	// a source chosen takes the row away — so it does not fall to the page.
 	useEffect(() => {
-		if (panel !== null) drop.current?.focus();
+		if (panel === null) return undefined;
+		drop.current?.focus();
+		const step = frame.current?.querySelector<HTMLElement>(`.path-step[data-pane='${panel}']`);
+		return () => {
+			if (document.activeElement === null || document.activeElement === document.body)
+				step?.focus();
+		};
 	}, [panel]);
 
 	// Escape inside the panel puts it away, and the focus goes back to its

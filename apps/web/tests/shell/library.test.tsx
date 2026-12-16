@@ -179,7 +179,10 @@ describe('the library on a compact or medium window', () => {
 			expect(router.state.location.search).toEqual({ f: 'Work' });
 		});
 		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
-		expect(within(await pathBar()).getByRole('button', { name: 'Folder: Work' })).toBeDefined();
+		const chosen = within(await pathBar()).getByRole('button', { name: 'Folder: Work' });
+		// The focus goes back to the step, rather than falling to the page.
+		expect(document.activeElement).toBe(chosen);
+		expect(chosen.hasAttribute('aria-haspopup')).toBe(false);
 	});
 
 	it('opens the sources from the source’s step, and puts them away by the step or Escape', async () => {
@@ -247,6 +250,23 @@ describe('the library on a compact or medium window', () => {
 		await waitFor(() => {
 			expect(document.activeElement).toBe(searchField());
 		});
+	});
+
+	it('puts an open panel away as Mod+Shift+F swaps the steps for the field', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		renderApp('compact', '/', db);
+		await user.click(
+			await within(await pathBar()).findByRole('button', { name: 'Folder: All drawings' })
+		);
+		expect(screen.getByRole('navigation', { name: 'Folders' })).toBeDefined();
+
+		await user.keyboard(searchKey);
+		await waitFor(() => {
+			expect(document.activeElement).toBe(searchField());
+		});
+		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
 	});
 
 	it('has the field beside the steps on a medium window', async () => {
