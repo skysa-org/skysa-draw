@@ -206,6 +206,27 @@ describe('the folder tree', () => {
 		expect(await row('Work')).toBeDefined();
 	});
 
+	it('puts the focus back on the row when Rename or Delete is put away', async () => {
+		const user = userEvent.setup();
+		const { db } = await library();
+		renderApp('/', db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Play”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+		await user.keyboard('{Escape}');
+		await waitFor(async () => {
+			expect(document.activeElement).toBe(await row('Play'));
+		});
+
+		await user.click(screen.getByRole('button', { name: 'More for “Play”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		const question = await screen.findByRole('alertdialog', { name: 'Delete' });
+		await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+		await waitFor(async () => {
+			expect(document.activeElement).toBe(await row('Play'));
+		});
+	});
+
 	it('leaves a folder be when its delete is cancelled', async () => {
 		const user = userEvent.setup();
 		const { db } = await library();
@@ -266,7 +287,7 @@ describe('the folder tree', () => {
 		const order = () =>
 			[...folders().querySelectorAll('.folder-row')].map((each) => each.textContent);
 		await row('Work');
-		// Newest made first.
+		// By name.
 		expect(order()).toEqual(['All drawings', 'Play0', 'Work1']);
 
 		await user.click(screen.getByRole('button', { name: 'More for “Work”' }));

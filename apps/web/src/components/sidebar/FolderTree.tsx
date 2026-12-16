@@ -13,7 +13,7 @@ import {
 	type DragEvent,
 	type KeyboardEvent,
 	type ReactNode,
-	type SyntheticEvent,
+	useCallback,
 	useContext,
 	useEffect,
 	useId,
@@ -44,6 +44,7 @@ import {
 import { useFloatingPlacement } from '../shell/placement.js';
 import { DisclosureIcon, MoreIcon } from '../ui/icons.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
+import { DeleteQuestion, NameForm } from './FolderForms.js';
 import { MoveDialog } from './MoveDialog.js';
 
 /** What is dragged from the library: a folder by its path, a drawing by its id. */
@@ -58,99 +59,6 @@ type Asking =
 	| Readonly<{ kind: 'rename'; path: string }>
 	| Readonly<{ kind: 'delete'; path: string }>
 	| Readonly<{ kind: 'move'; path: string }>;
-
-/** A field that takes the focus as it appears, the way a prompt would; Escape leaves it. */
-const NameForm = ({
-	initial = '',
-	submitLabel,
-	refused,
-	onSubmit,
-	onCancel,
-}: Readonly<{
-	initial?: string;
-	submitLabel: string;
-	/** Why the last name was not taken, if it was not. */
-	refused: string | undefined;
-	onSubmit: (name: string) => void;
-	onCancel: () => void;
-}>) => {
-	const [name, setName] = useState(initial);
-	const field = useRef<HTMLInputElement>(null);
-	useEffect(() => {
-		field.current?.focus();
-		field.current?.select();
-	}, []);
-	const submit = (event: SyntheticEvent) => {
-		event.preventDefault();
-		onSubmit(name);
-	};
-	return (
-		<form className="inline-form folder-form" onSubmit={submit}>
-			<label>
-				<span className="visually-hidden">{t('folders.name')}</span>
-				<input
-					ref={field}
-					value={name}
-					onChange={(event) => setName(event.target.value)}
-					aria-invalid={refused !== undefined}
-					onKeyDown={(event) => {
-						if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-						event.preventDefault();
-						event.stopPropagation();
-						onCancel();
-					}}
-				/>
-			</label>
-			{refused !== undefined && (
-				<p className="form-error" role="alert">
-					{refused}
-				</p>
-			)}
-			<div className="inline-actions">
-				<button type="submit" className="primary">
-					{submitLabel}
-				</button>
-				<button type="button" className="ghost" onClick={onCancel}>
-					{t('common.cancel')}
-				</button>
-			</div>
-		</form>
-	);
-};
-
-/** Delete's question, in place of the row. */
-const DeleteQuestion = ({
-	node,
-	onDelete,
-	onCancel,
-}: Readonly<{ node: FolderNode; onDelete: () => void; onCancel: () => void }>) => {
-	const count = drawingsUnderNode(node);
-	const confirm = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
-		confirm.current?.focus();
-	}, []);
-	return (
-		<div
-			className="inline-form folder-form"
-			role="alertdialog"
-			aria-label={t('folders.delete')}
-		>
-			<span>
-				{count === 0
-					? t('folders.confirmDeleteEmpty', { name: node.name })
-					: t('folders.confirmDelete', { name: node.name, count })}
-			</span>
-			<div className="inline-actions">
-				<button ref={confirm} type="button" className="primary" onClick={onDelete}>
-					{t('folders.delete')}
-				</button>
-				<button type="button" className="ghost" onClick={onCancel}>
-					{t('common.cancel')}
-				</button>
-			</div>
-		</div>
-	);
-};
 
 /** The rows the keys walk, in the order they are drawn. */
 const rowsIn = (nav: HTMLElement | null): HTMLElement[] => [
@@ -198,6 +106,11 @@ interface Tree {
 	readonly setFolderOpen: (path: string, isOpen: boolean) => void;
 	readonly pin: (path: string, pin: FolderPin | undefined) => void;
 	readonly done: () => void;
+	/** Rename or Delete put away, the focus back on the row they were asked of. */
+	readonly cancel: (path: string) => void;
+	/** The row the focus goes back to as it is drawn again, once. */
+	readonly refocus: string | undefined;
+	readonly refocused: () => void;
 	readonly rename: (path: string, name: string) => void;
 	readonly remove: (path: string) => void;
 	readonly create: (parent: string, name: string) => void;
@@ -216,6 +129,9 @@ const TreeContext = createContext<Tree>({
 	setFolderOpen: () => undefined,
 	pin: () => undefined,
 	done: () => undefined,
+	cancel: () => undefined,
+	refocus: undefined,
+	refocused: () => undefined,
 	rename: () => undefined,
 	remove: () => undefined,
 	create: () => undefined,
@@ -289,8 +205,26 @@ const FolderItem = ({
 	depth,
 	isOpen,
 }: Readonly<{ node: FolderNode; depth: number; isOpen: boolean }>) => {
-	const { folderPath, setAsking, setFolderOpen, pin, dropTarget, onOpen, onRowKey, setDragged } =
-		useContext(TreeContext);
+	const {
+		folderPath,
+		setAsking,
+		setFolderOpen,
+		pin,
+		dropTarget,
+		onOpen,
+		onRowKey,
+		setDragged,
+		refocus,
+		refocused,
+	} = useContext(TreeContext);
+	const row = useRef<HTMLButtonElement>(null);
+	// Drawn again where Rename or Delete was, put away: the focus they had
+	// comes back here, not to the top of the page.
+	useEffect(() => {
+		if (refocus !== node.path) return;
+		row.current?.focus();
+		refocused();
+	}, [refocus, node.path, refocused]);
 	const countId = useId();
 	const pinnedId = useId();
 	const hasChildren = node.children.length > 0;
@@ -319,6 +253,7 @@ const FolderItem = ({
 				</button>
 			)}
 			<button
+				ref={row}
 				type="button"
 				className="folder-row"
 				data-path={node.path}
@@ -359,7 +294,7 @@ const FolderItem = ({
 };
 
 const FolderRow = ({ node, depth }: Readonly<{ node: FolderNode; depth: number }>) => {
-	const { open, asking, refused, done, rename, remove, create } = useContext(TreeContext);
+	const { open, asking, refused, done, cancel, rename, remove, create } = useContext(TreeContext);
 	const isOpen = node.children.length > 0 && open.has(node.path);
 	const here = asking !== undefined && 'path' in asking && asking.path === node.path;
 	return (
@@ -370,10 +305,14 @@ const FolderRow = ({ node, depth }: Readonly<{ node: FolderNode; depth: number }
 					submitLabel={t('folders.save')}
 					refused={refused}
 					onSubmit={(name) => rename(node.path, name)}
-					onCancel={done}
+					onCancel={() => cancel(node.path)}
 				/>
 			) : here && asking.kind === 'delete' ? (
-				<DeleteQuestion node={node} onDelete={() => remove(node.path)} onCancel={done} />
+				<DeleteQuestion
+					node={node}
+					onDelete={() => remove(node.path)}
+					onCancel={() => cancel(node.path)}
+				/>
 			) : (
 				<FolderItem node={node} depth={depth} isOpen={isOpen} />
 			)}
@@ -452,6 +391,13 @@ export const FolderTree = ({
 		setAsking(undefined);
 		setRefused(undefined);
 	};
+
+	const [refocus, setRefocus] = useState<string | undefined>(undefined);
+	const cancel = (path: string) => {
+		done();
+		setRefocus(path);
+	};
+	const refocused = useCallback(() => setRefocus(undefined), []);
 
 	/** Said in the form where one is open, and under the tree where none is. */
 	const failed = (error: unknown, name: string, inForm: boolean) => {
@@ -607,6 +553,9 @@ export const FolderTree = ({
 		setFolderOpen,
 		pin,
 		done,
+		cancel,
+		refocus,
+		refocused,
 		rename,
 		remove,
 		create,
