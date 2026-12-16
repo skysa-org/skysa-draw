@@ -31,7 +31,7 @@ import { canvasBoxOf } from './document/crop.js';
 import type { DocumentSnapshot, EditorDocument } from './document/model.js';
 import { useDocumentSnapshot } from './document/useDocument.js';
 import { type Placing, usePlacePicture } from './document/usePlacePicture.js';
-import { useEditorKeys } from './editorKeys.js';
+import { useEditorKeys, useLibrarySearchKey } from './editorKeys.js';
 import {
 	activeLayerIn,
 	type ColorSlot,
@@ -483,6 +483,13 @@ type EditorProps = Readonly<{
 	/** The folders and the drawings, in a drawer on medium and expanded. */
 	library: ReactNode;
 	/**
+	 * `Mod+Shift+F` asked for the search (`useSearchKey`), which is the
+	 * library's: the editor opens the drawer for it on medium and expanded, and
+	 * goes back to the library on compact, where the library is the screen
+	 * before the drawing. The library puts the cursor in its field.
+	 */
+	onSearch?: () => void;
+	/**
 	 * The drawing has been deleted, as it was before, with what the editor
 	 * held: for the notice that offers it back (`useUndoDelete`), told when
 	 * the delete was made, by `performance.now()`, since it comes later.
@@ -490,7 +497,8 @@ type EditorProps = Readonly<{
 	onDeleted?: (drawing: DrawingRecord, at: number) => void;
 }>;
 
-const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted }: EditorProps) => {
+const EditorScreen = (props: EditorProps) => {
+	const { id, onBack, onReplaced, onElsewhere, library, onDeleted } = props;
 	const sizeClass = useSizeClass();
 	const db = useDb();
 	const {
@@ -524,6 +532,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 	);
 
 	useEditorKeys(document, viewport, dispatch, state.toolId);
+	useLibrarySearchKey(props.onSearch, sizeClass === 'compact', onBack, dispatch);
 	useNoticeTimeout(state.notice, dispatch);
 
 	// Another drawing opened from the library: the drawer has done its job,

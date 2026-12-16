@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject } from 'react';
 import { useEffect } from 'react';
 
+import { useSearchKey } from '../components/search/useSearchKey.js';
 import type { EditorDocument } from './document/model.js';
 import type { EditorAction } from './editorState.js';
 import { type EditAction, editActionFor, isTyping, toolFor } from './keys.js';
@@ -120,3 +121,25 @@ export const useEditorKeys = (
 		return () => window.removeEventListener('keydown', onKeyDown);
 	}, [document, viewport, dispatch, toolId]);
 };
+
+/**
+ * `Mod+Shift+F` in the editor (`useSearchKey`): the search is the library's,
+ * so the editor opens the library's drawer, or on compact, where the library
+ * is the screen before the drawing, goes back to it; and `onSearch` tells the
+ * library to put the cursor in its field (docs/decisions/0009-the-sources-bar.md).
+ */
+export const useLibrarySearchKey = (
+	onSearch: (() => void) | undefined,
+	compact: boolean,
+	onBack: () => void,
+	dispatch: Dispatch<EditorAction>
+): void =>
+	useSearchKey(
+		onSearch === undefined
+			? undefined
+			: () => {
+					if (compact) onBack();
+					else dispatch({ type: 'setLibraryOpen', open: true });
+					onSearch();
+				}
+	);

@@ -18,7 +18,7 @@ import type { FoundDrawing } from '../../src/store/words.js';
 /**
  * The search field and the list that hangs from it (`SearchField`,
  * docs/decisions/0008-search.md): a combobox over a listbox, drawn alone
- * here, since the frame that places it is another piece of work.
+ * here; where the frame places it is `tests/shell/library.test.tsx`.
  */
 
 // jsdom lays nothing out, and has no `scrollIntoView` to bring the highlight into view.

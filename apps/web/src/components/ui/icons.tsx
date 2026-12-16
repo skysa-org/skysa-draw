@@ -478,6 +478,9 @@ const ChevronRightIcon = (props: IconProps) => (
 export const DisclosureIcon = ({ open, ...props }: IconProps & Readonly<{ open: boolean }>) =>
 	open ? <ChevronDownIcon {...props} /> : <ChevronRightIcon {...props} />;
 
+/** A magnifier, as every search field's button is drawn: the zoom tool's lens, with nothing in it. */
+export const SearchIcon = (props: IconProps) => <ZoomIcon {...props} />;
+
 export const CloseIcon = (props: IconProps) => (
 	<Icon {...props}>
 		<path d="M6 6l12 12M18 6L6 18" />

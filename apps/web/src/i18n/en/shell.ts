@@ -19,6 +19,22 @@ export const shell = {
 		drawings: 'Drawings',
 		drawing: 'Drawing',
 	},
+	/**
+	 * The library's path bar, where there is no room for the sources as tabs:
+	 * the source › the folder › the drawing, each step a panel (`PathBar`).
+	 */
+	bar: {
+		/** The bar, named for a screen reader. */
+		label: 'Where you are',
+		/** The source's step, read out; `{value}` is the source's name. */
+		source: 'Source: {value}',
+		/** The folder's step, read out; `{value}` is its path, or All drawings. */
+		folder: 'Folder: {value}',
+		/** The button that swaps the steps for the search field. */
+		search: 'Search',
+		/** The button that puts the field away and brings the steps back. */
+		closeSearch: 'Close search',
+	},
 	/** A newer build in another window has the database, or is waiting for it (`StaleTabGate`). */
 	staleTab: {
 		text: 'A newer version of the app is open in another window, and this one can no longer save. Reload to carry on here.',

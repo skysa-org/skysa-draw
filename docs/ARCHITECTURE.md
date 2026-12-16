@@ -511,7 +511,7 @@ In the editor its squares are 8 CSS px on screen at every zoom: the paper is in 
 
 ### The interface
 
-Decided 2026-11-04; see [`decisions/0004-the-interface.md`](decisions/0004-the-interface.md).
+Decided 2026-11-04; see [`decisions/0004-the-interface.md`](decisions/0004-the-interface.md), and for the library's frame [`decisions/0009-the-sources-bar.md`](decisions/0009-the-sources-bar.md).
 
 **Size classes.**
 The window is `compact` under 600 px wide, `medium` from 600 to 839 and `expanded` from 840, Material's window size classes, read from `matchMedia` by `useSizeClass` (`components/ui/sizeClass.ts`) and nowhere else: a component never asks how wide the window is; the frame places it, and the component fits its container (`@container`).
@@ -537,6 +537,26 @@ expanded   ┌ top bar ───────────────────
 ```
 
 An open drawing fills the window on every size; the library (folders and drawings) is the screen before it on compact and a drawer from the top bar elsewhere, as a gallery is to a canvas.
+
+**The library's frame** (`routes/-home/Library.tsx`; [`decisions/0009-the-sources-bar.md`](decisions/0009-the-sources-bar.md)) places it by the same size class, with no media query of its own:
+
+```
+expanded   ┌ tabs: a source each · + ·············· search ┐
+           │ account panel │ drawings     │ drawing pane   │
+           │ folders       │              │                │
+           └───────────────┴──────────────┴────────────────┘
+medium     ┌ path: source › folder ········· search field ─┐
+compact    ┌ path: source › folder ················ search ─┐   a step opens its panel, the sources or the folders, over the drawings
+           │ drawings                                      │
+           └───────────────────────────────────────────────┘
+drawer     ┌ path: source › folder › drawing ······ search ─┐   the editor's library on every size
+           │ drawings                                      │
+           └───────────────────────────────────────────────┘
+```
+
+The tabs (`components/sources/SourceTabs.tsx`) show a source by `showConnection`, as the list's rows do; the showing tab ends in the account panel's `⋯`, and the account panel is at the head of the folders' column.
+The path bar (`components/shell/PathBar.tsx`) is the source › the folder › the drawing open; the source's step opens the sources as a list (`SourcePanel`) with the account panel, the folder's the tree (`Sidebar`), each put away by its step, by Escape, or once a source is shown or a folder opened.
+`Mod+Shift+F` (`useSearchKey`) puts the cursor in the search: the library's field on its own screen, and from the editor the drawer's, opened for it, or on compact the library's, going back to it.
 A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
 The folders are a tree down the side (`components/sidebar/FolderTree.tsx`): a folder's folders show while it is open, by its chevron or Right and Left on its row, each row counts the drawings under it, and its `⋯` menu has New folder, Rename, Move… and Delete; a folder or a drawing moves by a dialog of destinations, and by a drag onto a folder's row (`decisions/0007-folders.md`, "The tree").
 On compact the zoom and the saving status are under More, to keep the bar to one row; the options row comes after the canvas in the page there and before it elsewhere, so reading order is the order seen.
@@ -597,7 +617,7 @@ One field asks every drawing on the device, in every source, by its name, the pa
 It is answered here, by MiniSearch over an index in memory (`store/search.ts`), built a slice at a time as the field takes the cursor, following the drawings while it is open, and let go when the field has neither the cursor nor a query; the module and MiniSearch are fetched only then.
 A big drawing's words are read in the digest worker (`store/digest.ts`), and every drawing's are kept on the page by its `contentHash` (`store/words.ts`).
 An empty field lists the drawings opened lately on this device (`store/recentDrawings.ts`, in `prefs`, never synced); a drawing chosen from another source shows that source and opens there.
-`SearchField` (`components/search/`) is a combobox over a listbox, and `Mod+Shift+F` puts the cursor in it (`appActionFor` in `drawing/keys.ts`); the sources bar places it.
+`SearchField` (`components/search/`) is a combobox over a listbox, and `Mod+Shift+F` puts the cursor in it (`appActionFor` in `drawing/keys.ts`); the sources bar places it (`decisions/0009-the-sources-bar.md`), and a drawing chosen from it opens in its own folder.
 
 ## 8. PWA specifics
 
@@ -679,6 +699,7 @@ Known gaps in what is built, each for an issue:
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
 - A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
 - A folder's delete lets go of its pins and of whether it is open, which its undo does not give back.
+- The library's panels, the sources and the folders the path bar opens, are not steps in the history, so Back leaves the screen rather than putting one away, and the place is in the query rather than the hash; both are phase 4 of #61, with thumbnails in the list.
 - An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
 - A save, or a new drawing, the store refuses for any reason but a delete says nothing on screen (`drawing/useOpenDrawing.ts`); a refused save is tried again at the next change, or when the editor is asked to settle, and is counted as held until it goes in, or until the editor closes, when it is tried once more and then goes with it.
 - Saves go one at a time, so a save the store never answers holds every later one back; nothing goes with it, since the drawing is counted as held, but its edits reach the store only once that save answers (#33).

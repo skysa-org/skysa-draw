@@ -71,6 +71,7 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
   A drop of a folder into itself is refused, saying so.
 - **The open folder follows its folder**: renamed or moved, the folder open in the list, or one inside it, stays open where it went; deleted, its parent opens.
 - **Every row is 44 px tall** (record 0004), a folder's chevron and its menu 44 px square beside it, and each level inside indented by a step.
+- **Where the tree is drawn is the frame's** (record 0009): the first column of the library on an expanded window, under the account panel of the source showing, and elsewhere, and in the editor's drawer, the panel the path bar's folder step opens, put away once a folder is opened.
 
 ## Kept on this device
 
