@@ -124,7 +124,7 @@ describe('a mesh painted as a picture', () => {
 		);
 		expect(big?.work).toBeGreaterThan(MESH_LIMITS.work);
 		// Nor are more triangles than that looked at one by one.
-		const counted = (MESH_LIMITS.work / MESH_LIMITS.perTriangle + 1) * 3;
+		const counted = (MESH_LIMITS.triangles + 1) * 3;
 		expect(
 			meshPainting([
 				'Mesh',

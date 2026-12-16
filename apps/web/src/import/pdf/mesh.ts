@@ -125,13 +125,21 @@ const paintTriangle = (
 /**
  * What painting a mesh may cost, in pixels a triangle's box covers in the
  * picture, each triangle counted as `perTriangle` more however small: a
- * page's meshes together at most `work`, about a second's painting, which a
- * function shading at its finest, half a million triangles over a picture
- * 1,024 across, costs about half of; and a batch, painted between two
- * turns of the reader so the tab and the read's deadline go on, at most
- * `batch`, a few hundredths of a second.
+ * page's meshes together at most `work`, a few seconds' painting at worst,
+ * since it is painted a batch at a time and the read's deadline can stop it
+ * between two, which thirty-two large meshes, a lattice over a picture
+ * 1,024 across costing about two million, or eight function shadings at
+ * their finest fit in; a mesh of more than `triangles` triangles not looked
+ * at one by one; and a batch, painted between two turns of the reader so
+ * the tab and the read's deadline go on, at most `batch`, a few hundredths
+ * of a second.
  */
-export const MESH_LIMITS = { work: 2 ** 24, perTriangle: 8, batch: 2 ** 18 } as const;
+export const MESH_LIMITS = {
+	work: 2 ** 26,
+	perTriangle: 8,
+	triangles: 2 ** 21,
+	batch: 2 ** 18,
+} as const;
 
 /** Triangles `[from, to)`, by number. */
 type Batch = readonly [number, number];
@@ -163,13 +171,13 @@ const costOf = (placed: Float64Array, triangle: number, width: number, height: n
 /**
  * A mesh or function shading, as pdf.js describes it, to be painted as a
  * picture of the box its triangles cover; `undefined` for one that is not a
- * mesh, covers nothing, or has more triangles than a page's meshes may cost.
+ * mesh, covers nothing, or has more than `MESH_LIMITS.triangles` triangles.
  */
 export const meshPainting = (value: unknown): MeshPainting | undefined => {
 	const mesh = meshOf(value);
 	if (mesh === undefined || mesh.corners < 3) return undefined;
-	// So many triangles that their count alone costs more than a page's meshes may are not looked at one by one.
-	if ((mesh.corners / 3) * MESH_LIMITS.perTriangle > MESH_LIMITS.work) return undefined;
+	// So many triangles that the planning alone would hold the tab are not looked at one by one.
+	if (mesh.corners / 3 > MESH_LIMITS.triangles) return undefined;
 	const { xy, rgb, corners } = mesh;
 	// Not by spreading them: a function shading has a million corners and more.
 	const box = new Uint8Array(corners).reduce<Box>(

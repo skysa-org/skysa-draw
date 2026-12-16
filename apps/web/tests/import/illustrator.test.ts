@@ -343,11 +343,14 @@ describe('an Illustrator file', () => {
 				return Promise.resolve('data:image/png;base64,bWVzaA==');
 			},
 		};
-		// Each triangle's box is the page, 400 × 200 pixels: a few of them are within what a page may cost, a thousand are not.
+		// Each triangle's box is the page, 400 × 200 pixels: a few hundred of them are within what a page may cost, a thousand are not.
 		const few = await readOne(input(meshOfTriangles(4)), counting);
 		expect([few.lost, encoded.length]).toEqual([undefined, 1]);
+		// Four hundred, as costly as a few dozen ordinary meshes, are painted.
+		const several = await readOne(input(meshOfTriangles(400)), counting);
+		expect([several.lost, encoded.length]).toEqual([undefined, 2]);
 		const many = await readOne(input(meshOfTriangles(1_000)), counting);
-		expect([many.lost, encoded.length]).toEqual([['effectsDropped'], 1]);
+		expect([many.lost, encoded.length]).toEqual([['effectsDropped'], 2]);
 	});
 
 	it('stops painting a mesh once the read is past its deadline', async () => {
