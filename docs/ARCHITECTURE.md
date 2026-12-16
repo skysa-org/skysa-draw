@@ -206,10 +206,10 @@ A Durable Object per connection that tells the connection's other devices "somet
 
 ### IndexedDB schema (Dexie)
 
-`apps/web/src/store/db.ts`, database `skysa-draw`, version 1:
+`apps/web/src/store/db.ts`, database `skysa-draw`, version 2:
 
 ```
-drawings     [connectionId+id], id, connectionId, path, [connectionId+path], dirty, deletedLocally, updatedAt, remoteId
+drawings     [connectionId+id], id, connectionId, path, [connectionId+path], dirty, deletedLocally, updatedAt, remoteId, contentHash
 folders      [connectionId+path], connectionId, path
 syncState    connectionId
 opQueue      ++seq, connectionId, drawingId, path, fileId
@@ -217,14 +217,17 @@ prefs        key
 credentials  id
 files        [connectionId+id], connectionId, [connectionId+path], [connectionId+remoteId]
 fileBytes    [connectionId+id], connectionId, [pinned+lastUsedAt]
+thumbnails   hash, madeAt
 ```
 
 - A `DrawingRecord` holds the SVG text whole, its title, its path, its `contentHash`, the `syncedHash` it last agreed on with the provider, the provider's `remoteId` and `remoteVersion`, and `dirty` as 0/1 (IndexedDB cannot index a boolean).
 - Each connected account is its own silo, keyed by connection and `draw:id`; `local` is the device's own pile, written in while nothing is connected, and the source showing is the pref `sync.activeConnection`.
 - `syncState` holds one row per connection; `credentials` holds the `sk1_…` credential, whose SHA-256 alone reaches the server (§6); `files` and `fileBytes` hold the files beside a drawing and the bytes cached of them.
+- `thumbnails` holds the texts the library's pictures are drawn from, by the `contentHash` of the drawing's text each was made from (§7, "The interface"): derived, made again whenever it is not there, never a drawing's row, never synced or queued, the oldest let go of past 300, and swept once a source has gone (`store/thumbnails.ts`).
 - The database's name is data identity and not brand: a deployment that renames the app keeps it (§8).
 - A later version adds a `version(n).stores()` with an `upgrade()` and never edits an earlier one.
   Version 1 was rewritten in place once, for the sync port, since it had never shipped; its shape is skysa-notes' store without the clipboard, picture and key tables.
+  Version 2 adds `thumbnails` and an index on the drawings' `contentHash`, which Dexie builds from the rows there, so it has no `upgrade()`.
 
 ### What the app does to drawings
 
@@ -564,6 +567,11 @@ The path bar (`components/shell/PathBar.tsx`) is the source › the folder › t
 `Mod+Shift+F` (`useSearchKey`) puts the cursor in the search: the library's field on its own screen, and from the editor the drawer's, opened for it, or on compact the library's, going back to it.
 A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
 Each drawing's row starts with its picture, its stored text through an `<img>` of a `blob:` URL, made once the row comes near the screen and kept by its `contentHash`, and a plain box for a file that is no drawing (`components/list/Thumbnail.tsx`; `decisions/0010-the-address-and-thumbnails.md`).
+A picture in the drawing's own bytes, a base64 `data:` URL of 64 K characters or more of anything but SVG, is drawn in it by a stand-in 128 px on its longer side, made by the layers panel's shrink (`browserShrink`), two at a time, in the pictures worker where it can be (`components/list/thumbnailTexts.ts`).
+The pictures are found in the text by core's scanner and swapped in a copy (`embeddedPictures`, `withPictureHrefs` in `packages/core/src/drawing/embedded.ts`), so the blob is kilobytes where it was the photo's megabytes, and the row is only read.
+A drawing with no such picture is drawn from its own text, with nothing made or kept; a picture the browser cannot shrink stands for itself.
+What is made is kept by the `contentHash` on the page and in the `thumbnails` table, so a scroll or a reload makes nothing again, but only where it is 256 K characters or less: a drawing heavy in vectors, or one with a picture that would not shrink, is drawn from its own text, and the page keeps only a mark that says so, never a second copy.
+An `<image>` whose own `style` names a width, a height or a size, and every picture in a file with a `<style>` element or an `xml-stylesheet` instruction, is left as it is, since CSS can set an `<image>`'s box over its attributes.
 The folders are a tree down the side (`components/sidebar/FolderTree.tsx`): a folder's folders show while it is open, by its chevron or Right and Left on its row, each row counts the drawings under it, and its `⋯` menu has New folder, Rename, Move… and Delete; a folder or a drawing moves by a dialog of destinations, and by a drag onto a folder's row (`decisions/0007-folders.md`, "The tree").
 On compact the zoom and the saving status are under More, to keep the bar to one row; the options row comes after the canvas in the page there and before it elsewhere, so reading order is the order seen.
 The color panel is a drawer on medium and expanded alike; the dock holds layers and properties, follows the 1200 px rule until the layers button is pressed, and then stays as the user left it.
@@ -674,6 +682,9 @@ Carried over; the SVG-specific lines are new.
   The sanitizer is DOMPurify, over the XML-parsed document and in place, with elements and attributes in a namespace that is not SVG's, XHTML's or MathML's kept, since those are inert (§7, "The editor"); `apps/web/tests/drawing/sanitize.test.ts` holds the list of what goes and what stays.
   The CSP is the backstop behind it: an inline script that got through would still not run.
   The drawing list's thumbnails are `<img>`s of `blob:` URLs of each drawing's stored text, never put into the DOM, never parsed or written (`components/list/Thumbnail.tsx`); `img-src` already allowed `blob:`, so the policy did not change for them (`decisions/0010-the-address-and-thumbnails.md`).
+  Where a large picture in the text is swapped for its stand-in, the text is still the file's, read by a scanner and changed only in its `href` values, each written back escaped for its quotes (`withPictureHrefs`), and still drawn only through the `<img>`; a stand-in is a PNG `data:` URL the page made itself, decoded as the layers panel's are.
+  Such a text is a drawing's text less its large pictures, so it does not outlive its source: once a source's rows are removed — a disconnect, a release, a move of its unsent work, a cancelled import — a sweep in a transaction of its own, after that one commits, deletes every stored text whose hash no drawing left on the device has, found by the drawings' `contentHash` index, and the page forgets the same (`sweepThumbnails` in `store/thumbnails.ts`); a text is stored only in a transaction that finds a drawing with its hash, so a stand-in that finishes while a sweep runs leaves nothing of a drawing that has gone.
+  Only a text of 256 K characters or less is stored, so the table never holds a second copy of a drawing heavy in vectors; and a file whose stylesheets could size an `<image>` has none of its pictures swapped (`embeddedPictures`), so what the `<img>` draws is the drawing as it is, only smaller.
   The layers panel's previews are `<img>`s of `blob:` URLs too, each a standalone SVG copied from the sanitized root (`panels/layerPreviews.ts`), so nothing of the drawing enters the panel's DOM; a raster picture's stand-in is decoded in a worker from its own `data:` URL's bytes, read there without a `fetch`, which `connect-src` refuses, or by an `<img>` that never enters the page, and drawn on a canvas the picture cannot taint.
   The sanitized drawing is mounted in a shadow root, so its `<style>` cannot restyle the app or lay a `position: fixed` box over it (§7, "The editor").
   `connect-src` and `img-src` say where an `<image>` may load from; a drawing from elsewhere may name any `https:` picture, as SVG does.
@@ -706,7 +717,6 @@ Known gaps in what is built, each for an issue:
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
 - A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
 - A folder's delete lets go of its pins and of whether it is open, which its undo does not give back.
-- A drawing's thumbnail is the whole file as the browser draws it, so one with a raster layer of megabytes is decoded whole for a 40 px picture, and its text is copied into a blob to be drawn; the layers panel's stand-ins (`panels/previewPictures.ts`) are the way to a smaller one.
 - A folder chosen in the editor's library drawer opens it and leaves the drawing, which the owner is deciding (#61).
 - An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
 - A save, or a new drawing, the store refuses for any reason but a delete says nothing on screen (`drawing/useOpenDrawing.ts`); a refused save is tried again at the next change, or when the editor is asked to settle, and is counted as held until it goes in, or until the editor closes, when it is tried once more and then goes with it.

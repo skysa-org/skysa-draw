@@ -263,6 +263,25 @@ export interface OpQueueRecord {
 	lazy?: true;
 }
 
+/**
+ * A drawing's text as the library's picture of it draws it: the stored text
+ * with each large picture in its own bytes swapped for a small stand-in
+ * (`components/list/thumbnailTexts.ts`;
+ * docs/decisions/0010-the-address-and-thumbnails.md, "Thumbnails"). Derived,
+ * and only ever made again from the drawing's text: never a drawing's row,
+ * never synced, never queued, the oldest let go of past a few hundred, and
+ * swept once a source has gone (`store/thumbnails.ts`).
+ * Only a drawing with such a picture has one; any other is drawn from its
+ * own text.
+ */
+interface ThumbnailRecord {
+	/** The `contentHash` of the text it was made from. */
+	hash: string;
+	text: string;
+	/** Epoch milliseconds, for letting the oldest go. */
+	madeAt: number;
+}
+
 /** An op as a row holds it: `noteId` is `drawingId` (`QueuedOp`). */
 type AsRow<Op> = Op extends { noteId: string } ? Omit<Op, 'noteId'> & { drawingId: string } : Op;
 
@@ -283,6 +302,7 @@ export type DrawDatabase = Dexie & {
 	credentials: Table<CredentialRecord, string>;
 	files: Table<FileRecord, FileKey>;
 	fileBytes: Table<FileBytesRecord, FileKey>;
+	thumbnails: Table<ThumbnailRecord, string>;
 };
 
 /** A drawing's primary key: the source it belongs to, then its id within it. */
@@ -318,12 +338,11 @@ export const refIn = (ref: string, connectionId: string): boolean =>
 export const createDatabase = (name: string): DrawDatabase => {
 	const made = new Dexie(name) as DrawDatabase;
 
-	// Version 1, and the only one. It has been rewritten in place for the sync
-	// engine's port, which no upgrade path is owed for: version 1 has never
-	// shipped (no release, no tag), so no device holds the earlier shape. From
-	// the first release on, a later build adds a version with its own
-	// `stores()` and an `upgrade()`, and never edits this one: Dexie replays
-	// them in order on a device that is behind.
+	// Version 1 was rewritten in place for the sync engine's port, before
+	// anything shipped. It has shipped since (v0.1.0), so it is never edited
+	// again: a later build adds a version with its own `stores()`, and an
+	// `upgrade()` where rows must change, and Dexie replays them in order on a
+	// device that is behind.
 	//
 	// `[connectionId+path]` is deliberately not declared `&` unique. A
 	// tombstone keeps its path until its delete has been pushed, so a drawing
@@ -353,6 +372,20 @@ export const createDatabase = (name: string): DrawDatabase => {
 		credentials: 'id',
 		files: '[connectionId+id], connectionId, [connectionId+path], [connectionId+remoteId]',
 		fileBytes: '[connectionId+id], connectionId, [pinned+lastUsedAt]',
+	});
+	// Version 2: the library's pictures' texts, by the hash of the text each was
+	// made from, indexed by when, for letting the oldest go; and the drawings
+	// indexed by their `contentHash`, so the texts no drawing has any more are
+	// found without reading every drawing's text (`store/thumbnails.ts`). A
+	// table and an index added are all it is: Dexie builds the index from the
+	// rows there, and every row is kept as it was, so it needs no `upgrade()`.
+	// Not by connection: a picture is the text's, whichever source holds it,
+	// and the table is swept once a source has gone rather than let go with it
+	// (`store/scopes.ts`).
+	made.version(2).stores({
+		drawings:
+			'[connectionId+id], id, connectionId, path, [connectionId+path], dirty, deletedLocally, updatedAt, remoteId, contentHash',
+		thumbnails: 'hash, madeAt',
 	});
 	return made;
 };

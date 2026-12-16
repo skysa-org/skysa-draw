@@ -1,6 +1,9 @@
 import { isDrawingText } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useDb } from '../../store/database.js';
+import { type ThumbnailTexts, thumbnailTextsOf } from './thumbnailTexts.js';
 import { type ObjectUrlCache, thumbnailUrls } from './thumbnailUrls.js';
 
 /**
@@ -26,6 +29,40 @@ const useSeen = (box: RefObject<Element | null>): boolean => {
 		return () => observer.disconnect();
 	}, [seen, box]);
 	return seen;
+};
+
+/**
+ * The text the picture is drawn from (`thumbnailTexts`), once `active`: the
+ * drawing's own, or one with small stand-ins for its large pictures, once
+ * that is made; `undefined` until then. Asked for again only for another
+ * hash, as `useHeldUrl` makes a URL.
+ */
+const useThumbnailText = (
+	hash: string | undefined,
+	text: string,
+	texts: ThumbnailTexts
+): string | undefined => {
+	const [made, setMade] = useState<Readonly<{ hash: string; text: string }>>();
+	const latestText = useRef(text);
+	useEffect(() => {
+		latestText.current = text;
+	});
+	useEffect(() => {
+		if (hash === undefined) return undefined;
+		const answer = texts.textOf(latestText.current, hash);
+		if (typeof answer === 'string') {
+			setMade({ hash, text: answer });
+			return undefined;
+		}
+		const live = cell(true);
+		void answer.then((madeText) => {
+			if (live.current) setMade({ hash, text: madeText });
+		});
+		return () => {
+			live.current = false;
+		};
+	}, [hash, texts]);
+	return made !== undefined && made.hash === hash ? made.text : undefined;
 };
 
 /**
@@ -68,8 +105,11 @@ const useHeldUrl = (
  *
  * Made only once its row comes near the screen (`useSeen`), and kept by the
  * text's hash (`contentHash`), so a drawing changed has a new picture and one
- * scrolled past keeps its own. A file that is no SVG document, or one the
- * browser cannot draw, is a plain box of the same size.
+ * scrolled past keeps its own. Drawn from the text with each large picture in
+ * its own bytes swapped for a small stand-in (`thumbnailTexts`), so a photo's
+ * megabytes are neither copied into the blob nor decoded for 40 px. A file
+ * that is no SVG document, or one the browser cannot draw, is a plain box of
+ * the same size.
  *
  * Decorative to a screen reader: the row's name is the drawing's title.
  */
@@ -77,16 +117,25 @@ export const Thumbnail = ({
 	text,
 	hash,
 	urls = thumbnailUrls,
+	texts,
 }: Readonly<{
 	text: string;
 	/** The text's hash, which names the picture made of it. */
 	hash: string;
 	urls?: ObjectUrlCache;
+	/** Where the text the picture is drawn from comes from; the database's, where not given. */
+	texts?: ThumbnailTexts;
 }>) => {
+	const db = useDb();
 	const box = useRef<HTMLSpanElement>(null);
 	const seen = useSeen(box);
 	const readable = useMemo(() => isDrawingText(text), [text]);
-	const url = useHeldUrl(seen && readable ? hash : undefined, text, urls);
+	const drawn = useThumbnailText(
+		seen && readable ? hash : undefined,
+		text,
+		texts ?? thumbnailTextsOf(db)
+	);
+	const url = useHeldUrl(drawn === undefined ? undefined : hash, drawn ?? '', urls);
 	// The hash whose picture the browser could not draw.
 	const [broken, setBroken] = useState<string>();
 	const unreadable = !readable || broken === hash;

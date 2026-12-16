@@ -27,6 +27,7 @@ export {
 	withDrawingTitle,
 	withDrawingViewport,
 } from './drawing/document.js';
+export { type EmbeddedPicture, embeddedPictures, withPictureHrefs } from './drawing/embedded.js';
 export { conflictContent, DRAW_FORMAT } from './drawing/format.js';
 export { searchableText } from './drawing/searchable.js';
 export {
