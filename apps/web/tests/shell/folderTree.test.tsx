@@ -283,15 +283,20 @@ describe('the folder tree', () => {
 
 		await user.click(screen.getByRole('button', { name: 'More for “Play”' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Pin to top' }));
+		await waitFor(async () => {
+			expect((await row('Play')).closest('.folder-item')?.getAttribute('data-pinned')).toBe(
+				'top'
+			);
+		});
 		await user.click(screen.getByRole('button', { name: 'More for “Work”' }));
 		expect(screen.queryByRole('menuitem', { name: 'Pin to top' })).toBeNull();
 		await user.click(await screen.findByRole('menuitem', { name: 'Pin to bottom' }));
-		await waitFor(() => {
-			expect(order()).toEqual(['All drawings', 'Play0', 'Work1']);
+		await waitFor(async () => {
+			expect((await row('Work')).closest('.folder-item')?.getAttribute('data-pinned')).toBe(
+				'bottom'
+			);
 		});
-		expect((await row('Work')).closest('.folder-item')?.getAttribute('data-pinned')).toBe(
-			'bottom'
-		);
+		expect(order()).toEqual(['All drawings', 'Play0', 'Work1']);
 
 		await user.click(screen.getByRole('button', { name: 'More for “Work”' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Unpin' }));

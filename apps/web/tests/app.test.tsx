@@ -10,6 +10,7 @@ import { type DrawDatabase, drawingKey } from '../src/store/db.js';
 import { createDrawing } from '../src/store/drawings.js';
 import { KEEP_ASKED_KEY } from '../src/store/keeping.js';
 import { isTombstone } from '../src/store/rowStates.js';
+import { holdCredential } from './support/connection.js';
 import { freshDatabase } from './support/db.js';
 
 /**
@@ -297,6 +298,9 @@ describe('asking the browser to keep the drawings', () => {
 		const db = freshDatabase();
 		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox', accountId: 'dbid:1' });
 		await finishImport(db, 'c1');
+		// Held, or the account's check lets the source go for having none, and a
+		// slow run makes the drawing in the device's own pile.
+		await holdCredential(db, 'c1');
 		renderApp('/', db);
 
 		await user.click(await screen.findByRole('button', { name: 'New drawing' }));
