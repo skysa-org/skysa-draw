@@ -336,6 +336,21 @@ describe('the account panel, connected', () => {
 		});
 	});
 
+	it('gives the focus back to the row at once when the rename is let go with Escape', async () => {
+		const user = userEvent.setup();
+		const db = await connected();
+		renderPanel(clientWith(), db, { sync: fakeSync() });
+
+		await statusLine();
+		await choose(user, 'Dropbox', 'Rename');
+		const field = await screen.findByRole('textbox', { name: 'Source name' });
+		await user.type(field, ' typed{Escape}');
+
+		expect(screen.queryByRole('textbox', { name: 'Source name' })).toBeNull();
+		expect(document.activeElement).toBe(await row('Dropbox'));
+		expect((await db.syncState.get('c1'))?.label).toBeUndefined();
+	});
+
 	it('keeps the name typed when an Escape only ends an IME composition', async () => {
 		const user = userEvent.setup();
 		const db = await connected();

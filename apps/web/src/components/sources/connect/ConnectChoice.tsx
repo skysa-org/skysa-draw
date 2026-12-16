@@ -1,7 +1,9 @@
 import { type ApiClient, heldConnectCode, heldConnectCodeShown } from '@skysa/client';
 import type { ConnectGate, ProviderKind } from '@skysa/protocol';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
+import { useFocusOnMount } from '../../../hooks/useFocusOnMount.js';
 import { t } from '../../../i18n/t.js';
 import { PROVIDER_LABELS } from '../../../sync/account.js';
 import { ProviderIcon } from '../ProviderIcon.js';
@@ -106,19 +108,15 @@ export const ConnectChoice = ({
 	);
 	const [checking, setChecking] = useState(false);
 	const [problem, setProblem] = useState<string>();
-	// Where the focus goes next, counted so that the same place twice moves it
-	// twice: the control pressed is gone once the other step opens, and the
-	// focus with it.
-	const [focus, setFocus] = useState<{ on: 'buttons' | 'field'; n: number }>();
-	const move = (on: 'buttons' | 'field') => {
-		setFocus((last) => ({ on, n: (last?.n ?? 0) + 1 }));
-	};
+	// Where the focus goes next, once `change` is drawn: the control pressed is
+	// gone once the other step opens, and the focus with it.
 	const choices = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLInputElement>(null);
-	useEffect(() => {
-		if (focus?.on === 'buttons') choices.current?.querySelector('button')?.focus();
-		if (focus?.on === 'field') field.current?.focus();
-	}, [focus]);
+	const move = (on: 'buttons' | 'field', change: () => void) => {
+		flushSync(change);
+		if (on === 'buttons') choices.current?.querySelector('button')?.focus();
+		if (on === 'field') field.current?.focus();
+	};
 
 	// Back from the operator's page for a code: the gate, whatever step was
 	// open, with the focus in its field. Even with a code held — a new one is
@@ -127,8 +125,8 @@ export const ConnectChoice = ({
 	if (openAt !== undefined && openAt !== openedAt) {
 		setOpenedAt(openAt);
 		setPicked('gate');
-		setFocus((last) => ({ on: 'field', n: (last?.n ?? 0) + 1 }));
 	}
+	useFocusOnMount(field, { enabled: openedAt !== undefined, on: openedAt });
 
 	// A code the policy has stopped taking is no use in the field.
 	const held = useHeldCode(
@@ -146,14 +144,11 @@ export const ConnectChoice = ({
 		setChecking(true);
 		setProblem(undefined);
 		const said = await askAbout(buttons.client, code);
-		setChecking(false);
-		setProblem(said);
-		if (said !== undefined) {
-			move('field');
-			return;
-		}
-		setPicked('buttons');
-		move('buttons');
+		move(said === undefined ? 'buttons' : 'field', () => {
+			setChecking(false);
+			setProblem(said);
+			if (said === undefined) setPicked('buttons');
+		});
 	};
 
 	if (open === 'gate') {
@@ -184,8 +179,9 @@ export const ConnectChoice = ({
 						type="button"
 						className="link-button"
 						onClick={() => {
-							setPicked('buttons');
-							move('buttons');
+							move('buttons', () => {
+								setPicked('buttons');
+							});
 						}}
 					>
 						{t('sources.haveAccess')}
@@ -205,8 +201,9 @@ export const ConnectChoice = ({
 					label={asked.label}
 					held={held}
 					onOpen={() => {
-						setPicked('gate');
-						move('field');
+						move('field', () => {
+							setPicked('gate');
+						});
 					}}
 				/>
 			)}

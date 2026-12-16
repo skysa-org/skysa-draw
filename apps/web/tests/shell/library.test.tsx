@@ -177,6 +177,23 @@ describe('the library on an expanded window', () => {
 		expect(document.activeElement).toBe(searchField());
 	});
 
+	it('gives the focus back to the tab at once when its rename is let go with Escape', async () => {
+		const user = userEvent.setup();
+		const db = await twoSources();
+		renderApp('expanded', '/', db);
+
+		const tabs = await screen.findByRole('navigation', { name: 'Sources' });
+		await user.click(
+			await within(tabs).findByRole('button', { name: 'Options for “Dropbox”' })
+		);
+		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+		const field = await within(tabs).findByRole('textbox', { name: 'Source name' });
+		await user.type(field, ' typed{Escape}');
+
+		expect(within(tabs).queryByRole('textbox', { name: 'Source name' })).toBeNull();
+		expect(document.activeElement).toBe(within(tabs).getByRole('button', { name: 'Dropbox' }));
+	});
+
 	it('puts the cursor in the search at Mod+Shift+F', async () => {
 		const user = userEvent.setup();
 		renderApp('expanded', '/', freshDatabase());

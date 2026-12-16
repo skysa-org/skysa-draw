@@ -8,10 +8,13 @@ import {
 	watchConnectCode,
 } from '@skysa/client';
 import { type ConnectGate, MAX_CONNECT_CODE } from '@skysa/protocol';
-import { type RefObject, useEffect, useId, useState } from 'react';
+import { cell } from '@skysa/storage';
+import { type RefObject, useCallback, useId, useSyncExternalStore } from 'react';
 
+import { useLatest } from '../../../hooks/useLatest.js';
 import { rich } from '../../../i18n/rich.js';
 import { t } from '../../../i18n/t.js';
+import { type Cancel, setTimer } from '../../../lib/timers.js';
 
 /**
  * Asks the operator's policy about a code, and holds it — or what the policy
@@ -49,6 +52,22 @@ interface HeldCode {
 	readonly shown: boolean;
 }
 
+/** The last code read, kept so that a read of the same hold is the same one. */
+const lastHeld = cell<HeldCode | undefined>(undefined);
+
+/** The code held now, if one is: the one read last where it is the same. */
+const heldNow = (): HeldCode | undefined => {
+	const until = connectCodeHeldUntil();
+	const code = until === undefined ? undefined : heldConnectCode();
+	const shown = heldConnectCodeShown();
+	if (code === undefined || until === undefined) return undefined;
+	const last = lastHeld.current;
+	if (last?.code === code && last.until === until && last.shown === shown) return last;
+	const next = { code, until, shown };
+	lastHeld.current = next;
+	return next;
+};
+
 /**
  * The code held for the gate. Read at every render rather than kept, since the
  * hold ends by the clock and another tab can take or drop one, with a render
@@ -57,34 +76,44 @@ interface HeldCode {
  * is told which code it was.
  */
 export const useHeldCode = (onLapse: (code: string) => void): HeldCode | undefined => {
-	const until = connectCodeHeldUntil();
-	const code = until === undefined ? undefined : heldConnectCode();
-	const shown = heldConnectCodeShown();
-	const [woken, setWoken] = useState(0);
-	useEffect(
-		() =>
-			watchConnectCode(() => {
-				setWoken((n) => n + 1);
-			}),
-		[]
+	const lapse = useLatest(onLapse);
+	const subscribe = useCallback(
+		(changed: () => void) => {
+			const timer = cell<Cancel | undefined>(undefined);
+			const arm = (): void => {
+				timer.current?.();
+				const held = heldNow();
+				// A timer longer than a browser can count (2³¹ ms, about 25 days) fires at
+				// once, and a hold may run a year: so it wakes at the most, and is set
+				// again from there until the hold has truly ended.
+				timer.current =
+					held === undefined
+						? undefined
+						: setTimer(
+								() => {
+									changed();
+									if (Date.now() >= held.until) lapse.current(held.code);
+									arm();
+								},
+								Math.min(
+									Math.max(0, held.until - Date.now()) + 50,
+									LONGEST_TIMER_MS
+								)
+							);
+			};
+			arm();
+			const unwatch = watchConnectCode(() => {
+				arm();
+				changed();
+			});
+			return () => {
+				unwatch();
+				timer.current?.();
+			};
+		},
+		[lapse]
 	);
-	useEffect(() => {
-		if (code === undefined || until === undefined) return;
-		// A timer longer than a browser can count (2³¹ ms, about 25 days) fires at
-		// once, and a hold may run a year: so it wakes at the most, and is set
-		// again from there (`woken`) until the hold has truly ended.
-		const timer = setTimeout(
-			() => {
-				setWoken((n) => n + 1);
-				if (Date.now() >= until) onLapse(code);
-			},
-			Math.min(Math.max(0, until - Date.now()) + 50, LONGEST_TIMER_MS)
-		);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [code, until, onLapse, woken]);
-	return code === undefined || until === undefined ? undefined : { code, until, shown };
+	return useSyncExternalStore(subscribe, heldNow);
 };
 
 /**
