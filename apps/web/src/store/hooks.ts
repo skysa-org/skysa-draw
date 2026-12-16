@@ -2,6 +2,7 @@ import { cell } from '@skysa/storage';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { startTransition, useEffect, useMemo, useState } from 'react';
 
+import { type ConnectedSource, connectedSources } from './connection.js';
 import { useDb } from './database.js';
 import {
 	activeConnectionId,
@@ -98,6 +99,12 @@ export const useLibraryPrefs = (): LibraryPrefs | undefined => {
 export const useShowing = (): string | undefined => {
 	const db = useDb();
 	return useLiveQuery(() => activeConnectionId(db), [db]);
+};
+
+/** Every source on this device (`connectedSources`): `undefined` until the store has answered. */
+export const useConnectedSources = (): ConnectedSource[] | undefined => {
+	const db = useDb();
+	return useLiveQuery(() => connectedSources(db), [db]);
 };
 
 /**
