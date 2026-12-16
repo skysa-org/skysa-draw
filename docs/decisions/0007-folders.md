@@ -13,6 +13,9 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 
 - **A folder's rename or move is a move of each file in it**, since the engine has no op that moves a directory: every drawing a `move`, every file beside them a `move-file`, a `mkdir` for each folder where it lands, outermost first, and an `rmdir` behind them for each directory left, outermost first (`moveFolder` in `store/folders.ts`).
   A rename is a move within the parent (`renameFolder`).
+  **A rename that changes only case never removes the folder**: no `rmdir` is queued for a directory a folder lands on however it is cased, and a `mkdir` withdraws a queued `rmdir` of the same path in any case.
+  On Dropbox and OneDrive, which do not tell `Work` from `work`, the directory is the folder itself: its drawings are moved to the new spelling and the directory keeps the spelling it had there.
+  On Google Drive, which does, the drawings go into a new `work` and the old `Work` is left on the remote, empty, rather than risk a removal: the engine has no op that renames a directory, and its `rmdir` matches paths exactly.
   The moved rows lose their `remoteId` until the moves land, so a full scan in between does not read the folder at the old path as moved back.
   A drawing keeps its text and its dirty flag: the move is metadata, and cannot conflict with an edit.
   A drawing that lands where one is already takes a free name beside it (`freePath`), a deleted one keeps the path it lands on, and a `mkdir` the remote never received is withdrawn rather than sent.

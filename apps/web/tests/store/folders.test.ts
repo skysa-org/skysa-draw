@@ -173,6 +173,33 @@ describe('renameFolder', () => {
 		);
 		expect(await folderTree(db)).toEqual(['Work', 'Work/Untitled']);
 	});
+
+	it('never queues the removal of a folder renamed only in case, the same directory to Dropbox', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		await createFolder(db, 'Inner', { parentPath: 'Work' });
+		await bound(db, 'Work');
+		await bound(db, 'Work/Inner');
+		await db.opQueue.clear();
+
+		expect(await renameFolder(db, 'Work', 'work')).toBe('work');
+
+		expect(await folderTree(db)).toEqual(['work', 'work/Inner']);
+		expect((await queued(db)).filter(([op]) => op === 'rmdir')).toEqual([]);
+	});
+
+	it('withdraws a queued removal of the folder made again in another case', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		await bound(db, 'Work');
+		await db.opQueue.clear();
+		await deleteFolder(db, 'Work');
+		expect(await queued(db)).toEqual([['rmdir', 'Work']]);
+
+		await createFolder(db, 'work');
+
+		expect(await queued(db)).toEqual([['mkdir', 'work']]);
+	});
 });
 
 describe('deleteFolder', () => {

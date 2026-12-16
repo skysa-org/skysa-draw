@@ -261,10 +261,17 @@ export const queueMkdir = (db: QueueDb, connectionId: string, path: string): Que
 	// this runs once per folder a create or a move brings into being, and a
 	// device with a long offline backlog would otherwise read the whole queue
 	// each time.
+	// However it is cased: an `rmdir` of `Work` would remove `work` on a
+	// provider that does not tell the two apart.
 	db.opQueue
 		.where('path')
-		.anyOf([path, ...ancestorPaths(path)])
-		.filter((op) => op.connectionId === connectionId && op.op === 'rmdir')
+		.anyOfIgnoreCase([path, ...ancestorPaths(path)])
+		.filter(
+			(op) =>
+				op.connectionId === connectionId &&
+				op.op === 'rmdir' &&
+				[path, ...ancestorPaths(path)].some((each) => foldName(each) === foldName(op.path))
+		)
 		.toArray()
 		.then((stale) =>
 			db.opQueue

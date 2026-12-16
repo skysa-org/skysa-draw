@@ -314,9 +314,14 @@ export const moveFolder = async (
 
 		// Last, so the drawings are out of them before the engine looks, and
 		// every directory left, outermost first: one queued op per directory is
-		// what lets a pull before the push see that the user left it.
-		await inTurn(leaving, (folder) =>
-			queueRmdir(db, connectionId, folder.path, folder.remoteId)
+		// what lets a pull before the push see that the user left it. Never one
+		// a folder lands on, however it is cased: renamed `Work` to `work`, the
+		// directory on Dropbox and OneDrive is the folder itself, and with
+		// nothing in it the engine would remove it on every device.
+		const landing = new Set(paths.map(foldPath));
+		await inTurn(
+			leaving.filter((folder) => !landing.has(foldPath(folder.path))),
+			(folder) => queueRmdir(db, connectionId, folder.path, folder.remoteId)
 		);
 	});
 };
