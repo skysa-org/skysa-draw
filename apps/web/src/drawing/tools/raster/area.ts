@@ -10,6 +10,7 @@ import {
 	pointsBounds,
 	transformBox,
 } from '../../geometry.js';
+import { coordinate } from '../../numbers.js';
 import type { Region, ToolContext } from '../types.js';
 import type { Point } from './pixels.js';
 import type { RasterSurface } from './surface.js';
@@ -40,12 +41,6 @@ import type { RasterSurface } from './surface.js';
  * The canvas's own edge, which bounds an inverse, is never feathered.
  */
 
-/** A coordinate as the area writes it: two decimals, finer than a pixel at any zoom. */
-const fmt = (n: number): string => {
-	const rounded = Math.round(n * 100) / 100;
-	return String(rounded === 0 ? 0 : rounded);
-};
-
 /** Twice the signed area: positive for a polygon wound clockwise on a y-down screen. */
 const signedArea2 = (points: readonly Point[]): number =>
 	points.reduce((sum, p, i) => {
@@ -70,7 +65,7 @@ export const polygonPath = (points: readonly Point[]): string | undefined => {
 	if (Math.abs(twice) / 2 < LEAST_AREA) return undefined;
 	const [first, ...rest] = twice > 0 ? kept : [...kept].reverse();
 	if (first === undefined) return undefined;
-	return `M ${fmt(first.x)} ${fmt(first.y)} ${rest.map((p) => `L ${fmt(p.x)} ${fmt(p.y)}`).join(' ')} Z`;
+	return `M ${coordinate(first.x)} ${coordinate(first.y)} ${rest.map((p) => `L ${coordinate(p.x)} ${coordinate(p.y)}`).join(' ')} Z`;
 };
 
 const cornersOf = (box: Box): readonly Point[] => [
@@ -109,7 +104,7 @@ export const translatePath = (d: string, dx: number, dy: number): string =>
 				.map((part, i) => {
 					if (i % 2 === 0) return part;
 					const along = ((i - 1) / 2) % 2 === 0 ? dx : dy;
-					return fmt(Number(part) + along);
+					return coordinate(Number(part) + along);
 				})
 				.join('')
 		)

@@ -3,6 +3,7 @@ import { cell } from '@skysa/storage';
 import { toHex } from '../../../components/ui/color.js';
 import { editLayer } from '../../document/commands.js';
 import { apply, type Mat, multiply, parseTransform, type Point } from '../../geometry.js';
+import { rounded } from '../../numbers.js';
 import type { ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import {
 	activeLayerElement,
@@ -29,15 +30,7 @@ import {
 	type TextField,
 } from './textField.js';
 import { type Edited, type HiddenText, hideText } from './textHide.js';
-import {
-	fillText,
-	firstNumber,
-	isBlank,
-	LINE_HEIGHT,
-	linesIn,
-	linesOf,
-	rounded,
-} from './textMarkup.js';
+import { fillText, firstNumber, isBlank, LINE_HEIGHT, linesIn, linesOf } from './textMarkup.js';
 
 /**
  * The text tool on a vector layer (docs/decisions/0004-the-interface.md): a

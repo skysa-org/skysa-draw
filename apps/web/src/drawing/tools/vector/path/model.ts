@@ -1,4 +1,5 @@
 import { apply, type Box, type Mat, type Point, pointsBounds } from '../../../geometry.js';
+import { rounded } from '../../../numbers.js';
 
 /**
  * A path's points as the pen makes them and the node tool edits them
@@ -30,15 +31,9 @@ export type HandleRef = AnchorRef & Readonly<{ side: Side }>;
 /** A segment, by its subpath and the anchor it starts from: the last of a closed one runs back to the first. */
 export type SegmentRef = Readonly<{ subpath: number; segment: number }>;
 
-/** A number as a path writes it: two decimals, finer than a screen pixel at any zoom the editor offers, and `-0` as `0`. */
-export const roundForPath = (n: number): number => {
-	const rounded = Math.round(n * 100) / 100;
-	return rounded === 0 ? 0 : rounded;
-};
-
 /** Whether two points are the same once written: what makes a handle sit on its anchor. */
 export const samePlace = (a: Point, b: Point): boolean =>
-	roundForPath(a.x) === roundForPath(b.x) && roundForPath(a.y) === roundForPath(b.y);
+	rounded(a.x) === rounded(b.x) && rounded(a.y) === rounded(b.y);
 
 /** A segment whose handles both sit on its anchors is a straight line. */
 export const isLine = (c: Cubic): boolean => samePlace(c[0], c[1]) && samePlace(c[2], c[3]);

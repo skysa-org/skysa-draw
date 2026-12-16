@@ -1,3 +1,5 @@
+import { coordinate, roundTo } from './numbers.js';
+
 /**
  * The editor's geometry (docs/ARCHITECTURE.md §7, "The editor"): points,
  * boxes and a 2D affine matrix for `transform`, shared by every tool, the
@@ -24,17 +26,7 @@ export const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
 /** Two points closer than this are the same point. */
 const EPSILON = 1e-9;
 
-/** A number rounded to `decimals`, with `-0` made `0` so it never prints a sign. */
-const roundTo = (n: number, decimals: number): number => {
-	const factor = 10 ** decimals;
-	const rounded = Math.round(n * factor) / factor;
-	return rounded === 0 ? 0 : rounded;
-};
-
-/** A coordinate as a path writes it: two decimals, no trailing zeros. */
-const fmt = (n: number): string => String(roundTo(n, 2));
-
-const coords = (p: Point): string => `${fmt(p.x)} ${fmt(p.y)}`;
+const coords = (p: Point): string => `${coordinate(p.x)} ${coordinate(p.y)}`;
 
 export const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.y - a.y);
 
@@ -145,8 +137,8 @@ const cap = (center: Point, radius: number, from: number): readonly Point[] =>
 	});
 
 const circlePath = (center: Point, radius: number): string => {
-	const r = fmt(radius);
-	return `M ${fmt(center.x + radius)} ${fmt(center.y)} A ${r} ${r} 0 1 1 ${fmt(center.x - radius)} ${fmt(center.y)} A ${r} ${r} 0 1 1 ${fmt(center.x + radius)} ${fmt(center.y)} Z`;
+	const r = coordinate(radius);
+	return `M ${coordinate(center.x + radius)} ${coordinate(center.y)} A ${r} ${r} 0 1 1 ${coordinate(center.x - radius)} ${coordinate(center.y)} A ${r} ${r} 0 1 1 ${coordinate(center.x + radius)} ${coordinate(center.y)} Z`;
 };
 
 /**

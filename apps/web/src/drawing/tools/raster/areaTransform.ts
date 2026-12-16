@@ -8,6 +8,7 @@ import {
 	type Point,
 	translate,
 } from '../../geometry.js';
+import { coordinate } from '../../numbers.js';
 import {
 	anchorOf,
 	type Handle,
@@ -48,12 +49,6 @@ export type Grip = Handle | 'move';
 /** Half a handle's target on the screen, in CSS pixels: 44 px across, a finger's, for every pointer. */
 const GRIP_PX = 22;
 
-/** A coordinate as the area writes it: two decimals, never `-0`. */
-const fmt = (n: number): string => {
-	const rounded = Math.round(n * 100) / 100;
-	return String(rounded === 0 ? 0 : rounded);
-};
-
 /** Two matrices the same, as far as a drag can tell. */
 export const sameMatrix = (a: Mat, b: Mat): boolean =>
 	a.every((value, i) => Math.abs(value - (b[i] ?? 0)) < 1e-9);
@@ -61,7 +56,7 @@ export const sameMatrix = (a: Mat, b: Mat): boolean =>
 const subpathOf = (points: readonly Point[]): string => {
 	const [first, ...rest] = points;
 	if (first === undefined) return '';
-	return `M ${fmt(first.x)} ${fmt(first.y)} ${rest.map((p) => `L ${fmt(p.x)} ${fmt(p.y)}`).join(' ')} Z`;
+	return `M ${coordinate(first.x)} ${coordinate(first.y)} ${rest.map((p) => `L ${coordinate(p.x)} ${coordinate(p.y)}`).join(' ')} Z`;
 };
 
 /**

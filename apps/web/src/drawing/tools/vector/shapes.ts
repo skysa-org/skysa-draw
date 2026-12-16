@@ -9,10 +9,10 @@ import {
 	type Point,
 	rectFrom,
 } from '../../geometry.js';
+import { rounded } from '../../numbers.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, inkOf, opacityOf, paintOf, setAttributes } from './svg.js';
-import { rounded } from './textMarkup.js';
 
 /**
  * The shape tools on a vector layer (docs/decisions/0004-the-interface.md): a

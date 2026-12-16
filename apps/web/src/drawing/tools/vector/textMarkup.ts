@@ -1,6 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
 import { XML_NAMESPACE } from '../../document/namespaces.js';
+import { rounded } from '../../numbers.js';
 
 /**
  * A `<text>`'s words as lines, both ways (docs/decisions/0004-the-interface.md):
@@ -25,12 +26,6 @@ const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i;
 export const firstNumber = (value: string | null): number | undefined => {
 	const found = NUMBER.exec(value ?? '');
 	return found === null ? undefined : Number(found[0]);
-};
-
-/** Two decimals, as the other tools write a coordinate, and never `-0`. */
-export const rounded = (n: number): number => {
-	const value = Math.round(n * 100) / 100;
-	return value === 0 ? 0 : value;
 };
 
 /** A field's value as lines; the field gives `\n`, a pasted text may hold `\r\n`. */
