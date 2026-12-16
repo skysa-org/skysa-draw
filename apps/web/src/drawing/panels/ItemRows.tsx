@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef } from 'react';
+import { Fragment, type ReactNode, useCallback, useRef } from 'react';
 
 import { runsOf, useFocusedItem, useItemWindow, WINDOW_FROM } from './itemWindow.js';
 import type { LayerItem } from './layerItems.js';
@@ -38,8 +38,24 @@ export const ItemRows = ({
 	const anchor = useRef<HTMLLIElement>(null);
 	const count = items.length;
 	const windowed = count >= WINDOW_FROM;
-	const { window, height } = useItemWindow(anchor, count, windowed);
-	const focused = useFocusedItem(anchor, layerId, windowed);
+	const {
+		view: { window, height },
+		watch,
+	} = useItemWindow(anchor, count, windowed);
+	const [focused, follow] = useFocusedItem(layerId, windowed);
+	const top = useCallback(
+		(element: HTMLLIElement) => {
+			anchor.current = element;
+			const offs = [watch(element), follow(element)];
+			return () => {
+				offs.forEach((off) => {
+					off();
+				});
+				anchor.current = null;
+			};
+		},
+		[watch, follow]
+	);
 	const drawnRow = (item: LayerItem, nth: number) => (
 		<Fragment key={item.position}>{row(item, nth === count - 1 ? under : undefined)}</Fragment>
 	);
@@ -55,7 +71,7 @@ export const ItemRows = ({
 	const gap = (key: string, rows: number) => (
 		<li
 			key={key}
-			ref={key === 'top' ? anchor : undefined}
+			ref={key === 'top' ? top : undefined}
 			className="layer-item-gap"
 			aria-hidden="true"
 			data-item-of={layerId}

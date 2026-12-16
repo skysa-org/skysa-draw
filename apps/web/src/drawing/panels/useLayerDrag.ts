@@ -1,5 +1,7 @@
-import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, type RefObject, useCallback, useRef, useState } from 'react';
 
+import { useListener } from '../../hooks/useListener.js';
+import { type Cancel, nextFrame, setTimer } from '../../lib/timers.js';
 import { scrollStep } from './layerDrop.js';
 
 /**
@@ -85,7 +87,7 @@ export const useLayerDrag = <Shown>({
 	const press = useRef<Press<Shown> | undefined>(undefined);
 	const dragging = useRef<Dragged<Shown> | undefined>(undefined);
 	const point = useRef<Point | undefined>(undefined);
-	const frame = useRef<number | undefined>(undefined);
+	const frame = useRef<Cancel | undefined>(undefined);
 	/** Set by a drop, for the click the browser sends after it. */
 	const clickSpent = useRef(false);
 
@@ -115,14 +117,13 @@ export const useLayerDrag = <Shown>({
 				retarget();
 			}
 		}
-		frame.current =
-			dragging.current === undefined ? undefined : requestAnimationFrame(scrollFrame);
+		frame.current = dragging.current === undefined ? undefined : nextFrame(scrollFrame);
 	};
 
 	const end = () => {
 		const pressed = press.current;
 		if (pressed !== undefined) release(pressed.element, pressed.pointerId);
-		if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+		if (frame.current !== undefined) frame.current();
 		press.current = undefined;
 		point.current = undefined;
 		frame.current = undefined;
@@ -133,7 +134,7 @@ export const useLayerDrag = <Shown>({
 		const started = pressed.begin();
 		capture(pressed.element, pressed.pointerId);
 		show(started);
-		frame.current = requestAnimationFrame(scrollFrame);
+		frame.current = nextFrame(scrollFrame);
 	};
 
 	const onPointerDown = (
@@ -172,7 +173,7 @@ export const useLayerDrag = <Shown>({
 		// The click this press makes is the drag's, and chooses nothing; one the
 		// browser does not send is forgotten before anything else can click.
 		clickSpent.current = true;
-		window.setTimeout(() => {
+		setTimer(() => {
 			clickSpent.current = false;
 		}, 0);
 		onDrop(done.shown);
@@ -186,25 +187,18 @@ export const useLayerDrag = <Shown>({
 	// a tool hears the key. Heard only while a drag lasts, and again after each
 	// render of it, which is only where the place it would land changes.
 	const active = drag !== undefined;
-	useEffect(() => {
-		if (!active) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape') return;
-			event.preventDefault();
-			event.stopPropagation();
-			end();
-		};
-		window.addEventListener('keydown', onKeyDown, true);
-		return () => window.removeEventListener('keydown', onKeyDown, true);
-	});
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.key !== 'Escape') return;
+		event.preventDefault();
+		event.stopPropagation();
+		end();
+	};
+	useListener('window', 'keydown', onKeyDown, { capture: true, enabled: active });
 
 	// A panel put away mid-drag lets go of the pointer and the frame.
-	useEffect(
-		() => () => {
-			if (frame.current !== undefined) cancelAnimationFrame(frame.current);
-		},
-		[]
-	);
+	const letGo = useCallback(() => {
+		if (frame.current !== undefined) frame.current();
+	}, []);
 
 	/** The handlers for a row's button or its grip, `from`, for the drag a press there `begins`. */
 	const handlers = (begins: () => Dragged<Shown>, from: DragFrom): PointerHandlers => ({
@@ -218,5 +212,5 @@ export const useLayerDrag = <Shown>({
 	/** Whether this click ends a drag, and so chooses nothing. */
 	const spentClick = (): boolean => clickSpent.current;
 
-	return { drag: drag?.shown, handlers, spentClick };
+	return { drag: drag?.shown, handlers, spentClick, letGo };
 };

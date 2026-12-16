@@ -1,6 +1,7 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useState } from 'react';
 
 import type { MenuPoint } from '../../components/ui/ContextMenu.js';
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import {
 	arrangeElements,
 	canArrange,
@@ -14,7 +15,7 @@ import { elementsAtPositions } from '../tools/vector/hit.js';
 import { IS_MAC } from '../viewport/pointer.js';
 import { type ItemsDrag, itemsDragged } from './dragItems.js';
 import { itemDropOnItem } from './itemDrop.js';
-import { focusItem, type LayerItemRowProps } from './LayerItemRow.js';
+import { focusItem, itemPickId, type LayerItemRowProps } from './LayerItemRow.js';
 import { heldNotice, layerElements, type LayerItem, pressedSelection } from './layerItems.js';
 import { focusPick, isMenuKey, plainKey, ROW_STEPS, underButton } from './LayerRow.js';
 import type { Entry } from './LayerTree.js';
@@ -71,6 +72,7 @@ type ItemAt = Readonly<{ layerId: string; position: number }>;
 
 export const useItemRows = ({
 	document,
+	list,
 	layers,
 	entries,
 	selection,
@@ -79,6 +81,8 @@ export const useItemRows = ({
 	onNotify,
 }: Readonly<{
 	document: EditorDocument;
+	/** The list of rows, which the focus is moved inside. */
+	list: RefObject<HTMLUListElement | null>;
 	/** The layers, in document order, as the snapshot has them. */
 	layers: readonly LayerInfo[];
 	/** Every row shown, top first, as the arrows walk them. */
@@ -92,15 +96,17 @@ export const useItemRows = ({
 	/** Where the item's menu is open over a row, or none. */
 	const [menuAt, setMenuAt] = useState<MenuPoint | undefined>(undefined);
 	/** The item whose row has the focus once a move of it has rendered. */
-	const refocus = useRef<ItemAt | undefined>(undefined);
+	const [refocus, setRefocus] = useState<ItemAt | undefined>(undefined);
 	const selected = new Set(selection);
 	const held = (layerId: string): boolean => isLayerHeld(document.root, layerId);
 	const elementsIn = (layerId: string) => layerElements(document.layer(layerId));
 
-	useEffect(() => {
-		const to = refocus.current;
-		refocus.current = undefined;
-		if (to !== undefined) focusItem(to.layerId, to.position);
+	useFocusOnMount(list, {
+		on: refocus,
+		pick: () =>
+			refocus === undefined
+				? null
+				: window.document.getElementById(itemPickId(refocus.layerId, refocus.position)),
 	});
 
 	/** The item selected alone, or with `toggle` added to what is selected on its layer or taken out. */
@@ -142,10 +148,11 @@ export const useItemRows = ({
 		const now = elementsAtPositions(document.layer(moved.layerId), moved.positions);
 		onSelectElements(moved.layerId, now);
 		const position = moved.positions[nth];
-		refocus.current =
+		setRefocus(
 			by === 'pointer' || position === undefined
 				? undefined
-				: { layerId: moved.layerId, position };
+				: { layerId: moved.layerId, position }
+		);
 		if (by === 'pointer') focusCanvas();
 	};
 
