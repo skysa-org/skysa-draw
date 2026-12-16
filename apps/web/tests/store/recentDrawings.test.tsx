@@ -9,7 +9,7 @@ import {
 	finishImport,
 } from '../../src/store/connection.js';
 import { db, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
-import { createDrawing, deleteDrawing } from '../../src/store/drawings.js';
+import { createDrawing, deleteDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { useRecentDrawings } from '../../src/store/hooks.js';
 import {
 	carryRecent,
@@ -115,12 +115,37 @@ describe('the drawings opened lately', () => {
 		});
 	});
 
+	it('is told of a drawing once, as its row first comes, and not again as the row changes', async () => {
+		const first = await createDrawing(db, { title: 'First' });
+		const second = await createDrawing(db, { title: 'Second' });
+		const { result } = renderHook(() =>
+			useOpenDrawing(first.id, { replaced: () => undefined })
+		);
+		await waitFor(async () => {
+			expect(await getRecentKeys(db)).toEqual([[LOCAL_CONNECTION_ID, first.id]]);
+		});
+		await rememberRecent(db, LOCAL_CONNECTION_ID, second.id);
+		const changed = first.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		await saveDrawing(db, first.id, changed);
+		await waitFor(() => {
+			expect(result.current.row?.text).toBe(changed);
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(await getRecentKeys(db)).toEqual([
+			[LOCAL_CONNECTION_ID, second.id],
+			[LOCAL_CONNECTION_ID, first.id],
+		]);
+	});
+
 	it('is told of a drawing as the editor opens it', async () => {
 		const first = await createDrawing(db, { title: 'First' });
 		const second = await createDrawing(db, { title: 'Second' });
-		const { rerender } = renderHook(({ id }) => useOpenDrawing(id), {
-			initialProps: { id: first.id },
-		});
+		const { rerender } = renderHook(
+			({ id }) => useOpenDrawing(id, { replaced: () => undefined }),
+			{
+				initialProps: { id: first.id },
+			}
+		);
 		await waitFor(async () => {
 			expect(await getRecentKeys(db)).toEqual([[LOCAL_CONNECTION_ID, first.id]]);
 		});
