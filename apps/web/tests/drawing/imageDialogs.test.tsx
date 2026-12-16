@@ -28,6 +28,9 @@ import { t } from '../../src/i18n/t.js';
  * chooses what it reads.
  */
 
+/** A dialog's tests, in their order even in a shuffled run (`--sequence.shuffle`). */
+const IN_ORDER = { shuffle: false } as const;
+
 const CANVAS = { width: 1600, height: 1000 } as const;
 
 const field = (dialog: HTMLElement, name: string) =>
@@ -45,7 +48,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('Image size…', () => {
+describe('Image size…', IN_ORDER, () => {
 	const open = (placement: 'sheet' | 'drawer' = 'drawer') => {
 		const onApply = vi.fn<(request: ImageSizeRequest) => void>();
 		const onClose = vi.fn();
@@ -182,7 +185,7 @@ describe('Image size…', () => {
 	});
 });
 
-describe('Canvas size…', () => {
+describe('Canvas size…', IN_ORDER, () => {
 	const open = () => {
 		const onApply = vi.fn<(request: CanvasSizeRequest) => void>();
 		const onClose = vi.fn();
@@ -360,7 +363,7 @@ describe('Canvas size…', () => {
 	});
 });
 
-describe('Image rotation’s Arbitrary…', () => {
+describe('Image rotation’s Arbitrary…', IN_ORDER, () => {
 	const open = () => {
 		const onApply = vi.fn<(degrees: number) => void>();
 		const onClose = vi.fn();
@@ -418,7 +421,7 @@ describe('Image rotation’s Arbitrary…', () => {
 	});
 });
 
-describe('Trim…', () => {
+describe('Trim…', IN_ORDER, () => {
 	const open = () => {
 		const onApply = vi.fn<(request: TrimRequest) => void>();
 		const onClose = vi.fn();
