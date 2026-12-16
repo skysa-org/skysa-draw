@@ -9,8 +9,9 @@ import { type Box, isNumber } from './svg.js';
  * where the shading is painted, clipped to its shape, or fills a shape with
  * it as a pattern, the shape still a shape.
  *
- * Pure, and without a canvas: the reader encodes the pixels as it does a
- * picture's (`PdfPlatform.encodeImage`).
+ * Without a canvas: the reader paints it a batch at a time, within what a
+ * page's meshes may cost (`MESH_LIMITS`), and encodes the pixels as it does
+ * a picture's (`PdfPlatform.encodeImage`).
  */
 
 /**
@@ -24,7 +25,7 @@ const SIDE = { perUnit: 2, least: 256, most: 1_024 } as const;
 /** How far outside a triangle a pixel's centre may be and still be in it: an edge two triangles share is painted by both, and no pixel falls between them. */
 const EDGE = 1e-6;
 
-export type MeshPixels = Readonly<{
+type MeshPixels = Readonly<{
 	width: number;
 	height: number;
 	/** RGBA, a row at a time from the box's least y, clear where no triangle is. */
@@ -122,13 +123,53 @@ const paintTriangle = (
 };
 
 /**
- * A mesh or function shading, as pdf.js describes it, painted as a picture
- * of the box its triangles cover; `undefined` for one that is not a mesh, or
- * covers nothing.
+ * What painting a mesh may cost, in pixels a triangle's box covers in the
+ * picture, each triangle counted as `perTriangle` more however small: a
+ * page's meshes together at most `work`, about a second's painting, which a
+ * function shading at its finest, half a million triangles over a picture
+ * 1,024 across, costs about half of; and a batch, painted between two
+ * turns of the reader so the tab and the read's deadline go on, at most
+ * `batch`, a few hundredths of a second.
  */
-export const meshPixels = (value: unknown): MeshPixels | undefined => {
+export const MESH_LIMITS = { work: 2 ** 24, perTriangle: 8, batch: 2 ** 18 } as const;
+
+/** Triangles `[from, to)`, by number. */
+type Batch = readonly [number, number];
+
+/**
+ * A mesh to be painted: its picture, clear until each batch is painted into
+ * it, what painting it costs (`MESH_LIMITS`), and its triangles in batches.
+ */
+export type MeshPainting = Readonly<{
+	pixels: MeshPixels;
+	work: number;
+	batches: readonly Batch[];
+	paint: (batch: Batch) => void;
+}>;
+
+/** What painting triangle `triangle` costs: the pixels of its box in the picture, and `MESH_LIMITS.perTriangle`. */
+const costOf = (placed: Float64Array, triangle: number, width: number, height: number): number => {
+	const corner = (at: number, axis: number): number =>
+		placed[(triangle * 3 + at) * 2 + axis] ?? NaN;
+	const span = (axis: number, side: number): number => {
+		const ends = [corner(0, axis), corner(1, axis), corner(2, axis)];
+		const low = Math.max(0, Math.floor(Math.min(...ends)));
+		const high = Math.min(side - 1, Math.ceil(Math.max(...ends)));
+		return high >= low ? high - low + 1 : 0;
+	};
+	return span(0, width) * span(1, height) + MESH_LIMITS.perTriangle;
+};
+
+/**
+ * A mesh or function shading, as pdf.js describes it, to be painted as a
+ * picture of the box its triangles cover; `undefined` for one that is not a
+ * mesh, covers nothing, or has more triangles than a page's meshes may cost.
+ */
+export const meshPainting = (value: unknown): MeshPainting | undefined => {
 	const mesh = meshOf(value);
 	if (mesh === undefined || mesh.corners < 3) return undefined;
+	// So many triangles that their count alone costs more than a page's meshes may are not looked at one by one.
+	if ((mesh.corners / 3) * MESH_LIMITS.perTriangle > MESH_LIMITS.work) return undefined;
 	const { xy, rgb, corners } = mesh;
 	// Not by spreading them: a function shading has a million corners and more.
 	const box = new Uint8Array(corners).reduce<Box>(
@@ -151,13 +192,37 @@ export const meshPixels = (value: unknown): MeshPixels | undefined => {
 	const placed = new Float64Array(corners * 2).map((_, at) =>
 		at % 2 === 0 ? ((xy[at] ?? NaN) - x0) * sx : ((xy[at] ?? NaN) - y0) * sy
 	);
-	const data = new Uint8ClampedArray(width * height * 4);
-	new Uint8Array(corners / 3).forEach((_, triangle) =>
-		paintTriangle(data, width, height, { xy: placed, rgb }, [
-			triangle * 3,
-			triangle * 3 + 1,
-			triangle * 3 + 2,
-		])
+	const costs = new Float64Array(corners / 3).map((_, triangle) =>
+		costOf(placed, triangle, width, height)
 	);
-	return { width, height, data, box };
+	// Each batch closed where the next triangle would take it past `MESH_LIMITS.batch`.
+	const batched = costs.reduce<
+		Readonly<{ batches: readonly Batch[]; from: number; sum: number; work: number }>
+	>(
+		(sofar, cost, triangle) =>
+			sofar.sum > 0 && sofar.sum + cost > MESH_LIMITS.batch
+				? {
+						batches: [...sofar.batches, [sofar.from, triangle]],
+						from: triangle,
+						sum: cost,
+						work: sofar.work + cost,
+					}
+				: { ...sofar, sum: sofar.sum + cost, work: sofar.work + cost },
+		{ batches: [], from: 0, sum: 0, work: 0 }
+	);
+	const data = new Uint8ClampedArray(width * height * 4);
+	return {
+		pixels: { width, height, data, box },
+		work: batched.work,
+		batches: [...batched.batches, [batched.from, costs.length]],
+		paint: ([from, to]) =>
+			new Uint8Array(to - from).forEach((_, at) => {
+				const triangle = from + at;
+				paintTriangle(data, width, height, { xy: placed, rgb }, [
+					triangle * 3,
+					triangle * 3 + 1,
+					triangle * 3 + 2,
+				]);
+			}),
+	};
 };

@@ -231,6 +231,22 @@ export const MESHED = pdfOf([
 ]);
 
 /**
+ * A page painted with a mesh of `triangles` triangles, each over the whole
+ * page, red.
+ */
+export const meshOfTriangles = (triangles: number): Uint8Array<ArrayBuffer> =>
+	pdfOf([
+		...pageObjects('/Sh0 sh', '/Shading << /Sh0 6 0 R >>'),
+		streamOf(
+			'/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 100 0 1 0 1 0 1]',
+			'\u0000\u0000\u0000ÿ\u0000\u0000\u0000ÿ\u0000ÿ\u0000\u0000\u0000\u0000ÿÿ\u0000\u0000'.repeat(
+				triangles
+			)
+		),
+		'<< >>',
+	]);
+
+/**
  * A file of two artboards of their own sizes, a red square on the first and
  * a blue one on the second, which also has a word in a font it does not
  * embed, painted as a picture.

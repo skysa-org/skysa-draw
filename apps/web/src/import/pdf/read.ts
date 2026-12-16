@@ -1,4 +1,5 @@
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 import {
 	AnnotationMode,
 	getDocument,
@@ -12,7 +13,7 @@ import {
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedDrawings, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
-import { meshPixels } from './mesh.js';
+import { MESH_LIMITS, meshPainting } from './mesh.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
 import { asMatrix, shadingIdOf, shadingOf } from './svg.js';
 import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
@@ -121,6 +122,12 @@ type Reading = Limits & Readonly<{ stop: AbortSignal }>;
 const goOn = (reading: Reading): void => {
 	if (reading.stop.aborted) throw new ImportRefused('too-large');
 };
+
+/** Settles at the event loop's next turn, past what is waiting: a timer, the read's deadline among them, and the tab's own work. */
+const nextTurn = (): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 0);
+	});
 
 const isImage = (value: unknown): value is PdfImage =>
 	typeof value === 'object' &&
@@ -304,18 +311,27 @@ const shadingsOf = async (
 
 /**
  * The meshes and function shadings among the page's shadings, each painted
- * as a picture (`meshPixels`) and encoded as one is, in turn, by object id.
- * One that cannot be is not there, and the walk says it was left out.
+ * as a picture (`meshPainting`) a batch of triangles a turn, and encoded as
+ * one is, in turn, by object id. One that cannot be, or would take the
+ * page's meshes past what they may cost (`MESH_LIMITS.work`), is not there,
+ * and the walk says it was left out.
  */
 const meshesOf = async (
 	shadings: ReadonlyMap<string, unknown>,
 	platform: PdfPlatform,
 	reading: Reading
 ): Promise<ReadonlyMap<string, MeshPicture>> => {
+	const left = cell<number>(MESH_LIMITS.work);
 	const painted = await inTurn(reading, [...shadings], async ([id, shading]) => {
-		const pixels = shadingOf(shading) === undefined ? meshPixels(shading) : undefined;
-		if (pixels === undefined) return [];
-		const { width, height, data, box } = pixels;
+		const painting = shadingOf(shading) === undefined ? meshPainting(shading) : undefined;
+		if (painting === undefined || painting.work > left.current) return [];
+		left.current -= painting.work;
+		await inTurn(reading, painting.batches, async (batch) => {
+			await nextTurn();
+			goOn(reading);
+			painting.paint(batch);
+		});
+		const { width, height, data, box } = painting.pixels;
 		const href = await platform
 			.encodeImage({ width, height, kind: ImageKind.RGBA_32BPP, data })
 			.catch(() => undefined);

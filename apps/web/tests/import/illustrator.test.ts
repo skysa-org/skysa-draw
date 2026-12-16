@@ -16,6 +16,7 @@ import {
 	ILLUSTRATOR,
 	MASKED_AND_LETTERED,
 	MESHED,
+	meshOfTriangles,
 	PATTERNED,
 	pictureOf,
 	plainPdf,
@@ -319,6 +320,39 @@ describe('an Illustrator file', () => {
 
 	it('says a mesh it could not paint was left out', async () => {
 		expect((await readOne(input(MESHED), platform)).lost).toEqual(['effectsDropped']);
+	});
+
+	it('leaves out, and says so, a mesh that would cost more to paint than a page’s meshes may', async () => {
+		const encoded: PdfImage[] = [];
+		const counting: PdfPlatform = {
+			...platform,
+			encodeImage: (image) => {
+				encoded.push(image);
+				return Promise.resolve('data:image/png;base64,bWVzaA==');
+			},
+		};
+		// Each triangle's box is the page, 400 × 200 pixels: a few of them are within what a page may cost, a thousand are not.
+		const few = await readOne(input(meshOfTriangles(4)), counting);
+		expect([few.lost, encoded.length]).toEqual([undefined, 1]);
+		const many = await readOne(input(meshOfTriangles(1_000)), counting);
+		expect([many.lost, encoded.length]).toEqual([['effectsDropped'], 1]);
+	});
+
+	it('stops painting a mesh once the read is past its deadline', async () => {
+		const encoded: PdfImage[] = [];
+		const counting: PdfPlatform = {
+			...platform,
+			encodeImage: (image) => {
+				encoded.push(image);
+				return Promise.resolve('data:image/png;base64,bWVzaA==');
+			},
+		};
+		// Within what a page's meshes may cost, and longer than the deadline to paint.
+		const outcome = await readOne(input(meshOfTriangles(200)), counting, {
+			deadline: 50,
+			objectWait: 10_000,
+		}).then(() => 'opened', refusalOf);
+		expect([outcome, encoded.length]).toEqual(['too-large', 0]);
 	});
 
 	it('reads each artboard as a drawing of its own, at its own size, numbered in the file’s order', async () => {
