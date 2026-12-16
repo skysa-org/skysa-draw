@@ -1,6 +1,15 @@
 import { DRAWING_EXTENSION } from '@skysa/draw-core';
-import { ancestorPaths, basename, cell, normalizePath, parentPath, ROOT } from '@skysa/storage';
+import {
+	ancestorPaths,
+	basename,
+	cell,
+	concatBytes,
+	normalizePath,
+	parentPath,
+	ROOT,
+} from '@skysa/storage';
 
+import { crc32 } from '../files/crc32.js';
 import { download } from '../files/download.js';
 import { t } from '../i18n/t.js';
 import type { DrawDatabase, DrawingRecord, FileBytesRecord, FileRecord } from './db.js';
@@ -124,20 +133,6 @@ const MAX_NAME_BYTES = 0xffff;
 const u16 = (value: number): number[] => [value & 0xff, (value >>> 8) & 0xff];
 const u32 = (value: number): number[] => [...u16(value & 0xffff), ...u16(value >>> 16)];
 
-/** One round of the polynomial 0xEDB88320, reflected, as every ZIP and PNG reader has it. */
-const shifted = (value: number): number =>
-	(value & 1) === 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-
-const CRC_TABLE: readonly number[] = Array.from({ length: 256 }, (_, index) =>
-	Array.from({ length: 8 }).reduce<number>(shifted, index)
-);
-
-/** CRC-32 (IEEE 802.3), unsigned. `crc32` of the ASCII for `123456789` is 0xCBF43926. */
-export const crc32 = (bytes: Uint8Array): number =>
-	(bytes.reduce((crc, byte) => (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8), 0xffffffff) ^
-		0xffffffff) >>>
-	0;
-
 /**
  * MS-DOS time and date, which is local time in two-second steps from 1980 to
  * 2107 — the format has no zone, and every reader shows it as the wall clock.
@@ -153,18 +148,6 @@ const dosStamp = (modifiedAt: number | undefined): { time: number; date: number 
 		time: (at.getHours() << 11) | (at.getMinutes() << 5) | (at.getSeconds() >>> 1),
 		date: ((year - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate(),
 	};
-};
-
-const joined = (parts: readonly Uint8Array[]): Bytes => {
-	const out = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-	parts.reduce((offset, part) => {
-		// The one write in the module. Spreading every part into one array of
-		// numbers says the same thing at eight bytes a byte, which is the wrong
-		// trade for the moment a user is trying to get their drawings out.
-		out.set(part, offset);
-		return offset + part.length;
-	}, 0);
-	return out;
 };
 
 /** What a file is called when nothing is left of the name it came with. */
@@ -394,7 +377,7 @@ export const zipParts = (
 		),
 		...placed.files.map((file) => next(file)),
 	];
-	const directory = joined(entries.flatMap((entry) => entry.central));
+	const directory = concatBytes(entries.flatMap((entry) => entry.central));
 	// Every 32-bit field in the archive — each offset, each size, the
 	// directory's own — is smaller than this sum, so one check covers them all.
 	if (size.current + directory.length >= ZIP64_BYTES) {
@@ -421,7 +404,7 @@ export const zipParts = (
 
 /** `zipParts`, as the one buffer they come to: for a reader, and for a test. */
 export const zipOf = (files: readonly ZipFile[], folders: readonly ZipFolder[] = []): Bytes =>
-	joined(zipParts(files, folders));
+	concatBytes(zipParts(files, folders));
 
 /**
  * The drawings as the files a push would send — the row's SVG text, the same

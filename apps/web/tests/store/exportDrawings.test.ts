@@ -9,6 +9,7 @@ import { createFakeProvider } from '@skysa/storage/testing';
 import { createSyncEngine } from '@skysa/sync';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { crc32 } from '../../src/files/crc32.js';
 import { bindConnection } from '../../src/store/connection.js';
 import {
 	type DrawDatabase,
@@ -24,7 +25,6 @@ import {
 } from '../../src/store/drawings.js';
 import {
 	ArchiveLimitError,
-	crc32,
 	DOWNLOAD_GRACE_MS,
 	downloadLibrary,
 	downloadNotice,
