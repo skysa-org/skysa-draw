@@ -120,11 +120,6 @@ const SELECTION_KEYS: Readonly<Partial<Record<EditAction, SelectionActionId>>> =
 	fillDialog: 'fillDialog',
 };
 
-const keyedRef = (_key: readonly unknown[], run: () => void) => (): (() => void) => {
-	run();
-	return () => undefined;
-};
-
 type Stroke = Readonly<{
 	pointerId: number;
 	behavior: ToolBehavior;
@@ -230,7 +225,7 @@ export const Viewport = ({
 		[viewBoxAttribute, width, height]
 	);
 	// The view, never panned so far that the canvas leaves the window (`viewport/heldView.ts`).
-	const { views, hold } = useHeldView(region, box);
+	const views = useHeldView(region, box);
 	const tellScale = useCallback(
 		(changed: () => void) => {
 			const told = cell(Number.NaN);
@@ -291,9 +286,9 @@ export const Viewport = ({
 		view: views,
 		layer: () => transformed.current,
 		abandon: cancelStroke,
+		toolId,
+		layerId,
 	});
-	const { apply } = transform;
-	const applied = useMemo(() => keyedRef([toolId, layerId], apply), [apply, toolId, layerId]);
 	/**
 	 * The behavior for a press on a layer of `kind`: the transform's while it
 	 * is on, and the layers move's where the chosen move together (`chosenToo`).
@@ -325,29 +320,22 @@ export const Viewport = ({
 	);
 
 	// An area is the drawing's it was made on: another drawing starts with none.
-	const cleared = useMemo(
-		() =>
-			keyedRef([document], () => {
-				regions.set(undefined);
-			}),
-		[document, regions]
-	);
+	useEffect(() => {
+		regions.set(undefined);
+	}, [document, regions]);
 
 	// Fitted to the window for each document and each change of its user
 	// units, as soon as the viewport measures something: now, or at the first
 	// size the resize observer reports, if layout had not given it one yet.
-	const fitOnce = useCallback(() => {
+	const fitOnce = useLatest(() => {
 		const done = fitted.current;
 		if (done?.document === document && done.box === box) return;
 		fit();
 		if (measurable(measure())) fitted.current = { document, box };
-	}, [document, box, fit, measure]);
-	const fitLatest = useLatest(fitOnce);
-	const staged = useCallback(() => {
-		hold();
-		fitOnce();
-		return () => undefined;
-	}, [hold, fitOnce]);
+	});
+	useEffect(() => {
+		fitOnce.current();
+	}, [document, box, fitOnce]);
 
 	// A tool put down leaves nothing behind: not a stroke, not a preview, not
 	// what it left open after its last stroke, and not a selection unless the
@@ -410,7 +398,7 @@ export const Viewport = ({
 				if (canvas.height !== nextHeight) canvas.height = nextHeight;
 				// A window grown or shrunk moves its middle: the view is held to the new one.
 				views.set(views.get());
-				fitLatest.current();
+				fitOnce.current();
 			};
 			resize();
 			if (typeof ResizeObserver !== 'function') return () => undefined;
@@ -420,7 +408,7 @@ export const Viewport = ({
 				observer.disconnect();
 			};
 		},
-		[views, fitLatest]
+		[views, fitOnce]
 	);
 
 	const wheeled = useWheel(views);
@@ -788,18 +776,13 @@ export const Viewport = ({
 			>
 				<div
 					className="viewport-stage"
-					ref={staged}
 					style={{
 						transform: stageTransform(view, box),
 						width: box.width,
 						height: box.height,
 					}}
 				>
-					<div
-						className="viewport-paper"
-						ref={applied}
-						style={{ backgroundSize: checkerSize(view) }}
-					/>
+					<div className="viewport-paper" style={{ backgroundSize: checkerSize(view) }} />
 					<div className="viewport-mount" ref={mounted} />
 				</div>
 				<LiveCanvas ref={screen} view={view} box={box} />
@@ -810,7 +793,6 @@ export const Viewport = ({
 					area={area}
 					overlay={overlay}
 					transformed={transformed}
-					marks={cleared}
 				/>
 			</div>
 			{/* Beside the canvas, not in it, so a press on the menu is never the canvas's. */}

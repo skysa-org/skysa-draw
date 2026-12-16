@@ -158,12 +158,12 @@ export const AdjustmentsPanel = ({
 	document,
 	layer,
 }: Readonly<{ document: EditorDocument; layer: LayerInfo }>) => {
-	const [preview, host] = usePreview(document);
+	const preview = usePreview(document);
 	const state = layer.adjustments;
 	const title = t('layers.adjustments.title');
 	if (state?.own === false) {
 		return (
-			<section ref={host} className="adjustments" aria-label={title}>
+			<section className="adjustments" aria-label={title}>
 				<h3 className="adjustments-title">{title}</h3>
 				<p className="adjustments-foreign">{t('layers.adjustments.foreign')}</p>
 				<p className="panel-empty">{t('layers.adjustments.foreignNote')}</p>
@@ -184,7 +184,7 @@ export const AdjustmentsPanel = ({
 		);
 	};
 	return (
-		<section ref={host} className="adjustments" aria-label={title}>
+		<section className="adjustments" aria-label={title}>
 			<div className="adjustments-header">
 				<h3 className="adjustments-title">{title}</h3>
 				<Menu

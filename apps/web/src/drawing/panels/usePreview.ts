@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import type { Command, EditorDocument } from '../document/model.js';
 
@@ -18,29 +18,26 @@ export type Preview = Readonly<{
 	restore: () => void;
 }>;
 
-export const usePreview = (document: EditorDocument): readonly [Preview, () => () => void] => {
+export const usePreview = (document: EditorDocument): Preview => {
 	const shown = useRef<Command | undefined>(undefined);
 	const restore = () => {
 		shown.current?.revert(document.root);
 		shown.current = undefined;
 	};
-	const host = useCallback(
+	useEffect(
 		() => () => {
 			shown.current?.revert(document.root);
 			shown.current = undefined;
 		},
 		[document]
 	);
-	return [
-		{
-			show: (make) => {
-				restore();
-				const command = make();
-				command.apply(document.root);
-				shown.current = command;
-			},
-			restore,
+	return {
+		show: (make) => {
+			restore();
+			const command = make();
+			command.apply(document.root);
+			shown.current = command;
 		},
-		host,
-	];
+		restore,
+	};
 };

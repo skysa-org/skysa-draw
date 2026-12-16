@@ -96,9 +96,9 @@ export const LayerProperties = ({
 	/** Where the layer is from the bottom, for the name of a layer that has none. */
 	indexFromBottom: number;
 }>) => {
-	const [preview, host] = usePreview(document);
+	const preview = usePreview(document);
 	return (
-		<div ref={host} className="layer-properties">
+		<div className="layer-properties">
 			{/* Keyed by the layer and its name, so the draft is the layer's own and
 			    follows a rename made in the row or undone. */}
 			<LayerNameField

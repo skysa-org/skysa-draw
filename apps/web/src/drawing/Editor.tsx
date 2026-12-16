@@ -2,12 +2,10 @@ import {
 	type Dispatch,
 	type ReactNode,
 	type RefObject,
-	useCallback,
 	useEffect,
 	useReducer,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from 'react';
 
 import { DrawingView } from '../components/drawing/DrawingView.js';
@@ -100,16 +98,15 @@ const step = (
 
 /** A notice stays `NOTICE_MS` from the last time it was said. */
 const useNoticeTimeout = (notice: EditorState['notice'], dispatch: Dispatch<EditorAction>) => {
-	const subscribe = useCallback(
+	useEffect(
 		() =>
 			notice === undefined
-				? () => undefined
+				? undefined
 				: setTimer(() => {
 						dispatch({ type: 'clearNotice' });
 					}, NOTICE_MS),
 		[notice, dispatch]
 	);
-	useSyncExternalStore(subscribe, () => notice);
 };
 
 type FramePanelsProps = Readonly<{

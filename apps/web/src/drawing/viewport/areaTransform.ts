@@ -1,5 +1,5 @@
 import { cell } from '@skysa/storage';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { covered } from '../../components/ui/Cover.js';
 import {
@@ -22,7 +22,7 @@ import {
 	type Outline,
 	placeOutline,
 } from '../tools/raster/areaTransform.js';
-import type { PointerSample, Region, ToolBehavior } from '../tools/types.js';
+import type { PointerSample, Region, ToolBehavior, ToolId } from '../tools/types.js';
 import { drawSelectionBox } from '../tools/vector/selection.js';
 import { type Observable, observable } from './observable.js';
 import { IS_MAC, pointOf } from './pointer.js';
@@ -359,7 +359,8 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 	};
 };
 
-type HookDeps = Omit<Deps, 'region' | 'transforming'> & Readonly<{ selection: ViewportSelection }>;
+type HookDeps = Omit<Deps, 'region' | 'transforming'> &
+	Readonly<{ selection: ViewportSelection; toolId: ToolId; layerId: string | undefined }>;
 
 /**
  * The viewport's transform, made once and connected while the viewport is
@@ -373,6 +374,8 @@ export const useAreaTransform = ({
 	view,
 	layer,
 	abandon,
+	toolId,
+	layerId,
 }: HookDeps): AreaTransform & Readonly<{ cursor: string | undefined }> => {
 	const [machine] = useState(() =>
 		createAreaTransform({
@@ -395,5 +398,8 @@ export const useAreaTransform = ({
 		[machine]
 	);
 	const cursor = useSyncExternalStore(subscribe, machine.cursors.get);
+	useEffect(() => {
+		machine.apply();
+	}, [machine, toolId, layerId]);
 	return { ...machine, cursor };
 };
