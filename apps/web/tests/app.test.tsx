@@ -317,8 +317,11 @@ describe('asking the browser to keep the drawings', () => {
 		renderApp('/', db);
 
 		await user.click(await screen.findByRole('button', { name: 'New drawing' }));
+		// Where it was made, not only that it was: a drawing in the device's own
+		// pile is the one thing that would ask, so a failure here says which of
+		// the two went wrong, the source chosen or the request.
 		await waitFor(async () => {
-			expect(await liveDrawings(db)).toBe(1);
+			expect((await db.drawings.toArray()).map((row) => row.connectionId)).toEqual(['c1']);
 		});
 		await settled();
 
