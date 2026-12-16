@@ -155,9 +155,8 @@ export const useCodeAskedAgain = (connect: ConnectOutcome | undefined) => {
 				if (result.value.accepted) holdAcceptedCode(held, result.value);
 				else dropConnectCode();
 			},
-			() => {
-				// A limit reached or no answer at all: kept, as it was.
-			}
+			// A limit reached or no answer at all: kept, as it was.
+			() => undefined
 		);
 	}, [asksForCode, refused]);
 };
