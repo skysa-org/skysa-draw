@@ -3,14 +3,14 @@ import { cell } from '@skysa/storage';
 
 import { isLayerElement, layerKindOf } from '../document/layers.js';
 import type { EditorDocument } from '../document/model.js';
+import { decodePicture, releaseCanvas } from '../pictures/encode.js';
 import type { LayerExtent } from '../tools/common/align.js';
-import { affineOf, releaseCanvas } from '../tools/raster/area.js';
+import { affineOf } from '../tools/raster/area.js';
 import { inkExtent, padded } from '../tools/raster/grow.js';
 import { type PixelGrid, pixelGrid, placePicture } from '../tools/raster/pixels.js';
 import {
 	boundsFor,
 	cachedSurface,
-	decodePicture,
 	hrefOf,
 	imageOf,
 	UnreadablePictureError,

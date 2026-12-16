@@ -4,18 +4,11 @@ import { cell } from '@skysa/storage';
 import { replaceRasterImage } from '../../document/commands.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import type { Command, EditorDocument } from '../../document/model.js';
+import { canvasToPng, decodePicture, releaseCanvas } from '../../pictures/encode.js';
 import { encodeInWorker } from '../../pictures/index.js';
 import type { ToolContext } from '../types.js';
 import { type Box, invert, multiply, transformBox, translate } from '../vector/geometry.js';
-import {
-	affineOf,
-	type Area,
-	areaMask,
-	clipToArea,
-	isPlain,
-	keepCovered,
-	releaseCanvas,
-} from './area.js';
+import { affineOf, type Area, areaMask, clipToArea, isPlain, keepCovered } from './area.js';
 import {
 	boundsAt,
 	heldTo,
@@ -301,68 +294,16 @@ const relaid = (
 };
 
 /**
- * The picture decoded, ready to draw where the browser shows it, by the
- * `<image>`'s `preserveAspectRatio`. `src` is set as an attribute, and the
- * element never enters the page: it is decoded, drawn and dropped. A picture
- * the browser cannot decode rejects.
- */
-export const decodePicture = async (href: string): Promise<HTMLImageElement> => {
-	const img = document.createElement('img');
-	img.setAttribute('src', href);
-	await img.decode();
-	return img;
-};
-
-/** The canvas as a PNG blob; `null` where the browser has no `toBlob`, or it gave nothing. */
-const blobOf = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
-	new Promise((resolve) => {
-		try {
-			canvas.toBlob(resolve, 'image/png');
-		} catch {
-			resolve(null);
-		}
-	});
-
-const dataUrlOf = (blob: Blob): Promise<string> =>
-	new Promise((resolve, reject) => {
-		const reader = new FileReader();
-		reader.addEventListener(
-			'load',
-			() => {
-				if (typeof reader.result === 'string') resolve(reader.result);
-				else reject(new Error('the encoded picture could not be read back'));
-			},
-			{ once: true }
-		);
-		reader.addEventListener(
-			'error',
-			() => reject(new Error('the encoded picture could not be read back')),
-			{ once: true }
-		);
-		reader.readAsDataURL(blob);
-	});
-
-/**
- * The canvas as a `data:` URL of a PNG on this thread: through `toBlob` and a
- * `FileReader`, which do not hold the main thread for the encoding, and
- * through `toDataURL`, which does, where `toBlob` is not there or gave nothing.
- */
-const encodeHere = async (canvas: HTMLCanvasElement): Promise<string> => {
-	const blob = await blobOf(canvas);
-	return blob === null ? canvas.toDataURL('image/png') : dataUrlOf(blob);
-};
-
-/**
  * The canvas as a `data:` URL of a PNG, of its pixels as they are when this
  * is called: in the pictures worker (`../../pictures/`), from a snapshot
  * taken now and transferred to it, which leaves the page's thread neither
  * the read back nor the reading of the PNG as a `data:` URL; and here
- * (`encodeHere`) where there is no worker, or from the snapshot where the
+ * (`canvasToPng`) where there is no worker, or from the snapshot where the
  * worker failed. Either way the PNG decodes to the same bytes, a pixel that
  * is partly transparent among them.
  */
 const encodePng = (canvas: HTMLCanvasElement): Promise<string> =>
-	encodeInWorker(canvas, encodeHere) ?? encodeHere(canvas);
+	encodeInWorker(canvas, canvasToPng) ?? canvasToPng(canvas);
 
 const surfaces = new WeakMap<EditorDocument, Map<string, RasterSurface>>();
 

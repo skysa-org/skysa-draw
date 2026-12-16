@@ -1,6 +1,7 @@
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
+import { releaseCanvas } from '../../pictures/encode.js';
 import type { PointerSample, Region, ToolContext } from '../types.js';
 import { apply, type Box, invert, type Mat, transformBox, unionBox } from '../vector/geometry.js';
 import {
@@ -14,7 +15,6 @@ import {
 	keepCovered,
 	pixelsToScreen,
 	reachesSurface,
-	releaseCanvas,
 	translatePath,
 } from './area.js';
 import {

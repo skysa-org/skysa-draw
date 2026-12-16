@@ -1,7 +1,6 @@
+import { decodePicture, releaseCanvas } from '../pictures/encode.js';
 import { shrinkInWorker } from '../pictures/index.js';
 import { shrunkSize } from '../pictures/protocol.js';
-import { releaseCanvas } from '../tools/raster/area.js';
-import { decodePicture } from '../tools/raster/surface.js';
 
 /**
  * Small stand-ins for the pictures in a drawing's own bytes, for the layers

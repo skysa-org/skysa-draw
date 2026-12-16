@@ -7,7 +7,7 @@ import {
 	STAND_IN_MOST,
 } from '../../src/drawing/panels/previewPictures.js';
 import type * as Pictures from '../../src/drawing/pictures/index.js';
-import type * as Surface from '../../src/drawing/tools/raster/surface.js';
+import type * as Encode from '../../src/drawing/pictures/encode.js';
 
 /**
  * The stand-ins for the pictures in a drawing's own bytes
@@ -33,8 +33,8 @@ vi.mock('../../src/drawing/pictures/index.js', async (importOriginal) => {
 	};
 });
 
-vi.mock('../../src/drawing/tools/raster/surface.js', async (importOriginal) => ({
-	...(await importOriginal<typeof Surface>()),
+vi.mock('../../src/drawing/pictures/encode.js', async (importOriginal) => ({
+	...(await importOriginal<typeof Encode>()),
 	decodePicture: (href: string) => {
 		held.decoded.push(href);
 		return Promise.resolve({

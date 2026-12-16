@@ -2,9 +2,10 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
+import { releaseCanvas } from '../../pictures/encode.js';
 import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import { type Box, type Point, rectFrom } from '../vector/geometry.js';
-import { type Area, areaMask, areaOf, rectPath, releaseCanvas } from './area.js';
+import { type Area, areaMask, areaOf, rectPath } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';
 import { fixRedEye, type PixelBox, type RedEyeOutcome } from './redEyeFix.js';
 import type { RasterSurface } from './surface.js';

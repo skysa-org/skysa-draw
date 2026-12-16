@@ -4,6 +4,7 @@ import { cell } from '@skysa/storage';
 import type { Args, At } from '../../../i18n/catalog.js';
 import { type English, type MessageKey, t } from '../../../i18n/t.js';
 import { inpaint } from '../../inpaint/index.js';
+import { releaseCanvas } from '../../pictures/encode.js';
 import type { ToolContext } from '../types.js';
 import { transformBox } from '../vector/geometry.js';
 import { inkOf } from '../vector/svg.js';
@@ -15,7 +16,6 @@ import {
 	areaPixelBox,
 	type Grid,
 	keepCovered,
-	releaseCanvas,
 } from './area.js';
 import { shiftBox, wholePixels } from './grow.js';
 import { guardedLayer, guardedSurface, reportFailure } from './guard.js';

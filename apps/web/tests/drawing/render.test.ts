@@ -5,7 +5,6 @@ import { renameLayer } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import {
-	canvasToPng,
 	EXPORT_MAX_SIDE,
 	exportBlob,
 	exportSize,
@@ -273,24 +272,5 @@ describe('exportBlob', () => {
 		encodes = false;
 		await expect(exportBlob(open(), 'png', 1)).resolves.toBeUndefined();
 		await expect(exportBlob(open(), 'png', 0)).resolves.toBeUndefined();
-	});
-});
-
-describe('canvasToPng', () => {
-	it('is the canvas as a PNG data URL', async () => {
-		const canvas = document.createElement('canvas');
-		const url = await canvasToPng(canvas);
-		expect(url).toBe(`data:image/png;base64,${btoa('pixels')}`);
-		expect(encodings[0]?.type).toBe('image/png');
-	});
-
-	it('falls back to toDataURL where toBlob gives nothing', async () => {
-		encodes = false;
-		vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
-			'data:image/png;base64,ZmFsbGJhY2s='
-		);
-		await expect(canvasToPng(document.createElement('canvas'))).resolves.toBe(
-			'data:image/png;base64,ZmFsbGJhY2s='
-		);
 	});
 });

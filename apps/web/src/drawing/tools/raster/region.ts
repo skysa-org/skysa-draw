@@ -10,6 +10,7 @@ import {
 } from '../../document/commands.js';
 import type { Command } from '../../document/model.js';
 import { areaModeOf, type Held } from '../../keys.js';
+import { releaseCanvas } from '../../pictures/encode.js';
 import type {
 	AreaMode,
 	PointerSample,
@@ -31,7 +32,6 @@ import {
 	keepCovered,
 	polygonPath,
 	rectPath,
-	releaseCanvas,
 	translatePath,
 } from './area.js';
 import { fillAreaWith } from './areaFill.js';

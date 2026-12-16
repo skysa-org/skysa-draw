@@ -1,6 +1,7 @@
 import { withDrawingViewport } from '@skysa/draw-core';
 
 import type { EditorDocument } from '../document/model.js';
+import { blobOf, decodePicture } from '../pictures/encode.js';
 import { type Box, canvasBox } from './box.js';
 
 /**
@@ -84,14 +85,6 @@ const forRender = (text: string, box: Box, pixelWidth: number, pixelHeight: numb
  */
 const inlineReferences = (text: string): string => text;
 
-/** The picture at `url`, decoded, never in the page; rejects where it will not decode. */
-const decoded = async (url: string): Promise<HTMLImageElement> => {
-	const img = document.createElement('img');
-	img.setAttribute('src', url);
-	await img.decode();
-	return img;
-};
-
 /** The render, on `background` where one is given, painted before the drawing goes on it. */
 const paint = async (
 	svgText: string,
@@ -112,7 +105,7 @@ const paint = async (
 	});
 	const url = URL.createObjectURL(svg);
 	try {
-		const img = await decoded(url);
+		const img = await decodePicture(url);
 		if (background !== undefined) {
 			ctx.fillStyle = background;
 			ctx.fillRect(0, 0, pixelWidth, pixelHeight);
@@ -141,47 +134,6 @@ export const renderSvg = (
 	pixelHeight: number
 ): Promise<HTMLCanvasElement | undefined> =>
 	paint(svgText, box, pixelWidth, pixelHeight, undefined);
-
-/** The canvas encoded; `null` where the browser gave nothing, or would not read it back. */
-const blobOf = (canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> =>
-	new Promise((resolve) => {
-		try {
-			canvas.toBlob(resolve, type, quality);
-		} catch {
-			// A canvas something from another origin was drawn on cannot be read.
-			resolve(null);
-		}
-	});
-
-const dataUrlOf = (blob: Blob): Promise<string> =>
-	new Promise((resolve, reject) => {
-		const reader = new FileReader();
-		reader.addEventListener(
-			'load',
-			() => {
-				if (typeof reader.result === 'string') resolve(reader.result);
-				else reject(new Error('the encoded picture could not be read back'));
-			},
-			{ once: true }
-		);
-		reader.addEventListener(
-			'error',
-			() => reject(new Error('the encoded picture could not be read back')),
-			{ once: true }
-		);
-		reader.readAsDataURL(blob);
-	});
-
-/**
- * The canvas as a `data:image/png;base64,…` URL: through `toBlob` and a
- * `FileReader`, which keep the encoding off the main thread, or through
- * `toDataURL` where `toBlob` gave nothing. Rejects for a canvas that cannot be
- * read back.
- */
-export const canvasToPng = async (canvas: HTMLCanvasElement): Promise<string> => {
-	const blob = await blobOf(canvas, TYPES.png);
-	return blob === null ? canvas.toDataURL(TYPES.png) : dataUrlOf(blob);
-};
 
 /**
  * The drawing as a file of `format`: for SVG the drawing's own text; for the

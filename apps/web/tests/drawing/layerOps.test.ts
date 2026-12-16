@@ -16,6 +16,7 @@ import {
 import type { Command, EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { parseDrawing } from '../../src/drawing/document/sanitize.js';
+import type * as Encode from '../../src/drawing/pictures/encode.js';
 
 /**
  * The layer operations (docs/ARCHITECTURE.md §7, "Layers"): group and
@@ -46,6 +47,10 @@ vi.mock('../../src/drawing/export/render.js', () => ({
 		render.sizes.push([width, height]);
 		return Promise.resolve(render.canvas ? document.createElement('canvas') : undefined);
 	},
+}));
+
+vi.mock('../../src/drawing/pictures/encode.js', async (importOriginal) => ({
+	...(await importOriginal<typeof Encode>()),
 	canvasToPng: () => Promise.resolve('data:image/png;base64,UkVOREVSRUQ='),
 }));
 

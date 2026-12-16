@@ -472,15 +472,6 @@ export const eraseCovered = (ctx: CanvasRenderingContext2D, mask: HTMLCanvasElem
 	ctx.restore();
 };
 
-/**
- * A canvas's pixels let go of now, rather than when it is collected: Safari
- * counts every canvas still held against one limit for the page.
- */
-export const releaseCanvas = (canvas: HTMLCanvasElement): void => {
-	canvas.width = 0;
-	canvas.height = 0;
-};
-
 /** Whether any pixel in `box` on `ctx` has color, and, with `cover`, a mask the same size covers it. */
 export const holdsColor = (
 	ctx: CanvasRenderingContext2D,

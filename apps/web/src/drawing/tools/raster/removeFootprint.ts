@@ -1,3 +1,4 @@
+import { releaseCanvas } from '../../pictures/encode.js';
 import type { ScreenCanvas } from '../types.js';
 import { type Box, distance, type Mat, multiply, transformBox } from '../vector/geometry.js';
 import {
@@ -8,7 +9,6 @@ import {
 	clipToInverse,
 	type Grid,
 	keepCovered,
-	releaseCanvas,
 	takeOutline,
 } from './area.js';
 import type { Point } from './pixels.js';

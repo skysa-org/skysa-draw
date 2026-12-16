@@ -1,10 +1,11 @@
 import { cell } from '@skysa/storage';
 
 import { t } from '../../../i18n/t.js';
+import { releaseCanvas } from '../../pictures/encode.js';
 import { withBrushOutline } from '../common/brushOutline.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { type Box, type Mat, multiply, translate, unionBox } from '../vector/geometry.js';
-import { affineOf, type Area, areaOf, reachesArea, releaseCanvas } from './area.js';
+import { affineOf, type Area, areaOf, reachesArea } from './area.js';
 import {
 	type Coverage,
 	frameGrid,

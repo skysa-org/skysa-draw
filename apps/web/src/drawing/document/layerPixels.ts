@@ -1,6 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
-import { canvasToPng, renderSvg } from '../export/render.js';
+import { renderSvg } from '../export/render.js';
+import { canvasToPng } from '../pictures/encode.js';
 import { pixelGrid } from '../tools/raster/pixels.js';
 import type { CanvasBox } from './crop.js';
 import { idsReferencedIn, isSvgElement } from './dom.js';

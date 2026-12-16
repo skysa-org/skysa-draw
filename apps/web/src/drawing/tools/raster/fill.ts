@@ -1,7 +1,8 @@
 import { t } from '../../../i18n/t.js';
+import { releaseCanvas } from '../../pictures/encode.js';
 import type { ToolBehavior } from '../types.js';
 import { inkOf } from '../vector/svg.js';
-import { type Area, areaMask, areaOf, releaseCanvas } from './area.js';
+import { type Area, areaMask, areaOf } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';
 import { floodFill, parseColor, type Rgba, toCss } from './pixels.js';
 import { type RasterSurface, type Room, surfaceFor } from './surface.js';

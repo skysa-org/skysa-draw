@@ -1,6 +1,6 @@
 import { type Cell, cell } from '@skysa/storage';
 
-import { releaseCanvas } from '../tools/raster/area.js';
+import { releaseCanvas } from './encode.js';
 import {
 	decodesInWorker,
 	type PictureHello,
