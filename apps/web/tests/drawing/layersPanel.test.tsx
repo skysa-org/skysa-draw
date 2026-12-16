@@ -33,6 +33,7 @@ import {
 	type ViewportSelection,
 } from '../../src/drawing/viewport/selectionState.js';
 import { t } from '../../src/i18n/t.js';
+import { chooseOption } from '../support/select.js';
 
 /**
  * The layers panel over a real document (docs/ARCHITECTURE.md §3, "Layers"):
@@ -290,7 +291,7 @@ describe('the layers panel', () => {
 		});
 		expect(document.text()).toContain('opacity="0.5"');
 
-		await user.selectOptions(screen.getByRole('combobox', { name: 'Blend mode' }), 'multiply');
+		await chooseOption(user, 'Blend mode', 'Multiply');
 		expect(document.text()).toMatch(/mix-blend-mode:\s*multiply/);
 	});
 

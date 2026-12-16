@@ -101,11 +101,15 @@ describe('DialogForm', () => {
 	});
 
 	it('says it is busy, and neither Apply nor Enter applies again until it is done', () => {
-		const { form, onApply, rerender } = show({ busy: true, closesOnApply: false });
+		const { form, onApply, rerender } = show({
+			busy: true,
+			closesOnApply: false,
+			children: <input type="number" aria-label="Quality" defaultValue={90} />,
+		});
 		expect(form.getAttribute('aria-busy')).toBe('true');
 		const apply = screen.getByRole('button', { name: 'Exporting…' });
 		expect(apply).toHaveProperty('disabled', true);
-		fireEvent.keyDown(screen.getByRole('combobox', { name: 'Format' }), { key: 'Enter' });
+		fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Quality' }), { key: 'Enter' });
 		fireEvent.submit(form);
 		expect(onApply).not.toHaveBeenCalled();
 		// Cancel is still there to press.
@@ -113,7 +117,19 @@ describe('DialogForm', () => {
 
 		rerender(false);
 		expect(form.hasAttribute('aria-busy')).toBe(false);
-		fireEvent.keyDown(screen.getByRole('combobox', { name: 'Format' }), { key: 'Enter' });
+		fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Quality' }), { key: 'Enter' });
 		expect(onApply).toHaveBeenCalledTimes(1);
+	});
+
+	it('leaves Enter on a list to choose from, and in its list, to the list: it opens and chooses, not applies', async () => {
+		const user = userEvent.setup();
+		const { onApply } = show({ closesOnApply: false });
+		const format = screen.getByRole('combobox', { name: 'Format' });
+		format.focus();
+		await user.keyboard('{Enter}');
+		expect(screen.getByRole('listbox', { name: 'Format' })).toBeDefined();
+		await user.keyboard('{ArrowDown}{Enter}');
+		expect(screen.queryByRole('listbox')).toBeNull();
+		expect(onApply).not.toHaveBeenCalled();
 	});
 });

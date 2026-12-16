@@ -180,6 +180,16 @@ The tool bar shows only the tools that act on the active layer's kind (`availabl
 The tool in hand stays, faded and still pressed, where the layer made active has no use for it, so a change of layer never takes the tool from under the hand; it goes once another is chosen, and its key still picks it.
 Rejected: switching to another tool when the layer changes, which loses the tool the user meant to come back to, and Photoshop's every tool always shown, which on a phone's one row is a row of tools that do nothing there.
 
+**One look for every drop menu.**
+A select, the blend mode, the export's format and scale, the fill's mode and what Auto-select picks, opens the same list as a button's menu and the context menu, drawn, keyed and placed the same, since 2026-12-16.
+Until then it was the browser's own select, which every platform opens in the way its users know; the owner asked for one look for every list the app drops, and the browser's draws in the system's colors and type, a wheel on iOS and a sheet on Android, beside menus in the brand's.
+It is the WAI-ARIA select-only combobox (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/): a button, named by its label and showing the choice in force, over a listbox whose options are the menu's items, every one 44 px tall, the one in force drawn as a menu's checked item is.
+Enter, Space, a click, the arrows up and down and Alt with the down arrow open it on the choice in force, scrolled into view; the arrows, Home, End and letters typed move; Enter, Space, a click and Alt with the up arrow choose and close; Tab chooses and moves on, as the pattern has it; Escape or a press elsewhere close it with nothing changed.
+It opens under its button, or over it where there is more room above, at least as wide as the button, in the top layer, so a dialog or the options strip does not clip it, and Escape in it closes it alone, not the dialog it is in.
+The list, the placing and what closes it are the menus' own code (`MenuList`, `useDropMenu`), not a copy of it.
+In a dialog, Enter on a closed select opens it rather than applying the dialog, as the pattern has it; Apply, or Enter from another field, applies.
+Rejected: keeping the browser's select, the look the owner did not want; and a select of its own drawn apart from the menus, two looks again and two sets of keys to keep alike.
+
 **The layers panel's menu.**
 The layer actions are one menu (`drawing/panels/layerMenu.ts`), the same under the panel's ⋯ button and over a row, where a right-click opens it at the pointer, as do a long press where the browser makes a `contextmenu` of one and the Menu key, and Shift F10 under the row, opened on the keydown as the canvas's is.
 A row not among the chosen is chosen alone first, and a row among them keeps the choice, as in Photoshop and every file manager.

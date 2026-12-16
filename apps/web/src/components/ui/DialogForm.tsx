@@ -15,8 +15,9 @@ import { Panel } from './Panel.js';
  * is false Apply is shown disabled, and neither it nor Enter does anything.
  *
  * Enter applies from any control but a button, a text field and a color
- * picker, whose Enter is their own; a radio drawn as a button is a radio
- * still, and Enter applies from it as from a native one. The focus starts on
+ * picker, whose Enter is their own, a select's button among them, which
+ * Enter opens (`Select`); a radio drawn as a button is a radio still, and
+ * Enter applies from it as from a native one. The focus starts on
  * the first field, a number, a text or a list to choose from, or on the
  * choice made in the first group of choices, whichever comes first, a field's
  * text selected so that what is typed replaces it. The browser's own checks
@@ -38,7 +39,7 @@ const keepsEnter = (target: EventTarget | null): boolean =>
 
 /** Where the focus starts: the first field, or the first choice made, whichever comes first. */
 const FIRST =
-	'input[type="number"], input[type="text"], select, input:checked, [role="radio"][aria-checked="true"]';
+	'input[type="number"], input[type="text"], button[role="combobox"], input:checked, [role="radio"][aria-checked="true"]';
 
 /**
  * Enter applies, and the focus goes to the first field once the sheet or the

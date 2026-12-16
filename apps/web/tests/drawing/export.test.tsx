@@ -1,5 +1,5 @@
 import { emptyDrawing } from '@skysa/draw-core';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,6 +9,7 @@ import type * as DownloadModule from '../../src/drawing/export/download.js';
 import { download } from '../../src/drawing/export/download.js';
 import { ExportDialog } from '../../src/drawing/export/ExportDialog.js';
 import { t } from '../../src/i18n/t.js';
+import { chooseOption } from '../support/select.js';
 import { stubWindowWidth } from './support.js';
 
 /**
@@ -90,12 +91,12 @@ describe('ExportDialog', () => {
 		show();
 		const within_ = within(dialog());
 		expect(within_.getByRole('combobox', { name: t('exporting.format') })).toHaveProperty(
-			'value',
-			'png'
+			'textContent',
+			t('exporting.formats.png')
 		);
 		expect(within_.getByRole('combobox', { name: t('exporting.scale') })).toHaveProperty(
-			'value',
-			'1'
+			'textContent',
+			t('exporting.scaleOption', { n: 1 })
 		);
 		expect(within_.getByText('1,600 × 1,000 px')).toBeTruthy();
 		expect(within_.getByRole('textbox', { name: t('exporting.name') })).toHaveProperty(
@@ -112,12 +113,9 @@ describe('ExportDialog', () => {
 	it('computes the pixels for the scale chosen', async () => {
 		show();
 		const user = userEvent.setup();
-		await user.selectOptions(screen.getByRole('combobox', { name: t('exporting.scale') }), '3');
+		await chooseOption(user, t('exporting.scale'), t('exporting.scaleOption', { n: 3 }));
 		expect(screen.getByText('4,800 × 3,000 px')).toBeTruthy();
-		await user.selectOptions(
-			screen.getByRole('combobox', { name: t('exporting.scale') }),
-			'0.5'
-		);
+		await chooseOption(user, t('exporting.scale'), t('exporting.scaleOption', { n: 0.5 }));
 		expect(screen.getByText('800 × 500 px')).toBeTruthy();
 	});
 
@@ -125,16 +123,10 @@ describe('ExportDialog', () => {
 		show();
 		const user = userEvent.setup();
 		expect(screen.queryByLabelText(t('exporting.background'))).toBeNull();
-		await user.selectOptions(
-			screen.getByRole('combobox', { name: t('exporting.format') }),
-			'jpeg'
-		);
+		await chooseOption(user, t('exporting.format'), t('exporting.formats.jpeg'));
 		expect(screen.getByLabelText(t('exporting.background'))).toBeTruthy();
 		expect(screen.getByText('.jpg')).toBeTruthy();
-		await user.selectOptions(
-			screen.getByRole('combobox', { name: t('exporting.format') }),
-			'svg'
-		);
+		await chooseOption(user, t('exporting.format'), t('exporting.formats.svg'));
 		expect(screen.queryByRole('combobox', { name: t('exporting.scale') })).toBeNull();
 		expect(screen.queryByText(/ px$/)).toBeNull();
 		expect(screen.getByText(t('exporting.svgNote'))).toBeTruthy();
@@ -143,10 +135,7 @@ describe('ExportDialog', () => {
 	it('saves the SVG as the drawing’s own text, named by its title, and closes', async () => {
 		const { document, onClose } = show();
 		const user = userEvent.setup();
-		await user.selectOptions(
-			screen.getByRole('combobox', { name: t('exporting.format') }),
-			'svg'
-		);
+		await chooseOption(user, t('exporting.format'), t('exporting.formats.svg'));
 		await user.click(exportButton());
 		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
 		const [blob, name] = vi.mocked(download).mock.calls[0] ?? [];
@@ -174,30 +163,40 @@ describe('ExportDialog', () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
-	it('starts the focus on the format, and exports on Enter from it, busy while it renders', async () => {
+	it('starts the focus on the format, whose list Enter opens and Escape closes, the dialog staying open', async () => {
 		const { onClose } = show();
+		const user = userEvent.setup();
 		const format = within(dialog()).getByRole('combobox', { name: t('exporting.format') });
 		await waitFor(() => expect(document.activeElement).toBe(format));
-		fireEvent.keyDown(format, { key: 'Enter' });
-		expect(within(dialog()).getByRole('button', { name: t('exporting.busy') })).toHaveProperty(
-			'disabled',
-			true
-		);
-		expect(dialog().querySelector('form')?.getAttribute('aria-busy')).toBe('true');
+		await user.keyboard('{Enter}');
+		expect(within(dialog()).getByRole('listbox', { name: t('exporting.format') })).toBeTruthy();
+		expect(dialog().querySelector('form')?.hasAttribute('aria-busy')).toBe(false);
+		await user.keyboard('{Escape}');
+		expect(screen.queryByRole('listbox')).toBeNull();
+		expect(dialog()).toBeTruthy();
+		expect(document.activeElement).toBe(format);
 		expect(onClose).not.toHaveBeenCalled();
-		await decodeNow();
-		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
-		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(download).not.toHaveBeenCalled();
+	});
+
+	it('chooses a format from the keyboard, the choice shown and the name’s extension following it', async () => {
+		show();
+		const user = userEvent.setup();
+		const format = within(dialog()).getByRole('combobox', { name: t('exporting.format') });
+		await waitFor(() => expect(document.activeElement).toBe(format));
+		await user.keyboard('{ArrowDown}');
+		expect(document.activeElement?.textContent).toBe(t('exporting.formats.png'));
+		await user.keyboard('{ArrowDown}{Enter}');
+		expect(format.textContent).toBe(t('exporting.formats.jpeg'));
+		expect(screen.getByText('.jpg')).toBeTruthy();
+		expect(document.activeElement).toBe(format);
 	});
 
 	it('names the file by the title again where the name is left empty', async () => {
 		show();
 		const user = userEvent.setup();
 		await user.clear(screen.getByRole('textbox', { name: t('exporting.name') }));
-		await user.selectOptions(
-			screen.getByRole('combobox', { name: t('exporting.format') }),
-			'webp'
-		);
+		await chooseOption(user, t('exporting.format'), t('exporting.formats.webp'));
 		await user.click(exportButton());
 		await decodeNow();
 		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
@@ -223,9 +222,11 @@ describe('ExportDialog', () => {
 		);
 		if (document === undefined) throw new Error('a drawing opens');
 		show(document);
-		await userEvent
-			.setup()
-			.selectOptions(screen.getByRole('combobox', { name: t('exporting.scale') }), '4');
+		await chooseOption(
+			userEvent.setup(),
+			t('exporting.scale'),
+			t('exporting.scaleOption', { n: 4 })
+		);
 		expect(screen.getByText('16,384 × 8,192 px')).toBeTruthy();
 		expect(screen.getByText(t('exporting.capped', { max: 16_384 }))).toBeTruthy();
 	});
@@ -251,16 +252,14 @@ describe('ExportDialog', () => {
 		const { rerender } = render(
 			<ExportDialog document={document} title="Floor plan" open onClose={onClose} />
 		);
-		await userEvent
-			.setup()
-			.selectOptions(screen.getByRole('combobox', { name: t('exporting.format') }), 'jpeg');
+		await chooseOption(userEvent.setup(), t('exporting.format'), t('exporting.formats.jpeg'));
 		rerender(
 			<ExportDialog document={document} title="Floor plan" open={false} onClose={onClose} />
 		);
 		rerender(<ExportDialog document={document} title="Site plan" open onClose={onClose} />);
 		expect(screen.getByRole('combobox', { name: t('exporting.format') })).toHaveProperty(
-			'value',
-			'jpeg'
+			'textContent',
+			t('exporting.formats.jpeg')
 		);
 		expect(screen.getByRole('textbox', { name: t('exporting.name') })).toHaveProperty(
 			'value',

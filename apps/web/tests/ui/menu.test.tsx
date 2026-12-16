@@ -172,6 +172,8 @@ describe('Menu', () => {
 		await user.click(trigger);
 		await user.tab();
 		expect(screen.queryByRole('menu')).toBeNull();
+		// On from the trigger, to what comes after the menu.
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Elsewhere' }));
 
 		await user.click(trigger);
 		await user.click(trigger);
