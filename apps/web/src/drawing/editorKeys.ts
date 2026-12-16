@@ -132,14 +132,14 @@ export const useLibrarySearchKey = (
 	onSearch: (() => void) | undefined,
 	compact: boolean,
 	onBack: () => void,
-	dispatch: Dispatch<EditorAction>
+	openLibrary: () => void
 ): void =>
 	useSearchKey(
 		onSearch === undefined
 			? undefined
 			: () => {
 					if (compact) onBack();
-					else dispatch({ type: 'setLibraryOpen', open: true });
+					else openLibrary();
 					onSearch();
 				}
 	);

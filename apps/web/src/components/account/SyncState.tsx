@@ -1,9 +1,10 @@
 import { answer, type Asked, type InstanceConfig, type SchedulerStatus } from '@skysa/client';
-import { parentPath, ROOT } from '@skysa/storage';
+import { parentPath } from '@skysa/storage';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import { t } from '../../i18n/t.js';
+import { placeHash } from '../../routes/-home/place.js';
 import { useDb } from '../../store/database.js';
 import type { SyncStateRecord } from '../../store/db.js';
 import { getDrawing } from '../../store/drawings.js';
@@ -40,10 +41,7 @@ const StuckDrawing = ({ drawingId }: Readonly<{ drawingId: string }>) => {
 	const folder = parentPath(drawing.path);
 	return (
 		<p className="muted">
-			<Link
-				to="/"
-				search={folder === ROOT ? { d: drawing.id } : { f: folder, d: drawing.id }}
-			>
+			<Link to="/" hash={placeHash({ folder, drawing: drawing.id })}>
 				{t('account.openDrawing')}
 			</Link>
 		</p>

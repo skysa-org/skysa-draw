@@ -1,6 +1,6 @@
 import { ENTITLEMENT_CODES } from '@skysa/protocol';
 import { normalizePath, parentPath, ROOT } from '@skysa/storage';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { type ReactNode, useCallback, useState } from 'react';
 import { z } from 'zod';
 
@@ -13,6 +13,7 @@ import { PlacementProvider } from '../components/shell/placement.js';
 import { useSizeClass } from '../components/ui/sizeClass.js';
 import { Editor } from '../drawing/Editor.js';
 import { t } from '../i18n/t.js';
+import { useShowing } from '../store/hooks.js';
 import {
 	CONNECT_OUTCOMES,
 	useCodeAskedAgain,
@@ -21,6 +22,9 @@ import {
 } from './-home/connectNotice.js';
 import { useKeepOnInstall } from './-home/keepOnInstall.js';
 import { hasTabs, Library, type LibraryPlace } from './-home/Library.js';
+import { useLayers } from './-home/panel.js';
+import { namesPlace, type Place } from './-home/place.js';
+import { useAddress } from './-home/useAddress.js';
 import { useOpenPlace } from './-home/useOpenPlace.js';
 import { useUndoDelete } from './-home/useUndoDelete.js';
 
@@ -28,19 +32,21 @@ import { useUndoDelete } from './-home/useUndoDelete.js';
  * The one route: the library — the sources, the folders and the drawings in
  * the open folder — and, when a drawing is open, the editor filling the
  * window with the library in a drawer (docs/ARCHITECTURE.md §7, "The
- * interface"). What is open is in the query, so a link opens it and the
- * service worker answers it with the shell (`pwaApp.ts`): `/?f=Work&d=<id>`.
+ * interface"). Where the user is is in the hash (`-home/place.ts`), so a link
+ * opens it, Back and Forward step through it, and no folder's name reaches the
+ * server: `/#c1/Work/<id>`. What is open over it, the drawer and the path
+ * bar's panels, is in the history entry (`-home/panel.ts`), so Back puts it
+ * away.
  *
- * And what the way back from connecting storage says (`?connect=ok`, or a
- * reason, with `&code=` for an operator's no), and the operator's page asking
- * for the code field (`?enter=code`). Each is read once and taken out of the
- * query (`-home/connectNotice.ts`).
+ * The query is for the messages other pages leave: what the way back from
+ * connecting storage says (`?connect=ok`, or a reason, with `&code=` for an
+ * operator's no), and the operator's page asking for the code field
+ * (`?enter=code`). Each is read once and taken out of the query
+ * (`-home/connectNotice.ts`). A link from before the hash, `?f=&d=`, is put
+ * into it before the router reads the address (`upgradeLegacyAddress`, in
+ * `main.tsx`).
  */
 const searchSchema = z.object({
-	/** The open folder's path; the root when absent. */
-	f: z.string().optional().catch(undefined),
-	/** The open drawing's id. */
-	d: z.string().optional().catch(undefined),
 	/** How connecting storage went, on the way back from the provider. */
 	connect: z.enum(CONNECT_OUTCOMES).optional().catch(undefined),
 	/** The kind of no an operator's policy gave a connect. */
@@ -50,9 +56,17 @@ const searchSchema = z.object({
 });
 
 const Home = () => {
-	const { f, d, connect, code, enter } = Route.useSearch();
-	const navigate = useNavigate({ from: Route.fullPath });
-	const folderPath = f === undefined ? ROOT : normalizePath(f);
+	const { connect, code, enter } = Route.useSearch();
+	const showing = useShowing();
+	const { place, settled, go } = useAddress(showing);
+	const layers = useLayers();
+	// Until the address is the source showing's, what it names is another
+	// source's: the library shows the top of the one showing meanwhile, which
+	// keeps it, and what is in it, in place through a tab's switch.
+	const folderPath = !settled || place.folder === undefined ? ROOT : normalizePath(place.folder);
+	const d = settled ? place.drawing : undefined;
+	/** A place in the source showing, the open folder kept unless it says. */
+	const here = (next: Omit<Place, 'source'>): Place => ({ source: showing, ...next });
 	// The frame reads the size class, and says where a panel the library
 	// opens floats: a sheet from the bottom on a phone, a drawer elsewhere.
 	const sizeClass = useSizeClass();
@@ -61,20 +75,11 @@ const Home = () => {
 	const enterCode = useEnterCode(enter);
 	useKeepOnInstall();
 	// The folder open last in the source showing, where the address names no place.
-	useOpenPlace(folderPath, f !== undefined || d !== undefined, (folder) => {
-		void navigate({
-			search: ({ f: _was, ...rest }) => (folder === ROOT ? rest : { ...rest, f: folder }),
-			replace: true,
-		});
+	useOpenPlace(place.source, folderPath, namesPlace(place), (folder) => {
+		void go(here({ folder }), { replace: true });
 	});
 	const undoing = useUndoDelete(({ folder, drawing }) => {
-		void navigate({
-			search: {
-				...(folder === ROOT ? {} : { f: folder }),
-				...(drawing === undefined ? {} : { d: drawing }),
-			},
-			replace: true,
-		});
+		void go(here({ folder, drawing }), { replace: true });
 	});
 
 	// `Mod+Shift+F` asked for the search, until the field that has it takes it.
@@ -94,17 +99,21 @@ const Home = () => {
 			searchWanted={searchWanted}
 			onSearchTaken={searchTaken}
 			onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
+			panel={layers.pane}
+			onPanel={layers.setPane}
 			onOpenFolder={(path) => {
-				void navigate({ search: path === ROOT ? {} : { f: path } });
+				// Away from the drawing open, if one is: the owner is deciding (#61).
+				void go(here({ folder: path }));
 			}}
 			onOpenDrawing={(id) => {
-				void navigate({ search: (previous) => ({ ...previous, d: id }) });
+				void go(here({ folder: folderPath, drawing: id }));
 			}}
 			onFound={(drawing) => {
 				// Where it is: a search crosses every folder, and every source.
-				const folder = parentPath(drawing.path);
-				void navigate({
-					search: { ...(folder === ROOT ? {} : { f: folder }), d: drawing.id },
+				void go({
+					source: drawing.connectionId,
+					folder: parentPath(drawing.path),
+					drawing: drawing.id,
 				});
 			}}
 			aside={aside}
@@ -127,26 +136,24 @@ const Home = () => {
 			<Editor
 				id={d}
 				library={library('drawer')}
+				drawer={{ open: layers.drawer, setOpen: layers.setDrawer }}
 				onSearch={askSearch}
 				onBack={() => {
-					void navigate({ search: ({ d: _gone, ...rest }) => rest });
+					void go(here({ folder: folderPath }));
 				}}
 				onElsewhere={(id) => {
-					// Only the drawing that went: one opened from the new
-					// source meanwhile stays open.
-					void navigate({
-						search: ({ d: open, ...rest }) =>
-							open === id ? rest : { ...rest, d: open },
-					});
+					// The address follows the source showing on its own
+					// (`useAddress`), which takes the drawing with it; this is
+					// only for a drawing that went with the address still
+					// naming it. One opened from the new source meanwhile stays.
+					if (place.drawing === id)
+						void go(here({ folder: folderPath }), { replace: true });
 				}}
 				onDeleted={(drawing, at) => undoing.wasDeleted({ kind: 'drawing', drawing }, at)}
 				onReplaced={(id) => {
 					// In place of the drawing deleted from under its edits, which
 					// a step back would only find not here.
-					void navigate({
-						search: (previous) => ({ ...previous, d: id }),
-						replace: true,
-					});
+					void go(here({ folder: folderPath, drawing: id }), { replace: true });
 				}}
 			/>
 		);

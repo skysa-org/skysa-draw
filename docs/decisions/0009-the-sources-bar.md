@@ -27,6 +27,7 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
   Its steps are the source, by its mark and name, the folder, by its path or All drawings, and the drawing open, if one is.
   The source's step opens the sources as the list (`SourcePanel`, with the account panel under them), and the folder's opens the folders as the tree (`Sidebar`): the same components the expanded screen shows, dropped from the bar over the drawings, one at a time.
   A step's next press puts its panel away, as Escape inside it does, the focus going back to the step; the frame puts it away once it has done its work, a source shown or a folder opened.
+  Which panel is open is the history entry's, so Back puts it away too (record 0010).
   On a bar short of room the source's step is its mark alone, its name in its tooltip and in what a screen reader is told.
   The address asking for the operator's code field opens the sources' panel, where the `+` that has it is.
 - **The search is the bar's last step.**
@@ -46,4 +47,4 @@ What came across, from skysa-notes at `2e8d6a3528b203d7825576c53fbf1d581af22325`
 - **Tabs in the editor's drawer on an expanded window**: the drawer is as narrow on a wide window as on a tablet, and two bars for one drawer would be two places to look.
 - **A `⋯` on every tab**, as the list has on every row: a bar of tabs each with a menu is twice as long, and what another source offers is offered once it shows.
 - **Measuring the bar to place the field**, as skysa-notes does: the frame knows which bar it drew and where, and a container query hides what a short bar has no room for; nothing reads a width in script.
-- **The panels as steps in the history**, so Back puts one away: that is the address in the hash, phase 4 of #61 (§10).
+- **The panels as steps in the history**, so Back puts one away: left for phase 4 of #61, and since done (record 0010, "What is open over the place, in the history").

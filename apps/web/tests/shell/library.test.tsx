@@ -13,9 +13,11 @@ import { DatabaseProvider } from '../../src/store/database.js';
 import { activeConnectionId, type DrawDatabase, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
+import { rememberFolder } from '../../src/store/lastOpen.js';
 import { stubWindowWidth, type Width } from '../drawing/support.js';
 import { holdCredential } from '../support/connection.js';
 import { freshDatabase } from '../support/db.js';
+import { openIn, placeOf } from '../support/place.js';
 
 /**
  * The library framed by the window's size class (docs/decisions/0009-the-sources-bar.md):
@@ -146,7 +148,7 @@ describe('the library on a compact or medium window', () => {
 	it('is a path bar of the source and the folder, with no tabs and no folders until asked', async () => {
 		const db = freshDatabase();
 		await createFolder(db, 'Work');
-		renderApp('compact', '/?f=Work', db);
+		renderApp('compact', '/#/Work/', db);
 
 		const bar = await screen.findByRole('navigation', { name: 'Where you are' });
 		expect(
@@ -176,7 +178,7 @@ describe('the library on a compact or medium window', () => {
 		await user.click(await within(tree).findByRole('button', { name: 'Work' }));
 
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({ f: 'Work' });
+			expect(openIn(router)).toEqual({ folder: 'Work' });
 		});
 		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
 		const chosen = within(await pathBar()).getByRole('button', { name: 'Folder: Work' });
@@ -283,7 +285,7 @@ describe('the library in the editor', () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Plan' });
-		renderApp('expanded', `/?d=${made.id}`, db);
+		renderApp('expanded', `/#/${made.id}`, db);
 		await screen.findByRole('toolbar', { name: 'Tool options' });
 		expect(screen.queryByRole('dialog', { name: 'Drawings' })).toBeNull();
 
@@ -306,7 +308,7 @@ describe('the library in the editor', () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Plan' });
-		const router = renderApp('compact', `/?d=${made.id}`, db);
+		const router = renderApp('compact', `/#/${made.id}`, db);
 		await screen.findByRole('toolbar', { name: 'Tool options' });
 
 		await act(async () => {
@@ -314,11 +316,268 @@ describe('the library in the editor', () => {
 		});
 
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({});
+			expect(openIn(router)).toEqual({ folder: '' });
 		});
 		await waitFor(() => {
 			expect(document.activeElement).toBe(searchField());
 		});
+	});
+});
+
+/** The router's position in the tab's history: a push moves it on, Back back, a replace nowhere. */
+const indexIn = (router: ReturnType<typeof renderApp>): number =>
+	router.history.location.state.__TSR_index;
+
+/** Back, as the browser's button or a swipe gives it. */
+const back = async (router: ReturnType<typeof renderApp>) => {
+	await act(async () => {
+		router.history.back();
+		await Promise.resolve();
+	});
+};
+
+describe('the address and the history', () => {
+	it('puts the source showing into the hash, and the folder open last after it', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		await rememberFolder(db, LOCAL_CONNECTION_ID, 'Work');
+		const router = renderApp('expanded', '/?enter=code', db);
+
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: 'Work' });
+		});
+		// Read and taken out of the query, the place in the hash staying.
+		await waitFor(() => {
+			expect(router.state.location.search).toEqual({});
+		});
+		expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: 'Work' });
+		expect(indexIn(router)).toBe(0);
+	});
+
+	it('puts a path bar’s panel away at Back, and leaves the place as it was', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		const router = renderApp('compact', '/#local/', db);
+		const step = await within(await pathBar()).findByRole('button', {
+			name: 'Folder: All drawings',
+		});
+		const before = indexIn(router);
+
+		await user.click(step);
+		expect(await screen.findByRole('navigation', { name: 'Folders' })).toBeDefined();
+		expect(indexIn(router)).toBe(before + 1);
+
+		await back(router);
+		await waitFor(() => {
+			expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
+		});
+		expect(indexIn(router)).toBe(before);
+		expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+	});
+
+	it('leaves no step behind for a panel opened and put away by its step', async () => {
+		const user = userEvent.setup();
+		const db = await twoSources();
+		const router = renderApp('compact', '/', db);
+		const step = await within(await pathBar()).findByRole('button', {
+			name: 'Source: Dropbox',
+		});
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: 'c1', folder: '' });
+		});
+		const before = indexIn(router);
+
+		await user.click(step);
+		expect(screen.getByRole('region', { name: 'Sources' })).toBeDefined();
+		await user.click(step);
+		await waitFor(() => {
+			expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
+		});
+		expect(indexIn(router)).toBe(before);
+
+		// Nor for one put away by Escape.
+		await user.click(step);
+		await user.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
+		});
+		expect(indexIn(router)).toBe(before);
+	});
+
+	it('takes the panel’s step for a folder chosen in it, so Back goes to the place before', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		const router = renderApp('compact', '/#local/', db);
+		const before = indexIn(router);
+
+		await user.click(
+			await within(await pathBar()).findByRole('button', { name: 'Folder: All drawings' })
+		);
+		const tree = screen.getByRole('navigation', { name: 'Folders' });
+		await user.click(await within(tree).findByRole('button', { name: 'Work' }));
+		await waitFor(() => {
+			expect(openIn(router)).toEqual({ folder: 'Work' });
+		});
+		expect(indexIn(router)).toBe(before + 1);
+		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
+
+		await back(router);
+		await waitFor(() => {
+			expect(openIn(router)).toEqual({ folder: '' });
+		});
+		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
+		expect(
+			await within(await pathBar()).findByRole('button', { name: 'Folder: All drawings' })
+		).toBeDefined();
+	});
+
+	it('closes the editor’s library drawer at Back, the drawing staying open', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const router = renderApp('expanded', `/#local/${made.id}`, db);
+		await screen.findByRole('toolbar', { name: 'Tool options' });
+		const before = indexIn(router);
+
+		await user.click(screen.getByRole('button', { name: 'Drawings' }));
+		const drawer = await screen.findByRole('dialog', { name: 'Drawings' });
+		await user.click(
+			await within(drawer).findByRole('button', { name: 'Folder: All drawings' })
+		);
+		expect(within(drawer).getByRole('navigation', { name: 'Folders' })).toBeDefined();
+		expect(indexIn(router)).toBe(before + 2);
+
+		// The panel in it first, then the drawer.
+		await back(router);
+		await waitFor(() => {
+			expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
+		});
+		expect(screen.getByRole('dialog', { name: 'Drawings' })).toBeDefined();
+		await back(router);
+		await waitFor(() => {
+			expect(screen.queryByRole('dialog', { name: 'Drawings' })).toBeNull();
+		});
+		expect(openIn(router)).toEqual({ folder: '', drawing: made.id });
+		expect(screen.getByRole('toolbar', { name: 'Tool options' })).toBeDefined();
+		expect(indexIn(router)).toBe(before);
+	});
+
+	it('closes the drawer by its button without a step left behind', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const router = renderApp('expanded', `/#local/${made.id}`, db);
+		await screen.findByRole('toolbar', { name: 'Tool options' });
+		const before = indexIn(router);
+
+		await user.click(screen.getByRole('button', { name: 'Drawings' }));
+		const drawer = await screen.findByRole('dialog', { name: 'Drawings' });
+		await user.click(within(drawer).getByRole('button', { name: 'Close panel' }));
+		await waitFor(() => {
+			expect(screen.queryByRole('dialog', { name: 'Drawings' })).toBeNull();
+		});
+		expect(indexIn(router)).toBe(before);
+	});
+
+	it('pushes another source shown, and shows the one before again at Back', async () => {
+		const user = userEvent.setup();
+		const db = await twoSources();
+		const router = renderApp('expanded', '/', db);
+		const tabs = await screen.findByRole('navigation', { name: 'Sources' });
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: 'c1', folder: '' });
+		});
+
+		await user.click(await within(tabs).findByRole('button', { name: 'This device' }));
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+		});
+		expect(await screen.findByRole('button', { name: /^Pile sketch/ })).toBeDefined();
+
+		await back(router);
+		await waitFor(async () => {
+			expect(await activeConnectionId(db)).toBe('c1');
+		});
+		expect(await screen.findByRole('button', { name: /^Cloud plan/ })).toBeDefined();
+		expect(placeOf(router)).toEqual({ source: 'c1', folder: '' });
+	});
+
+	it('opens the sources’ panel the address asked for in place, so it can be put away', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const router = renderApp('compact', '/?enter=code', db);
+		expect(await screen.findByRole('region', { name: 'Sources' })).toBeDefined();
+		await waitFor(() => {
+			expect(router.state.location.search).toEqual({});
+		});
+		// In the entry that asked, not a step over it: the entry before would be
+		// the address still asking, and Back to it would open the panel again.
+		expect(indexIn(router)).toBe(0);
+
+		await user.keyboard('{Escape}');
+		await waitFor(() => {
+			expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
+		});
+		// And stays put away, the ask gone from the address for good.
+		await new Promise((done) => setTimeout(done, 100));
+		expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
+		expect(router.state.location.search).toEqual({});
+		expect(indexIn(router)).toBe(0);
+	});
+
+	it('lands where Forward went when Back to another source is overtaken by it', async () => {
+		const user = userEvent.setup();
+		const db = await twoSources();
+		const router = renderApp('expanded', '/', db);
+		const tabs = await screen.findByRole('navigation', { name: 'Sources' });
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: 'c1', folder: '' });
+		});
+		await user.click(await within(tabs).findByRole('button', { name: 'This device' }));
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+		});
+		const top = indexIn(router);
+
+		// Forward before the source Back asked for has shown.
+		await act(async () => {
+			router.history.back();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			router.history.forward();
+			await Promise.resolve();
+		});
+		await new Promise((done) => setTimeout(done, 300));
+
+		await waitFor(async () => {
+			expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
+		});
+		expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+		// No step pushed over the Forward history.
+		expect(indexIn(router)).toBe(top);
+		expect(router.history.length).toBe(top + 1);
+	});
+
+	it('opens a drawing a link names in another source, showing that source', async () => {
+		const db = await twoSources();
+		const sketch = (await db.drawings.toArray()).find((row) => row.title === 'Pile sketch');
+		renderApp('expanded', `/#${LOCAL_CONNECTION_ID}/${sketch?.id ?? ''}`, db);
+
+		expect(await screen.findByRole('heading', { name: 'Pile sketch' })).toBeDefined();
+		expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
+	});
+
+	it('puts an address naming a source this device does not have right', async () => {
+		const db = freshDatabase();
+		const router = renderApp('compact', '/#gone/Work/', db);
+
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+		});
+		expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
 	});
 });
 

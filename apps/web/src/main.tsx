@@ -8,8 +8,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AppFoot } from './components/shell/AppFoot.js';
+import { upgradeLegacyAddress } from './routes/-home/place.js';
 import { routeTree } from './routeTree.gen';
 import { syncScheduler } from './sync/runtime.js';
+
+// A link from before the hash, `?f=&d=`, in the hash's form before the router
+// reads the address (docs/ARCHITECTURE.md §7, "Where the user is, in the URL").
+upgradeLegacyAddress();
 
 const router = createRouter({
 	routeTree,

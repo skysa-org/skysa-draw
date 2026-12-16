@@ -167,6 +167,50 @@ body {
 	font-size: var(--text-xs);
 }
 
+/* A drawing's row with its picture at its start (`Thumbnail`), beside its
+   name and when it changed, the row still at least a target tall. */
+.drawing-row {
+	column-gap: var(--space-s);
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+}
+
+.drawing-row-title,
+.drawing-row-when {
+	grid-column: 2;
+}
+
+/* The picture, fitted in its box at its own aspect over the transparency
+   grid, as the layers panel's previews are; a file the browser cannot draw is
+   the box alone. The row takes every press: the picture is never dragged out
+   as an image, nor chosen as text. */
+.drawing-thumb {
+	background: var(--checker-grid);
+	background-size: 0.5rem 0.5rem;
+	block-size: 2.5rem;
+	border-radius: var(--radius-s);
+	display: grid;
+	grid-row: 1 / span 2;
+	inline-size: 2.5rem;
+	outline: 1px solid var(--border);
+	overflow: hidden;
+	place-items: center;
+}
+
+.drawing-thumb[data-unreadable] {
+	background: var(--surface);
+}
+
+.drawing-thumb img {
+	block-size: 100%;
+	display: block;
+	inline-size: 100%;
+	object-fit: contain;
+	pointer-events: none;
+	-webkit-user-drag: none;
+	user-select: none;
+}
+
 .drawing-view {
 	display: flex;
 	flex-direction: column;

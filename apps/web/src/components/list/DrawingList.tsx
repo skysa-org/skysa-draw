@@ -11,6 +11,7 @@ import { useDrawings, useFolderTree, useLibraryPrefs } from '../../store/hooks.j
 import { keeping } from '../../store/keeping.js';
 import { groupedUnder } from '../../store/tree.js';
 import { DRAWING_TYPE } from '../sidebar/FolderTree.js';
+import { Thumbnail } from './Thumbnail.js';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -77,6 +78,7 @@ const DrawingRow = ({
 			}}
 			onClick={() => onOpen(drawing.id)}
 		>
+			<Thumbnail text={drawing.text} hash={drawing.contentHash} />
 			<span className="drawing-row-title">{drawing.title}</span>
 			{pinned && <span className="visually-hidden">{t('drawings.pinned')}</span>}
 			<span className="drawing-row-when">
