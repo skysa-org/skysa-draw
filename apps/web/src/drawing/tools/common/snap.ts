@@ -1,7 +1,7 @@
 import { cell } from '@skysa/storage';
 
+import { canvasBoxOf } from '../../document/crop.js';
 import type { EditorDocument, LayerInfo } from '../../document/model.js';
-import { canvasBox } from '../../export/box.js';
 import { layerExtentIn } from '../../viewport/layerExtent.js';
 import type { PointerSample, ToolContext } from '../types.js';
 import { type Box, unionBox } from '../vector/geometry.js';
@@ -310,7 +310,7 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 	const restart = (context: ToolContext): number => {
 		serial.current = serial.current + 1;
 		moving.current = undefined;
-		targets.current = [canvasBox(context.document)];
+		targets.current = [canvasBoxOf(context.document.root, context.document.size)];
 		applied.current = STILL;
 		away.current = false;
 		return serial.current;

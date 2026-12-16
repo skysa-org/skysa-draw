@@ -125,19 +125,6 @@ export const clampPan = (view: View, box: ViewBox, viewport: DrawingSize): View 
 	return tx === view.tx && ty === view.ty ? view : { ...view, tx, ty };
 };
 
-/** The root's `viewBox` attribute as numbers, or nothing for one that is not four of them. */
-export const parseViewBox = (value: string | null | undefined): ViewBox | undefined => {
-	const parts = (value ?? '')
-		.trim()
-		.split(/[\s,]+/)
-		.map(Number);
-	const [x, y, width, height] = parts;
-	if (parts.length !== 4 || !parts.every(Number.isFinite)) return undefined;
-	if (x === undefined || y === undefined || width === undefined || height === undefined)
-		return undefined;
-	return width > 0 && height > 0 ? { x, y, width, height } : undefined;
-};
-
 /**
  * The stage's CSS transform. The stage is as wide and as tall in CSS pixels as
  * the drawing is in user units, and its corner is the drawing's corner, which

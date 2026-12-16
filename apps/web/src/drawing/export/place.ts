@@ -2,8 +2,9 @@ import type { DrawingSize } from '@skysa/draw-core';
 
 import { dataUrlOf, declaredType, pictureOf, stemOf } from '../../import/picture.js';
 import { addLayer, compound, renameLayer, replaceRasterImage } from '../document/commands.js';
+import { canvasBoxOf } from '../document/crop.js';
 import type { Command, EditorDocument } from '../document/model.js';
-import { type Box, canvasBox } from './box.js';
+import type { Box } from '../tools/vector/geometry.js';
 
 /**
  * A picture placed in a drawing from a file, a paste or a drop
@@ -67,7 +68,7 @@ export const placePicture = async (
 		layer,
 		replaceRasterImage(layer.id, 'exporting.place', {
 			href,
-			...fitted(picture.size, canvasBox(document)),
+			...fitted(picture.size, canvasBoxOf(document.root, document.size)),
 		}),
 		...(name === undefined ? [] : [renameLayer(layer.id, name)]),
 	]);

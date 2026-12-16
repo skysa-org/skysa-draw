@@ -1,8 +1,9 @@
 import { withDrawingViewport } from '@skysa/draw-core';
 
+import { canvasBoxOf } from '../document/crop.js';
 import type { EditorDocument } from '../document/model.js';
 import { blobOf, decodePicture } from '../pictures/encode.js';
-import { type Box, canvasBox } from './box.js';
+import type { Box } from '../tools/vector/geometry.js';
 
 /**
  * A drawing rendered to pixels (docs/ARCHITECTURE.md §7, "Export"): its SVG
@@ -154,7 +155,7 @@ export const exportBlob = async (
 	const text = inlineReferences(document.text());
 	if (format === 'svg') return new Blob([text], { type: TYPES.svg });
 	if (!(scale > 0) || !Number.isFinite(scale)) return undefined;
-	const box = canvasBox(document);
+	const box = canvasBoxOf(document.root, document.size);
 	const size = exportSize(box, scale);
 	const behind = background ?? (format === 'jpeg' ? DEFAULT_BACKGROUND : undefined);
 	const canvas = await paint(text, box, size.width, size.height, behind);

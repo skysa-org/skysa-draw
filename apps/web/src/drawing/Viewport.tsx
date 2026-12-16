@@ -13,6 +13,7 @@ import {
 
 import { ContextMenu } from '../components/ui/ContextMenu.js';
 import { t } from '../i18n/t.js';
+import { parseViewBox } from './document/crop.js';
 import type { EditorDocument, LayerInfo } from './document/model.js';
 import { type EditAction, editActionFor, isHandKey, isTyping, nudgeFor } from './keys.js';
 import {
@@ -57,7 +58,6 @@ import {
 	checkerSize,
 	fitView,
 	panBy,
-	parseViewBox,
 	stageTransform,
 	toUser,
 	type ViewBox,

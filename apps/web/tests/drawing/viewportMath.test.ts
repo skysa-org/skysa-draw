@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { parseViewBox } from '../../src/drawing/document/crop.js';
 import {
 	type GestureEffect,
 	type GestureEvent,
@@ -27,7 +28,6 @@ import {
 	MAX_SCALE,
 	MIN_SCALE,
 	panBy,
-	parseViewBox,
 	stageTransform,
 	toScreen,
 	toUser,
