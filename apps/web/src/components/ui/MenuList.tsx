@@ -17,11 +17,12 @@ import { classes } from './classes.js';
 import { ICONS } from './icons.js';
 
 /**
- * What both menus share (docs/ARCHITECTURE.md §7, "The interface"): the list
- * under a button (`Menu`) and the one at a point (`ContextMenu`) are one list,
- * drawn and keyed here, so that the two cannot come to differ; a submenu is
- * that list again, beside the item it opens from. Where each menu sits, and
- * where the focus goes when it closes, are each menu's own.
+ * What every drop menu shares (docs/ARCHITECTURE.md §7, "The interface"): the
+ * list under a button (`Menu`), the one at a point (`ContextMenu`) and a
+ * select's list of choices (`Select`) are one list, drawn and keyed here, so
+ * that they cannot come to differ; a submenu is that list again, beside the
+ * item it opens from. Where each sits, and where the focus goes when it
+ * closes, are each one's own.
  */
 
 export interface MenuItem {
@@ -61,7 +62,7 @@ export interface MenuItem {
 export type Closing = 'escape' | 'tab' | 'choice';
 
 /** Where a menu in the top layer sits: from the window's top left, and as tall as it may be. */
-export type Place = Readonly<{ top: number; left: number; maxHeight: number }>;
+export type Place = Readonly<{ top: number; left: number; maxHeight: number; minWidth?: number }>;
 
 /**
  * Where a menu placed by its own style sits, a menu at a point or a submenu,
@@ -104,12 +105,13 @@ export const raise = (list: HTMLElement): boolean => {
 };
 
 /**
- * The items the arrow keys move among: a disabled one is read, but passed
- * over, and so is a rule. The list's own, and not those of a submenu open in it.
+ * The items the arrow keys move among, a menu's or a select's: a disabled one
+ * is read, but passed over, and so is a rule. The list's own, and not those
+ * of a submenu open in it.
  */
 export const enabledItems = (menu: HTMLElement): HTMLElement[] => [
 	...menu.querySelectorAll<HTMLElement>(
-		':scope > [role^="menuitem"]:not([aria-disabled="true"])'
+		':scope > :is([role^="menuitem"], [role="option"]):not([aria-disabled="true"])'
 	),
 ];
 
@@ -127,8 +129,32 @@ const moveTo = (key: string, at: number, count: number): number | undefined => {
 	return undefined;
 };
 
+/** How long, in milliseconds, letters typed in a list one after another are one search. */
+const TYPED_FOR = 500;
+
+/**
+ * Where letters typed in a list move the focus, from `at` among `labels`
+ * (-1 off them): to the next item whose name begins with them, from the one
+ * focused, wrapping. One letter, or the same one again and again, goes on to
+ * the next item with that first letter, as a native select does.
+ */
+const typedTo = (labels: readonly string[], at: number, typed: string): number | undefined => {
+	const repeated = typed === typed.charAt(0).repeat(typed.length);
+	const sought = (repeated ? typed.charAt(0) : typed).toLocaleLowerCase();
+	const from = repeated ? at + 1 : Math.max(at, 0);
+	return labels
+		.map((_, index) => (from + index) % labels.length)
+		.find((index) => labels[index]?.toLocaleLowerCase().startsWith(sought) === true);
+};
+
 /** Whether an item opens a submenu: it has one, and can be chosen. */
 const opens = (item: MenuItem): boolean => item.submenu !== undefined && item.disabled !== true;
+
+/** An item's role: an option in a select's list; in a menu, a choice where it says whether it is the one in force. */
+const roleOf = (item: MenuItem, parent: boolean, listbox: boolean) => {
+	if (listbox) return 'option';
+	return parent || item.checked === undefined ? 'menuitem' : 'menuitemradio';
+};
 
 /** Whether the line runs right to left where `element` is. */
 const isRtl = (element: Element): boolean => getComputedStyle(element).direction === 'rtl';
@@ -226,6 +252,21 @@ type Opened = Readonly<{ id: string; enter: boolean }>;
 
 type OnClose = (why: Closing, event?: KeyboardEvent<HTMLDivElement>) => void;
 
+/** A list of actions, or of choices of which one is chosen, a select's (`Select`). */
+type Kind = 'menu' | 'listbox';
+
+/**
+ * Whether a key is a letter typed to search the list: a character with no
+ * modifier but Shift, and Space only once a search is under way, since alone
+ * it chooses.
+ */
+const isTyped = (event: KeyboardEvent, searching: boolean): boolean =>
+	event.key.length === 1 &&
+	!event.ctrlKey &&
+	!event.metaKey &&
+	!event.altKey &&
+	(event.key !== ' ' || searching);
+
 /**
  * A menu's list, after the WAI-ARIA menu pattern
  * (https://www.w3.org/WAI/ARIA/apg/patterns/menubar/): the arrows move among
@@ -245,6 +286,17 @@ type OnClose = (why: Closing, event?: KeyboardEvent<HTMLDivElement>) => void;
  * Escape close it alone, the focus back on its item; a choice there closes
  * every list and then acts, and so does Tab, as here. It is this list again,
  * in the top layer beside its item (`Submenu`).
+ *
+ * Letters typed move the focus to the next item whose name begins with them
+ * (`typedTo`), as in the pattern.
+ *
+ * A select's list (`kind` `listbox`) is the same list after the WAI-ARIA
+ * select-only combobox pattern
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/):
+ * a `listbox` of `option`s, the one in force `aria-selected` and drawn as a
+ * menu's checked item is. Its keys are a menu's, but for Tab, which chooses
+ * the option focused before it closes the list and moves on, and Alt+ArrowUp,
+ * which chooses it as Enter does.
  */
 export const MenuList = ({
 	ref,
@@ -254,6 +306,7 @@ export const MenuList = ({
 	className,
 	style,
 	nested = false,
+	kind = 'menu',
 	onClose,
 }: {
 	ref: Ref<HTMLDivElement>;
@@ -264,6 +317,8 @@ export const MenuList = ({
 	style?: CSSProperties;
 	/** Whether the list is a submenu, which the arrow back toward its item closes as Escape does. */
 	nested?: boolean;
+	/** A menu of actions, the default, or a select's list of choices. */
+	kind?: Kind;
 	/** Called to close the list, with why; for Escape and Tab, with the key. */
 	onClose: OnClose;
 }) => {
@@ -272,13 +327,23 @@ export const MenuList = ({
 	const from = useRef<HTMLButtonElement>(null);
 	const sublist = useRef<HTMLDivElement>(null);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	// The letters typed so far, and when they stop being one search.
+	const typed = useRef('');
+	const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const listbox = kind === 'listbox';
 
 	const wait = () => {
 		clearTimeout(timer.current);
 	};
 
-	// Nothing waiting on the pointer acts once the list is gone.
-	useEffect(() => wait, []);
+	// Nothing waiting on the pointer, nor on the keys, acts once the list is gone.
+	useEffect(
+		() => () => {
+			wait();
+			clearTimeout(typing.current);
+		},
+		[]
+	);
 
 	// The focus in the submenu goes back to its item first, rather than with it.
 	const closeSubmenu = () => {
@@ -324,13 +389,39 @@ export const MenuList = ({
 			onClose('escape', event);
 			return;
 		}
+		const enabled = enabledItems(event.currentTarget);
+		const at = enabled.findIndex((item) => item === event.target);
+		// The items the arrows move among, in their order: those not disabled.
+		const usable = items.filter((item) => item.disabled !== true);
+		const focused = usable[at];
 		if (event.key === 'Tab') {
 			onClose('tab', event);
+			if (listbox) focused?.onSelect();
 			return;
 		}
-		const enabled = enabledItems(event.currentTarget);
+		if (listbox && event.altKey && event.key === 'ArrowUp' && focused !== undefined) {
+			event.preventDefault();
+			choose(focused);
+			return;
+		}
 		if (enabled.length === 0) return;
-		const at = enabled.findIndex((item) => item === event.target);
+		if (isTyped(event, typed.current !== '')) {
+			event.preventDefault();
+			clearTimeout(typing.current);
+			typed.current += event.key;
+			typing.current = setTimeout(() => {
+				typed.current = '';
+			}, TYPED_FOR);
+			const found = typedTo(
+				usable.map((item) => item.label),
+				at,
+				typed.current
+			);
+			if (found === undefined) return;
+			closeSubmenu();
+			enabled[found]?.focus();
+			return;
+		}
 		const to = moveTo(event.key, at, enabled.length);
 		if (to === undefined) return;
 		event.preventDefault();
@@ -373,7 +464,7 @@ export const MenuList = ({
 		<div
 			ref={ref}
 			id={id}
-			role="menu"
+			role={kind}
 			aria-label={label}
 			tabIndex={-1}
 			popover={HAS_POPOVER ? 'manual' : undefined}
@@ -390,7 +481,7 @@ export const MenuList = ({
 				// name is what is shown, so that a voice saying it is understood.
 				const keyId = item.shortcut === undefined ? undefined : `${id}-key-${index}`;
 				const subId = `${id}-menu-${index}`;
-				const parent = item.submenu !== undefined;
+				const parent = !listbox && item.submenu !== undefined;
 				const open = opened?.id === item.id && opens(item);
 				return (
 					<Fragment key={item.id}>
@@ -401,10 +492,9 @@ export const MenuList = ({
 						<button
 							ref={open ? from : undefined}
 							type="button"
-							role={
-								parent || item.checked === undefined ? 'menuitem' : 'menuitemradio'
-							}
-							aria-checked={parent ? undefined : item.checked}
+							role={roleOf(item, parent, listbox)}
+							aria-checked={parent || listbox ? undefined : item.checked}
+							aria-selected={listbox ? item.checked === true : undefined}
 							aria-haspopup={parent ? 'menu' : undefined}
 							aria-expanded={parent ? open : undefined}
 							aria-controls={open ? subId : undefined}

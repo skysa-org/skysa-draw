@@ -12,10 +12,13 @@ const ARROWS = {
 
 /**
  * The buttons the arrow keys move among: a disabled one is passed over, and
- * so is the item of a menu open in the bar, whose arrows are the menu's own.
+ * so is the item of a menu open in the bar, or the option of a select's
+ * list, whose arrows are the list's own. A select's button is one of them.
  */
 const enabledButtons = (bar: HTMLElement): HTMLButtonElement[] => [
-	...bar.querySelectorAll<HTMLButtonElement>('button:not(:disabled):not([role^="menuitem"])'),
+	...bar.querySelectorAll<HTMLButtonElement>(
+		'button:not(:disabled):not([role^="menuitem"]):not([role="option"])'
+	),
 ];
 
 /**
@@ -70,7 +73,7 @@ const rove = (bar: HTMLElement, preferred: readonly (Element | null)[]) => {
  * (https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/): one tab stop, the
  * arrow keys along its axis moving focus among its enabled buttons and
  * wrapping, Home and End to the first and the last. A key on something that
- * is not one of its buttons — a slider, a select — is that control's own, as
+ * is not one of its buttons — a slider, a color field — is that control's own, as
  * is a key a control inside has already acted on.
  */
 export const ToolBar = ({
