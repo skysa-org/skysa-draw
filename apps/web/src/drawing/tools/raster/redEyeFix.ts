@@ -1,4 +1,5 @@
 import { wholePixelsWithin } from './pixelBox.js';
+import { floodFrom } from './pixels.js';
 
 /**
  * The red eye tool's correction (docs/decisions/0004-the-interface.md), with
@@ -144,47 +145,6 @@ const unit = (value: number, otherwise: number): number =>
 	Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : otherwise;
 
 /* eslint-disable functional/immutable-data -- masks, queues and the pixels themselves are filled in place, as the fill's flood is; a copy per pixel would be the whole picture */
-/**
- * The pixels joined by their sides to the ones `seeds` marks, through pixels
- * that are `near`: a breadth-first walk over a queue the size of the
- * picture, as the fill floods (`floodFill`), every pixel tested once and
- * nothing recursing.
- */
-const flood = (
-	width: number,
-	height: number,
-	seeds: Uint8Array,
-	near: (index: number) => boolean
-): Uint8Array => {
-	const count = width * height;
-	const reached = new Uint8Array(count);
-	const tested = new Uint8Array(count);
-	const queue = new Uint32Array(count);
-	// [the queue's length]
-	const tally = new Uint32Array(1);
-	const consider = (index: number): void => {
-		if (tested[index] === 1) return;
-		tested[index] = 1;
-		if (!near(index)) return;
-		queue[tally[0] ?? 0] = index;
-		tally[0] = (tally[0] ?? 0) + 1;
-	};
-	seeds.forEach((seed, index) => {
-		if (seed === 1) consider(index);
-	});
-	queue.some((index, position) => {
-		if (position >= (tally[0] ?? 0)) return true;
-		reached[index] = 1;
-		const x = index % width;
-		if (x > 0) consider(index - 1);
-		if (x + 1 < width) consider(index + 1);
-		if (index >= width) consider(index - width);
-		if (index + width < count) consider(index + width);
-		return false;
-	});
-	return reached;
-};
-
 /** What the search found: the seed's index, or none, and whether any red there was outside the area. */
 type Found = Readonly<{ seed: number | undefined; outside: boolean }>;
 
@@ -280,7 +240,7 @@ export const fixRedEye = (request: RedEyeRequest): RedEyeResult => {
 	const count = width * height;
 	const start = new Uint8Array(count).map((_, index) => (index === seed ? 1 : 0));
 	// The red joined to the seed, as far as the area reaches: what the threshold is set from.
-	const core = flood(
+	const core = floodFrom(
 		width,
 		height,
 		start,
@@ -295,7 +255,7 @@ export const fixRedEye = (request: RedEyeRequest): RedEyeResult => {
 		channel(data, index * 4 + 3) > 0 &&
 		leadAt(data, index) >= PUPIL_LEAD &&
 		rednessAt(data, index) >= low;
-	const pupil = flood(
+	const pupil = floodFrom(
 		width,
 		height,
 		core.map((on, index) => (on === 1 && near(index) ? 1 : 0)),

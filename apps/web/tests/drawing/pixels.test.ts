@@ -4,6 +4,7 @@ import {
 	colorDistance,
 	dabStrength,
 	floodFill,
+	floodFrom,
 	parseColor,
 	pixelGrid,
 	placePicture,
@@ -395,5 +396,28 @@ describe('placePicture', () => {
 			width: 200,
 			height: 100,
 		});
+	});
+});
+
+describe('floodFrom', () => {
+	// A 4 by 3 picture: a wall down the third column, open everywhere else.
+	//   . . # .
+	//   . . # .
+	//   . . # .
+	const open = (index: number): boolean => index % 4 !== 2;
+
+	it('reaches what one seed joins by its sides, and nothing past a wall', () => {
+		expect([...floodFrom(4, 3, 0, open)]).toEqual([1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]);
+	});
+
+	it('reaches from every seed a mask marks', () => {
+		const seeds = new Uint8Array(12);
+		seeds[0] = 1;
+		seeds[11] = 1;
+		expect([...floodFrom(4, 3, seeds, open)]).toEqual([1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1]);
+	});
+
+	it('reaches nothing from a seed that is not near', () => {
+		expect([...floodFrom(4, 3, 2, open)].every((value) => value === 0)).toBe(true);
 	});
 });

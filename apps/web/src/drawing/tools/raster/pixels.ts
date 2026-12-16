@@ -299,6 +299,53 @@ export const dabStrength = (strength: number, spacing: number, radius: number): 
 	return clamped ** (spacing / radius);
 };
 
+/* eslint-disable functional/immutable-data -- the mask is filled in place over a queue the size of the picture, as the fill's flood is; a copy per pixel would be the whole picture */
+/**
+ * The pixels joined to the seeds by their sides, through pixels that are
+ * `near`: a breadth-first walk over a queue the size of the picture, as the
+ * fill floods (`floodFill`), every pixel tested once and nothing recursing.
+ * The seeds are one pixel's index, or a mask with 1 at each; a seed that is
+ * not `near` is not reached. For the magic wand (`wand.ts`) and the red eye
+ * (`redEyeFix.ts`); `floodFill` keeps its own walk, which paints as it goes.
+ */
+export const floodFrom = (
+	width: number,
+	height: number,
+	seeds: number | Uint8Array,
+	near: (index: number) => boolean
+): Uint8Array => {
+	const count = width * height;
+	const reached = new Uint8Array(count);
+	const tested = new Uint8Array(count);
+	const queue = new Uint32Array(count);
+	// [the queue's length]
+	const tally = new Uint32Array(1);
+	const consider = (index: number): void => {
+		if (tested[index] === 1) return;
+		tested[index] = 1;
+		if (!near(index)) return;
+		queue[tally[0] ?? 0] = index;
+		tally[0] = (tally[0] ?? 0) + 1;
+	};
+	if (typeof seeds === 'number') consider(seeds);
+	else
+		seeds.forEach((seed, index) => {
+			if (seed === 1) consider(index);
+		});
+	queue.some((index, position) => {
+		if (position >= (tally[0] ?? 0)) return true;
+		reached[index] = 1;
+		const x = index % width;
+		if (x > 0) consider(index - 1);
+		if (x + 1 < width) consider(index + 1);
+		if (index >= width) consider(index - width);
+		if (index + width < count) consider(index + width);
+		return false;
+	});
+	return reached;
+};
+/* eslint-enable functional/immutable-data */
+
 /**
  * Flood fill: the pixels connected to `(x, y)` by sides whose color is within
  * `tolerance` (0 to 1, `colorDistance`) of the one there, set to `rgba`, in
