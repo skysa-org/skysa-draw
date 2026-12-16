@@ -461,19 +461,32 @@ describe('the layer helpers the commands are made of', () => {
 	});
 
 	// Enough prefixes that a recursion once per taken prefix, as the editor's
-	// was, runs out of stack. jsdom looks for an attribute among all an element
-	// has before it adds one, so the root alone takes it time quadratic in
-	// them, seconds where the machine is busy: the time is the fixture's, not
-	// the editor's, so it is given a minute, as the store's big exports are.
+	// was, runs out of stack. A jsdom element looks for an attribute among all
+	// it has before it adds one, so a root parsed with this many takes seconds
+	// to build, and more than five where the machine is busy: the time was the
+	// fixture's, not the editor's. The declarations are real attributes, made
+	// on their own, on a root that holds them as a list and keeps what is
+	// declared on it; the test before this one is the same search over a
+	// parsed root.
 	it('declares a free prefix however many are taken', () => {
-		const taken = Array.from(
-			{ length: 20_000 },
-			(_, i) => ` xmlns:draw${i === 0 ? '' : i + 1}="urn:example:other"`
-		).join('');
-		const live = open(`<svg xmlns="${SVG_NAMESPACE}"${taken}><g id="a"/></svg>`);
-		expect(drawingPrefixOf(live)).toBe('draw20001');
-		expect(live.getAttributeNS(XMLNS_NAMESPACE, 'draw20001')).toBe(DRAWING_NAMESPACE);
-	}, 60_000);
+		const taken = Array.from({ length: 20_000 }, (_, i) => {
+			const attribute = window.document.createAttributeNS(
+				XMLNS_NAMESPACE,
+				`xmlns:draw${i === 0 ? '' : String(i + 1)}`
+			);
+			attribute.value = 'urn:example:other';
+			return attribute;
+		});
+		const declared: [string | null, string, string][] = [];
+		const root = {
+			attributes: taken,
+			setAttributeNS: (namespace: string | null, name: string, value: string) => {
+				declared.push([namespace, name, value]);
+			},
+		} as unknown as Element;
+		expect(drawingPrefixOf(root)).toBe('draw20001');
+		expect(declared).toEqual([[XMLNS_NAMESPACE, 'xmlns:draw20001', DRAWING_NAMESPACE]]);
+	});
 
 	it('reads what a layer says of itself, the style before the attribute', () => {
 		const live = open(
