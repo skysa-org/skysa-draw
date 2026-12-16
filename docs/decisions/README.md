@@ -17,3 +17,4 @@ A new decision gets the next number and a line below, and is written one sentenc
 | [0007](0007-folders.md) | Folders | 2026-12-15 |
 | [0008](0008-search.md) | Search | 2026-12-15 |
 | [0009](0009-the-sources-bar.md) | The sources bar | 2026-12-16 |
+| [0010](0010-the-address-and-thumbnails.md) | The address and thumbnails | 2026-12-16 |

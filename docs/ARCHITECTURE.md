@@ -292,8 +292,13 @@ When another source comes to show, from this tab or another, the editor goes bac
 
 ### Where the user is, in the URL
 
-`/?f=<folder path>&d=<drawing id>`: the open folder and the open drawing, in the query, so a link opens them and the service worker answers it with the shell (§8).
-The hash is unused.
+Decided 2026-12-16; see [`decisions/0010-the-address-and-thumbnails.md`](decisions/0010-the-address-and-thumbnails.md).
+`/#<source>/<folder path>/<drawing id>`: the source, the open folder and the open drawing, in the hash, each name escaped, so a link opens them, Back and Forward step through them, and no folder's name reaches the server (`routes/-home/place.ts`).
+`#c1/Work/` is a folder, `#c1/Work/<id>` a drawing open over it, `#c1/` All drawings, and `#c1` the source with the folder open last there to come (`useOpenPlace`).
+The address and the source showing follow each other (`routes/-home/useAddress.ts`): an address naming another source shows it, and another source shown is a step pushed, so Back comes to the place left in the other.
+The query is left to the messages other pages leave (`?connect=`, `?code=`, `?enter=code`), each read once and taken out, the hash kept.
+A link from before the hash, `?f=<folder>&d=<id>`, is put into it once with `history.replaceState` before the router reads the address (`upgradeLegacyAddress`), every other key kept.
+What is open over the place, the editor's library drawer and the path bar's panels, is in the history entry (`routes/-home/panel.ts`): opening one is a step, Back puts it away, put away any other way it is Back, and a step taken from inside one goes back past it first.
 A `d` this device has no drawing for shows a sentence saying so and the way back, once the store has answered: `useDrawing` tells loading, a row and missing apart.
 
 ### The editor
@@ -555,9 +560,10 @@ drawer     ┌ path: source › folder › drawing ······ search ─┐   
 ```
 
 The tabs (`components/sources/SourceTabs.tsx`) show a source by `showConnection`, as the list's rows do; the showing tab ends in the account panel's `⋯`, and the account panel is at the head of the folders' column.
-The path bar (`components/shell/PathBar.tsx`) is the source › the folder › the drawing open; the source's step opens the sources as a list (`SourcePanel`) with the account panel, the folder's the tree (`Sidebar`), each put away by its step, by Escape, or once a source is shown or a folder opened.
+The path bar (`components/shell/PathBar.tsx`) is the source › the folder › the drawing open; the source's step opens the sources as a list (`SourcePanel`) with the account panel, the folder's the tree (`Sidebar`), each put away by its step, by Escape, by Back, or once a source is shown or a folder opened, each a step in the history, as the editor's library drawer is (§7, "Where the user is, in the URL").
 `Mod+Shift+F` (`useSearchKey`) puts the cursor in the search: the library's field on its own screen, and from the editor the drawer's, opened for it, or on compact the library's, going back to it.
 A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
+Each drawing's row starts with its picture, its stored text through an `<img>` of a `blob:` URL, made once the row comes near the screen and kept by its `contentHash`, and a plain box for a file that is no drawing (`components/list/Thumbnail.tsx`; `decisions/0010-the-address-and-thumbnails.md`).
 The folders are a tree down the side (`components/sidebar/FolderTree.tsx`): a folder's folders show while it is open, by its chevron or Right and Left on its row, each row counts the drawings under it, and its `⋯` menu has New folder, Rename, Move… and Delete; a folder or a drawing moves by a dialog of destinations, and by a drag onto a folder's row (`decisions/0007-folders.md`, "The tree").
 On compact the zoom and the saving status are under More, to keep the bar to one row; the options row comes after the canvas in the page there and before it elsewhere, so reading order is the order seen.
 The color panel is a drawer on medium and expanded alike; the dock holds layers and properties, follows the 1200 px rule until the layers button is pressed, and then stays as the user left it.
@@ -628,7 +634,7 @@ What follows is this app's own.
 - `UpdatePrompt` offers the reload; its `beforeUpdate`, which `main.tsx` hands it, pauses syncing in every tab first (the kit's `makeWay`), so the new build can take over at once.
   Once it has, every window that offered it has its open drawing write what it holds (`settleEditors`, below), and then reloads, without the leave prompt (below).
   Meanwhile the window takes no strokes, blocked as a window out of date is (below), and says it is updating along its foot, though its bar was put aside.
-- The app has one route, `/`, and what it opens is in the query (`/?f=…&d=…`): the shell answers it, and any other path on the origin is left to the network, so an operator's page beside the app opens as itself.
+- The app has one route, `/`, and what it opens is in the hash (`/#<source>/<folder>/<id>`, §7, "Where the user is, in the URL"), which no request carries: the shell answers `/` with any query, and any other path on the origin is left to the network, so an operator's page beside the app opens as itself.
   `DRAW_PWA` in `pwaApp.ts` hands that route to the build, and `tests/pwa.app.test.ts` checks every route the router has against it.
 - It is no share target.
 - What the open drawing holds is written before anything acts on what the device holds (`store/heldEdits.ts`).
@@ -667,6 +673,7 @@ Carried over; the SVG-specific lines are new.
   A drawing is therefore shown through an `<img>` (no script runs, no reach) or put into the DOM only after a sanitizer took those out.
   The sanitizer is DOMPurify, over the XML-parsed document and in place, with elements and attributes in a namespace that is not SVG's, XHTML's or MathML's kept, since those are inert (§7, "The editor"); `apps/web/tests/drawing/sanitize.test.ts` holds the list of what goes and what stays.
   The CSP is the backstop behind it: an inline script that got through would still not run.
+  The drawing list's thumbnails are `<img>`s of `blob:` URLs of each drawing's stored text, never put into the DOM, never parsed or written (`components/list/Thumbnail.tsx`); `img-src` already allowed `blob:`, so the policy did not change for them (`decisions/0010-the-address-and-thumbnails.md`).
   The layers panel's previews are `<img>`s of `blob:` URLs too, each a standalone SVG copied from the sanitized root (`panels/layerPreviews.ts`), so nothing of the drawing enters the panel's DOM; a raster picture's stand-in is decoded in a worker from its own `data:` URL's bytes, read there without a `fetch`, which `connect-src` refuses, or by an `<img>` that never enters the page, and drawn on a canvas the picture cannot taint.
   The sanitized drawing is mounted in a shadow root, so its `<style>` cannot restyle the app or lay a `position: fixed` box over it (§7, "The editor").
   `connect-src` and `img-src` say where an `<image>` may load from; a drawing from elsewhere may name any `https:` picture, as SVG does.
@@ -676,7 +683,7 @@ Carried over; the SVG-specific lines are new.
 - The credential is sent only as its SHA-256; the server never sees the plaintext (a test greps every response in the flow for a known secret).
 - Refresh tokens are sealed in D1 under `SECRETS_KEY` and decrypted only in `POST /api/token`.
 - `Cache-Control: no-store` on every API response; `hono/csrf` on the same-origin routes; the flow cookie is `__Host-`.
-- No drawing content and no file names reach the Worker, the relay included.
+- No drawing content and no file names reach the Worker, the relay included; where the user is, folder names and all, is in the URL's hash, which no request carries (§7, "Where the user is, in the URL").
 - The kit's adapters decode a drawing strictly as UTF-8 and refuse a NUL, and `DRAW_FORMAT` refuses a `.svg` that is not an SVG document, so a binary or a text misnamed `.svg` is unreadable rather than rewritten.
 
 ## 10. Build record
@@ -699,7 +706,8 @@ Known gaps in what is built, each for an issue:
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
 - A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
 - A folder's delete lets go of its pins and of whether it is open, which its undo does not give back.
-- The library's panels, the sources and the folders the path bar opens, are not steps in the history, so Back leaves the screen rather than putting one away, and the place is in the query rather than the hash; both are phase 4 of #61, with thumbnails in the list.
+- A drawing's thumbnail is the whole file as the browser draws it, so one with a raster layer of megabytes is decoded whole for a 40 px picture, and its text is copied into a blob to be drawn; the layers panel's stand-ins (`panels/previewPictures.ts`) are the way to a smaller one.
+- A folder chosen in the editor's library drawer opens it and leaves the drawing, which the owner is deciding (#61).
 - An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
 - A save, or a new drawing, the store refuses for any reason but a delete says nothing on screen (`drawing/useOpenDrawing.ts`); a refused save is tried again at the next change, or when the editor is asked to settle, and is counted as held until it goes in, or until the editor closes, when it is tried once more and then goes with it.
 - Saves go one at a time, so a save the store never answers holds every later one back; nothing goes with it, since the drawing is counted as held, but its edits reach the store only once that save answers (#33).

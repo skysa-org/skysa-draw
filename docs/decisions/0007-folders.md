@@ -59,6 +59,7 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 - **A drawing chosen from a group inside opens where the list is**, the open folder staying the open folder, where skysa-notes opens the notebook the note is in: the editor fills the window anyway, and the list is where the user was browsing when they come back.
 - The tree and the drawings are separate live queries, so a drawing in a folder the tree does not have yet goes in a group after the rest, by path, rather than nowhere.
 - A folder that has not changed is the tree node it was (`keptTree`), so a row is drawn again only when what it shows changes.
+- **Each drawing's row shows its picture** at its start, from its stored text through an `<img>` of a `blob:` URL (record 0010, "Thumbnails").
 
 ## The tree
 
