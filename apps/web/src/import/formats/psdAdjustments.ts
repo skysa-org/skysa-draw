@@ -42,7 +42,7 @@ type Part = readonly [AdjustmentKind, number];
 /** Nearer than this to nothing, a value changes nothing a pixel shows. */
 const NOTHING = 1e-3;
 
-/** The kinds a part sets, each by its first parameter. */
+/** The one parameter of a kind that a part sets: its first. */
 const parameterOf = (kind: AdjustmentKind) => ADJUSTMENT_PARAMETERS[kind][0];
 
 /**

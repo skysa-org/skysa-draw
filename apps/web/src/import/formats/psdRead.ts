@@ -197,7 +197,12 @@ const blendLost = (layer: Layer): boolean =>
 	BLENDS[layer.blendMode] === undefined;
 
 /** What the file says of its lighting and canvas, which every layer is converted against. */
-type Context = Readonly<{ canvas: Canvas; angle: number }>;
+type Context = Readonly<{
+	canvas: Canvas;
+	angle: number;
+	/** The adjustment layers whose masks hide some of them (`masksHide`), each decoded once. */
+	masked: ReadonlySet<Layer>;
+}>;
 
 /**
  * How opaque the layer's own paint is under its styles: its fill's opacity,
@@ -258,11 +263,11 @@ const clipBaseOf = (layers: readonly Layer[], index: number): Layer | undefined 
 				.find((each) => each.clipping !== true)
 		: undefined;
 
-const clipOf = (layers: readonly Layer[], index: number): Clip => {
+const clipOf = (layers: readonly Layer[], index: number, context: Context): Clip => {
 	const base = clipBaseOf(layers, index);
 	if (base === undefined) return 'none';
 	if (!isAdjustment(base)) return 'clipped';
-	return plainAdjustment(base) ? 'none' : 'lost';
+	return plainAdjustment(base, context) ? 'none' : 'lost';
 };
 
 /** Whether the layer at `index` is an adjustment layer clipped to a layer that is not one. */
@@ -298,7 +303,7 @@ const effectsLostIn = (layers: readonly Layer[], context: Context): boolean =>
 	layers.some(
 		(layer, index) =>
 			!isAdjustment(layer) &&
-			(layerLost(layer, clipOf(layers, index), context) ||
+			(layerLost(layer, clipOf(layers, index, context), context) ||
 				clipWidened(layers, index, context) ||
 				effectsLostIn(layer.children ?? [], context))
 	);
@@ -313,11 +318,16 @@ const everyLayer = (layers: readonly Layer[]): readonly Layer[] =>
  * clipped inside a group that passes its layers through, as it applies in
  * Photoshop to what is under the group too, and here to the group's layers.
  */
-const adjustmentLossesIn = (layers: readonly Layer[], isolated: boolean): readonly ImportLoss[] =>
+const adjustmentLossesIn = (
+	layers: readonly Layer[],
+	isolated: boolean,
+	context: Context
+): readonly ImportLoss[] =>
 	layers.flatMap((layer, index): readonly ImportLoss[] => {
-		if (isGroup(layer)) return adjustmentLossesIn(layer.children ?? [], isolates(layer));
+		if (isGroup(layer))
+			return adjustmentLossesIn(layer.children ?? [], isolates(layer), context);
 		if (!isAdjustment(layer)) return [];
-		const kept = keptAdjustmentsOf(layer);
+		const kept = keptAdjustmentsOf(layer, context);
 		if (kept === undefined) return ['adjustmentsDropped'];
 		const spills = !isolated && !clippedToLayer(layers, index);
 		return kept.list.length > 0 && (kept.near || spills) ? ['adjustmentsNear'] : [];
@@ -326,7 +336,7 @@ const adjustmentLossesIn = (layers: readonly Layer[], isolated: boolean): readon
 /** What of the layers did not come through, each kind once. */
 const lostOf = (layers: readonly Layer[], context: Context): readonly ImportLoss[] => {
 	const kept = everyLayer(layers).filter((layer) => !isAdjustment(layer));
-	const adjustments = adjustmentLossesIn(layers, true);
+	const adjustments = adjustmentLossesIn(layers, true, context);
 	return [
 		kept.some((layer) => layer.text !== undefined) ? (['textRasterized'] as const) : [],
 		effectsLostIn(layers, context) ? (['effectsDropped'] as const) : [],
@@ -615,9 +625,9 @@ const masksHide = (layer: Layer): boolean => {
 };
 
 /** Whether an adjustment layer is drawn whole: shown, unmasked, at full opacity, in normal blend. */
-const plainAdjustment = (layer: Layer): boolean =>
+const plainAdjustment = (layer: Layer, context: Context): boolean =>
 	layer.hidden !== true &&
-	!masksHide(layer) &&
+	!context.masked.has(layer) &&
 	(layer.opacity ?? 1) * (layer.fillOpacity ?? 1) >= 1 &&
 	plainBlend(layer);
 
@@ -630,8 +640,8 @@ const plainAdjustment = (layer: Layer): boolean =>
  * where it should leave them as they are; or of a kind the editor has no
  * adjustment for.
  */
-const keptAdjustmentsOf = (layer: Layer): MappedAdjustments | undefined => {
-	if (layer.adjustment === undefined || layer.hidden === true || masksHide(layer))
+const keptAdjustmentsOf = (layer: Layer, context: Context): MappedAdjustments | undefined => {
+	if (layer.adjustment === undefined || layer.hidden === true || context.masked.has(layer))
 		return undefined;
 	const mapped = mapPsdAdjustment(layer.adjustment);
 	if (mapped === undefined) return undefined;
@@ -650,8 +660,9 @@ const keptAdjustmentsOf = (layer: Layer): MappedAdjustments | undefined => {
  */
 const layersOf = (layers: readonly Layer[], context: Context): readonly ImportedLayer[] =>
 	layers.reduce<readonly ImportedLayer[]>((below, layer, index) => {
-		if (!isAdjustment(layer)) return [...below, layerOf(layer, clipOf(layers, index), context)];
-		const kept = keptAdjustmentsOf(layer);
+		if (!isAdjustment(layer))
+			return [...below, layerOf(layer, clipOf(layers, index, context), context)];
+		const kept = keptAdjustmentsOf(layer, context);
 		if (kept === undefined || kept.list.length === 0) return below;
 		const named = layer.name === undefined ? {} : { name: layer.name };
 		return clippedToLayer(layers, index)
@@ -840,12 +851,15 @@ export const readPsdDrawing = (bytes: Uint8Array, stem: string | undefined): Imp
 		const psd = structureOf(bytes);
 		const canvas = { width: psd.width, height: psd.height };
 		const angle = psd.imageResources?.globalAngle;
+		const children = psd.children ?? [];
+		withinBudget(children, header);
 		const context = {
 			canvas,
 			angle: angle === undefined || !Number.isFinite(angle) ? DEFAULT_ANGLE : angle,
+			masked: new Set(
+				everyLayer(children).filter((each) => isAdjustment(each) && masksHide(each))
+			),
 		};
-		const children = psd.children ?? [];
-		withinBudget(children, header);
 		const flat = isFlat(children, canvas);
 		const layers = flat ? compositeOf(psd, stem) : layersOf(children, context);
 		// A flattened file's composite is what it looks like, adjustments and all.
