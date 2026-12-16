@@ -1,4 +1,4 @@
-import { parentPath, ROOT } from '@skysa/storage';
+import { parentPath } from '@skysa/storage';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,12 +7,7 @@ import {
 	moveUnsyncedTo,
 	showConnection,
 } from '../../src/store/connection.js';
-import {
-	type DrawDatabase,
-	type DrawingRecord,
-	drawingRef,
-	LOCAL_CONNECTION_ID,
-} from '../../src/store/db.js';
+import { type DrawDatabase, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing, deleteDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
 import { foldPath } from '../../src/store/naming.js';
@@ -23,7 +18,9 @@ import { freshDatabase } from '../support/db.js';
 import {
 	drawingById,
 	folderOf,
-	importedFile,
+	foldersUnder,
+	opsUnder,
+	pushed as pushedTo,
 	svgOf,
 	updateDrawing,
 } from '../support/drawingRows.js';
@@ -56,25 +53,8 @@ const twoSources = async () => {
 };
 
 /** A drawing as a pull leaves it: clean, with a file, nothing queued. */
-const pushed = async (
-	db: DrawDatabase,
-	path: string,
-	connectionId: string = ADA.connectionId
-): Promise<DrawingRecord> => {
-	const folder = parentPath(path);
-	if (folder !== ROOT) {
-		await db.folders.put(
-			folderOf({ connectionId, path: folder, remoteId: `f:${folder}`, createdAt: 0 })
-		);
-	}
-	return importedFile(db, {
-		connectionId,
-		path,
-		source: `# ${path}\n`,
-		remoteId: `r:${connectionId}:${path}`,
-		remoteVersion: 'v1',
-	});
-};
+const pushed = (db: DrawDatabase, path: string, connectionId: string = ADA.connectionId) =>
+	pushedTo(db, path, connectionId);
 
 /** Ada's source, let go, holding whatever `hold` put in it. */
 const detached = async (db: DrawDatabase) => {
@@ -87,16 +67,6 @@ const pathsUnder = async (db: DrawDatabase, connectionId: string) =>
 		.filter((drawing) => drawing.deletedLocally === 0)
 		.map((drawing) => drawing.path)
 		.sort();
-
-const foldersUnder = async (db: DrawDatabase, connectionId: string) =>
-	(await db.folders.where('connectionId').equals(connectionId).toArray())
-		.map((folder) => folder.path)
-		.sort();
-
-const opsUnder = async (db: DrawDatabase, connectionId: string) =>
-	(await db.opQueue.where('connectionId').equals(connectionId).sortBy('seq')).map(
-		(op) => `${op.op} ${op.targetPath ?? op.path}`
-	);
 
 const moving = (db: DrawDatabase, seen: Seen) =>
 	moveUnsyncedTo(db, { connectionId: ADA.connectionId, target: BOB.connectionId, seen });

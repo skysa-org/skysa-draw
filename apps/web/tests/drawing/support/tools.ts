@@ -26,7 +26,7 @@ import {
  * a test says only what it relies on.
  */
 
-export const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 export const noop = (): undefined => undefined;
 

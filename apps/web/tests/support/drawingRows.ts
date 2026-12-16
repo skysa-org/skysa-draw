@@ -1,5 +1,5 @@
 import { isDrawingText, readDrawingId, withDrawingId } from '@skysa/draw-core';
-import { basename, contentHash, parentPath } from '@skysa/storage';
+import { basename, contentHash, parentPath, ROOT } from '@skysa/storage';
 import type { NewSyncOp } from '@skysa/sync';
 import Dexie from 'dexie';
 
@@ -123,6 +123,48 @@ export const importedFile = async (
 	await db.drawings.put(row);
 	return row;
 };
+
+/**
+ * A drawing as a pull leaves it: clean, with a file on the remote, and nothing
+ * queued — in a folder, where it has one, that the pull named too.
+ */
+export const pushed = async (
+	db: DrawDatabase,
+	path: string,
+	connectionId: string
+): Promise<DrawingRecord> => {
+	const folder = parentPath(path);
+	if (folder !== ROOT) {
+		await db.folders.put(
+			folderOf({ connectionId, path: folder, remoteId: `f:${folder}`, createdAt: 0 })
+		);
+	}
+	return importedFile(db, {
+		connectionId,
+		path,
+		source: `# ${path}\n`,
+		remoteId: `r:${connectionId}:${path}`,
+		remoteVersion: 'v1',
+	});
+};
+
+/** The paths of a connection's drawings, deleted ones included, in order. */
+export const pathsUnder = async (db: DrawDatabase, connectionId: string) =>
+	(await db.drawings.where('connectionId').equals(connectionId).toArray())
+		.map((drawing) => drawing.path)
+		.sort();
+
+/** The paths of a connection's folders, in order. */
+export const foldersUnder = async (db: DrawDatabase, connectionId: string) =>
+	(await db.folders.where('connectionId').equals(connectionId).toArray())
+		.map((folder) => folder.path)
+		.sort();
+
+/** A connection's queue, oldest first, each op as `<op> <path>`. */
+export const opsUnder = async (db: DrawDatabase, connectionId: string) =>
+	(await db.opQueue.where('connectionId').equals(connectionId).sortBy('seq')).map(
+		(op) => `${op.op} ${op.targetPath ?? op.path}`
+	);
 
 /**
  * A file added beside the drawings here and not uploaded yet: its row, its
