@@ -1,8 +1,10 @@
 import { ROOT } from '@skysa/storage';
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { appShortcutFor } from '../../drawing/keys.js';
 import { IS_MAC } from '../../drawing/viewport/pointer.js';
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import type { ConnectedSource } from '../../store/connection.js';
 import { ProviderIcon, sourceKind } from '../sources/ProviderIcon.js';
@@ -153,9 +155,7 @@ export const PathBar = ({
 
 	// The field appears because it was asked for, so the cursor goes into it;
 	// a keyboard user would otherwise have to find what they just opened.
-	useEffect(() => {
-		if (searchOpen) fieldRef.current?.focus();
-	}, [searchOpen]);
+	useFocusOnMount(fieldRef, { enabled: searchOpen });
 
 	// The step whose panel is open.
 	const openStep = () =>
@@ -165,9 +165,7 @@ export const PathBar = ({
 	// And back to its step once it closes with the focus inside it — a folder or
 	// a source chosen takes the row away — so it does not fall to the page.
 	useFocusReturn({ enabled: panel !== null, on: panel, from: openStep, onlyIfLost: true });
-	useEffect(() => {
-		if (panel !== null) drop.current?.focus();
-	}, [panel]);
+	useFocusOnMount(drop, { enabled: panel !== null, on: panel });
 
 	// Escape inside the panel puts it away, and the focus goes back to its
 	// step. On the body, so it hears the key after what is in the panel has
@@ -186,9 +184,11 @@ export const PathBar = ({
 	);
 
 	const closeSearch = () => {
-		setSearchOpen(false);
+		flushSync(() => {
+			setSearchOpen(false);
+		});
 		// Back to the button the field took the place of, rather than the page.
-		requestAnimationFrame(() => searchButton.current?.focus());
+		searchButton.current?.focus();
 	};
 
 	const field = (

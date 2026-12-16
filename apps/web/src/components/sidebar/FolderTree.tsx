@@ -13,13 +13,13 @@ import {
 	type DragEvent,
 	type KeyboardEvent,
 	type ReactNode,
-	useCallback,
 	useContext,
 	useEffect,
 	useId,
 	useRef,
 	useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { useDb } from '../../store/database.js';
@@ -108,9 +108,6 @@ interface Tree {
 	readonly done: () => void;
 	/** Rename or Delete put away, the focus back on the row they were asked of. */
 	readonly cancel: (path: string) => void;
-	/** The row the focus goes back to as it is drawn again, once. */
-	readonly refocus: string | undefined;
-	readonly refocused: () => void;
 	readonly rename: (path: string, name: string) => void;
 	readonly remove: (path: string) => void;
 	readonly create: (parent: string, name: string) => void;
@@ -130,8 +127,6 @@ const TreeContext = createContext<Tree>({
 	pin: () => undefined,
 	done: () => undefined,
 	cancel: () => undefined,
-	refocus: undefined,
-	refocused: () => undefined,
 	rename: () => undefined,
 	remove: () => undefined,
 	create: () => undefined,
@@ -205,26 +200,8 @@ const FolderItem = ({
 	depth,
 	isOpen,
 }: Readonly<{ node: FolderNode; depth: number; isOpen: boolean }>) => {
-	const {
-		folderPath,
-		setAsking,
-		setFolderOpen,
-		pin,
-		dropTarget,
-		onOpen,
-		onRowKey,
-		setDragged,
-		refocus,
-		refocused,
-	} = useContext(TreeContext);
-	const row = useRef<HTMLButtonElement>(null);
-	// Drawn again where Rename or Delete was, put away: the focus they had
-	// comes back here, not to the top of the page.
-	useEffect(() => {
-		if (refocus !== node.path) return;
-		row.current?.focus();
-		refocused();
-	}, [refocus, node.path, refocused]);
+	const { folderPath, setAsking, setFolderOpen, pin, dropTarget, onOpen, onRowKey, setDragged } =
+		useContext(TreeContext);
 	const countId = useId();
 	const pinnedId = useId();
 	const hasChildren = node.children.length > 0;
@@ -253,7 +230,6 @@ const FolderItem = ({
 				</button>
 			)}
 			<button
-				ref={row}
 				type="button"
 				className="folder-row"
 				data-path={node.path}
@@ -392,12 +368,14 @@ export const FolderTree = ({
 		setRefused(undefined);
 	};
 
-	const [refocus, setRefocus] = useState<string | undefined>(undefined);
 	const cancel = (path: string) => {
-		done();
-		setRefocus(path);
+		flushSync(done);
+		// Drawn again where Rename or Delete was, put away: the focus they had
+		// comes back here, not to the top of the page.
+		rowsIn(nav.current)
+			.find((row) => row.dataset.path === path)
+			?.focus();
 	};
-	const refocused = useCallback(() => setRefocus(undefined), []);
 
 	/** Said in the form where one is open, and under the tree where none is. */
 	const failed = (error: unknown, name: string, inForm: boolean) => {
@@ -554,8 +532,6 @@ export const FolderTree = ({
 		pin,
 		done,
 		cancel,
-		refocus,
-		refocused,
 		rename,
 		remove,
 		create,

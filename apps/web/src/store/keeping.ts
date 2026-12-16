@@ -1,4 +1,5 @@
 import { createStore } from '@skysa/client';
+import { cell } from '@skysa/storage';
 
 import type { DrawDatabase } from './db.js';
 
@@ -118,12 +119,33 @@ export const createKeeping = (keeper: () => StorageKeeper | undefined): Keeping 
 		return storage.persist();
 	};
 
+	const check = async () => {
+		set((await decided(keeper())) ? 'kept' : 'not-kept');
+	};
+
+	const shown = () => {
+		if (document.visibilityState === 'visible') void check();
+	};
+
+	const listening = cell(0);
+
 	return {
 		state: kept.get,
-		subscribe: kept.subscribe,
-		check: async () => {
-			set((await decided(keeper())) ? 'kept' : 'not-kept');
+		subscribe: (listener) => {
+			const stop = kept.subscribe(listener);
+			listening.current += 1;
+			if (listening.current === 1) {
+				void check();
+				document.addEventListener('visibilitychange', shown);
+			}
+			return () => {
+				stop();
+				listening.current -= 1;
+				if (listening.current === 0)
+					document.removeEventListener('visibilitychange', shown);
+			};
 		},
+		check,
 		// Nothing here throws to the caller, which makes the request after a drawing
 		// is created and does not wait for it. The store failing to read or write
 		// the pref — a full disk, the case this is all about — is an answer too.

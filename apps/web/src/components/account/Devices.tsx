@@ -1,5 +1,13 @@
-import { answer, type ApiClient, type Asked, credentialFor, type Grant } from '@skysa/client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+	answer,
+	type ApiClient,
+	type Asked,
+	createStore,
+	credentialFor,
+	type Grant,
+} from '@skysa/client';
+import { cell } from '@skysa/storage';
+import { useState, useSyncExternalStore } from 'react';
 
 import { failedAt, saying } from '../../errors/reached.js';
 import { t } from '../../i18n/t.js';
@@ -20,6 +28,57 @@ const withHeld = async (
 	return held === undefined ? undefined : client.withCredential(held.credential);
 };
 
+export interface Grants {
+	readonly get: () => Asked<Grant[]>;
+	readonly subscribe: (listener: () => void) => () => void;
+	readonly refresh: () => void;
+}
+
+export const createGrants = (ask: () => Promise<Asked<Grant[]>>): Grants => {
+	const grants = createStore<Asked<Grant[]>>({ kind: 'asking' });
+	// Only the newest question's answer is kept, and none once the source has
+	// changed or the panel has gone. A slow answer about one source landing
+	// under another's name is a list of grant ids the source on screen has
+	// never heard of, each with a Remove button.
+	const question = cell(0);
+	const looking = cell(0);
+	const refresh = () => {
+		question.current += 1;
+		const mine = question.current;
+		void ask().then((next) => {
+			if (question.current === mine) grants.set(next);
+		});
+	};
+	return {
+		get: grants.get,
+		subscribe: (listener) => {
+			const stop = grants.subscribe(listener);
+			looking.current += 1;
+			if (looking.current === 1) refresh();
+			return () => {
+				stop();
+				looking.current -= 1;
+				if (looking.current === 0) question.current += 1;
+			};
+		},
+		refresh,
+	};
+};
+
+const askGrants = (
+	database: DrawDatabase,
+	client: Client,
+	connectionId: string
+): Promise<Asked<Grant[]>> =>
+	withHeld(database, client, connectionId)
+		.then((authed) => (authed === undefined ? undefined : authed.grants()))
+		.then((result): Asked<Grant[]> =>
+			result === undefined || !result.ok
+				? { kind: 'unreachable' }
+				: { kind: 'answered', value: result.value }
+		)
+		.catch((): Asked<Grant[]> => ({ kind: 'unreachable' }));
+
 /**
  * The devices holding a source's connection, as the server lists them. The
  * device list shows them; the disconnect question counts them, since what it
@@ -27,40 +86,19 @@ const withHeld = async (
  */
 export const useGrants = (client: Client, connectionId: string) => {
 	const database = useDb();
-	const [grants, setGrants] = useState<Asked<Grant[]>>({ kind: 'asking' });
-
-	// Only the newest question's answer is kept, and none once the source has
-	// changed or the panel has gone. A slow answer about one source landing
-	// under another's name is a list of grant ids the source on screen has
-	// never heard of, each with a Remove button.
-	const question = useRef(0);
-	const ask = useCallback(() => {
-		question.current += 1;
-		const mine = question.current;
-		const settle = (next: Asked<Grant[]>) => {
-			if (question.current === mine) setGrants(next);
-		};
-		void withHeld(database, client, connectionId)
-			.then((authed) => (authed === undefined ? undefined : authed.grants()))
-			.then((result) => {
-				settle(
-					result === undefined || !result.ok
-						? { kind: 'unreachable' }
-						: { kind: 'answered', value: result.value }
-				);
-			})
-			.catch(() => {
-				settle({ kind: 'unreachable' });
-			});
-	}, [client, database, connectionId]);
-	useEffect(() => {
-		ask();
-		return () => {
-			question.current += 1;
-		};
-	}, [ask]);
-
-	return { grants, ask };
+	const fresh = () => ({
+		database,
+		client,
+		connectionId,
+		store: createGrants(() => askGrants(database, client, connectionId)),
+	});
+	const [held, setHeld] = useState(fresh);
+	const same =
+		held.database === database && held.client === client && held.connectionId === connectionId;
+	const current = same ? held : fresh();
+	if (!same) setHeld(current);
+	const grants = useSyncExternalStore(current.store.subscribe, current.store.get);
+	return { grants, ask: current.store.refresh };
 };
 
 /**

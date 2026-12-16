@@ -1,6 +1,7 @@
 import { searchableText } from '@skysa/draw-core';
 import { cell, contentHash } from '@skysa/storage';
 
+import { type Cancel, setTimer } from '../lib/timers.js';
 import { type DigestAsked, type DigestReply, type DigestRequest, fileOf } from './digestAnswer.js';
 
 /**
@@ -73,12 +74,12 @@ const digesterOf = (worker: Worker): Digester => {
 	const waiting = new Map<number, (reply: DigestReply | undefined) => void>();
 	const lastSeq = cell(0);
 	const dropped = cell(false);
-	const stuck = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const stuck = cell<Cancel | undefined>(undefined);
 	const drop = (): void => {
 		if (dropped.current) return;
 		dropped.current = true;
 		failures.current += 1;
-		clearTimeout(stuck.current);
+		stuck.current?.();
 		worker.terminate();
 		waiting.forEach((settle) => {
 			settle(undefined);
@@ -87,8 +88,8 @@ const digesterOf = (worker: Worker): Digester => {
 	};
 	/** The watch for a stuck worker, from now, while anything is waiting. */
 	const watch = (): void => {
-		clearTimeout(stuck.current);
-		stuck.current = waiting.size === 0 ? undefined : setTimeout(drop, STUCK_AFTER_MS);
+		stuck.current?.();
+		stuck.current = waiting.size === 0 ? undefined : setTimer(drop, STUCK_AFTER_MS);
 	};
 	worker.addEventListener('message', (event: MessageEvent<DigestReply>) => {
 		const reply = event.data;

@@ -1,5 +1,6 @@
 import { cell } from '@skysa/storage';
 
+import { setTimer } from '../../lib/timers.js';
 import { clipStateOf } from '../document/clip.js';
 import {
 	isLayerElement,
@@ -143,15 +144,17 @@ const whenLoaded = (pictures: readonly Element[], done: () => void): void => {
 		return;
 	}
 	const left = cell(pictures.length);
+	const cancel = setTimer(done, PICTURE_WAIT_MS);
 	const one = (): void => {
 		left.current -= 1;
-		if (left.current === 0) done();
+		if (left.current !== 0) return;
+		cancel();
+		done();
 	};
 	pictures.forEach((picture) => {
 		picture.addEventListener('load', one, { once: true });
 		picture.addEventListener('error', one, { once: true });
 	});
-	setTimeout(done, PICTURE_WAIT_MS);
 };
 
 /** Where a cover lifts: the drawing, where it is mounted, and where the copy goes. */

@@ -1,6 +1,7 @@
-import { type PointerEvent, type ReactNode, useEffect, useRef } from 'react';
+import { type PointerEvent, type ReactNode, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { classes } from './classes.js';
 import type { Floating as FloatingPlacement } from './placement.js';
@@ -95,9 +96,7 @@ const Floating = ({
 
 	// Into the host, unless something inside it took the focus as it opened,
 	// as a search field asked for by its key does (`PathBar`).
-	useEffect(() => {
-		if (ref.current?.contains(document.activeElement) !== true) ref.current?.focus();
-	}, []);
+	useFocusOnMount(ref, { unlessInside: true });
 
 	// Escape closes the one on top, and not when something inside it — a
 	// field reverting, a menu closing — has already taken the key.

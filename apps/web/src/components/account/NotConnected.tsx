@@ -1,6 +1,6 @@
 import type { Asked, InstanceConfig } from '@skysa/client';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { useDb } from '../../store/database.js';
@@ -24,20 +24,7 @@ import { useAsked } from './useAsked.js';
  * where this tab cannot hear it, in another tab's request or in the browser's
  * own site settings.
  */
-const useKept = (keep: Keeping) => {
-	const kept = useSyncExternalStore(keep.subscribe, keep.state);
-	useEffect(() => {
-		void keep.check();
-		const shown = () => {
-			if (document.visibilityState === 'visible') void keep.check();
-		};
-		document.addEventListener('visibilitychange', shown);
-		return () => {
-			document.removeEventListener('visibilitychange', shown);
-		};
-	}, [keep]);
-	return kept;
-};
+const useKept = (keep: Keeping) => useSyncExternalStore(keep.subscribe, keep.state);
 
 /**
  * The panel while nothing is connected: where the drawings are, and what

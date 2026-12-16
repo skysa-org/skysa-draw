@@ -117,7 +117,7 @@ export const SourcePanel = ({
 	/** The source whose name is being typed, if one is. */
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const list = useRef<HTMLUListElement>(null);
-	const focusBack = useRenameFocus(list, renaming !== null);
+	const focusBack = useRenameFocus(list);
 
 	const renamed = (
 		connectionId: string,
@@ -125,8 +125,11 @@ export const SourcePanel = ({
 		chosen: string | undefined,
 		focusMoved: boolean
 	) => {
-		if (!focusMoved) focusBack(connectionId);
-		setRenaming(null);
+		if (focusMoved) setRenaming(null);
+		else
+			focusBack(connectionId, () => {
+				setRenaming(null);
+			});
 		storeSourceName(db, connectionId, was, chosen);
 	};
 	/** Every source but this device's has a name of the user's to give it. */

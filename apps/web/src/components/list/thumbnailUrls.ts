@@ -1,5 +1,7 @@
 import { type Cell, cell } from '@skysa/storage';
 
+import { type Cancel, setTimer } from '../../lib/timers.js';
+
 /**
  * The `blob:` URLs the drawing list's thumbnails are shown through
  * (docs/decisions/0010-the-address-and-thumbnails.md), one per drawing's
@@ -54,17 +56,18 @@ interface Entry {
 	/** Holds on it now. */
 	readonly holds: Cell<number>;
 	/** The revoke waiting out the grace, while nothing holds it. */
-	readonly pending: Cell<ReturnType<typeof setTimeout> | undefined>;
+	readonly pending: Cell<Cancel | undefined>;
 }
 
 export const createObjectUrlCache = (
 	factory: ObjectUrlFactory = browserObjectUrls,
-	graceMs: number = THUMBNAIL_URL_GRACE_MS
+	graceMs: number = THUMBNAIL_URL_GRACE_MS,
+	timer: (run: () => void, ms: number) => Cancel = setTimer
 ): ObjectUrlCache => {
 	const entries = new Map<string, Entry>();
 
 	const forget = (key: string, entry: Entry) => {
-		clearTimeout(entry.pending.current);
+		entry.pending.current?.();
 		entries.delete(key);
 		factory.revoke(entry.url);
 	};
@@ -75,7 +78,7 @@ export const createObjectUrlCache = (
 		const made: Entry = {
 			url: factory.create(blob()),
 			holds: cell(0),
-			pending: cell<ReturnType<typeof setTimeout> | undefined>(undefined),
+			pending: cell<Cancel | undefined>(undefined),
 		};
 		entries.set(key, made);
 		return made;
@@ -83,7 +86,7 @@ export const createObjectUrlCache = (
 
 	/** One more hold on `entry`, and the revoke it was waiting on called off. */
 	const hold = (key: string, entry: Entry): HeldUrl => {
-		clearTimeout(entry.pending.current);
+		entry.pending.current?.();
 		entry.pending.current = undefined;
 		entry.holds.current += 1;
 		const released = cell(false);
@@ -95,7 +98,7 @@ export const createObjectUrlCache = (
 				entry.holds.current -= 1;
 				// Held again by another row.
 				if (entry.holds.current > 0) return;
-				entry.pending.current = setTimeout(() => {
+				entry.pending.current = timer(() => {
 					forget(key, entry);
 				}, graceMs);
 			},

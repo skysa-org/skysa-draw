@@ -74,7 +74,7 @@ export const SourceTabs = ({
 	const [actions, setActions] = useState<HTMLSpanElement | null>(null);
 	const [renaming, setRenaming] = useState(false);
 	const list = useRef<HTMLUListElement>(null);
-	const focusBack = useRenameFocus(list, renaming);
+	const focusBack = useRenameFocus(list);
 	const showing = ordered.find((source) => source.active);
 	const name = showing === undefined ? '' : tabName(showing, ordered);
 
@@ -89,8 +89,11 @@ export const SourceTabs = ({
 					mark={mark}
 					className="source-tab source-rename"
 					onDone={(chosen, focusMoved) => {
-						if (!focusMoved) focusBack(source.connectionId);
-						setRenaming(false);
+						if (focusMoved) setRenaming(false);
+						else
+							focusBack(source.connectionId, () => {
+								setRenaming(false);
+							});
 						storeSourceName(db, source.connectionId, tabWords, chosen);
 					}}
 				/>

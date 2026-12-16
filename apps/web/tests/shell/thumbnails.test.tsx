@@ -100,6 +100,32 @@ describe('the object URLs', () => {
 	});
 });
 
+describe('the object URLs, on a timer handed in', () => {
+	it('revokes a URL nothing holds when its timer runs, and not once it is held again', () => {
+		const { revoked, urls } = factory();
+		const timers: { run: () => void; ms: number; cancelled: boolean }[] = [];
+		const timer = (run: () => void, ms: number) => {
+			const set = { run, ms, cancelled: false };
+			timers.push(set);
+			return () => {
+				set.cancelled = true;
+			};
+		};
+		const cache = createObjectUrlCache(urls, 500, timer);
+		const blob = () => new Blob([SVG], { type: 'image/svg+xml' });
+
+		const first = cache.acquire('h1', blob);
+		first.release();
+		expect(timers.map(({ ms }) => ms)).toEqual([500]);
+		const again = cache.acquire('h1', blob);
+		expect(timers[0]?.cancelled).toBe(true);
+		again.release();
+		expect(timers).toHaveLength(2);
+		timers[1]?.run();
+		expect(revoked).toEqual([first.url]);
+	});
+});
+
 describe('a thumbnail', () => {
 	beforeEach(() => {
 		vi.stubGlobal('IntersectionObserver', FakeObserver);
@@ -150,6 +176,34 @@ describe('a thumbnail', () => {
 		await waitFor(() => {
 			expect(revoked).toEqual(['blob:thumb/1']);
 		});
+	});
+
+	it('holds the new key’s URL as its hash changes, and lets the old one go after the grace', () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const { made, revoked, urls } = factory();
+		const cache = createObjectUrlCache(urls, 1000);
+		const { container, rerender, unmount } = render(
+			<Thumbnail text={SVG} hash="h1" urls={cache} />
+		);
+		const box = container.querySelector('.drawing-thumb');
+		if (box === null) throw new Error('the box is drawn');
+		comeIntoView(box);
+		expect(box.querySelector('img')?.getAttribute('src')).toBe('blob:thumb/1');
+
+		rerender(<Thumbnail text={SVG.replace('width="5"', 'width="6"')} hash="h2" urls={cache} />);
+		expect(box.querySelector('img')?.getAttribute('src')).toBe('blob:thumb/2');
+		expect(made).toHaveLength(2);
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		expect(revoked).toEqual(['blob:thumb/1']);
+
+		unmount();
+		act(() => {
+			vi.advanceTimersByTime(1000);
+		});
+		expect(revoked).toEqual(['blob:thumb/1', 'blob:thumb/2']);
+		vi.useRealTimers();
 	});
 
 	it('is a plain box for a file that is no drawing, with nothing made of it', () => {

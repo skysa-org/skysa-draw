@@ -230,6 +230,19 @@ describe('SearchField', () => {
 		await user.click(field());
 		expect(options()).toHaveLength(1);
 	});
+
+	it('brings the highlight into view again where new results come under it, and not at every render', async () => {
+		const user = userEvent.setup();
+		const first = [hit(drawing('Map')), hit(drawing('Loose'))];
+		const { rerender } = render(<Field results={first} />);
+		await user.type(field(), 'm');
+		const times = scrolled.mock.calls.length;
+		rerender(<Field results={first} />);
+		expect(scrolled.mock.calls.length).toBe(times);
+
+		rerender(<Field results={[hit(drawing('Map')), hit(drawing('Moor'))]} />);
+		expect(scrolled.mock.calls.length).toBe(times + 1);
+	});
 });
 
 describe('DrawingSearchField', () => {

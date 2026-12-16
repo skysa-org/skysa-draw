@@ -1,3 +1,5 @@
+import { setTimer } from '../lib/timers.js';
+
 /**
  * `blob` saved as a file called `name`, the way a page can under this app's
  * CSP: an `<a download>` with a `blob:` URL, clicked from script and taken
@@ -25,7 +27,7 @@ export const download = (blob: Blob, name: string, keepFor: number): void => {
 		link.click();
 	} finally {
 		link.remove();
-		setTimeout(() => {
+		setTimer(() => {
 			URL.revokeObjectURL(url);
 		}, keepFor);
 	}

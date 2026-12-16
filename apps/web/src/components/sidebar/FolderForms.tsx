@@ -1,5 +1,6 @@
-import { type SyntheticEvent, useEffect, useRef } from 'react';
+import { type SyntheticEvent, useRef } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { drawingsUnderNode, type FolderNode } from '../../store/tree.js';
 import { useNameField } from '../ui/useNameField.js';
@@ -66,9 +67,7 @@ export const DeleteQuestion = ({
 }: Readonly<{ node: FolderNode; onDelete: () => void; onCancel: () => void }>) => {
 	const count = drawingsUnderNode(node);
 	const confirm = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
-		confirm.current?.focus();
-	}, []);
+	useFocusOnMount(confirm);
 	return (
 		<div
 			className="inline-form folder-form"

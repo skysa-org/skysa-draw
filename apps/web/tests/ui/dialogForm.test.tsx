@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DialogForm } from '../../src/components/ui/DialogForm.js';
+import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { Select } from '../../src/components/ui/Select.js';
 
 /**
@@ -86,6 +87,27 @@ describe('DialogForm', () => {
 			expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Color…' }))
 		);
 	});
+
+	it.each(['sheet', 'drawer', 'dock'] as const)(
+		'starts the focus in its first field, its text selected, in a %s, and not on the host',
+		async (placement) => {
+			render(
+				<PanelHost placement={placement} open label="Resize" onClose={vi.fn()}>
+					<DialogForm
+						title="Resize"
+						applyLabel="Apply"
+						onApply={vi.fn()}
+						onClose={vi.fn()}
+					>
+						<input type="text" aria-label="Name" defaultValue="floor-plan" />
+					</DialogForm>
+				</PanelHost>
+			);
+			const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+			await waitFor(() => expect(document.activeElement).toBe(name));
+			expect([name.selectionStart, name.selectionEnd]).toEqual([0, 'floor-plan'.length]);
+		}
+	);
 
 	it('closes after Apply, unless the dialog closes itself once its work is done', async () => {
 		const user = userEvent.setup();

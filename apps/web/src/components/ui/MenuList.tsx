@@ -7,12 +7,13 @@ import {
 	type ReactNode,
 	type Ref,
 	type RefObject,
-	useEffect,
-	useLayoutEffect,
+	useCallback,
 	useRef,
 	useState,
 } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
+import { type Cancel, setTimer } from '../../lib/timers.js';
 import { classes } from './classes.js';
 import { ICONS } from './icons.js';
 
@@ -115,10 +116,45 @@ export const enabledItems = (menu: HTMLElement): HTMLElement[] => [
 	),
 ];
 
+/** The first item that can be chosen, or the list itself where none can, so that Escape still closes it. */
+export const firstChoosable = (menu: HTMLElement | SVGElement): HTMLElement | SVGElement =>
+	menu instanceof HTMLElement ? (enabledItems(menu)[0] ?? menu) : menu;
+
 /** The focus to the first item that can be chosen, or to the list itself where none can, so that Escape still closes it. */
-export const focusFirst = (menu: HTMLElement) => {
-	(enabledItems(menu)[0] ?? menu).focus();
+const focusFirst = (menu: HTMLElement) => {
+	firstChoosable(menu).focus();
 };
+
+/** One ref's hold on `element`, and how it lets go: its own cleanup, or `null` given back. */
+const attach = <T,>(ref: Ref<T> | undefined, element: T): Cancel => {
+	if (ref === undefined || ref === null) return () => undefined;
+	if (typeof ref === 'function') {
+		const cleanup = ref(element);
+		return typeof cleanup === 'function'
+			? cleanup
+			: () => {
+					ref(null);
+				};
+	}
+	ref.current = element;
+	return () => {
+		ref.current = null;
+	};
+};
+
+/** Two refs on one element, each let go its own way as the element goes. */
+export const useBothRefs = <T,>(first: Ref<T> | undefined, second: Ref<T> | undefined) =>
+	useCallback(
+		(element: T) => {
+			const held = [attach(first, element), attach(second, element)];
+			return () => {
+				held.forEach((letGo) => {
+					letGo();
+				});
+			};
+		},
+		[first, second]
+	);
 
 /** Where a key moves focus from `at` among `count` items, wrapping; `at` is -1 off the items. */
 const moveTo = (key: string, at: number, count: number): number | undefined => {
@@ -207,6 +243,16 @@ const besideFor = (item: HTMLElement, list: HTMLElement): Spot => {
 		maxHeight: Math.max(0, foot - top),
 		transformOrigin: `${fromLeft ? 0 : width}px ${box.top - top}px`,
 	};
+};
+
+/** `list` raised and its spot beside `from`, the item it opens from, where that is in the page. */
+const placedBeside = (
+	from: RefObject<HTMLButtonElement | null>,
+	list: HTMLElement
+): Spot | undefined => {
+	if (from.current === null) return undefined;
+	raise(list);
+	return besideFor(from.current, list);
 };
 
 /**
@@ -326,24 +372,26 @@ export const MenuList = ({
 	// The item whose submenu is open, and the submenu.
 	const from = useRef<HTMLButtonElement>(null);
 	const sublist = useRef<HTMLDivElement>(null);
-	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const timer = useRef<Cancel | undefined>(undefined);
 	// The letters typed so far, and when they stop being one search.
 	const typed = useRef('');
-	const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const typing = useRef<Cancel | undefined>(undefined);
 	const listbox = kind === 'listbox';
 
 	const wait = () => {
-		clearTimeout(timer.current);
+		timer.current?.();
 	};
 
 	// Nothing waiting on the pointer, nor on the keys, acts once the list is gone.
-	useEffect(
+	const stop = useCallback(
 		() => () => {
-			wait();
-			clearTimeout(typing.current);
+			timer.current?.();
+			typing.current?.();
+			typed.current = '';
 		},
 		[]
 	);
+	const root = useBothRefs(ref, stop);
 
 	// The focus in the submenu goes back to its item first, rather than with it.
 	const closeSubmenu = () => {
@@ -407,9 +455,9 @@ export const MenuList = ({
 		if (enabled.length === 0) return;
 		if (isTyped(event, typed.current !== '')) {
 			event.preventDefault();
-			clearTimeout(typing.current);
+			typing.current?.();
 			typed.current += event.key;
-			typing.current = setTimeout(() => {
+			typing.current = setTimer(() => {
 				typed.current = '';
 			}, TYPED_FOR);
 			const found = typedTo(
@@ -444,13 +492,13 @@ export const MenuList = ({
 		const button = event.currentTarget;
 		const after = opened === undefined ? OPEN_AFTER : CLOSE_AFTER;
 		if (opens(item)) {
-			timer.current = setTimeout(() => {
+			timer.current = setTimer(() => {
 				button.focus();
 				openSubmenu(item, false);
 			}, after);
 			return;
 		}
-		if (opened !== undefined) timer.current = setTimeout(closeSubmenu, after);
+		if (opened !== undefined) timer.current = setTimer(closeSubmenu, after);
 	};
 
 	// The pointer gone over into the open submenu, on its way from its item:
@@ -462,7 +510,7 @@ export const MenuList = ({
 
 	return (
 		<div
-			ref={ref}
+			ref={root}
 			id={id}
 			role={kind}
 			aria-label={label}
@@ -556,19 +604,21 @@ const Submenu = ({
 }>) => {
 	const [spot, setSpot] = useState<Spot | undefined>(undefined);
 
-	useLayoutEffect(() => {
-		if (listRef.current === null || from.current === null) return;
-		raise(listRef.current);
-		setSpot(besideFor(from.current, listRef.current));
-	}, [listRef, from]);
+	const place = useCallback(
+		(list: HTMLDivElement) => {
+			const spot = placedBeside(from, list);
+			if (spot !== undefined) setSpot(spot);
+			return () => undefined;
+		},
+		[from]
+	);
+	const ref = useBothRefs(listRef, place);
 
-	useEffect(() => {
-		if (enter && listRef.current !== null) focusFirst(listRef.current);
-	}, [enter, listRef]);
+	useFocusOnMount(listRef, { enabled: enter, pick: firstChoosable });
 
 	return (
 		<MenuList
-			ref={listRef}
+			ref={ref}
 			id={id}
 			label={label}
 			items={items}

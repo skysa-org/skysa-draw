@@ -1,11 +1,6 @@
-import {
-	type ChangeEvent,
-	type KeyboardEvent,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from 'react';
+import { type ChangeEvent, type KeyboardEvent, type RefObject, useRef, useState } from 'react';
+
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 
 /**
  * A name typed in place: a source's (`RenameField`), a folder's
@@ -57,11 +52,7 @@ export const useNameField = ({
 	const ref = useRef<HTMLInputElement>(null);
 	const [value, setValue] = useState(initial);
 	const settled = useRef(false);
-	useEffect(() => {
-		if (!takeFocus) return;
-		ref.current?.focus();
-		ref.current?.select();
-	}, [takeFocus]);
+	useFocusOnMount(ref, { enabled: takeFocus, select: true });
 	const settle = (): boolean => {
 		if (settled.current) return false;
 		settled.current = true;

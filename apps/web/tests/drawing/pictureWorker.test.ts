@@ -520,6 +520,21 @@ describe('a worker that stops answering', () => {
 		await expect(again).resolves.toBe('data:small');
 	});
 
+	it('waits no longer for a request it has answered', async () => {
+		const { workers, work } = workOver();
+		const shrinking = work.shrink(PHOTO, 256);
+		const [worker] = workers;
+		if (worker === undefined) throw new Error('a worker starts');
+		hello(worker);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(1);
+		reply(worker, { id: 1, href: 'data:small' });
+		await expect(shrinking).resolves.toBe('data:small');
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(shrinkPatience(PHOTO.length));
+		expect(worker.terminated).toBe(0);
+	});
+
 	it('encodes here what it held: the canvas as it is now, the snapshot having gone with it', async () => {
 		const { workers, work } = workOver();
 		const canvas = canvasOf(40, 30);

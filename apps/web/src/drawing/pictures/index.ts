@@ -1,5 +1,6 @@
 import { type Cell, cell } from '@skysa/storage';
 
+import { type Cancel, setTimer } from '../../lib/timers.js';
 import { releaseCanvas } from './encode.js';
 import {
 	decodesInWorker,
@@ -82,7 +83,7 @@ export const shrinkPatience = (length: number): number =>
 type Waiter = Readonly<{
 	answer: (reply: PictureReply) => void;
 	/** Fails the worker once the request has waited past its patience. */
-	timer: ReturnType<typeof setTimeout>;
+	cancel: Cancel;
 }>;
 
 type Connection = Readonly<{
@@ -133,7 +134,7 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 		const waiting = [...link.waiting];
 		link.waiting.clear();
 		waiting.forEach(([id, waiter]) => {
-			clearTimeout(waiter.timer);
+			waiter.cancel();
 			waiter.answer({ id, error });
 		});
 	};
@@ -167,7 +168,7 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 					const waiter = waiting.get(message.id);
 					if (waiter === undefined) return;
 					waiting.delete(message.id);
-					clearTimeout(waiter.timer);
+					waiter.cancel();
 					waiter.answer(message);
 				}
 			);
@@ -199,20 +200,20 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 		lastId.current += 1;
 		const id = lastId.current;
 		return new Promise<PictureReply>((resolve) => {
-			const timer = setTimeout(() => {
+			const cancel = setTimer(() => {
 				fail(
 					link,
 					`the pictures worker did not answer in ${String(Math.round(patience))} ms`
 				);
 			}, patience);
-			link.waiting.set(id, { answer: resolve, timer });
+			link.waiting.set(id, { answer: resolve, cancel });
 			void link.ready.then(() => {
 				if (!link.waiting.has(id)) return;
 				try {
 					link.worker.postMessage(make(id), [...transfer]);
 				} catch (error) {
 					link.waiting.delete(id);
-					clearTimeout(timer);
+					cancel();
 					resolve({ id, error: error instanceof Error ? error.message : String(error) });
 				}
 			});

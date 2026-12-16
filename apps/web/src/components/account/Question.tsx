@@ -4,10 +4,10 @@ import {
 	type ReactNode,
 	type RefObject,
 	useContext,
-	useEffect,
 	useRef,
 } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { Panel } from '../ui/Panel.js';
 import { PanelHost } from '../ui/PanelHost.js';
@@ -38,7 +38,7 @@ interface Closing {
 const ClosingContext = createContext<Closing | undefined>(undefined);
 
 /** Where the focus starts: the first field, else the answer, else whatever can take it. */
-const firstOf = (element: HTMLElement): HTMLElement | null =>
+const firstOf = (element: Element): HTMLElement | null =>
 	element.querySelector<HTMLElement>(
 		'input:not(:disabled):not([type="hidden"]), [data-answer] button:not(:disabled)'
 	) ?? element.querySelector<HTMLElement>('button:not(:disabled), a[href]');
@@ -48,7 +48,7 @@ const firstOf = (element: HTMLElement): HTMLElement | null =>
  * to finish first — does not take the user out of a field they went to
  * meanwhile.
  */
-const typingElsewhere = (element: HTMLElement): boolean => {
+const typingElsewhere = (element: Element): boolean => {
 	const active = document.activeElement;
 	return (
 		active instanceof HTMLElement &&
@@ -103,10 +103,9 @@ export const Question = ({
 		},
 		onlyIfLost: true,
 	});
-	useEffect(() => {
-		const element = ref.current;
-		if (element !== null && !typingElsewhere(element)) firstOf(element)?.focus();
-	}, []);
+	useFocusOnMount(ref, {
+		pick: (element) => (typingElsewhere(element) ? null : firstOf(element)),
+	});
 
 	// React's `onKeyDown` rather than a listener on the group: React hears
 	// keys at its root, after any listener on an element inside it, so a

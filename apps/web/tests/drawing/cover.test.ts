@@ -181,4 +181,15 @@ describe('the cover', () => {
 		expect(drawing.querySelector('style')).toBeNull();
 		expect(host.style.visibility).toBe('');
 	});
+
+	it('leaves no wait behind once its pictures have loaded', () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const { root, drawing, host } = drawingOf(`${vector('a')}${raster('b')}`);
+		const cover = createCover();
+		cover.lift('a', { root, drawing, host, canvas: null });
+		expect(vi.getTimerCount()).toBe(1);
+		host.shadowRoot?.querySelector('image')?.dispatchEvent(new Event('load'));
+		expect(drawing.querySelector('style')).not.toBeNull();
+		expect(vi.getTimerCount()).toBe(0);
+	});
 });

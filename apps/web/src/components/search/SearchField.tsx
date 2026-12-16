@@ -1,5 +1,5 @@
 import { parentPath, ROOT } from '@skysa/storage';
-import { type RefObject, useDeferredValue, useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useDeferredValue, useId, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { showConnection } from '../../store/connection.js';
@@ -103,6 +103,18 @@ const folderLabel = (drawing: FoundDrawing): string => {
 	return folder === ROOT ? t('folders.all') : folder;
 };
 
+// The highlight is an `aria-activedescendant`, so nothing scrolls it into view by itself.
+const scrollNearest = (element: Element | null) => {
+	element?.scrollIntoView({ block: 'nearest' });
+};
+
+const scrollers = new WeakMap<FoundDrawing, (element: Element | null) => void>();
+
+const scrollerFor = (drawing: FoundDrawing): ((element: Element | null) => void) =>
+	scrollers.get(drawing) ??
+	scrollers.set(drawing, scrollNearest.bind(undefined)).get(drawing) ??
+	scrollNearest;
+
 /**
  * A drawing in the list: a match, with its excerpt, or one opened lately. The
  * row is the option, with nothing focusable in it.
@@ -112,6 +124,7 @@ const Row = ({
 	drawing,
 	hit,
 	active,
+	scrollTo,
 	sourceName,
 	onChoose,
 	onPoint,
@@ -120,11 +133,13 @@ const Row = ({
 	drawing: FoundDrawing;
 	hit: DrawingHit | undefined;
 	active: boolean;
+	scrollTo: (element: Element | null) => void;
 	sourceName: SearchFieldProps['sourceName'];
 	onChoose: (drawing: FoundDrawing) => void;
 	onPoint: (event: { clientX: number; clientY: number }) => void;
 }) => (
 	<li
+		ref={active ? scrollTo : undefined}
 		id={id}
 		role="option"
 		aria-selected={active}
@@ -205,13 +220,7 @@ export const SearchField = ({
 	const cursor = options.length === 0 ? 0 : Math.min(at, options.length - 1);
 	const active = listed ? options[cursor] : undefined;
 	const optionId = (drawing: FoundDrawing) => `${id}-${drawingRef(drawing)}`;
-
-	// The highlight is an `aria-activedescendant`, so nothing scrolls it into view by itself.
-	useEffect(() => {
-		if (active === undefined) return;
-		document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- `optionId` is `id` and `active`
-	}, [active, id]);
+	const scrollTo = active === undefined ? scrollNearest : scrollerFor(active);
 
 	const close = () => {
 		onQuery('');
@@ -317,6 +326,7 @@ export const SearchField = ({
 									drawing={drawing}
 									hit={hits[index]}
 									active={index === cursor}
+									scrollTo={scrollTo}
 									sourceName={sourceName}
 									onChoose={choose}
 									onPoint={(event) => {

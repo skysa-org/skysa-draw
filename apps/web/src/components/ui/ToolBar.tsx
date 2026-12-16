@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useRef } from 'react';
 
 import { classes } from './classes.js';
 
@@ -87,29 +87,34 @@ export const ToolBar = ({
 	children: ReactNode;
 	className?: string;
 }) => {
-	const ref = useRef<HTMLDivElement>(null);
 	// The button the bar's tab stop goes back to when focus comes in again.
 	const last = useRef<Element | null>(null);
 
-	// After every render, since the children, and which of them is disabled,
-	// may have changed with it.
-	useEffect(() => {
-		if (ref.current !== null) rove(ref.current, [document.activeElement, last.current]);
-	});
+	// Whenever the children, and which of them is disabled, change.
+	const ref = useCallback((bar: HTMLDivElement) => {
+		const again = () => {
+			rove(bar, [document.activeElement, last.current]);
+		};
+		again();
+		const observer = new MutationObserver(again);
+		observer.observe(bar, { subtree: true, childList: true, attributeFilter: ['disabled'] });
+		return () => {
+			observer.disconnect();
+		};
+	}, []);
 
 	// Focus coming to one of the buttons makes it the stop; coming to some
 	// other control in the bar leaves the stop where it was.
 	const onFocus = (event: FocusEvent<HTMLDivElement>) => {
-		if (ref.current === null) return;
 		const focused: EventTarget = event.target;
-		const button = enabledButtons(ref.current).find((each) => each === focused);
+		const button = enabledButtons(event.currentTarget).find((each) => each === focused);
 		if (button !== undefined) last.current = button;
-		rove(ref.current, [last.current]);
+		rove(event.currentTarget, [last.current]);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		const bar = ref.current;
-		if (bar === null || event.defaultPrevented) return;
+		const bar = event.currentTarget;
+		if (event.defaultPrevented) return;
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
 		const buttons = enabledButtons(bar);
 		const at = buttons.findIndex((button) => button === event.target);

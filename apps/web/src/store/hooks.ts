@@ -1,7 +1,8 @@
 import { cell } from '@skysa/storage';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { startTransition, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useSyncExternalStore } from 'react';
 
+import { type Cancel, setTimer } from '../lib/timers.js';
 import { type ConnectedSource, connectedSources } from './connection.js';
 import { useDb } from './database.js';
 import {
@@ -20,7 +21,7 @@ import { foundOf, isLive } from './rowStates.js';
 import type * as Search from './search.js';
 import type { DrawingHit, DrawingSearch } from './search.js';
 import { buildFolderTree, type FolderNode, keptTree, withPins } from './tree.js';
-import { type FoundDrawing, searchRows } from './words.js';
+import { type FoundDrawing, type SearchRow, searchRows } from './words.js';
 
 /**
  * The store as the screens read it: live queries, re-run when the rows they
@@ -132,6 +133,132 @@ export const useDrawing = (
 /** Search's module, MiniSearch with it, fetched the first time a search opens. */
 const searchModule = (): Promise<typeof Search> => import('./search.js');
 
+const errorOf = (error: unknown): Error =>
+	error instanceof Error ? error : new Error(String(error));
+
+interface Watchers {
+	readonly add: (notify: () => void) => boolean;
+	readonly remove: (notify: () => void) => boolean;
+	readonly tell: () => void;
+	readonly watched: () => boolean;
+}
+
+const watchersOf = (): Watchers => {
+	const all = cell<ReadonlySet<() => void>>(new Set());
+	return {
+		add: (notify) => {
+			const first = all.current.size === 0;
+			all.current = new Set([...all.current, notify]);
+			return first;
+		},
+		remove: (notify) => {
+			all.current = new Set([...all.current].filter((one) => one !== notify));
+			return all.current.size === 0;
+		},
+		tell: () => {
+			all.current.forEach((notify) => {
+				notify();
+			});
+		},
+		watched: () => all.current.size > 0,
+	};
+};
+
+interface Loading {
+	readonly pending?: true;
+	readonly module?: typeof Search;
+	readonly failed?: Error;
+}
+
+const loading = cell<Loading>({});
+const loadWatchers = watchersOf();
+
+const loadNow = (): Loading => loading.current;
+
+const watchLoad = (notify: () => void): (() => void) => {
+	if (
+		loadWatchers.add(notify) &&
+		loading.current.module === undefined &&
+		loading.current.pending !== true
+	) {
+		loading.current = { pending: true };
+		void searchModule().then(
+			(module) => {
+				loading.current = { module };
+				loadWatchers.tell();
+			},
+			(error: unknown) => {
+				loading.current = loadWatchers.watched() ? { failed: errorOf(error) } : {};
+				loadWatchers.tell();
+			}
+		);
+	}
+	return () => {
+		if (loadWatchers.remove(notify) && loading.current.failed !== undefined)
+			loading.current = {};
+	};
+};
+
+const watchNothing = (): (() => void) => () => undefined;
+
+interface Build {
+	readonly built?: Readonly<{ search: DrawingSearch }>;
+	readonly failed?: Error;
+}
+
+const NOTHING_BUILT: Build = {};
+const nothingBuilt = (): Build => NOTHING_BUILT;
+
+interface SearchBuild {
+	readonly search: DrawingSearch;
+	readonly watch: (rows: readonly SearchRow[] | undefined) => (notify: () => void) => () => void;
+	readonly now: () => Build;
+}
+
+const buildOf = (search: DrawingSearch): SearchBuild => {
+	const state = cell<Build>(NOTHING_BUILT);
+	const watchers = watchersOf();
+	const asked = cell<readonly SearchRow[] | undefined>(undefined);
+	const stopping = cell<Cancel | undefined>(undefined);
+	const change = (now: Build): void => {
+		state.current = now;
+		watchers.tell();
+	};
+	const agreed = (): void => {
+		change({ ...state.current, built: { search } });
+	};
+	const refresh = (rows: readonly SearchRow[] | undefined): void => {
+		if (rows === undefined || rows === asked.current) return;
+		asked.current = rows;
+		void search.refresh(rows, agreed).then(
+			(agrees) => {
+				if (agrees) agreed();
+			},
+			(error: unknown) => {
+				change({ ...state.current, failed: errorOf(error) });
+			}
+		);
+	};
+	return {
+		search,
+		watch: (rows) => (notify) => {
+			stopping.current?.();
+			stopping.current = undefined;
+			watchers.add(notify);
+			refresh(rows);
+			return () => {
+				if (!watchers.remove(notify)) return;
+				stopping.current = setTimer(() => {
+					stopping.current = undefined;
+					asked.current = undefined;
+					search.stop();
+				}, 0);
+			};
+		},
+		now: () => state.current,
+	};
+};
+
 /**
  * Drawings matching what the user has typed, across every folder of every
  * source (docs/ARCHITECTURE.md §7, "Search"). `undefined` only while the
@@ -152,29 +279,14 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 	const db = useDb();
 	const searching = query.trim() !== '';
 	const open = focused || searching;
-	const [module, setModule] = useState<typeof Search>();
-	const [failed, setFailed] = useState<Error>();
-	useEffect(() => {
-		if (!open || module !== undefined) return undefined;
-		const wanted = cell(true);
-		void searchModule().then(
-			(loaded) => {
-				if (wanted.current) setModule(loaded);
-			},
-			(error: unknown) => {
-				if (wanted.current)
-					setFailed(error instanceof Error ? error : new Error(String(error)));
-			}
-		);
-		return () => {
-			wanted.current = false;
-		};
-	}, [open, module]);
+	const loaded = useSyncExternalStore(open ? watchLoad : watchNothing, loadNow);
+	const { module } = loaded;
 	// One index for each search, so the last one's goes with it.
-	const search = useMemo(
-		() => (open && module !== undefined ? module.createDrawingSearch() : undefined),
+	const build = useMemo(
+		() => (open && module !== undefined ? buildOf(module.createDrawingSearch()) : undefined),
 		[open, module]
 	);
+	const search = build?.search;
 	const read = useLiveQuery(
 		async () => (search === undefined ? undefined : { search, rows: await searchRows(db) }),
 		[search, db]
@@ -188,34 +300,11 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 	// answering once every drawing is indexed, by name at least; asked again
 	// as the big drawings' words come in after (`onWords`), a new object so
 	// the answers are worked out again.
-	const [built, setBuilt] = useState<Readonly<{ search: DrawingSearch }>>();
-	if (built !== undefined && built.search !== search) setBuilt(undefined);
-	useEffect(() => {
-		if (held === undefined) return;
-		const withWords = () => {
-			startTransition(() => {
-				setBuilt({ search: held.search });
-			});
-		};
-		void held.search.refresh(held.rows, withWords).then(
-			(agrees) => {
-				if (!agrees) return;
-				// As a transition, so the answers are drawn where a key can cut in.
-				startTransition(() => {
-					setBuilt(held);
-				});
-			},
-			(error: unknown) => {
-				setFailed(error instanceof Error ? error : new Error(String(error)));
-			}
-		);
-	}, [held]);
-	useEffect(() => {
-		if (search === undefined) return undefined;
-		return () => {
-			search.stop();
-		};
-	}, [search]);
+	const watch = useMemo(() => build?.watch(held?.rows) ?? watchNothing, [build, held]);
+	const state = useSyncExternalStore(watch, build?.now ?? nothingBuilt);
+	// As a transition, so the answers are drawn where a key can cut in.
+	const deferred = useDeferredValue(state.built);
+	const built = deferred?.search === search ? deferred : undefined;
 
 	const answers = useMemo(() => {
 		if (!searching) return [];
@@ -223,6 +312,7 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 	}, [built, query, searching]);
 	// A build that failed is thrown where the answers are drawn, not left
 	// saying "Searching…" for ever.
+	const failed = loaded.failed ?? state.failed;
 	if (failed !== undefined) throw failed;
 	return answers;
 };

@@ -336,6 +336,21 @@ describe('the account panel, connected', () => {
 		});
 	});
 
+	it('gives the focus back to the row at once when the rename is let go with Escape', async () => {
+		const user = userEvent.setup();
+		const db = await connected();
+		renderPanel(clientWith(), db, { sync: fakeSync() });
+
+		await statusLine();
+		await choose(user, 'Dropbox', 'Rename');
+		const field = await screen.findByRole('textbox', { name: 'Source name' });
+		await user.type(field, ' typed{Escape}');
+
+		expect(screen.queryByRole('textbox', { name: 'Source name' })).toBeNull();
+		expect(document.activeElement).toBe(await row('Dropbox'));
+		expect((await db.syncState.get('c1'))?.label).toBeUndefined();
+	});
+
 	it('keeps the name typed when an Escape only ends an IME composition', async () => {
 		const user = userEvent.setup();
 		const db = await connected();
@@ -481,6 +496,69 @@ describe('a detached source', () => {
 		);
 		await waitFor(async () => {
 			expect(await db.syncState.get('c1')).toBeUndefined();
+		});
+	});
+});
+
+describe('where the focus goes as a question about a detached source closes', () => {
+	/** `c1` detached, holding a drawing it never sent, and `c2` live beside it. */
+	const detachedBesideLive = async () => {
+		const db = await connected();
+		await bindConnection(db, { connectionId: 'c2', provider: 'dropbox', accountId: 'dbid:2' });
+		await finishImport(db, 'c2');
+		await holding(db, 'c2', 'sk1_other');
+		await createDrawing(db, { title: 'Unsent', connectionId: 'c1' });
+		await detachConnection(db, { connectionId: 'c1' });
+		await showConnection(db, 'c1');
+		return db;
+	};
+
+	it('gives it back to the move that asked, once the move is canceled', async () => {
+		const user = userEvent.setup();
+		renderPanel(clientWith(), await detachedBesideLive(), { sync: fakeSync() });
+
+		await user.click(await screen.findByRole('button', { name: /^Move 1 drawing to / }));
+		const question = await screen.findByRole('group', { name: 'Move to another source' });
+		await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+
+		expect(screen.queryByRole('group', { name: 'Move to another source' })).toBeNull();
+		expect(document.activeElement).toBe(
+			screen.getByRole('button', { name: /^Move 1 drawing to / })
+		);
+	});
+
+	it('gives it back to Discard once the discard is canceled', async () => {
+		const user = userEvent.setup();
+		renderPanel(clientWith(), await detachedBesideLive(), { sync: fakeSync() });
+
+		await user.click(await screen.findByRole('button', { name: 'Discard…' }));
+		const question = await screen.findByRole('group', { name: 'Discard for good' });
+		await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Discard…' }));
+	});
+
+	it('lands in the next panel once the source is discarded and gone', async () => {
+		const user = userEvent.setup();
+		const db = await connected();
+		await createDrawing(db, { title: 'Unsent', connectionId: 'c1' });
+		await detachConnection(db, { connectionId: 'c1' });
+		renderPanel(clientWith(), db, { sync: fakeSync() });
+
+		await user.click(await screen.findByRole('button', { name: 'Discard…' }));
+		await user.click(
+			within(await screen.findByRole('group', { name: 'Discard for good' })).getByRole(
+				'button',
+				{ name: 'Discard for good' }
+			)
+		);
+
+		await waitFor(() => {
+			expect(screen.queryByRole('button', { name: 'Discard…' })).toBeNull();
+		});
+		const frame = document.querySelector<HTMLElement>('.account-frame');
+		await waitFor(() => {
+			expect(document.activeElement).toBe(frame?.querySelector('button') ?? frame);
 		});
 	});
 });

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { subscribeTabState, tabState } from '../../store/staleTab.js';
 import { Cover } from '../ui/Cover.js';
@@ -45,9 +46,7 @@ const Blocked = ({ reload, putAside }: { reload: () => void; putAside: () => voi
 
 	// After the block's, which keeps what had the focus, to give it back once
 	// the notice is put aside.
-	useEffect(() => {
-		notice.current?.focus();
-	}, []);
+	useFocusOnMount(notice);
 
 	return (
 		<Cover className="tab-gate" blocks>

@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { type MoveOutcome, moveUnsyncedTo, releaseConnection } from '../../store/connection.js';
@@ -220,17 +221,8 @@ export const DetachedSource = ({
 	// The question takes the focus as every question does (`Question`), as
 	// in the disconnect confirm; closed, it goes back to Discard, which is
 	// drawn again in its place and so is not the button that opened it.
-	const focusBack = useRef(false);
 	const openButton = useRef<HTMLButtonElement>(null);
 	const panel = useRef<HTMLElement>(null);
-	const confirming = listed !== null;
-	useEffect(() => {
-		// Only focus that is still here to move: a user who went back to a drawing
-		// while the editors were being settled keeps typing into the drawing.
-		const here = focusLost() || panel.current?.contains(document.activeElement) === true;
-		if (focusBack.current && here) openButton.current?.focus();
-		focusBack.current = false;
-	}, [confirming]);
 
 	const name = sourceName(bound) ?? UNKNOWN_LABEL;
 	const held = unsynced === undefined ? undefined : countOf(unsynced);
@@ -270,8 +262,14 @@ export const DetachedSource = ({
 	};
 
 	const close = useCallback(() => {
-		focusBack.current = true;
-		setListed(null);
+		flushSync(() => {
+			setBusy(false);
+			setListed(null);
+		});
+		// Only focus that is still here to move: a user who went back to a drawing
+		// while the editors were being settled keeps typing into the drawing.
+		const here = focusLost() || panel.current?.contains(document.activeElement) === true;
+		if (here) openButton.current?.focus();
 	}, []);
 
 	/**
@@ -334,10 +332,7 @@ export const DetachedSource = ({
 			.catch(() => {
 				setProblem(t('unsent.detached.notDiscarded'));
 			})
-			.finally(() => {
-				setBusy(false);
-				close();
-			});
+			.finally(close);
 	};
 
 	return (

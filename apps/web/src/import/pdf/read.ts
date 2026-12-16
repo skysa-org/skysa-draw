@@ -10,6 +10,7 @@ import {
 	type PDFWorker,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
+import { setTimer, sleep } from '../../lib/timers.js';
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedDrawings, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
@@ -124,10 +125,7 @@ const goOn = (reading: Reading): void => {
 };
 
 /** Settles at the event loop's next turn, past what is waiting: a timer, the read's deadline among them, and the tab's own work. */
-const nextTurn = (): Promise<void> =>
-	new Promise((resolve) => {
-		setTimeout(resolve, 0);
-	});
+const nextTurn = (): Promise<void> => sleep(0);
 
 const isImage = (value: unknown): value is PdfImage =>
 	typeof value === 'object' &&
@@ -162,12 +160,12 @@ export const objectWhenSent = (
 			return;
 		}
 		const settle = (value: unknown): void => {
-			clearTimeout(timer);
+			cancel();
 			stop?.removeEventListener('abort', given);
 			resolve(value ?? undefined);
 		};
 		const given = (): void => settle(undefined);
-		const timer = setTimeout(given, wait);
+		const cancel = setTimer(given, wait);
 		stop?.addEventListener('abort', given, { once: true });
 		try {
 			store.get(id, settle, () => settle(undefined));
@@ -622,7 +620,7 @@ const readWith = async (
 	const given = new Promise<undefined>((resolve) => {
 		stop.signal.addEventListener('abort', () => resolve(undefined), { once: true });
 	});
-	const timer = setTimeout(() => stop.abort(), limits.deadline);
+	const cancelDeadline = setTimer(() => stop.abort(), limits.deadline);
 	const task = getDocument({
 		...(worker === undefined ? {} : { worker }),
 		// pdf.js takes the buffer it is handed to its worker.
@@ -673,7 +671,7 @@ const readWith = async (
 		};
 		return { drawings: [opened, ...further.drawings] };
 	} finally {
-		clearTimeout(timer);
+		cancelDeadline();
 		// Stops what the read is still doing, past the deadline too: its
 		// waits end, and it walks and paints nothing more; and pdf.js stops.
 		stop.abort();

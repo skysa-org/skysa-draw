@@ -1,3 +1,4 @@
+import { sleep } from '../../lib/timers.js';
 import type { InpaintReply, InpaintRequest } from './engine.js';
 import type { Pixels } from './level.js';
 
@@ -24,16 +25,8 @@ const onThisThread = (
 	signal: AbortSignal | undefined
 ): Promise<Uint8ClampedArray> =>
 	import('./engine.js').then(({ inpaintPixels }) =>
-		inpaintPixels(
-			image,
-			mask,
-			() =>
-				new Promise<void>((resolve, reject) => {
-					setTimeout(() => {
-						if (signal?.aborted === true) reject(aborted());
-						else resolve();
-					}, 0);
-				})
+		inpaintPixels(image, mask, () =>
+			sleep(0).then(() => (signal?.aborted === true ? Promise.reject(aborted()) : undefined))
 		)
 	);
 

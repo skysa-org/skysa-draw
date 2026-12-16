@@ -167,6 +167,36 @@ describe('finding out whether the store is kept', () => {
 	});
 });
 
+describe('looking at whether the store is kept', () => {
+	it('finds out as the first look begins, and again as the tab comes back into view', async () => {
+		const keeper = browser(false);
+		const keeping = createKeeping(() => keeper);
+		const adding = vi.spyOn(document, 'addEventListener');
+		const removing = vi.spyOn(document, 'removeEventListener');
+
+		const first = keeping.subscribe(() => undefined);
+		const second = keeping.subscribe(() => undefined);
+		await vi.waitFor(() => {
+			expect(keeping.state()).toBe('not-kept');
+		});
+		expect(keeper.persisted).toHaveBeenCalledTimes(1);
+		expect(adding.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+
+		keeper.persisted.mockImplementation(() => Promise.resolve(true));
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.waitFor(() => {
+			expect(keeping.state()).toBe('kept');
+		});
+
+		first();
+		expect(removing.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(0);
+		second();
+		expect(removing.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+		document.dispatchEvent(new Event('visibilitychange'));
+		expect(keeper.persisted).toHaveBeenCalledTimes(2);
+	});
+});
+
 describe("the browser's own", () => {
 	it('is nothing where there is no `navigator.storage`, as in jsdom', () => {
 		expect(browserKeeper()).toBeUndefined();

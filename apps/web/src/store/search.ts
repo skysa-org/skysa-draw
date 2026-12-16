@@ -1,8 +1,9 @@
 import { cell, parentPath } from '@skysa/storage';
 import MiniSearch from 'minisearch';
 
+import { handBack } from '../lib/timers.js';
 import { drawingRef } from './db.js';
-import { handBack, SLICE_MS } from './slices.js';
+import { SLICE_MS } from './slices.js';
 import { titleShown } from './titles.js';
 import { type FoundDrawing, type SearchRow, wordsLater, wordsNow } from './words.js';
 

@@ -1,7 +1,6 @@
-import { useEffect, useEffectEvent } from 'react';
-
 import { appActionFor } from '../../drawing/keys.js';
 import { IS_MAC } from '../../drawing/viewport/pointer.js';
+import { useListener } from '../../hooks/useListener.js';
 
 /**
  * `Mod+Shift+F`, the app's key for search (`appActionFor` in
@@ -12,16 +11,14 @@ import { IS_MAC } from '../../drawing/viewport/pointer.js';
  * `undefined`, so a screen that is not showing hears nothing.
  */
 export const useSearchKey = (onSearch: (() => void) | undefined): void => {
-	const search = useEffectEvent(() => onSearch?.());
-	const listening = onSearch !== undefined;
-	useEffect(() => {
-		if (!listening) return undefined;
-		const onKeyDown = (event: KeyboardEvent) => {
+	useListener(
+		'window',
+		'keydown',
+		(event) => {
 			if (event.defaultPrevented || appActionFor(event, IS_MAC) !== 'search') return;
 			event.preventDefault();
-			search();
-		};
-		window.addEventListener('keydown', onKeyDown);
-		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [listening]);
+			onSearch?.();
+		},
+		{ enabled: onSearch !== undefined }
+	);
 };

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
 import { t } from '../../i18n/t.js';
+import { setTimer } from '../../lib/timers.js';
 import { settleEditors } from '../../store/heldEdits.js';
 import { letLeave } from '../../store/leaving.js';
 import { Cover } from '../ui/Cover.js';
@@ -31,20 +32,21 @@ const SAID_AFTER_MS = 100;
  */
 const Settling = () => {
 	const [said, setSaid] = useState(false);
-	useEffect(() => {
-		const timer = setTimeout(() => {
-			setSaid(true);
-		}, SAID_AFTER_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, []);
+	const sayAfter = useCallback(
+		(status: HTMLParagraphElement | null) =>
+			status === null
+				? undefined
+				: setTimer(() => {
+						setSaid(true);
+					}, SAID_AFTER_MS),
+		[]
+	);
 	return (
 		<Cover className="update-cover" blocks>
 			<div className="update-prompt" aria-hidden="true">
 				<span>{t('shell.update.updating')}</span>
 			</div>
-			<p role="status" className="visually-hidden">
+			<p ref={sayAfter} role="status" className="visually-hidden">
 				{said ? t('shell.update.updating') : ''}
 			</p>
 		</Cover>
