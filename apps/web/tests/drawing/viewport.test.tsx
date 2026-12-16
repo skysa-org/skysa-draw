@@ -1073,6 +1073,112 @@ describe('the viewport', () => {
 	});
 });
 
+describe('the canvas held in the window', () => {
+	// Photoshop's Overscroll: the 1600 × 1000 drawing, fitted to 800 × 600 at
+	// 0.46, is 736 × 460 on the screen, and no edge of it goes past the
+	// window's middle, (400, 300): its corner stays between -336 and 400
+	// across, and between -160 and 300 down.
+	const wheel = (init: WheelEventInit) =>
+		new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+
+	it('stops a plain wheel or a trackpad with an edge at the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		placed(stage, 32, 70, 0.46);
+		fire(region, wheel({ deltaX: 10_000, deltaY: -10_000 }));
+		placed(stage, -336, 300, 0.46);
+		fire(region, wheel({ deltaX: -10_000, deltaY: 10_000 }));
+		placed(stage, 400, -160, 0.46);
+		// Back inside, it scrolls freely again.
+		fire(region, wheel({ deltaX: 100, deltaY: -100 }));
+		placed(stage, 300, -60, 0.46);
+	});
+
+	it('stops the hand with an edge at the middle', () => {
+		measured(800, 600);
+		const hand = toolById('hand') as Tool;
+		const { region, stage } = setup(hand);
+		fire(region, pointer('pointerdown', { clientX: 100, clientY: 100 }));
+		fire(region, pointer('pointermove', { clientX: 5000, clientY: 5000 }));
+		fire(region, pointer('pointerup', { clientX: 5000, clientY: 5000 }));
+		placed(stage, 400, 300, 0.46);
+	});
+
+	it('stops Space held with another tool with an edge at the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		keyDown(' ');
+		fire(region, pointer('pointerdown', { clientX: 500, clientY: 500 }));
+		fire(region, pointer('pointermove', { clientX: -5000, clientY: -5000 }));
+		fire(region, pointer('pointerup', { clientX: -5000, clientY: -5000 }));
+		keyUp(' ');
+		placed(stage, -336, -160, 0.46);
+	});
+
+	it('stops two fingers panning with an edge at the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		fire(region, touch('pointerdown', 1, 100));
+		fire(region, touch('pointerdown', 2, 200));
+		[1, 2].forEach((pointerId) => {
+			fire(
+				region,
+				pointer('pointermove', {
+					pointerId,
+					pointerType: 'touch',
+					clientX: pointerId * 100,
+					clientY: 5000,
+				})
+			);
+		});
+		placed(stage, 32, 300, 0.46);
+	});
+
+	it('zooms out about the cursor near an edge, and then brings the canvas back to the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage, onScale } = setup(fakeTool('pencil', { vector: behavior }));
+		fire(region, wheel({ deltaX: 10_000 }));
+		placed(stage, -336, 70, 0.46);
+		// A quarter the scale about the window's corner would leave the canvas
+		// at -84, 17.5, 184 × 115: short of the middle on both axes.
+		fire(region, wheel({ deltaY: Math.log(4) / 0.002, ctrlKey: true, clientX: 0, clientY: 0 }));
+		expect(lastScale(onScale)).toBeCloseTo(0.115);
+		placed(stage, 400 - 184, 300 - 115, 0.115);
+	});
+
+	it('holds the view to the middle of a window resized', () => {
+		const observed: ResizeObserverCallback[] = [];
+		class FakeResizeObserver {
+			constructor(callback: ResizeObserverCallback) {
+				observed.push(callback);
+			}
+			observe = () => undefined;
+			unobserve = () => undefined;
+			disconnect = () => undefined;
+		}
+		vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+		const resized = () => {
+			act(() => {
+				observed.forEach((callback) => callback([], {} as ResizeObserver));
+			});
+		};
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		fire(region, wheel({ deltaX: 10_000 }));
+		placed(stage, -336, 70, 0.46);
+
+		// Twice the window: its middle moves to (800, 600), and the canvas with it.
+		measured(1600, 1200);
+		resized();
+		placed(stage, 800 - 736, 600 - 460, 0.46);
+	});
+});
+
 describe('the area and the selection keys', () => {
 	const AREA = 'M 10 10 L 50 10 L 50 30 L 10 30 Z';
 	const WHOLE = 'M 0 0 L 1600 0 L 1600 1000 L 0 1000 Z';

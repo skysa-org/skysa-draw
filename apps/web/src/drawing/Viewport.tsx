@@ -39,9 +39,9 @@ import {
 	type GestureState,
 	INITIAL_GESTURE,
 } from './viewport/gestures.js';
+import { sizeOf, useHeldView } from './viewport/heldView.js';
 import { layerExtentIn } from './viewport/layerExtent.js';
 import { LiveCanvas } from './viewport/LiveCanvas.js';
-import { observable } from './viewport/observable.js';
 import { isMac, pointerTypeOf, sampleFrom } from './viewport/pointer.js';
 import { usePointerPressed } from './viewport/pointerPressed.js';
 import { useSelectionCommands } from './viewport/selectionCommands.js';
@@ -56,7 +56,6 @@ import {
 	actualSizeView,
 	checkerSize,
 	fitView,
-	IDENTITY_VIEW,
 	panBy,
 	parseViewBox,
 	stageTransform,
@@ -208,13 +207,11 @@ export const Viewport = ({
 	const lastStroke = useRef<Omit<Stroke, 'pointerId'> | undefined>(undefined);
 	const gesture = useRef<GestureState>(INITIAL_GESTURE);
 	const fitted = useRef<Fitted | undefined>(undefined);
-	const [views] = useState(() => observable(IDENTITY_VIEW));
 	const [ownSelection] = useState(createViewportSelection);
 	const held = selection ?? ownSelection;
 	const { region: regions, elements: selections } = held;
 	const [spaceHeld, setSpaceHeld] = useState(false);
 	const pointerPressed = usePointerPressed();
-	const view = useSyncExternalStore(views.subscribe, views.get);
 	const snapshot = useSyncExternalStore(document.subscribe, document.snapshot);
 	const facts = useSelectionFacts(held, snapshot, layerId);
 	const area = facts.region;
@@ -227,16 +224,13 @@ export const Viewport = ({
 		() => parseViewBox(viewBoxAttribute) ?? { x: 0, y: 0, width, height },
 		[viewBoxAttribute, width, height]
 	);
+	// The view, never panned so far that the canvas leaves the window (`viewport/heldView.ts`).
+	const views = useHeldView(region, box);
+	const view = useSyncExternalStore(views.subscribe, views.get);
 
 	// Before layout, and always in a test, this is 0 × 0: the view functions
 	// give the identity for that.
-	const measure = useCallback(
-		(): DrawingSize => ({
-			width: region.current?.clientWidth ?? 0,
-			height: region.current?.clientHeight ?? 0,
-		}),
-		[]
-	);
+	const measure = useCallback((): DrawingSize => sizeOf(region.current), []);
 	const fit = useCallback(() => {
 		views.set(panBy(fitView(box, measure()), -box.x, -box.y));
 	}, [box, measure, views]);
@@ -383,6 +377,8 @@ export const Viewport = ({
 			const nextHeight = Math.round(element.clientHeight * ratio);
 			if (canvas.width !== nextWidth) canvas.width = nextWidth;
 			if (canvas.height !== nextHeight) canvas.height = nextHeight;
+			// A window grown or shrunk moves its middle: the view is held to the new one.
+			views.set(views.get());
 			fitOnce();
 		};
 		resize();
@@ -392,7 +388,7 @@ export const Viewport = ({
 		return () => {
 			observer.disconnect();
 		};
-	}, []);
+	}, [views]);
 
 	useWheel(region, views);
 
