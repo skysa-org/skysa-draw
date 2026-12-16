@@ -1,7 +1,7 @@
-import { DEFAULT_DRAWING_SIZE, emptyDrawing, SVG_NAMESPACE } from '@skysa/draw-core';
+import { DEFAULT_DRAWING_SIZE } from '@skysa/draw-core';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
+import type { LayerInfo } from '../../src/drawing/document/model.js';
 import { areaModeKeys, areaModeOf } from '../../src/drawing/keys.js';
 import {
 	addToArea,
@@ -31,6 +31,17 @@ import {
 } from '../../src/drawing/tools/types.js';
 import { createRegionSelect } from '../../src/drawing/tools/vector/region.js';
 import { t } from '../../src/i18n/t.js';
+import {
+	layerInfo,
+	liveRegion,
+	liveSelection,
+	noop,
+	plainRegion,
+	stubDocument,
+	toolContext,
+	vectorDrawing,
+	viewportAt,
+} from './support/tools.js';
 
 /**
  * The marquee and the lasso (docs/decisions/0004-the-interface.md: "Select
@@ -56,22 +67,6 @@ vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 /** What the tool last asked `combineAreas` for: the area there, the outline made, the mode. */
 const lastMet = () => vi.mocked(combineAreas).mock.lastCall;
 
-const noop = (): undefined => undefined;
-
-const layerInfo = (overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id: 'layer-1',
-	kind: 'vector',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
-
 type Fake = Readonly<{
 	context: ToolContext;
 	/** What the area's outline is now. */
@@ -96,107 +91,39 @@ type Setup = Readonly<{
 }>;
 
 /** `layer-1` holds three shapes: `a` at the corner, `c` near it, `b` far away. */
+const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+	a: { tag: 'rect', x: '0', y: '0', width: '10', height: '10' },
+	b: { tag: 'rect', x: '100', y: '100', width: '10', height: '10' },
+	c: { tag: 'ellipse', cx: '30', cy: '30', rx: '5', ry: '5' },
+};
+
 const createFake = (setup: Setup = {}): Fake => {
-	const parsed = new DOMParser().parseFromString(emptyDrawing({ id: 'd-1' }), 'image/svg+xml');
-	const root = parsed.documentElement as unknown as SVGSVGElement;
-	const layer = parsed.getElementById('layer-1');
-	if (layer === null) throw new Error('an empty drawing starts with layer-1');
-	const shapes: Record<string, Record<string, string>> = {
-		a: { tag: 'rect', x: '0', y: '0', width: '10', height: '10' },
-		b: { tag: 'rect', x: '100', y: '100', width: '10', height: '10' },
-		c: { tag: 'ellipse', cx: '30', cy: '30', rx: '5', ry: '5' },
-	};
-	Object.entries(shapes).forEach(([id, { tag = 'rect', ...attributes }]) => {
-		const element = parsed.createElementNS(SVG_NAMESPACE, tag);
-		element.setAttribute('id', id);
-		Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
-		layer.appendChild(element);
-	});
+	const { root, owner } = vectorDrawing(
+		Object.entries(SHAPES).map(([id, shape]) => ({ id, ...shape }))
+	);
 	const element = (id: string): Element => {
-		const found = parsed.getElementById(id);
+		const found = owner.getElementById(id);
 		if (found === null) throw new Error(`no ${id}`);
 		return found;
 	};
-	const info = layerInfo(setup.layer);
+	const info = layerInfo('layer-1', setup.layer);
 	const notices: string[] = [];
-	let region: Region | undefined =
-		setup.region ??
-		(setup.area === undefined ? undefined : { path: setup.area, inverted: false, feather: 0 });
-	let selected: readonly Element[] = (setup.selected ?? []).map(element);
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size: DEFAULT_DRAWING_SIZE,
-		snapshot: () => ({
-			layers: [info],
-			size: DEFAULT_DRAWING_SIZE,
-			canUndo: false,
-			canRedo: false,
-			dirty: false,
-			version: 0,
-		}),
-		text: () => '',
-		layer: (id) =>
-			(root.ownerDocument.getElementById(id) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: noop,
-		undo: noop,
-		redo: noop,
-		subscribe: () => noop,
-		pending: noop,
-		settle: () => Promise.resolve(),
-	};
-	const context: ToolContext = {
-		document: editor,
+	const region = liveRegion(setup.region ?? plainRegion(setup.area));
+	const selection = liveSelection((setup.selected ?? []).map(element));
+	const editor = stubDocument(root, [info], { text: () => '', execute: noop });
+	const context = toolContext(editor, {
 		layer: info,
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: {
-			scale: setup.scale ?? 1,
-			zoomBy: noop,
-			panBy: noop,
-			fit: noop,
-			actualSize: noop,
-		},
-		selection: {
-			get elements() {
-				return selected;
-			},
-			set: (elements) => {
-				selected = elements;
-			},
-			clear: () => {
-				selected = [];
-			},
-		},
-		region: {
-			get path() {
-				return region?.path;
-			},
-			get region() {
-				return region;
-			},
-			set: (path) => {
-				region = path === undefined ? undefined : { path, inverted: false, feather: 0 };
-			},
-			update: (change) => {
-				if (region !== undefined) region = { ...region, ...change };
-			},
-		},
-		host: document.createElement('div'),
-		setColor: noop,
+		viewport: viewportAt(setup.scale ?? 1),
+		selection,
+		region: region.control,
 		notify: (message) => notices.push(message),
-	};
+	});
 	return {
 		context,
-		area: () => region?.path,
-		region: () => region,
-		selected: () => selected,
+		area: () => region.control.path,
+		region: () => region.control.region,
+		selected: () => selection.elements,
 		notices,
 		element,
 	};

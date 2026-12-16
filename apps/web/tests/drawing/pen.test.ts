@@ -1,7 +1,8 @@
-import { DEFAULT_DRAWING_SIZE, emptyDrawing, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Command, EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
+import type { LayerInfo } from '../../src/drawing/document/model.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
 	type PointerSample,
@@ -12,6 +13,15 @@ import {
 import { createPen } from '../../src/drawing/tools/vector/pen.js';
 import { t } from '../../src/i18n/t.js';
 import { attributesBut, expectOnCanvasAsWritten, PLACEMENTS } from './placements.js';
+import {
+	layerInfo,
+	liveSelection,
+	recording,
+	stubDocument,
+	toolContext,
+	vectorDrawing,
+	viewportAt,
+} from './support/tools.js';
 
 /**
  * The pen (docs/decisions/0004-the-interface.md) against a fake editor, as
@@ -22,55 +32,9 @@ import { attributesBut, expectOnCanvasAsWritten, PLACEMENTS } from './placements
  * document while a path is drawn.
  */
 
-vi.mock('../../src/drawing/document/commands.js', () => ({
-	editLayer: (id: string, label: string, mutate: (layer: SVGGraphicsElement) => void) => ({
-		label,
-		bytes: 0,
-		apply: (root: SVGSVGElement) => {
-			const layer = root.ownerDocument.getElementById(id);
-			if (layer !== null) mutate(layer as unknown as SVGGraphicsElement);
-		},
-		revert: () => undefined,
-	}),
-	wrapLooseLayer: (root: SVGSVGElement, id: string) => ({
-		id: 'layer-9',
-		label: 'layers.wrap',
-		bytes: 0,
-		apply: () => {
-			const loose = root.ownerDocument.getElementById(id);
-			if (loose === null) return;
-			const g = root.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
-			g.setAttribute('id', 'layer-9');
-			loose.replaceWith(g);
-			g.appendChild(loose);
-		},
-		revert: () => undefined,
-	}),
-}));
+vi.mock('../../src/drawing/document/commands.js', () => import('./support/commandsMock.js'));
 
-const noop = (): undefined => undefined;
-
-const layerInfo = (id: string, overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id,
-	kind: 'vector',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
-
-const createDrawing = () => {
-	const parsed = new DOMParser().parseFromString(emptyDrawing({ id: 'd-1' }), 'image/svg+xml');
-	const root = parsed.documentElement as unknown as SVGSVGElement;
-	const layer = parsed.getElementById('layer-1');
-	if (layer === null) throw new Error('an empty drawing starts with layer-1');
-	return { root, layer, owner: parsed };
-};
+const createDrawing = () => vectorDrawing();
 
 const createFake = (
 	root: SVGSVGElement,
@@ -79,66 +43,21 @@ const createFake = (
 	options: Partial<ToolOptions> = {},
 	scale = 1
 ) => {
-	const labels: string[] = [];
 	const notices: string[] = [];
-	const onExecute: { current: (() => void) | undefined } = { current: undefined };
-	const selected: { current: readonly Element[] } = { current: [] };
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size: DEFAULT_DRAWING_SIZE,
-		snapshot: () => ({
-			layers,
-			size: DEFAULT_DRAWING_SIZE,
-			canUndo: false,
-			canRedo: false,
-			dirty: false,
-			version: 0,
-		}),
-		text: () => new XMLSerializer().serializeToString(root),
-		layer: (id) =>
-			(root.ownerDocument.getElementById(id) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: (command: Command) => {
-			labels.push(command.label);
-			onExecute.current?.();
-			command.apply(root);
-		},
-		undo: noop,
-		redo: noop,
-		subscribe: () => noop,
-		pending: noop,
-		settle: () => Promise.resolve(),
-	};
+	const onExecute = cell<(() => void) | undefined>(undefined);
+	const { document: editor, labels } = recording(stubDocument(root, layers), () =>
+		onExecute.current?.()
+	);
 	const overlay = document.createElementNS(SVG_NAMESPACE, 'svg');
 	document.body.appendChild(overlay);
-	const context: ToolContext = {
-		document: editor,
+	const context = toolContext(editor, {
 		layer: active,
 		options: { ...DEFAULT_TOOL_OPTIONS, ...options },
 		overlay,
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: { scale, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		region: { path: undefined, region: undefined, set: noop, update: noop },
-		host: document.createElement('div'),
-		selection: {
-			get elements() {
-				return selected.current;
-			},
-			set: (elements) => {
-				selected.current = elements;
-			},
-			clear: () => {
-				selected.current = [];
-			},
-		},
-		setColor: noop,
+		viewport: viewportAt(scale),
+		selection: liveSelection(),
 		notify: (message) => notices.push(message),
-	};
+	});
 	return { context, labels, notices, onExecute };
 };
 

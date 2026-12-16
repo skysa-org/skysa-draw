@@ -1,8 +1,7 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import type { Pixels } from '../../src/drawing/inpaint/index.js';
 import { rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import type { Rgba } from '../../src/drawing/tools/raster/pixels.js';
@@ -23,6 +22,18 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	fixedRegion,
+	hrefOf,
+	layerOf,
+	markupOf,
+	noop,
+	openRecording,
+	rasterDrawing,
+	screenCanvas,
+	screenOf,
+	toolContext,
+} from './support/tools.js';
 
 /**
  * The Remove tool on a raster layer (docs/decisions/0004-the-interface.md):
@@ -57,22 +68,6 @@ vi.mock('../../src/drawing/tools/raster/space.js', () => ({
 	moveInParent: (_layer: unknown, _root: unknown, dx: number, dy: number) => [dx, dy],
 }));
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
-/** The whole canvas, 40 × 30. */
-const WHOLE = 'x="0" y="0" width="40" height="30"';
-
-/** The canvas is 40 × 30; `layer-2` is a raster layer with a picture where `image` says. */
-const drawingText = (picture: string, layerAttributes = '', image = WHOLE): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 40 30" width="40" height="30">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster"${layerAttributes}><image href="${picture}" ${image} preserveAspectRatio="none"/></g>`,
-		'</svg>',
-		'',
-	].join('\n');
-
 const RED: Rgba = [255, 0, 0, 255];
 const GREEN: Rgba = [0, 255, 0, 255];
 const CLEAR = [0, 0, 0, 0];
@@ -82,8 +77,6 @@ const HIGHLIGHT = [255, 45, 149, 255];
 
 /** A square from (10, 5) to (30, 25), as the marquee writes it. */
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
-
-const noop = (): undefined => undefined;
 
 const filled = (rgba: Rgba, width = 40, height = 30): string =>
 	registerPicture(width, height, () => rgba);
@@ -109,47 +102,29 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup = {}): Fake => {
-	const opened = openDocument(
-		drawingText(setup.picture ?? filled(RED), setup.layerAttributes, setup.image)
+	// The canvas is 40 × 30; `layer-2` is a raster layer with a picture where `image` says.
+	const { document: editor, labels } = openRecording(
+		rasterDrawing({
+			picture: setup.picture ?? filled(RED),
+			attributes: setup.layerAttributes,
+			image: setup.image,
+		})
 	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	const labels: string[] = [];
 	const notices: string[] = [];
-	const editor: EditorDocument = {
-		...opened,
-		get size() {
-			return opened.size;
-		},
-		execute: (command) => {
-			labels.push(command.label);
-			opened.execute(command);
-		},
-	};
 	const host = document.createElement('div');
 	document.body.append(host);
 	const overlay = document.createElementNS(SVG_NAMESPACE, 'svg');
 	// The screen canvas the canvas's size, one of its pixels a user unit.
-	const screen = document.createElement('canvas');
-	screen.width = 40;
-	screen.height = 30;
-	const region = setup.region;
-	const context: ToolContext = {
-		document: editor,
-		layer: editor.snapshot().layers.find((each) => each.id === 'layer-2'),
+	const screen = screenCanvas();
+	const context = toolContext(editor, {
+		layer: layerOf(editor, 'layer-2'),
 		options: { ...DEFAULT_TOOL_OPTIONS, size: 6, ...setup.options },
 		overlay,
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: { path: region?.path, region, set: noop, update: noop },
+		screen: screenOf(screen),
+		region: fixedRegion(setup.region),
 		host,
-		setColor: noop,
 		notify: (message) => notices.push(message),
-	};
-	const href = () =>
-		Array.from(editor.layer('layer-2')?.children ?? [])
-			.find((child) => child.localName === 'image')
-			?.getAttribute('href');
+	});
 	return {
 		context,
 		document: editor,
@@ -158,8 +133,8 @@ const createFake = (setup: Setup = {}): Fake => {
 		host,
 		overlay,
 		screen,
-		at: ([x, y]) => pictureAt(href(), x, y),
-		markup: () => new XMLSerializer().serializeToString(editor.root),
+		at: ([x, y]) => pictureAt(hrefOf(editor), x, y),
+		markup: () => markupOf(editor),
 	};
 };
 

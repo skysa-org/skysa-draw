@@ -29,6 +29,7 @@ import {
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
+import { noop } from './support/tools.js';
 
 /**
  * A clip to the layer below (`document/clip.ts`) draws that layer inside the
@@ -139,8 +140,6 @@ const expectInverse = (editor: EditorDocument, id: string): void => {
 		invert(parseTransform(transformOf(editor, id)))
 	);
 };
-
-const noop = (): undefined => undefined;
 
 const at = (x: number, y: number): PointerSample => ({
 	x,

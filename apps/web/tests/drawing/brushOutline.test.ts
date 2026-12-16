@@ -11,6 +11,7 @@ import {
 	type ToolContext,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
+import { noop } from './support/tools.js';
 
 /**
  * The brush's outline (`tools/common/brushOutline.ts`), the pointer of every
@@ -24,8 +25,6 @@ import {
  * viewport's part, the pointer leaving and a tool put down, is in
  * `viewport.test.tsx`.
  */
-
-const noop = (): undefined => undefined;
 
 const contextAt = (scale: number, options: Partial<ToolOptions> = {}): ToolContext => ({
 	document: {} as EditorDocument,

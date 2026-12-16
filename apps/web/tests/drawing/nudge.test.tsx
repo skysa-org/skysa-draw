@@ -1,11 +1,10 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { editLayer } from '../../src/drawing/document/commands.js';
 import { transformElements } from '../../src/drawing/document/elements.js';
 import type { Command, EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { toolById } from '../../src/drawing/tools/index.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
@@ -30,6 +29,7 @@ import { createViewportSelection } from '../../src/drawing/viewport/selectionSta
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
 import { installFakeCanvas, uninstallFakeCanvas } from './fakeCanvas.js';
+import { noop, openDrawing } from './support/tools.js';
 
 /**
  * The arrows with the move tool on one layer (docs/ARCHITECTURE.md §7, "The
@@ -42,8 +42,6 @@ import { installFakeCanvas, uninstallFakeCanvas } from './fakeCanvas.js';
  * element's box is read from its attributes.
  */
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /** A picture's bytes, never decoded: the nudge writes the layer's `<g>`, not its pixels. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
@@ -54,21 +52,7 @@ const LAYERS = [
 	'<g id="layer-3" draw:kind="vector" transform="rotate(30 50 50)"><rect id="tilted" x="40" y="40" width="10" height="10"/></g>',
 ].join('\n');
 
-const open = (layers = LAYERS): EditorDocument => {
-	const opened = openDocument(
-		[
-			'<?xml version="1.0" encoding="UTF-8"?>',
-			`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 100 100" width="100" height="100">`,
-			layers,
-			'</svg>',
-			'',
-		].join('\n')
-	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
-
-const noop = (): undefined => undefined;
+const open = (layers = LAYERS): EditorDocument => openDrawing(layers, { width: 100, height: 100 });
 
 const elementOf = (editor: EditorDocument, id: string): Element => {
 	const found = editor.root.querySelector(`[id="${id}"]`);

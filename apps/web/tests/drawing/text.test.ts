@@ -1,9 +1,9 @@
-import { DEFAULT_DRAWING_SIZE, emptyDrawing, SVG_NAMESPACE } from '@skysa/draw-core';
+import { emptyDrawing, SVG_NAMESPACE } from '@skysa/draw-core';
 import { fireEvent, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Command, EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
+import type { EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
 import { editActionFor, isHandKey, isTyping, toolFor } from '../../src/drawing/keys.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
@@ -16,6 +16,14 @@ import { HIDDEN_TEXT_MARK, hideText } from '../../src/drawing/tools/vector/textH
 import { shadowOf } from '../../src/drawing/viewport/shadow.js';
 import { t } from '../../src/i18n/t.js';
 import { attributesBut, expectOnCanvasAsWritten, PLACEMENTS } from './placements.js';
+import {
+	layerInfo,
+	noop,
+	recording,
+	stubDocument,
+	toolContext,
+	viewportAt,
+} from './support/tools.js';
 
 /**
  * The text tool (docs/decisions/0004-the-interface.md) against a fake editor,
@@ -54,22 +62,6 @@ vi.mock('../../src/drawing/document/commands.js', () => ({
 }));
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
-
-const noop = (): undefined => undefined;
-
-const layerInfo = (id: string, overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id,
-	kind: 'vector',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: 0,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
 
 /** A new drawing whose one vector layer, `layer-1`, holds `markup`. */
 const createDrawing = (markup = '') => {
@@ -119,41 +111,19 @@ const createFake = (root: SVGSVGElement, setup: FakeSetup = {}) => {
 	const layers = setup.layers ?? [layerInfo('layer-1')];
 	const active = 'active' in setup ? setup.active : layers[0];
 	const view = setup.view ?? { scale: 1, tx: 0, ty: 0, ratio: 1 };
-	const labels: string[] = [];
 	const notices: string[] = [];
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size: DEFAULT_DRAWING_SIZE,
-		snapshot: () => ({
-			layers,
-			size: DEFAULT_DRAWING_SIZE,
-			canUndo: false,
-			canRedo: false,
-			dirty: false,
-			version: 0,
-		}),
-		text: () => new XMLSerializer().serializeToString(root),
-		// From the root, not the page: a root in a shadow root is not the page's to find by id.
-		layer: (id) =>
-			(root.querySelector(`[id="${id}"]`) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: (command: Command) => {
-			labels.push(command.label);
-			command.apply(root);
-		},
-		undo: noop,
-		redo: noop,
-		subscribe: () => noop,
-		pending: noop,
-		settle: () => Promise.resolve(),
-	};
+	const { document: editor, labels } = recording(
+		stubDocument(root, layers, {
+			// From the root, not the page: a root in a shadow root is not the page's to find by id.
+			layer: (id) =>
+				(root.querySelector(`[id="${id}"]`) as unknown as SVGGraphicsElement | null) ??
+				undefined,
+		})
+	);
 	const host = setup.host ?? createHost();
-	const context: ToolContext = {
-		document: editor,
+	const context = toolContext(editor, {
 		layer: active,
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
 		screen: {
 			canvas: document.createElement('canvas'),
 			toScreen: (x, y) => [
@@ -162,13 +132,10 @@ const createFake = (root: SVGSVGElement, setup: FakeSetup = {}) => {
 			],
 			pixelRatio: view.ratio,
 		},
-		viewport: { scale: view.scale, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		region: { path: undefined, region: undefined, set: noop, update: noop },
+		viewport: viewportAt(view.scale),
 		host,
-		selection: { elements: [], set: noop, clear: noop },
-		setColor: noop,
 		notify: (message) => notices.push(message),
-	};
+	});
 	return { context, labels, notices, host };
 };
 

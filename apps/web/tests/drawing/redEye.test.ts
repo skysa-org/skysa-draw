@@ -1,8 +1,6 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { rectPath } from '../../src/drawing/tools/raster/area.js';
 import { CLICK_SEARCH_PX, redEyeBehavior } from '../../src/drawing/tools/raster/redEye.js';
 import {
@@ -30,6 +28,15 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	fixedRegion,
+	hrefOf,
+	layerOf,
+	openRecording,
+	rasterDrawing,
+	toolContext,
+	viewportAt,
+} from './support/tools.js';
 
 /**
  * The red eye tool (docs/decisions/0004-the-interface.md): the correction
@@ -322,23 +329,8 @@ describe('fixRedEye', () => {
 
 // ---- The tool on a raster layer ---------------------------------------------
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /** The eye on the layer, in its pixels: one pixel a unit, unless the layer moves it. */
 const EYE_AT = [40, 60] as const;
-
-/** The canvas is 160 × 120; `layer-2` is a raster layer with a picture the canvas's size. */
-const drawingText = (picture: string, layerAttributes: string): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 160 120" width="160" height="120">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster"${layerAttributes}><image href="${picture}" x="0" y="0" width="160" height="120" preserveAspectRatio="none"/></g>`,
-		'</svg>',
-		'',
-	].join('\n');
-
-const noop = (): undefined => undefined;
 
 type Fake = Readonly<{
 	context: ToolContext;
@@ -357,49 +349,29 @@ type Setup = Readonly<{
 
 const createFake = (setup: Setup = {}): Fake => {
 	const picture = registerPicture(160, 120, eyeAt(EYE_AT[0], EYE_AT[1]));
-	const opened = openDocument(drawingText(picture, setup.layerAttributes ?? ''));
-	if (opened === undefined) throw new Error('the drawing opens');
-	const labels: string[] = [];
+	// The canvas is 160 × 120; `layer-2` is a raster layer with a picture the canvas's size.
+	const { document: editor, labels } = openRecording(
+		rasterDrawing({
+			picture,
+			attributes: setup.layerAttributes ?? '',
+			size: { width: 160, height: 120 },
+		})
+	);
 	const notices: string[] = [];
-	const editor: EditorDocument = {
-		...opened,
-		get size() {
-			return opened.size;
-		},
-		execute: (command) => {
-			labels.push(command.label);
-			opened.execute(command);
-		},
-	};
-	const { region } = setup;
-	const context: ToolContext = {
-		document: editor,
-		layer: editor.snapshot().layers.find((each) => each.id === 'layer-2'),
+	const context = toolContext(editor, {
+		layer: layerOf(editor, 'layer-2'),
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: {
-			canvas: document.createElement('canvas'),
-			toScreen: (x, y) => [x, y],
-			pixelRatio: 1,
-		},
-		viewport: {
-			scale: setup.scale ?? 1,
-			zoomBy: noop,
-			panBy: noop,
-			fit: noop,
-			actualSize: noop,
-		},
-		selection: { elements: [], set: noop, clear: noop },
-		region: { path: region?.path, region, set: noop, update: noop },
-		host: document.createElement('div'),
-		setColor: noop,
+		viewport: viewportAt(setup.scale ?? 1),
+		region: fixedRegion(setup.region),
 		notify: (message) => notices.push(message),
+	});
+	return {
+		context,
+		document: editor,
+		labels,
+		notices,
+		at: (x, y) => pictureAt(hrefOf(editor), x, y),
 	};
-	const href = () =>
-		Array.from(editor.layer('layer-2')?.children ?? [])
-			.find((child) => child.localName === 'image')
-			?.getAttribute('href');
-	return { context, document: editor, labels, notices, at: (x, y) => pictureAt(href(), x, y) };
 };
 
 const sample = (x: number, y: number): PointerSample => ({

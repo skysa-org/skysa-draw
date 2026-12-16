@@ -1,5 +1,4 @@
 import { credentialFor } from '@skysa/client';
-import { parentPath, ROOT } from '@skysa/storage';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -23,7 +22,13 @@ import { countOf, isEmpty, type Seen, seenIn, unsyncedIn } from '../../src/store
 import { createDexieSyncStore, UnboundConnectionError } from '../../src/sync/store.js';
 import { holdCredential } from '../support/connection.js';
 import { freshDatabase } from '../support/db.js';
-import { folderOf, importedFile, svgOf } from '../support/drawingRows.js';
+import {
+	foldersUnder,
+	opsUnder,
+	pathsUnder,
+	pushed as pushedTo,
+	svgOf,
+} from '../support/drawingRows.js';
 
 /**
  * Letting a source go. The remote is the source of truth, so what it has leaves
@@ -51,44 +56,9 @@ const connected = async () => {
 	return db;
 };
 
-/**
- * A drawing as a pull leaves it: clean, with a file on the remote, and nothing
- * queued — in a folder, where it has one, that the pull named too.
- */
-const pushed = async (
-	db: DrawDatabase,
-	path: string,
-	connectionId: string = ADA.connectionId
-): Promise<DrawingRecord> => {
-	const folder = parentPath(path);
-	if (folder !== ROOT) {
-		await db.folders.put(
-			folderOf({ connectionId, path: folder, remoteId: `f:${folder}`, createdAt: 0 })
-		);
-	}
-	return importedFile(db, {
-		connectionId,
-		path,
-		source: `# ${path}\n`,
-		remoteId: `r:${connectionId}:${path}`,
-		remoteVersion: 'v1',
-	});
-};
-
-const pathsUnder = async (db: DrawDatabase, connectionId: string) =>
-	(await db.drawings.where('connectionId').equals(connectionId).toArray())
-		.map((drawing) => drawing.path)
-		.sort();
-
-const foldersUnder = async (db: DrawDatabase, connectionId: string) =>
-	(await db.folders.where('connectionId').equals(connectionId).toArray())
-		.map((folder) => folder.path)
-		.sort();
-
-const opsUnder = async (db: DrawDatabase, connectionId: string) =>
-	(await db.opQueue.where('connectionId').equals(connectionId).sortBy('seq')).map(
-		(op) => `${op.op} ${op.targetPath ?? op.path}`
-	);
+/** A drawing as a pull leaves it, in Ada's source unless `connectionId` says. */
+const pushed = (db: DrawDatabase, path: string, connectionId: string = ADA.connectionId) =>
+	pushedTo(db, path, connectionId);
 
 /** What the user was shown of a source: everything it holds, as it stands now. */
 const shownNow = async (db: DrawDatabase, connectionId: string = ADA.connectionId): Promise<Seen> =>

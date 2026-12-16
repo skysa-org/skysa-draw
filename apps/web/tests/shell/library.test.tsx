@@ -14,7 +14,7 @@ import { activeConnectionId, type DrawDatabase, LOCAL_CONNECTION_ID } from '../.
 import { createDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
 import { rememberFolder } from '../../src/store/lastOpen.js';
-import { stubWindowWidth, type Width } from '../drawing/support.js';
+import { stubWindowWidth, type Width } from '../drawing/support/window.js';
 import { holdCredential } from '../support/connection.js';
 import { freshDatabase } from '../support/db.js';
 import { openIn, placeOf } from '../support/place.js';

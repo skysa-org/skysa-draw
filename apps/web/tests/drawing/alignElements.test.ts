@@ -1,8 +1,7 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import type { Arrangement, LayerExtent } from '../../src/drawing/tools/common/align.js';
 import { arrange, arrangedCount } from '../../src/drawing/tools/common/arrange.js';
 import {
@@ -18,6 +17,7 @@ import { attributeBox, type Measure } from '../../src/drawing/tools/vector/measu
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
+import { noop, openDrawing } from './support/tools.js';
 
 /**
  * The move tool's alignment of the elements selected on a vector layer
@@ -29,8 +29,6 @@ import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
  * text by a box given for it.
  */
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /** A shape, a line and a text on one vector layer, and a layer over it. */
 const LAYERS = [
 	'<g id="layer-1" draw:kind="vector">',
@@ -41,19 +39,7 @@ const LAYERS = [
 	'<g id="layer-2" draw:kind="vector"><rect id="lid" x="150" y="150" width="10" height="10"/></g>',
 ].join('\n');
 
-const open = (layers = LAYERS): EditorDocument => {
-	const opened = openDocument(
-		[
-			'<?xml version="1.0" encoding="UTF-8"?>',
-			`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 200 200" width="200" height="200">`,
-			layers,
-			'</svg>',
-			'',
-		].join('\n')
-	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
+const open = (layers = LAYERS): EditorDocument => openDrawing(layers, { width: 200, height: 200 });
 
 /** The browser's measure, as the attributes give it, and a text as 60 by 24 above its baseline. */
 const measure: Measure = (element) =>
@@ -65,8 +51,6 @@ const measure: Measure = (element) =>
 				height: 24,
 			}
 		: attributeBox(element);
-
-const noop = (): undefined => undefined;
 
 const contextFor = (
 	editor: EditorDocument,

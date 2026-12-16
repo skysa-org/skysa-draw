@@ -1,7 +1,7 @@
 import { DRAWING_NAMESPACE, emptyDrawing, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Command, EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
+import type { Command } from '../../src/drawing/document/model.js';
 import { rasterBehaviors } from '../../src/drawing/tools/raster/index.js';
 import { type RasterSurface, surfaceFor } from '../../src/drawing/tools/raster/surface.js';
 import {
@@ -12,6 +12,18 @@ import {
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
+import {
+	fixedRegion,
+	layerInfo,
+	noop,
+	plainRegion,
+	recording,
+	screenCanvas,
+	screenOf,
+	stubDocument,
+	svgElement,
+	toolContext,
+} from './support/tools.js';
 
 /**
  * The smudge on a raster layer (docs/decisions/0004-the-interface.md: "Push
@@ -166,8 +178,6 @@ afterEach(() => {
 	Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
 });
 
-const noop = (): undefined => undefined;
-
 const SIZE = { width: 40, height: 20 };
 const RED = [255, 0, 0, 255];
 const BLUE = [0, 0, 255, 255];
@@ -199,79 +209,37 @@ const createFake = (setup: Setup = {}): Fake => {
 	layer.setAttributeNS(DRAWING_NAMESPACE, 'draw:kind', 'raster');
 	root.appendChild(layer);
 	if (setup.href !== undefined) {
-		const image = parsed.createElementNS(SVG_NAMESPACE, 'image');
-		Object.entries({ x: '0', y: '0', width: '40', height: '20', href: setup.href }).forEach(
-			([name, value]) => image.setAttribute(name, value)
+		layer.appendChild(
+			svgElement(parsed, 'image', {
+				x: '0',
+				y: '0',
+				width: '40',
+				height: '20',
+				href: setup.href,
+			})
 		);
-		layer.appendChild(image);
 	}
-	const info: LayerInfo = {
-		id: 'layer-2',
-		kind: 'raster',
-		name: undefined,
-		hidden: false,
-		locked: setup.locked ?? false,
-		opacity: 1,
-		blend: 'normal',
-		depth: 0,
-		parentId: undefined,
-		loose: false,
-	};
-	const labels: string[] = [];
+	const info = layerInfo('layer-2', { kind: 'raster', locked: setup.locked ?? false });
 	const notices: string[] = [];
 	const pending: Promise<unknown>[] = [];
-	const editor: EditorDocument = {
-		root,
-		prolog: '',
-		size: SIZE,
-		snapshot: () => ({
-			layers: [info],
+	const { document: editor, labels } = recording(
+		stubDocument(root, [info], {
 			size: SIZE,
-			canUndo: false,
-			canRedo: false,
-			dirty: false,
-			version: 0,
-		}),
-		text: () => '',
-		layer: (id) =>
-			(root.ownerDocument.getElementById(id) as unknown as SVGGraphicsElement | null) ??
-			undefined,
-		execute: (command) => {
-			labels.push(command.label);
-			command.apply(root);
-		},
-		undo: noop,
-		redo: noop,
-		subscribe: () => noop,
-		pending: (work) => {
-			pending.push(work);
-		},
-		settle: () => Promise.all(pending).then(noop),
-	};
-	const screen = document.createElement('canvas');
-	screen.width = 40;
-	screen.height = 20;
-	const context: ToolContext = {
-		document: editor,
+			text: () => '',
+			pending: (work) => {
+				pending.push(work);
+			},
+			settle: () => Promise.all(pending).then(noop),
+		})
+	);
+	const screen = screenCanvas(SIZE);
+	const context = toolContext(editor, {
 		layer: info,
 		options: { ...DEFAULT_TOOL_OPTIONS, size: 8, strength: 0.8, hardness: 1, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: {
-			path: setup.area,
-			region:
-				setup.area === undefined
-					? undefined
-					: { path: setup.area, inverted: false, feather: 0 },
-			set: noop,
-			update: noop,
-		},
-		host: document.createElement('div'),
-		setColor: noop,
+		screen: screenOf(screen),
+		region: fixedRegion(plainRegion(setup.area)),
 		notify: (message) => notices.push(message),
-	};
+	});
 	return { context, layer, labels, notices, pending, screen };
 };
 

@@ -1,4 +1,4 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { act, render } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,6 @@ import { placeLayers } from '../../src/drawing/document/arrange.js';
 import { clipToBelow } from '../../src/drawing/document/clip.js';
 import { setLayerHidden } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import type { LayerSelection } from '../../src/drawing/layerSelection.js';
 import { autoSelect } from '../../src/drawing/tools/common/autoSelect.js';
 import { toolById } from '../../src/drawing/tools/index.js';
@@ -38,6 +37,7 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import { noop, openDrawing } from './support/tools.js';
 
 /**
  * The move tool's Auto-Select (docs/decisions/0004-the-interface.md), as
@@ -50,8 +50,6 @@ import {
  * screen point is a user point, every layer is in the root's units, one
  * pixel to a unit, and an element's box is read from its attributes.
  */
-
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 type Rgba = readonly [number, number, number, number];
 
@@ -69,22 +67,7 @@ const image = (href: string, width = 100, height = 100): string =>
 	`<image href="${href}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
 
 /** A drawing of these layers, bottom to top, on a canvas of 100 × 100. */
-const drawingText = (layers: string): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 100 100" width="100" height="100">`,
-		layers,
-		'</svg>',
-		'',
-	].join('\n');
-
-const open = (layers: string): EditorDocument => {
-	const opened = openDocument(drawingText(layers));
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
-
-const noop = (): undefined => undefined;
+const open = (layers: string): EditorDocument => openDrawing(layers, { width: 100, height: 100 });
 
 const pressAt = (x: number, y: number, init: Partial<PointerSample> = {}): PointerSample => ({
 	x,

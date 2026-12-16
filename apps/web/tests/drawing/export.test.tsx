@@ -10,7 +10,7 @@ import { download } from '../../src/drawing/export/download.js';
 import { ExportDialog } from '../../src/drawing/export/ExportDialog.js';
 import { t } from '../../src/i18n/t.js';
 import { chooseOption } from '../support/select.js';
-import { stubWindowWidth } from './support.js';
+import { stubWindowWidth } from './support/window.js';
 
 /**
  * The export dialog (docs/ARCHITECTURE.md §7, "Export") over a real document,

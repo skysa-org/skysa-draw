@@ -1,8 +1,6 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import type { Pixels } from '../../src/drawing/inpaint/index.js';
 import { fillAreaWith } from '../../src/drawing/tools/raster/areaFill.js';
 import {
@@ -34,6 +32,16 @@ import {
 	registerPicture,
 	uninstallFakeCanvas,
 } from './fakeCanvas.js';
+import {
+	layerOf,
+	liveRegion,
+	markupOf,
+	openRecording,
+	rasterDrawing,
+	screenCanvas,
+	screenOf,
+	toolContext,
+} from './support/tools.js';
 
 /**
  * A raster layer's pixels grow to hold what is written past them
@@ -71,8 +79,6 @@ vi.mock('../../src/drawing/tools/raster/space.js', () => ({
 	moveInParent: (_layer: unknown, _root: unknown, dx: number, dy: number) => [dx, dy],
 }));
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 const RED: Rgba = [255, 0, 0, 255];
 const GREEN: Rgba = [0, 255, 0, 255];
 const BLUE: Rgba = [0, 0, 255, 255];
@@ -87,19 +93,14 @@ const filled = (rgba: Rgba, width: number, height: number): string =>
 
 /** The canvas is 40 × 30; `layer-2` is a raster layer whose `<image>` is `image`. */
 const drawingText = (picture: string, image: string, transform: string): string =>
-	[
-		'<?xml version="1.0" encoding="UTF-8"?>',
-		`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 40 30" width="40" height="30">`,
-		'  <g id="layer-1" draw:kind="vector"/>',
-		`  <g id="layer-2" draw:kind="raster" draw:name="Paint"${transform === '' ? '' : ` transform="${transform}"`}><image href="${picture}" ${image} preserveAspectRatio="none"/></g>`,
-		'</svg>',
-		'',
-	].join('\n');
+	rasterDrawing({
+		attributes: ` draw:name="Paint"${transform === '' ? '' : ` transform="${transform}"`}`,
+		picture,
+		image,
+	});
 
 /** The left half of the canvas. */
 const LEFT_HALF = 'x="0" y="0" width="20" height="30"';
-
-const noop = (): undefined => undefined;
 
 type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
 
@@ -125,52 +126,18 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup): Fake => {
-	const opened = openDocument(
+	const { document: editor, labels } = openRecording(
 		drawingText(setup.picture, setup.image ?? LEFT_HALF, setup.transform ?? '')
 	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	const labels: string[] = [];
 	const notices: string[] = [];
-	const editor: EditorDocument = {
-		...opened,
-		get size() {
-			return opened.size;
-		},
-		execute: (command) => {
-			labels.push(command.label);
-			opened.execute(command);
-		},
-	};
-	let region: Region | undefined;
-	const screen = document.createElement('canvas');
-	screen.width = 40;
-	screen.height = 30;
-	const context: ToolContext = {
-		document: editor,
-		layer: editor.snapshot().layers.find((each) => each.id === 'layer-2'),
+	const region = liveRegion();
+	const context = toolContext(editor, {
+		layer: layerOf(editor, 'layer-2'),
 		options: { ...DEFAULT_TOOL_OPTIONS, ...setup.options },
-		overlay: document.createElementNS(SVG_NAMESPACE, 'svg'),
-		screen: { canvas: screen, toScreen: (x, y) => [x, y], pixelRatio: 1 },
-		viewport: { scale: 1, zoomBy: noop, panBy: noop, fit: noop, actualSize: noop },
-		selection: { elements: [], set: noop, clear: noop },
-		region: {
-			get path() {
-				return region?.path;
-			},
-			get region() {
-				return region;
-			},
-			set: (path) => {
-				region = path === undefined ? undefined : { path, inverted: false, feather: 0 };
-			},
-			update: (change) => {
-				if (region !== undefined) region = { ...region, ...change };
-			},
-		},
-		host: document.createElement('div'),
-		setColor: noop,
+		screen: screenOf(screenCanvas()),
+		region: region.control,
 		notify: (message) => notices.push(message),
-	};
+	});
 	const image = (id: string) =>
 		Array.from(editor.layer(id)?.children ?? []).find((child) => child.localName === 'image');
 	const box = (id = 'layer-2'): Box => {
@@ -184,16 +151,14 @@ const createFake = (setup: Setup): Fake => {
 		document: editor,
 		labels,
 		notices,
-		setRegion: (next) => {
-			region = next;
-		},
+		setRegion: region.replace,
 		box,
 		href,
 		at: (x, y, id = 'layer-2') => {
 			const placed = box(id);
 			return pictureAt(href(id), x - placed.x, y - placed.y);
 		},
-		markup: () => new XMLSerializer().serializeToString(editor.root),
+		markup: () => markupOf(editor),
 	};
 };
 

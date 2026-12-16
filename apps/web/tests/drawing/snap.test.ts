@@ -1,8 +1,7 @@
-import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { describe, expect, it } from 'vitest';
 
 import type { EditorDocument, LayerInfo } from '../../src/drawing/document/model.js';
-import { openDocument } from '../../src/drawing/document/openDocument.js';
 import type { LayerExtent, Offset } from '../../src/drawing/tools/common/align.js';
 import {
 	clearGuides,
@@ -26,6 +25,7 @@ import {
 import type { Box } from '../../src/drawing/tools/vector/geometry.js';
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
+import { layerInfo, noop, openDrawing } from './support/tools.js';
 
 /**
  * Snapping, as Photoshop's View › Snap (docs/ARCHITECTURE.md §7, "The
@@ -168,35 +168,25 @@ describe('the snapped offset', () => {
 	});
 });
 
-const layerInfo = (id: string, overrides: Partial<LayerInfo> = {}): LayerInfo => ({
-	id,
-	kind: 'vector',
-	name: undefined,
-	hidden: false,
-	locked: false,
-	opacity: 1,
-	blend: 'normal',
-	depth: overrides.parentId === undefined ? 0 : 1,
-	parentId: undefined,
-	loose: false,
-	...overrides,
-});
+/** A layer one deep where it is in a group. */
+const layerIn = (id: string, overrides: Partial<LayerInfo> = {}): LayerInfo =>
+	layerInfo(id, { depth: overrides.parentId === undefined ? 0 : 1, ...overrides });
 
 describe('the layers a drag may snap to', () => {
 	const LAYERS: readonly LayerInfo[] = [
-		layerInfo('layer-1'),
-		layerInfo('layer-2', { kind: 'raster' }),
-		layerInfo('holds', { kind: 'group' }),
-		layerInfo('layer-4', { parentId: 'holds' }),
-		layerInfo('layer-5', { parentId: 'holds' }),
-		layerInfo('moves', { kind: 'group' }),
-		layerInfo('inner', { kind: 'group', parentId: 'moves' }),
-		layerInfo('layer-8', { parentId: 'inner', depth: 2 }),
-		layerInfo('hidden-group', { kind: 'group', hidden: true }),
-		layerInfo('layer-10', { parentId: 'hidden-group' }),
-		layerInfo('layer-11', { hidden: true }),
-		layerInfo('group', { kind: 'group' }),
-		layerInfo('layer-13', { parentId: 'group' }),
+		layerIn('layer-1'),
+		layerIn('layer-2', { kind: 'raster' }),
+		layerIn('holds', { kind: 'group' }),
+		layerIn('layer-4', { parentId: 'holds' }),
+		layerIn('layer-5', { parentId: 'holds' }),
+		layerIn('moves', { kind: 'group' }),
+		layerIn('inner', { kind: 'group', parentId: 'moves' }),
+		layerIn('layer-8', { parentId: 'inner', depth: 2 }),
+		layerIn('hidden-group', { kind: 'group', hidden: true }),
+		layerIn('layer-10', { parentId: 'hidden-group' }),
+		layerIn('layer-11', { hidden: true }),
+		layerIn('group', { kind: 'group' }),
+		layerIn('layer-13', { parentId: 'group' }),
 	];
 
 	it('are every other layer in sight, in paint order, past what moves, what is in it, and what holds it', () => {
@@ -284,8 +274,6 @@ describe('the guides on the overlay', () => {
 	});
 });
 
-const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-
 /** Bottom to top: what moves, a layer to snap to, and a hidden one that would pull nearer. */
 const LAYERS = [
 	'<g id="layer-1" draw:kind="vector"><rect x="20" y="20" width="10" height="10"/></g>',
@@ -300,21 +288,7 @@ const BOXES: Readonly<Record<string, Box>> = {
 	'layer-3': { x: 119, y: 0, width: 1, height: 1 },
 };
 
-const open = (): EditorDocument => {
-	const opened = openDocument(
-		[
-			'<?xml version="1.0" encoding="UTF-8"?>',
-			`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${DRAWING_ID}" viewBox="0 0 200 100" width="200" height="100">`,
-			LAYERS,
-			'</svg>',
-			'',
-		].join('\n')
-	);
-	if (opened === undefined) throw new Error('the drawing opens');
-	return opened;
-};
-
-const noop = (): undefined => undefined;
+const open = (): EditorDocument => openDrawing(LAYERS, { width: 200, height: 100 });
 
 const at = (extra: Partial<PointerSample> = {}): PointerSample => ({
 	x: 0,
