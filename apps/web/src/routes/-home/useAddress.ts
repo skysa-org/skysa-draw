@@ -58,28 +58,46 @@ export const useAddress = (showing: string | undefined) => {
 	const seen = useRef<Readonly<{ source: string | undefined; showing: string }> | undefined>(
 		undefined
 	);
+	// The source this hook asked to show and that has not shown yet: its
+	// landing is the hook's own doing, not a switch from outside, even once
+	// the address has moved on (Back, then Forward before it landed).
+	const asking = useRef<string | undefined>(undefined);
 	useEffect(() => {
 		if (showing === undefined) return;
 		const was = seen.current;
 		seen.current = { source: place.source, showing };
+		const ask = (source: string) => {
+			asking.current = source;
+			void showConnection(db, source).then(
+				(shown) => {
+					if (shown) return;
+					if (asking.current === source) asking.current = undefined;
+					if (seen.current?.source === source) {
+						void go({ source: showing }, { replace: true });
+					}
+				},
+				() => undefined
+			);
+		};
 		if (place.source === undefined) {
 			void go({ ...place, source: showing }, { replace: true });
 			return;
 		}
-		if (place.source === showing) return;
+		if (place.source === showing) {
+			if (asking.current === showing) asking.current = undefined;
+			return;
+		}
 		if (was !== undefined && was.showing !== showing && was.source === place.source) {
+			if (asking.current === showing) {
+				// What this hook asked for landed after the address left it:
+				// the address's source is shown in its place, no step pushed.
+				ask(place.source);
+				return;
+			}
 			void go({ source: showing });
 			return;
 		}
-		const asked = place.source;
-		void showConnection(db, asked).then(
-			(shown) => {
-				if (!shown && seen.current?.source === asked) {
-					void go({ source: showing }, { replace: true });
-				}
-			},
-			() => undefined
-		);
+		ask(place.source);
 		// Asked again only as either source changes: the rest of the place is
 		// read as it is then.
 		// eslint-disable-next-line react-hooks/exhaustive-deps

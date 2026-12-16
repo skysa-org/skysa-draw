@@ -527,6 +527,40 @@ describe('the address and the history', () => {
 		expect(indexIn(router)).toBe(0);
 	});
 
+	it('lands where Forward went when Back to another source is overtaken by it', async () => {
+		const user = userEvent.setup();
+		const db = await twoSources();
+		const router = renderApp('expanded', '/', db);
+		const tabs = await screen.findByRole('navigation', { name: 'Sources' });
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: 'c1', folder: '' });
+		});
+		await user.click(await within(tabs).findByRole('button', { name: 'This device' }));
+		await waitFor(() => {
+			expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+		});
+		const top = indexIn(router);
+
+		// Forward before the source Back asked for has shown.
+		await act(async () => {
+			router.history.back();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			router.history.forward();
+			await Promise.resolve();
+		});
+		await new Promise((done) => setTimeout(done, 300));
+
+		await waitFor(async () => {
+			expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
+		});
+		expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
+		// No step pushed over the Forward history.
+		expect(indexIn(router)).toBe(top);
+		expect(router.history.length).toBe(top + 1);
+	});
+
 	it('opens a drawing a link names in another source, showing that source', async () => {
 		const db = await twoSources();
 		const sketch = (await db.drawings.toArray()).find((row) => row.title === 'Pile sketch');
