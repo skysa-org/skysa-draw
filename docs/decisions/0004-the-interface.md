@@ -23,6 +23,8 @@ Every control is at least 44 CSS px in either direction on every size and for ev
 The library's rows are too, its folders' and its drawings' (record 0007, "The tree"), which were shorter while the library was a plain list.
 Input is Pointer Events only, never touch or mouse events, so one handler sees a finger, a pen and a mouse alike with `pointerType` to tell them apart, `pressure`, `tiltX` and `tiltY` where the device gives them, and `getCoalescedEvents()` so a fast stroke keeps every sample.
 A pen draws; a finger draws unless a pen is down, which is palm rejection; two fingers pan and pinch to zoom; a two-finger tap undoes and a three-finger tap redoes, as in Procreate; a wheel scrolls and zooms with Ctrl or ⌘; Space held pans.
+Panning stops before the canvas leaves the window, as Photoshop's does with Overscroll on (Preferences > Tools): the canvas may go past the window's edges, but none of its edges past the window's middle, so some of it is always in sight.
+The owner chose Overscroll on over Photoshop's other rule, where a canvas larger than the window stops at the window's edge and a smaller one stays centred, since it lets an edge being drawn on be brought to the middle of the screen.
 Space presses a control the keyboard is on, as a browser's button takes it, and pans everywhere else, the tool just clicked included, which keeps the focus in Chrome; `:focus-visible` cannot tell the two apart, since Chrome turns it on at the first key, so the viewport remembers what the last pointer press was in (`viewport/pointerPressed.ts`).
 Keys work on every size, since a tablet may have a keyboard.
 

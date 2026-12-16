@@ -1073,6 +1073,185 @@ describe('the viewport', () => {
 	});
 });
 
+describe('the canvas held in the window', () => {
+	// Photoshop's Overscroll: the 1600 × 1000 drawing, fitted to 800 × 600 at
+	// 0.46, is 736 × 460 on the screen, and no edge of it goes past the
+	// window's middle, (400, 300): its corner stays between -336 and 400
+	// across, and between -160 and 300 down.
+	const wheel = (init: WheelEventInit) =>
+		new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+
+	it('stops a plain wheel or a trackpad with an edge at the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		placed(stage, 32, 70, 0.46);
+		fire(region, wheel({ deltaX: 10_000, deltaY: -10_000 }));
+		placed(stage, -336, 300, 0.46);
+		fire(region, wheel({ deltaX: -10_000, deltaY: 10_000 }));
+		placed(stage, 400, -160, 0.46);
+		// Back inside, it scrolls freely again.
+		fire(region, wheel({ deltaX: 100, deltaY: -100 }));
+		placed(stage, 300, -60, 0.46);
+	});
+
+	it('stops the hand with an edge at the middle', () => {
+		measured(800, 600);
+		const hand = toolById('hand') as Tool;
+		const { region, stage } = setup(hand);
+		fire(region, pointer('pointerdown', { clientX: 100, clientY: 100 }));
+		fire(region, pointer('pointermove', { clientX: 5000, clientY: 5000 }));
+		fire(region, pointer('pointerup', { clientX: 5000, clientY: 5000 }));
+		placed(stage, 400, 300, 0.46);
+	});
+
+	it('stops Space held with another tool with an edge at the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		keyDown(' ');
+		fire(region, pointer('pointerdown', { clientX: 500, clientY: 500 }));
+		fire(region, pointer('pointermove', { clientX: -5000, clientY: -5000 }));
+		fire(region, pointer('pointerup', { clientX: -5000, clientY: -5000 }));
+		keyUp(' ');
+		placed(stage, -336, -160, 0.46);
+	});
+
+	it('stops two fingers panning with an edge at the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		fire(region, touch('pointerdown', 1, 100));
+		fire(region, touch('pointerdown', 2, 200));
+		[1, 2].forEach((pointerId) => {
+			fire(
+				region,
+				pointer('pointermove', {
+					pointerId,
+					pointerType: 'touch',
+					clientX: pointerId * 100,
+					clientY: 5000,
+				})
+			);
+		});
+		placed(stage, 32, 300, 0.46);
+	});
+
+	it('zooms out about the cursor near an edge, and then brings the canvas back to the middle', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage, onScale } = setup(fakeTool('pencil', { vector: behavior }));
+		fire(region, wheel({ deltaX: 10_000 }));
+		placed(stage, -336, 70, 0.46);
+		// A quarter the scale about the window's corner would leave the canvas
+		// at -84, 17.5, 184 × 115: short of the middle on both axes.
+		fire(region, wheel({ deltaY: Math.log(4) / 0.002, ctrlKey: true, clientX: 0, clientY: 0 }));
+		expect(lastScale(onScale)).toBeCloseTo(0.115);
+		placed(stage, 400 - 184, 300 - 115, 0.115);
+	});
+
+	/** A drag from `from` to `to` across, at `y`, in steps of 5 screen pixels, pressed and lifted. */
+	const dragAcross = (region: HTMLElement, from: number, to: number, y = 500) => {
+		const steps = Math.round(Math.abs(to - from) / 5);
+		const step = Math.sign(to - from) * 5;
+		fire(region, pointer('pointerdown', { clientX: from, clientY: y }));
+		Array.from({ length: steps }, (_, index) => from + (index + 1) * step).forEach(
+			(clientX) => {
+				fire(region, pointer('pointermove', { clientX, clientY: y }));
+			}
+		);
+		fire(region, pointer('pointerup', { clientX: to, clientY: y }));
+	};
+
+	it('turns the hand back at once at the limit, however far past it the pointer went', () => {
+		measured(800, 600);
+		const hand = toolById('hand') as Tool;
+		const { region, stage } = setup(hand);
+		fire(region, pointer('pointerdown', { clientX: 100, clientY: 100 }));
+		fire(region, pointer('pointermove', { clientX: 1000, clientY: 100 }));
+		placed(stage, 400, 70, 0.46);
+		// 532 px past the limit; 100 back moves the drawing 100 back.
+		fire(region, pointer('pointermove', { clientX: 900, clientY: 100 }));
+		fire(region, pointer('pointerup', { clientX: 900, clientY: 100 }));
+		placed(stage, 300, 70, 0.46);
+	});
+
+	it('turns Space held back at once at the limit too', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		keyDown(' ');
+		fire(region, pointer('pointerdown', { clientX: 500, clientY: 100 }));
+		fire(region, pointer('pointermove', { clientX: 500, clientY: -2000 }));
+		placed(stage, 32, -160, 0.46);
+		fire(region, pointer('pointermove', { clientX: 500, clientY: -1950 }));
+		fire(region, pointer('pointerup', { clientX: 500, clientY: -1950 }));
+		keyUp(' ');
+		placed(stage, 32, -110, 0.46);
+	});
+
+	it('zooms a zoom drag begun off the canvas by how far the pointer went, and no further', () => {
+		// The 1600 × 1000 drawing at actual size in 1000 × 1000, its left edge
+		// scrolled to 450: a drag begun at 350, off it, moves the view with the
+		// clamp, and the zoom still goes by the pointer alone.
+		measured(1000, 1000);
+		const zoom = toolById('zoom') as Tool;
+		const { region, ref, onScale } = setup(zoom);
+		act(() => {
+			ref.current?.actualSize();
+		});
+		fire(region, new WheelEvent('wheel', { deltaX: -750, bubbles: true, cancelable: true }));
+		dragAcross(region, 350, 490);
+		expect(lastScale(onScale)).toBeCloseTo(Math.exp(140 / ZOOM_DRAG_PX));
+		// Back where it began is back where it was.
+		dragAcross(region, 490, 350);
+		expect(lastScale(onScale)).toBeCloseTo(
+			Math.exp(140 / ZOOM_DRAG_PX) * Math.exp(-140 / ZOOM_DRAG_PX)
+		);
+	});
+
+	it('zooms a zoom drag out near an edge by how far the pointer went', () => {
+		measured(1000, 1000);
+		const zoom = toolById('zoom') as Tool;
+		const { region, ref, onScale } = setup(zoom);
+		act(() => {
+			ref.current?.actualSize();
+		});
+		// Its right edge at 520, just past the middle.
+		fire(region, new WheelEvent('wheel', { deltaX: 780, bubbles: true, cancelable: true }));
+		dragAcross(region, 400, 200);
+		expect(lastScale(onScale)).toBeCloseTo(Math.exp(-200 / ZOOM_DRAG_PX));
+	});
+
+	it('holds the view to the middle of a window resized', () => {
+		const observed: ResizeObserverCallback[] = [];
+		class FakeResizeObserver {
+			constructor(callback: ResizeObserverCallback) {
+				observed.push(callback);
+			}
+			observe = () => undefined;
+			unobserve = () => undefined;
+			disconnect = () => undefined;
+		}
+		vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+		const resized = () => {
+			act(() => {
+				observed.forEach((callback) => callback([], {} as ResizeObserver));
+			});
+		};
+		measured(800, 600);
+		const { behavior } = recorder();
+		const { region, stage } = setup(fakeTool('pencil', { vector: behavior }));
+		fire(region, wheel({ deltaX: 10_000 }));
+		placed(stage, -336, 70, 0.46);
+
+		// Twice the window: its middle moves to (800, 600), and the canvas with it.
+		measured(1600, 1200);
+		resized();
+		placed(stage, 800 - 736, 600 - 460, 0.46);
+	});
+});
+
 describe('the area and the selection keys', () => {
 	const AREA = 'M 10 10 L 50 10 L 50 30 L 10 30 Z';
 	const WHOLE = 'M 0 0 L 1600 0 L 1600 1000 L 0 1000 Z';

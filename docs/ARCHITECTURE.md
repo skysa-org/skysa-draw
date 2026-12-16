@@ -618,6 +618,8 @@ Content-Aware keeps its own line over the canvas, with Stop, since its worker le
 
 **Input.**
 Pointer Events only, `touch-action: none` on the canvas; a pen draws, a finger draws unless a pen is down (palm rejection), two fingers pan and pinch to zoom, a two-finger tap undoes and a three-finger tap redoes; a wheel scrolls, with Ctrl or ⌘ zooms, and Space held pans, except on a control the keyboard brought the focus to, which Space presses (`isHandKey`, `viewport/pointerPressed.ts`).
+No pan, zoom, fit, resize of the window or change of the canvas leaves the canvas wholly out of the window: the view is held to it as Photoshop holds it with Overscroll on, the owner's choice, so it may be scrolled past the window's edges, larger or smaller than the window, but none of its edges goes further than the window's middle (`clampPan`, `viewport/transform.ts`).
+The view holds itself, in its own setter (`viewport/heldView.ts`), so a wheel, a finger, the hand, the zoom tool, a command and the resize observer cannot forget to; a zoom about a point is held after it, not refused, and the view is never in the SVG, so holding it marks nothing dirty.
 Keys on every size, since a tablet may have a keyboard: a letter per tool and the editing keys users know, in one map (`drawing/keys.ts`).
 `prefers-color-scheme` and `prefers-reduced-motion` are honored through the tokens (`styles/tokens.css`); safe areas through `env(safe-area-inset-*)`; the canvas draws at `devicePixelRatio`.
 

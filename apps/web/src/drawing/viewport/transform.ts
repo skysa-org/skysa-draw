@@ -85,6 +85,46 @@ export const fitView = (
 export const actualSizeView = (drawing: DrawingSize, viewport: DrawingSize): View =>
 	measurable(viewport) ? centered(drawing, viewport, 1) : IDENTITY_VIEW;
 
+const between = (value: number, low: number, high: number): number =>
+	Math.min(high, Math.max(low, value));
+
+/**
+ * One axis of `clampPan`: the translation that keeps the canvas's near side,
+ * at `start + t` on screen, no further than the middle, and its far side, at
+ * `end + t`, no nearer than it.
+ */
+const clampAxis = (t: number, middle: number, start: number, end: number): number =>
+	between(t, middle - end, middle - start);
+
+/**
+ * The view moved back, where it must be, so that the canvas (`box`) is never
+ * panned wholly out of the viewport: Photoshop's rule with Overscroll on
+ * (Preferences > Tools > Overscroll,
+ * https://helpx.adobe.com/photoshop/desktop/get-started/settings-and-preferences/adjust-preferences.html).
+ * The canvas may be scrolled past the viewport's edges, larger or smaller than
+ * it, but an edge of it goes no further than the viewport's middle, so some of
+ * it always crosses the middle on both axes. The scale is kept: a zoom about a
+ * point is clamped after it, not refused. A viewport that measures nothing
+ * yet has no middle, and the view is left as it is; and a view already inside
+ * is the same object, so setting it again is no change.
+ */
+export const clampPan = (view: View, box: ViewBox, viewport: DrawingSize): View => {
+	if (!measurable(viewport)) return view;
+	const tx = clampAxis(
+		view.tx,
+		viewport.width / 2,
+		box.x * view.scale,
+		(box.x + box.width) * view.scale
+	);
+	const ty = clampAxis(
+		view.ty,
+		viewport.height / 2,
+		box.y * view.scale,
+		(box.y + box.height) * view.scale
+	);
+	return tx === view.tx && ty === view.ty ? view : { ...view, tx, ty };
+};
+
 /** The root's `viewBox` attribute as numbers, or nothing for one that is not four of them. */
 export const parseViewBox = (value: string | null | undefined): ViewBox | undefined => {
 	const parts = (value ?? '')

@@ -8,6 +8,7 @@ import {
 	INITIAL_GESTURE,
 	TAP_MS,
 } from '../../src/drawing/viewport/gestures.js';
+import { createHeldView } from '../../src/drawing/viewport/heldView.js';
 import {
 	isMac,
 	isMacPlatform,
@@ -18,6 +19,7 @@ import {
 	actualSizeView,
 	canvasClip,
 	checkerSize,
+	clampPan,
 	clampScale,
 	FIT_MARGIN,
 	fitView,
@@ -125,6 +127,108 @@ describe('the view', () => {
 		expect(canvasClip(view, { x: 5, y: -10, width: 10, height: 10 })).toBe(
 			'polygon(20px 0px, 40px 0px, 40px 20px, 20px 20px)'
 		);
+	});
+});
+
+describe('the view held to the canvas', () => {
+	// Photoshop's Overscroll: an edge of the canvas goes no further than the
+	// window's middle, here (400, 300).
+	const window800 = { width: 800, height: 600 };
+	const big = { x: 0, y: 0, width: 1600, height: 1000 };
+	const small = { x: 0, y: 0, width: 100, height: 100 };
+	const at = (tx: number, ty: number, scale = 1): View => ({ scale, tx, ty });
+	/** Where the canvas lands on the screen, side by side. */
+	const sides = (view: View, box: typeof big) => {
+		const [left, top] = toScreen(view, box.x, box.y);
+		const [right, bottom] = toScreen(view, box.x + box.width, box.y + box.height);
+		return { left, top, right, bottom };
+	};
+
+	it('leaves a view that keeps the canvas across the middle as it is, the same object', () => {
+		const view = at(0, 0);
+		expect(clampPan(view, big, window800)).toBe(view);
+		const centred = at(350, 250);
+		expect(clampPan(centred, small, window800)).toBe(centred);
+	});
+
+	it('stops a canvas larger than the window with its left or top edge at the middle', () => {
+		expect(clampPan(at(1000, 1000), big, window800)).toEqual(at(400, 300));
+		expect(sides(clampPan(at(5000, 0), big, window800), big).left).toBe(400);
+	});
+
+	it('stops a canvas larger than the window with its right or bottom edge at the middle', () => {
+		const held = clampPan(at(-5000, -5000), big, window800);
+		expect(held).toEqual(at(-1200, -700));
+		expect(sides(held, big)).toMatchObject({ right: 400, bottom: 300 });
+	});
+
+	it('lets a canvas smaller than the window move, but no edge of it past the middle', () => {
+		// Its left edge at the window's corner puts its right edge short of the middle.
+		expect(clampPan(at(0, 0), small, window800)).toEqual(at(300, 200));
+		expect(clampPan(at(700, 500), small, window800)).toEqual(at(400, 300));
+		expect(clampPan(at(380, 210), small, window800)).toEqual(at(380, 210));
+	});
+
+	it('holds each axis on its own', () => {
+		expect(clampPan(at(-5000, 100), big, window800)).toEqual(at(-1200, 100));
+		expect(clampPan(at(100, 5000), big, window800)).toEqual(at(100, 300));
+	});
+
+	it('counts the scale and the viewBox origin, and keeps the scale', () => {
+		expect(clampPan(at(-1000, 0, 0.5), big, window800)).toEqual(at(-400, 0, 0.5));
+		const offset = { x: -50, y: 20, width: 100, height: 75 };
+		const held = clampPan(at(0, 0, 2), offset, window800);
+		expect(held).toEqual(at(300, 110, 2));
+		expect(sides(held, offset)).toMatchObject({ right: 400, bottom: 300 });
+	});
+
+	it('holds an odd size to the half pixel of an odd window', () => {
+		const odd = { x: 0, y: 0, width: 333, height: 77 };
+		expect(clampPan(at(-1000, 1000), odd, { width: 801, height: 599 })).toEqual(
+			at(400.5 - 333, 299.5)
+		);
+	});
+
+	it('brings a canvas zoomed out about a point far from it back to the middle, at the new scale', () => {
+		const edge = at(-1200, -700);
+		const zoomed = zoomAbout(edge, 0.1, 1600, 1000);
+		const held = clampPan(zoomed, big, window800);
+		expect(held.scale).toBeCloseTo(0.1);
+		const { left, right, top, bottom } = sides(held, big);
+		expect(left).toBeLessThanOrEqual(400);
+		expect(right).toBeGreaterThanOrEqual(400);
+		expect(top).toBeLessThanOrEqual(300);
+		expect(bottom).toBeGreaterThanOrEqual(300);
+	});
+
+	it('holds nothing in a window that measures nothing yet', () => {
+		const view = at(-9000, 9000);
+		expect(clampPan(view, big, { width: 0, height: 0 })).toBe(view);
+	});
+
+	it('holds every view set once it is told the canvas, and holds the view as it is to a new one', () => {
+		const { views, holdTo } = createHeldView();
+		views.set(at(-5000, 0));
+		// Told no canvas, it holds nothing.
+		expect(views.get()).toEqual(at(-5000, 0));
+		holdTo(big, () => window800);
+		expect(views.get()).toEqual(at(-1200, 0));
+		views.set(panBy(views.get(), 1e6, 0));
+		expect(views.get()).toEqual(at(400, 0));
+		// A canvas cropped smaller holds the view at once.
+		holdTo(small, () => window800);
+		expect(views.get()).toEqual(at(400, 200));
+	});
+
+	it('holds the view to the window as it measures when set: a resize re-holds it', () => {
+		const size = { width: 800, height: 600 };
+		const { views, holdTo } = createHeldView();
+		holdTo(big, () => size);
+		views.set(at(-1200, -700));
+		size.width = 1600;
+		size.height = 1200;
+		views.set(views.get());
+		expect(views.get()).toEqual(at(-800, -400));
 	});
 });
 

@@ -14,12 +14,21 @@ export type Observable<T> = Readonly<{
 	subscribe: (listener: () => void) => () => void;
 }>;
 
-export const observable = <T>(initial: T): Observable<T> => {
+/**
+ * `admit`, where given, is what a value set becomes before it is kept: the
+ * view is clamped there (`clampPan`), so every hand that moves it, a wheel, a
+ * finger, a tool or a command, is held to the same bounds.
+ */
+export const observable = <T>(
+	initial: T,
+	admit: (value: T) => T = (value) => value
+): Observable<T> => {
 	const value: Cell<T> = cell(initial);
 	const listeners = new Set<() => void>();
 	return {
 		get: () => value.current,
-		set: (next) => {
+		set: (given) => {
+			const next = admit(given);
 			// The same value is not a change, so a clear of nothing tells nobody.
 			if (Object.is(next, value.current)) return;
 			value.current = next;
