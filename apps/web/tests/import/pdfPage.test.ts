@@ -531,11 +531,11 @@ describe('a tiling pattern', () => {
 		]);
 		const [body] = bodies(list(tiling(outer), path(OPS.fill)), {
 			...NOTHING,
-			images: new Map([['inline:c0:2', 'data:image/png;base64,AA==']]),
+			images: new Map([['inline:c1:2', 'data:image/png;base64,AA==']]),
 		});
 		// The inner cell is defined in the outer's own scope, and used there.
-		expect(body).toMatch(/<g id="pdf-cell-1-c\d+-0" clip-path=/);
-		expect(body).toMatch(/<use href="#pdf-cell-1-c\d+-0"\/>/);
+		expect(body).toMatch(/<g id="pdf-cell-0-c\d+-0" clip-path=/);
+		expect(body).toMatch(/<use href="#pdf-cell-0-c\d+-0"\/>/);
 		expect(body).toContain('<image href="data:image/png;base64,AA=="');
 	});
 
@@ -616,5 +616,35 @@ describe('a mesh or function shading', () => {
 		);
 		expect(filled.effectsDropped).toBe(true);
 		expect(filled.runs).toEqual([]);
+	});
+});
+
+describe('two tiling patterns of one cell and two boxes', () => {
+	it('clips each to its own box', () => {
+		const dot = () => list([OPS.setFillRGBColor, '#ff0000'], path(OPS.fill, square(5)));
+		const set = (box: readonly number[], step: number) =>
+			[
+				OPS.setFillColorN,
+				'TilingPattern',
+				null,
+				dot(),
+				[1, 0, 0, 1, 0, 0],
+				box,
+				step,
+				step,
+				1,
+				1,
+				false,
+			] as const;
+		const [body] = bodies(
+			list(set([0, 0, 10, 10], 10), path(OPS.fill), set([0, 0, 3, 3], 5), path(OPS.fill))
+		);
+		expect(body).toContain(
+			'<clipPath id="pdf-cell-0-0-box"><path d="M 0 0 L 10 0 L 10 10 L 0 10 Z"/>'
+		);
+		expect(body).toContain(
+			'<clipPath id="pdf-cell-1-0-box"><path d="M 0 0 L 3 0 L 3 3 L 0 3 Z"/>'
+		);
+		expect(body).toContain('<use href="#pdf-cell-1-0"/>');
 	});
 });

@@ -16,7 +16,7 @@ import {
 	times,
 } from './svg.js';
 import type { PdfFont, TextState } from './text.js';
-import { type Cell, cellKey, copiesOf, MAX_CELL_DEPTH } from './tiling.js';
+import { type Cells, copiesOf, MAX_CELL_DEPTH } from './tiling.js';
 
 /**
  * The walk of a PDF page's operators (`page.ts`): its state, the graphics
@@ -55,6 +55,8 @@ export type PageObjects = Readonly<{
 	fonts: ReadonlyMap<string, PdfFont>;
 	/** A mesh or function shading painted as a picture (`mesh.ts`), by the shading's object id. */
 	meshes?: ReadonlyMap<string, MeshPicture>;
+	/** The page's patterns' cells, where the reader has found them already (`cellsOf`). */
+	cells?: Cells;
 }>;
 
 /** A shading painted as a picture: its `data:` URL, and the box it covers in the shading's space, its first row at `box`'s least y. */
@@ -191,8 +193,8 @@ export type Context = Readonly<{
 	defined: Set<string>;
 	/** The pictures painted more than once, by object id: each written once a run, and used where it is painted. */
 	repeated: ReadonlySet<string>;
-	/** The page's patterns' cells, by `cellKey`. */
-	cells: ReadonlyMap<string, Cell>;
+	/** The page's patterns' cells. */
+	cells: Cells;
 	/** The cell being walked, where one is. */
 	cell?: InCell;
 	/** A pattern's cell walked, and defined in the walk's scope where it is not yet (`page.ts`). */
@@ -518,7 +520,7 @@ const isDrawable = (paint: Paint, context: Context): boolean => {
 		return (
 			(context.cell?.depth ?? 0) < MAX_CELL_DEPTH &&
 			copiesOf(paint.pattern) !== undefined &&
-			context.cells.has(cellKey(paint.pattern))
+			context.cells.byKey.has(context.cells.keyOf(paint.pattern) ?? '')
 		);
 	}
 	if (paint.kind !== 'shading') return true;

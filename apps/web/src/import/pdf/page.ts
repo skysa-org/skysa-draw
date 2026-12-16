@@ -32,7 +32,7 @@ import {
 	type Tiling,
 } from './svg.js';
 import { INITIAL_TEXT, withFont } from './text.js';
-import { cellKey, cellOperators, cellsOf } from './tiling.js';
+import { cellsOf } from './tiling.js';
 import {
 	BLENDS,
 	blendStyle,
@@ -464,7 +464,7 @@ const fresh = (graphics: Graphics, serial: number): Walk => ({
  * no picture of the page paints it there.
  */
 const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined => {
-	const cell = context.cells.get(cellKey(pattern));
+	const cell = context.cells.byKey.get(context.cells.keyOf(pattern) ?? '');
 	if (cell === undefined) return undefined;
 	const scope = scopeOf(outer);
 	const id = `pdf-cell-${cell.number}-${scope}`;
@@ -520,10 +520,8 @@ export const pageContent = (
 	objects: PageObjects
 ): PageContent => {
 	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
-	const cells = cellsOf(operators);
-	if (operators.fnArray.length + cellOperators(cells) > PAGE_LIMITS.operators) {
-		throw new ImportRefused('too-large');
-	}
+	const cells =
+		objects.cells ?? cellsOf(operators, PAGE_LIMITS.operators - operators.fnArray.length);
 	const context: Context = {
 		operators,
 		objects,

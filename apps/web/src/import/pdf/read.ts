@@ -16,7 +16,7 @@ import { meshPixels } from './mesh.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
 import { asMatrix, shadingIdOf, shadingOf } from './svg.js';
 import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
-import { cellsOf } from './tiling.js';
+import { type Cells, cellsOf } from './tiling.js';
 import type { MeshPicture } from './walk.js';
 
 /**
@@ -187,11 +187,9 @@ const listed = (operators: Operators, prefix: string): readonly Operation[] =>
  * every one in its patterns' cells (`cellsOf`), each cell once, a picture in
  * a cell's content known by its cell's number as the walk knows it.
  */
-const operations = (operators: Operators): readonly Operation[] => [
+const operations = (operators: Operators, cells: Cells): readonly Operation[] => [
 	...listed(operators, ''),
-	...[...cellsOf(operators).values()].flatMap((cell) =>
-		listed(cell.operators, `c${cell.number}:`)
-	),
+	...[...cells.byKey.values()].flatMap((cell) => listed(cell.operators, `c${cell.number}:`)),
 ];
 
 /** Each of `items` made into a value in turn, one finished before the next is begun, and none once the read is given up. */
@@ -231,11 +229,11 @@ const stencilIds = (fn: number, args: readonly unknown[]): readonly string[] => 
 /** The pictures the page paints, as `data:` URLs, by object id or `inline:<index>`, each read and encoded in turn. */
 const imagesOf = async (
 	page: PDFPageProxy,
-	operators: Operators,
+	listed: readonly Operation[],
 	platform: PdfPlatform,
 	reading: Reading
 ): Promise<ReadonlyMap<string, string>> => {
-	const wanted = operations(operators).flatMap(({ fn, args, inline }) => {
+	const wanted = listed.flatMap(({ fn, args, inline }) => {
 		if (fn === OPS.paintImageXObject && typeof args[0] === 'string') {
 			const id = args[0];
 			return [
@@ -285,10 +283,10 @@ const imagesOf = async (
  */
 const shadingsOf = async (
 	page: PDFPageProxy,
-	operators: Operators,
+	listed: readonly Operation[],
 	reading: Reading
 ): Promise<ReadonlyMap<string, unknown>> => {
-	const ids = operations(operators).flatMap(({ fn, args }) => {
+	const ids = listed.flatMap(({ fn, args }) => {
 		const id = shadingIdOf(fn, args);
 		return id === undefined ? [] : [id];
 	});
@@ -346,10 +344,9 @@ const outlineOf = (value: unknown): ArrayLike<number> | undefined => {
  */
 const fontsOf = async (
 	page: PDFPageProxy,
-	operators: Operators,
+	listed: readonly Operation[],
 	reading: Reading
 ): Promise<ReadonlyMap<string, PdfFont>> => {
-	const listed = operations(operators);
 	const names = listed.flatMap(({ fn, args }) => {
 		if (fn === OPS.setFont) return typeof args[0] === 'string' ? [args[0]] : [];
 		if (fn !== OPS.setGState || !Array.isArray(args[0])) return [];
@@ -477,10 +474,13 @@ const readPage = async (
 	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
 	// Its own, for its text painted with every group shown.
 	const optionalContent = await document.getOptionalContentConfig();
-	const images = await imagesOf(page, operators, platform, reading);
-	const shadings = await shadingsOf(page, operators, reading);
+	// Found once, for what the reader reads and the walk alike.
+	const cells = cellsOf(operators, PAGE_LIMITS.operators - operators.fnArray.length);
+	const listed = operations(operators, cells);
+	const images = await imagesOf(page, listed, platform, reading);
+	const shadings = await shadingsOf(page, listed, reading);
 	const meshes = await meshesOf(shadings, platform, reading);
-	const fonts = await fontsOf(page, operators, reading);
+	const fonts = await fontsOf(page, listed, reading);
 	goOn(reading);
 	const content = pageContent(operators, viewport.transform as unknown as Matrix, size, {
 		images,
@@ -488,6 +488,7 @@ const readPage = async (
 		meshes,
 		groups,
 		fonts,
+		cells,
 	});
 	const hasText = content.runs.some((run) => run.text === true);
 	if (!content.shapes && content.textShown && (await isSavedWithoutPdfContent(page))) {
