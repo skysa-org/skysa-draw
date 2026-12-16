@@ -55,4 +55,76 @@ describe('DeletedNotice', () => {
 		fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 		expect(onDismiss).toHaveBeenCalledTimes(1);
 	});
+
+	it('restarts the whole window once a resting mouse leaves', () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
+		render(<DeletedNotice message="“Plan” deleted." onUndo={vi.fn()} onDismiss={onDismiss} />);
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS - 1000);
+		});
+		fireEvent.pointerEnter(screen.getByRole('status'), { pointerType: 'mouse' });
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS * 2);
+		});
+		expect(onDismiss).not.toHaveBeenCalled();
+
+		fireEvent.pointerLeave(screen.getByRole('status'), { pointerType: 'mouse' });
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS - 1);
+		});
+		expect(onDismiss).not.toHaveBeenCalled();
+		act(() => {
+			vi.advanceTimersByTime(1);
+		});
+		expect(onDismiss).toHaveBeenCalledTimes(1);
+	});
+
+	it('is not held by a touch', () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
+		render(<DeletedNotice message="“Plan” deleted." onUndo={vi.fn()} onDismiss={onDismiss} />);
+		fireEvent.pointerEnter(screen.getByRole('status'), { pointerType: 'touch' });
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS);
+		});
+		expect(onDismiss).toHaveBeenCalledTimes(1);
+	});
+
+	it('restarts the whole window once it no longer keeps a failed undo', () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
+		const { rerender } = render(
+			<DeletedNotice message="“Plan” deleted." keep onUndo={vi.fn()} onDismiss={onDismiss} />
+		);
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS * 2);
+		});
+		expect(onDismiss).not.toHaveBeenCalled();
+
+		rerender(
+			<DeletedNotice message="“Plan” deleted." onUndo={vi.fn()} onDismiss={onDismiss} />
+		);
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS - 1);
+		});
+		expect(onDismiss).not.toHaveBeenCalled();
+		act(() => {
+			vi.advanceTimersByTime(1);
+		});
+		expect(onDismiss).toHaveBeenCalledTimes(1);
+	});
+
+	it('dismisses nothing once it has gone', () => {
+		vi.useFakeTimers();
+		const onDismiss = vi.fn();
+		const { unmount } = render(
+			<DeletedNotice message="“Plan” deleted." onUndo={vi.fn()} onDismiss={onDismiss} />
+		);
+		unmount();
+		act(() => {
+			vi.advanceTimersByTime(UNDO_WINDOW_MS * 2);
+		});
+		expect(onDismiss).not.toHaveBeenCalled();
+	});
 });

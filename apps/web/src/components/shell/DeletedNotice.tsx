@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
+import { setTimer } from '../../lib/timers.js';
 import { IconButton } from '../ui/IconButton.js';
 import { CloseIcon } from '../ui/icons.js';
 
@@ -39,13 +40,14 @@ export const DeletedNotice = ({
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
 	const held = keep || hovered || focused;
-	useEffect(() => {
-		if (held) return undefined;
-		const timer = setTimeout(onDismiss, UNDO_WINDOW_MS);
-		return () => clearTimeout(timer);
-	}, [held, onDismiss]);
+	const clock = useCallback(
+		(notice: HTMLDivElement | null) =>
+			held || notice === null ? undefined : setTimer(onDismiss, UNDO_WINDOW_MS),
+		[held, onDismiss]
+	);
 	return (
 		<div
+			ref={clock}
 			className={`connect-notice deleted-notice${error === undefined ? '' : ' connect-notice-error'}`}
 			role="status"
 			onPointerEnter={(event) => {
