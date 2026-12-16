@@ -106,8 +106,12 @@ export const SourceTabs = ({
 					}}
 				>
 					{mark}
-					<span className="source-tab-name">
-						<ShownSourceName source={source} name={tabWords} />
+					{/* A hidden bold copy of the name holds the tab's width, so a tab
+					    lit in bold does not shove those after it (library.css). */}
+					<span className="source-tab-name" data-name={tabWords}>
+						<span>
+							<ShownSourceName source={source} name={tabWords} />
+						</span>
 					</span>
 				</button>
 				{source.active && <span className="source-row-options" ref={setActions} />}
@@ -146,28 +150,18 @@ export const SourceTabs = ({
 					client={client}
 					returnTo={returnTo}
 					navigate={navigate}
-					button={({ adding, toggle, first, offering, label }) =>
-						first ? (
-							<button
-								type="button"
-								className="source-add-first"
-								aria-expanded={adding}
-								disabled={!offering}
-								onClick={toggle}
-							>
-								<AddIcon />
-								<span>{label}</span>
-							</button>
-						) : (
-							<IconButton
-								icon={<AddIcon />}
-								label={label}
-								onClick={toggle}
-								expanded={adding}
-								disabled={!offering}
-							/>
-						)
-					}
+					// A bare `+`, as skysa-notes' bar has it, named for what it does,
+					// whether or not anything is connected yet.
+					button={({ adding, toggle, offering, label }) => (
+						<IconButton
+							className="source-add-button"
+							icon={<AddIcon />}
+							label={label}
+							onClick={toggle}
+							expanded={adding}
+							disabled={!offering}
+						/>
+					)}
 				/>
 			</nav>
 			{search !== undefined && <div className="source-bar-search">{search}</div>}

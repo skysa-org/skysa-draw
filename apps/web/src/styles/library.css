@@ -53,16 +53,19 @@
 /* ---- The sources as tabs ----------------------------------------------- */
 
 .source-bar {
-	align-items: center;
+	/* The tabs sit on the bar's bottom edge, where the lit one's edge meets
+	   its border; the search, the tallest thing here, sets the bar's height. */
+	align-items: flex-end;
+	background: var(--surface);
 	border-block-end: 1px solid var(--border);
 	display: flex;
 	flex: none;
 	gap: var(--space-m);
-	padding: var(--space-2xs) var(--gutter);
+	padding-inline: calc(var(--gutter) - var(--space-m)) var(--gutter);
 }
 
 .source-tabs {
-	align-items: center;
+	align-items: flex-end;
 	display: flex;
 	flex: 1;
 	gap: var(--space-2xs);
@@ -79,49 +82,103 @@
 	min-width: 0;
 	overflow-x: auto;
 	padding: 0;
+	/* The bar is short, and a scrollbar under it would be most of its height. */
+	scrollbar-width: none;
+}
+
+.source-tabs ul::-webkit-scrollbar {
+	display: none;
 }
 
 .source-tab-item {
 	align-items: center;
-	border-radius: var(--radius-s);
+	/* The lit edge, transparent on every tab but the one showing, so a tab
+	   does not change height as it becomes it; on the item, so the showing
+	   tab's `⋯` sits on it too. */
+	border-block-end: 2px solid transparent;
 	display: flex;
 	flex: none;
 }
 
-.source-tab-item[data-active] {
-	background: var(--on-bg);
-}
-
+/* No radius: the bar is the top of the window, and a rounded corner against
+   its edge reads as a mistake. */
 .source-tab {
 	align-items: center;
 	background: none;
 	border: 0;
-	border-radius: var(--radius-s);
-	color: inherit;
+	color: var(--muted);
 	cursor: pointer;
 	display: flex;
 	font: inherit;
-	gap: var(--space-s);
-	max-width: 16rem;
+	font-size: var(--text-m);
+	gap: var(--space-xs);
+	max-width: 14rem;
 	min-height: var(--target);
 	min-width: var(--target);
-	padding: 0 var(--space-s);
+	padding: 0 var(--space-m);
 	text-align: start;
+	white-space: nowrap;
 }
 
 .source-tab:hover {
 	background: var(--hover-bg);
+	color: var(--fg);
 }
 
+/* Not colour alone: the weight and the edge say it too, and `aria-current`
+   says it to a screen reader. */
 .source-tab[aria-current] {
-	color: var(--on-fg);
+	color: var(--fg);
+	font-weight: 600;
 }
 
+/* The name, as wide as it would be in bold whether or not it is: a hidden
+   bold copy sits under the visible name in one grid cell and holds the width,
+   and the visible one is what is cut short at the tab's widest. */
 .source-tab-name {
+	display: inline-grid;
+	flex: 0 1 auto;
+	grid-template-columns: minmax(0, 1fr);
 	min-width: 0;
+}
+
+.source-tab-name > span,
+.source-tab-name::after {
+	grid-area: 1 / 1;
 	overflow: hidden;
-	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.source-tab-name > span {
+	text-overflow: ellipsis;
+}
+
+.source-tab-name::after {
+	content: attr(data-name);
+	font-weight: 600;
+	pointer-events: none;
+	visibility: hidden;
+}
+
+.source-tab-item[data-active] {
+	border-block-end-color: var(--fg);
+}
+
+/* The `+`: the same box as a tab, with no radius and a transparent edge, so it
+   sits on the tabs' line rather than in the bar's middle. */
+.source-add-button.icon-button {
+	border-block-end: 2px solid transparent;
+	border-radius: 0;
+	color: var(--muted);
+}
+
+.source-add-button.icon-button:hover:not(:disabled) {
+	color: var(--fg);
+}
+
+.source-add-button.icon-button[aria-expanded='true'] {
+	background: color-mix(in srgb, var(--fg) 14%, transparent);
+	color: var(--fg);
 }
 
 /* Its rename field is as wide as a tab can be, so a long name has room. */
@@ -136,7 +193,9 @@
 }
 
 .source-bar-search {
+	align-self: center;
 	display: flex;
+	padding-block: var(--space-2xs);
 	flex: 0 1 22rem;
 	min-width: 12rem;
 }
