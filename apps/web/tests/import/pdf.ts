@@ -246,12 +246,8 @@ export const meshOfTriangles = (triangles: number): Uint8Array<ArrayBuffer> =>
 		'<< >>',
 	]);
 
-/**
- * A page of `shapes` squares, each filled with one tiling pattern whose cell
- * sets the line width `operators` times and fills a square: pdf.js sends the
- * page's operators in parts of a thousand, and the pattern afresh in each.
- */
-export const patternedShapes = (shapes: number, operators: number): Uint8Array<ArrayBuffer> =>
+/** A page of `shapes` squares, each filled with one tiling pattern of `cell`: pdf.js sends the page's operators in parts of a thousand, and the pattern afresh in each. */
+const patternedPage = (shapes: number, cell: string): Uint8Array<ArrayBuffer> =>
 	pdfOf([
 		...pageObjects(
 			`/Pattern cs\n${Array.from({ length: shapes }, () => '/P0 scn 0 0 1 1 re f').join('\n')}`,
@@ -259,10 +255,24 @@ export const patternedShapes = (shapes: number, operators: number): Uint8Array<A
 		),
 		streamOf(
 			'/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>',
-			`0 0 1 rg ${Array.from({ length: operators }, () => '1 w').join('\n')}\n0 0 5 5 re f`
+			cell
 		),
 		'<< >>',
 	]);
+
+/** `patternedPage` of a cell that sets the line width `operators` times and fills a square. */
+export const patternedShapes = (shapes: number, operators: number): Uint8Array<ArrayBuffer> =>
+	patternedPage(
+		shapes,
+		`0 0 1 rg ${Array.from({ length: operators }, () => '1 w').join('\n')}\n0 0 5 5 re f`
+	);
+
+/** `patternedPage` of a cell that fills one path of `segments` lines: few operators, many numbers. */
+export const patternedPath = (shapes: number, segments: number): Uint8Array<ArrayBuffer> =>
+	patternedPage(
+		shapes,
+		`0 0 m ${Array.from({ length: segments }, (_, at) => `${String(at % 97)} ${String(at % 89)} l`).join(' ')} f`
+	);
 
 /** A file of two artboards, of which the second is not a page pdf.js can read. */
 export const BROKEN_ARTBOARD = pdfOf([

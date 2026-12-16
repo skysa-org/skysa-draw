@@ -27,14 +27,35 @@ export const MAX_CELL_DEPTH = 8;
 const MAX_COPIES = 64;
 
 /**
- * The most operators of cells read in a page, every list pdf.js sends
- * counted, a pattern's sent afresh in each thousand operators of the page
- * included: four times a page's operators (`PAGE_LIMITS.operators`, which
- * this is not imported from, `walk.ts` importing this). An ordinary page
- * reads a fraction of it; past it the page is refused as too large, so
- * what reading them costs is bounded however the page repeats one.
+ * The most of cells' lists read in a page, in elements (`sizeOf`): one an
+ * operator, and one each element of an array or typed array among its
+ * arguments, a path's numbers among them, at any depth. Every list pdf.js
+ * sends counted, a pattern's sent afresh in each thousand operators of the
+ * page included: four times a page's operators (`PAGE_LIMITS.operators`,
+ * which this is not imported from, `walk.ts` importing this). An ordinary
+ * page reads a fraction of it; past it the page is refused as too large, so
+ * what reading them costs is bounded however the page repeats one, and
+ * however large its arguments.
  */
 export const CELL_READ_LIMIT = 8_000_000;
+
+/** How deep `sizeOf` looks into an argument; what is deeper counts as one element. */
+const ARGUMENT_DEPTH = 8;
+
+/**
+ * What reading an argument costs, in elements: each element of an array or
+ * typed array in it, and each value of an object, at any depth, its length
+ * taken, not its numbers read one by one.
+ */
+const sizeOf = (value: unknown, depth = 0): number => {
+	if (typeof value !== 'object' || value === null) return 0;
+	if (depth >= ARGUMENT_DEPTH) return 1;
+	if (ArrayBuffer.isView(value)) {
+		return value instanceof DataView ? value.byteLength : numbersOf(value).length;
+	}
+	const values: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
+	return values.reduce<number>((sum, each) => sum + sizeOf(each, depth + 1), values.length);
+};
 
 /** A typed array's numbers. */
 const numbersOf = (value: object): ArrayLike<number> => value as unknown as ArrayLike<number>;
@@ -123,7 +144,8 @@ const plainNumbers = (_key: string, value: unknown): unknown =>
  * once, against the last read of its length before it is written as text,
  * and each content's operators are counted once however often it is sent.
  * Refuses as too large a page whose cells hold more than `budget`
- * operators, whose lists sent hold more than `CELL_READ_LIMIT`, or that nest
+ * operators, whose lists sent cost more than `CELL_READ_LIMIT` to read, their
+ * arguments counted, or that nest
  * past `MAX_DEPTH`.
  */
 export const cellsOf = (operators: Operators, budget: number): Cells => {
@@ -145,8 +167,16 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		const known = listed.get(list.fnArray);
 		if (known !== undefined) return known;
 		if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
-		// Every list read counted, sent again or not, before it is read.
-		read.current += list.fnArray.length;
+		// Every list read counted, sent again or not, before it is read: its operators and their arguments, a nested pattern's list but its own.
+		read.current += list.fnArray.reduce((sum, fn, index) => {
+			const own = argumentsAt(list, index);
+			const nested = isPaintOperator(fn) && tilingOf(own) !== undefined;
+			return (
+				sum +
+				1 +
+				sizeOf(nested ? [...own.slice(0, 2), ...own.slice(3)] : list.argsArray[index])
+			);
+		}, 0);
 		if (read.current > CELL_READ_LIMIT) throw new ImportRefused('too-large');
 		const args = !list.fnArray.some(isPaintOperator)
 			? list.argsArray

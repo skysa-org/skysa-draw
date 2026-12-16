@@ -5,7 +5,7 @@ import { refusalOf } from '../../src/import/formats.js';
 import type { Operators } from '../../src/import/pdf/marked.js';
 import { PAGE_LIMITS } from '../../src/import/pdf/page.js';
 import { CELL_READ_LIMIT, cellsOf } from '../../src/import/pdf/tiling.js';
-import { patternedShapes } from './pdf.js';
+import { patternedPath, patternedShapes } from './pdf.js';
 
 /** A page's patterns' cells found, each once, however they are set and nested. */
 
@@ -150,5 +150,15 @@ describe('the cells of a page as pdf.js sends them, in parts of a thousand opera
 		const { found, took } = cellsIn(await operatorsOf(patternedShapes(40_000, 150_000)));
 		expect(found).toBe('too-large');
 		expect(took).toBeLessThan(2_000);
+	}, 60_000);
+
+	it('counts a cell’s arguments as it reads them: one long path is many numbers, not two operators', async () => {
+		// One path of 100,000 lines in each of forty parts: two operators each, and twelve million numbers.
+		const { found, took } = cellsIn(await operatorsOf(patternedPath(20_000, 100_000)));
+		expect(found).toBe('too-large');
+		expect(took).toBeLessThan(2_000);
+		// The same path in a few parts is read.
+		const few = cellsIn(await operatorsOf(patternedPath(2_000, 100_000)));
+		expect(typeof few.found === 'string' ? few.found : few.found.byKey.size).toBe(1);
 	}, 60_000);
 });
