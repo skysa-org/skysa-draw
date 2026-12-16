@@ -255,11 +255,20 @@ export const mapPsdAdjustment = (adjustment: AdjustmentLayer): MappedAdjustments
 	return map?.(adjustment);
 };
 
+/** The kinds whose amount above nothing can take a tone past white, which SVG holds there. */
+const CLIPPING: readonly AdjustmentKind[] = ['brightness', 'contrast', 'saturation'];
+
 /**
  * The adjustments at an opacity, 0 to 1: each value taken toward nothing by
- * it, as every one of the editor's is nothing at 0. That is the opacity
- * exactly for one adjustment whose primitive is a line or a matrix in its
- * value, as all but a hue turn are, and near for more than one, or a hue.
+ * it, as every one of the editor's is nothing at 0. Photoshop mixes the
+ * adjusted tones, held between black and white, with the tones under them
+ * by the opacity; taking the value toward nothing is that mix exactly for
+ * one adjustment whose primitive is a line or a matrix in its value and
+ * takes no tone past black or white: an invert, a grayscale, or a
+ * brightness, contrast or saturation that lowers. It is near for more than
+ * one, a hue turn, or a brightness, contrast or saturation that raises, which
+ * can take a tone past white, where Photoshop mixes the white and SVG the
+ * tone the lower slope makes.
  */
 export const fadedBy = (mapped: MappedAdjustments, opacity: number): MappedAdjustments => {
 	if (!(opacity < 1)) return mapped;
@@ -274,7 +283,11 @@ export const fadedBy = (mapped: MappedAdjustments, opacity: number): MappedAdjus
 		near:
 			mapped.near ||
 			mapped.list.length > 1 ||
-			mapped.list.some((adjustment) => adjustment.kind === 'hue'),
+			mapped.list.some(
+				(adjustment) =>
+					adjustment.kind === 'hue' ||
+					(CLIPPING.includes(adjustment.kind) && (adjustment.values.amount ?? 0) > 0)
+			),
 	};
 };
 

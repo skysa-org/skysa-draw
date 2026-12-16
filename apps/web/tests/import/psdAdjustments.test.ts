@@ -299,6 +299,84 @@ describe('a Photoshop adjustment as the editor’s', () => {
 		expect(fadedBy(both, 0.5).near).toBe(true);
 		expect(fadedBy(both, 1)).toBe(both);
 	});
+
+	it('fades one adjustment that raises near, as Photoshop mixes the tones it holds at white', () => {
+		const raised = mapPsdAdjustment({
+			type: 'levels',
+			channels: [{ ...UNCHANGED, highlightInput: 200 }],
+		});
+		const lowered = mapPsdAdjustment({
+			type: 'levels',
+			channels: [{ ...UNCHANGED, highlightOutput: 200 }],
+		});
+		if (raised === undefined || lowered === undefined) throw new Error('not mapped');
+
+		const faded = fadedBy(raised, 0.5);
+		expect(raised.near).toBe(false);
+		expect(faded.near).toBe(true);
+		// At 0.9, Photoshop mixes 0.9 with white half and half; the lower slope is past white.
+		expect(0.5 * 0.9 + 0.5 * Math.min(1, (0.9 * 255) / 200)).toBeCloseTo(0.95, 6);
+		expect(toneAfter(faded.list, 0.9)).toBe(1);
+		// What lowers never reaches white, so the lower slope is Photoshop's mix.
+		const fadedLower = fadedBy(lowered, 0.5);
+		expect(fadedLower.near).toBe(false);
+		TONES.forEach((tone) =>
+			expect(toneAfter(fadedLower.list, tone / 255) * 255).toBeCloseTo(
+				0.5 * tone + 0.5 * levels(tone, 0, 255, 0, 200),
+				6
+			)
+		);
+		const grey = {
+			list: [{ kind: 'grayscale' as const, values: { amount: 100 } }],
+			near: false,
+		};
+		expect(fadedBy(grey, 0.5)).toEqual({
+			list: [{ kind: 'grayscale', values: { amount: 50 } }],
+			near: false,
+		});
+	});
+
+	it('is exact for every levels it says it is, at every tone', () => {
+		const steps = (from: number, to: number, by: number): readonly number[] =>
+			Array.from(
+				{ length: Math.floor((to - from) / by) + 1 },
+				(_, index) => from + index * by
+			);
+		const outs = steps(0, 255, 51);
+		const wrong = steps(0, 249, 17).flatMap((inBlack) =>
+			steps(inBlack + 3, 255, 23).flatMap((inWhite) =>
+				outs.flatMap((outBlack) =>
+					outs.flatMap((outWhite) => {
+						const mapped = mapPsdAdjustment({
+							type: 'levels',
+							channels: [
+								{
+									shadowInput: inBlack,
+									highlightInput: inWhite,
+									shadowOutput: outBlack,
+									highlightOutput: outWhite,
+									midtoneInput: 1,
+								},
+							],
+						});
+						if (mapped === undefined || mapped.near) return [];
+						return steps(0, 255, 1)
+							.filter(
+								(tone) =>
+									Math.abs(
+										toneAfter(mapped.list, tone / 255) -
+											levels(tone, inBlack, inWhite, outBlack, outWhite) / 255
+									) > 0.003
+							)
+							.slice(0, 1)
+							.map((tone) => [inBlack, inWhite, outBlack, outWhite, tone]);
+					})
+				)
+			)
+		);
+
+		expect(wrong).toEqual([]);
+	});
 });
 
 const INVERT: AdjustmentLayer = { type: 'invert' };
@@ -476,6 +554,54 @@ describe('a Photoshop file’s adjustment layers', () => {
 		const text = drawingText(drawing, 'Harbor');
 		expect(text).toContain('filter="url(#adjust-layer-1)"');
 		expect(text).toContain('filter="url(#style-layer-2)"');
+		// The adjustment is drawn over the shadow too, where Photoshop leaves it: near.
+		expect(drawing.lost).toEqual(['adjustmentsNear']);
+	});
+
+	it('draws a group’s adjustments as far past its box as its layers’ styles reach, and a layer’s own over its box', () => {
+		const shadow = {
+			effects: {
+				dropShadow: [
+					{
+						enabled: true,
+						color: { r: 0, g: 0, b: 0 },
+						opacity: 1,
+						distance: { units: 'Pixels' as const, value: 2 },
+						size: { units: 'Pixels' as const, value: 0 },
+					},
+				],
+			},
+		};
+		const grouped = drawingText(
+			drawingOf([
+				pixelLayer('Island', 2, 2, 2, 2, [0, 255, 0, 255], shadow),
+				adjustmentLayer('Negative', INVERT, { clipping: true }),
+			]),
+			'Harbor'
+		);
+		const alone = drawingText(
+			drawingOf([
+				pixelLayer('Island', 2, 2, 2, 2, [0, 255, 0, 255]),
+				adjustmentLayer('Negative', INVERT, { clipping: true }),
+			]),
+			'Harbor'
+		);
+
+		const region =
+			/<filter id="adjust-layer-1" color-interpolation-filters="sRGB" x="-([\d.]+)" y="-([\d.]+)" width="([\d.]+)" height="([\d.]+)">/u.exec(
+				grouped
+			);
+		// The shadow is 2 past a box 2 wide: the region reaches past it by at least as much.
+		expect(Number(region?.[1])).toBeGreaterThanOrEqual(1);
+		expect(Number(region?.[2])).toBeGreaterThanOrEqual(1);
+		expect(Number(region?.[3])).toBeGreaterThanOrEqual(3);
+		const document = openDocument(grouped);
+		const group = document?.layer('layer-1');
+		if (document === undefined || group === undefined) throw new Error('it does not open');
+		expect(adjustmentsOf(document.root, group)).toMatchObject({ own: true });
+		expect(alone).toContain(
+			'<filter id="adjust-layer-1" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">'
+		);
 	});
 
 	it('fades an adjustment by its opacity, and says one in a blend of its own is near', () => {

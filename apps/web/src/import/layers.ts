@@ -305,24 +305,18 @@ const share = (value: number): string => String(Math.ceil(value * 10000) / 10000
  * The share is the reach's alone, without SVG's default tenth, which would
  * draw a canvas-sized layer's filter over nearly half as many pixels again.
  */
-const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLayer): string => {
+const regionOf = (layer: ImportedLayer): string | undefined => {
 	const least = leastOf(layer);
 	const extent = extentOf(layer);
 	const reach = reachOf(layer);
-	const region =
-		least === undefined || extent === undefined || !(reach > 0)
-			? ''
-			: (() => {
-					const across = share(
-						reach / Math.min(extent.width, Math.max(reach, least.width))
-					);
-					const down = share(
-						reach / Math.min(extent.height, Math.max(reach, least.height))
-					);
-					return ` x="-${across}" y="-${down}" width="${share(1 + 2 * Number(across))}" height="${share(1 + 2 * Number(down))}"`;
-				})();
-	return `<filter id="${id}"${region} color-interpolation-filters="sRGB">${filter.body}</filter>`;
+	if (least === undefined || extent === undefined || !(reach > 0)) return undefined;
+	const across = share(reach / Math.min(extent.width, Math.max(reach, least.width)));
+	const down = share(reach / Math.min(extent.height, Math.max(reach, least.height)));
+	return ` x="-${across}" y="-${down}" width="${share(1 + 2 * Number(across))}" height="${share(1 + 2 * Number(down))}"`;
 };
+
+const filterDefinition = (id: string, filter: ImportedFilter, layer: ImportedLayer): string =>
+	`<filter id="${id}"${regionOf(layer) ?? ''} color-interpolation-filters="sRGB">${filter.body}</filter>`;
 
 /** One adjustment as the editor's primitive for it, as text. */
 const primitiveText = (adjustment: Adjustment): string => {
@@ -342,13 +336,21 @@ const primitiveText = (adjustment: Adjustment): string => {
 };
 
 /**
- * The layer's adjustments as the editor's own filter, `adjust-<layer id>`:
- * its region the layer's bounding box, which a change of colour does not
- * reach past, where the editor's own reaches past it for a blur or a shadow
- * the panel may add, and makes it so when it rewrites the filter.
+ * The layer's adjustments as the editor's own filter, `adjust-<layer id>`.
+ * A change of colour reaches no further than what it changes, so on a layer
+ * of its own the region is the layer's bounding box; on a group it is that
+ * box and as far past it as the styles of the layers inside reach, as a
+ * styles filter's is (`regionOf`), since a group's bounding box is its
+ * layers' geometry and leaves their shadows, glows and strokes out of it.
+ * The editor's own reaches half the box past it each way, for a blur or a
+ * shadow the panel may add, and makes it so when it rewrites the filter.
  */
-const adjustmentDefinition = (id: string, list: readonly Adjustment[]): string =>
-	`<filter id="${id}" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">${list
+const adjustmentDefinition = (
+	id: string,
+	list: readonly Adjustment[],
+	layer: ImportedLayer
+): string =>
+	`<filter id="${id}" color-interpolation-filters="sRGB"${regionOf(layer) ?? ' x="0%" y="0%" width="100%" height="100%"'}>${list
 		.map(primitiveText)
 		.join('')}</filter>`;
 
@@ -405,7 +407,7 @@ const referencesOf = (layer: ImportedLayer, id: string, base: string | undefined
 			wanted.filter === undefined ? '' : filterDefinition(ids.filter, wanted.filter, layer),
 			wanted.adjustments.length === 0
 				? ''
-				: adjustmentDefinition(ids.adjust, wanted.adjustments),
+				: adjustmentDefinition(ids.adjust, wanted.adjustments, layer),
 		].filter((each) => each !== ''),
 		layer: [
 			wanted.clipBase === undefined ? '' : ` mask="url(#${ids.clip})"`,

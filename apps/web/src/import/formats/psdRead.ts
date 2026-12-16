@@ -330,7 +330,13 @@ const adjustmentLossesIn = (
 		const kept = keptAdjustmentsOf(layer, context);
 		if (kept === undefined) return ['adjustmentsDropped'];
 		const spills = !isolated && !clippedToLayer(layers, index);
-		return kept.list.length > 0 && (kept.near || spills) ? ['adjustmentsNear'] : [];
+		// Clipped to a layer with styles, it is drawn over the styles too,
+		// where Photoshop changes the layer's own pixels and leaves them.
+		const base = clippedToLayer(layers, index) ? clipBaseOf(layers, index) : undefined;
+		const overStyles = base !== undefined && styledOf(base, context).filter !== undefined;
+		return kept.list.length > 0 && (kept.near || spills || overStyles)
+			? ['adjustmentsNear']
+			: [];
 	});
 
 /** What of the layers did not come through, each kind once. */
