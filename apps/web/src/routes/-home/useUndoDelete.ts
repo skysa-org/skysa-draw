@@ -34,35 +34,42 @@ const deletedMessage = (deleted: Deleted): string => {
 		: t('shell.deleted.folder', { name, count });
 };
 
+/** The delete the notice offers back, when it was made, and what its undo met. */
+type Shown = Readonly<{ deleted: Deleted; at: number; error?: string }>;
+
 /**
  * The drawing or the folder just deleted, as it was, for as long as the delete
  * can be taken back, and the undo (skysa-notes' `useUndoDelete`, at
  * 2e8d6a3528b203d7825576c53fbf1d581af22325). Here, at the route, because the
  * editor that deleted a drawing goes the moment it is deleted. One at a time:
- * a second delete takes the notice over and the first stays deleted. A failed
- * undo keeps the notice, which holds the only copy of what was deleted, until
- * it is dismissed.
+ * a later delete takes the notice over and the earlier stays deleted, by when
+ * each was made, not when its notice came: the editor's comes once a stroke
+ * still being encoded has landed, which can be after a delete made since. A
+ * failed undo keeps the notice, which holds the only copy of what was
+ * deleted, until it is dismissed.
  */
 export const useUndoDelete = (go: (place: Place) => void) => {
 	const db = useDb();
-	const [deleted, setDeleted] = useState<Deleted | undefined>(undefined);
-	const [failed, setFailed] = useState<string | undefined>(undefined);
+	const [shown, setShown] = useState<Shown | undefined>(undefined);
 	// The delete whose undo is on its way: the notice goes at the first press,
 	// so a second has nothing to press, and comes back only if the undo fails.
 	const [undoing, setUndoing] = useState<string | undefined>(undefined);
 
-	const wasDeleted = useCallback((next: Deleted) => {
-		setFailed(undefined);
-		setDeleted(next);
+	/** A delete made at `at`, by `performance.now()`: now, unless the caller says when. */
+	const wasDeleted = useCallback((next: Deleted, at: number = performance.now()) => {
+		setShown((current) =>
+			current !== undefined && current.at > at ? current : { deleted: next, at }
+		);
 	}, []);
 	const dismiss = useCallback(() => {
-		setFailed(undefined);
-		setDeleted(undefined);
+		setShown(undefined);
 	}, []);
 
+	const deleted = shown?.deleted;
 	const undo = () => {
 		if (deleted === undefined || undoing === key(deleted)) return;
-		setUndoing(key(deleted));
+		const undone = key(deleted);
+		setUndoing(undone);
 		const back: Promise<Place> =
 			deleted.kind === 'drawing'
 				? undeleteDrawing(db, deleted.drawing).then((row) => ({
@@ -72,12 +79,15 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 				: undeleteFolder(db, deleted.folder).then(() => ({ folder: deleted.folder.path }));
 		const from =
 			deleted.kind === 'drawing' ? deleted.drawing.connectionId : deleted.folder.connectionId;
+		// Only the notice of this delete: one taken over meanwhile is another's.
+		const ofThis = (change: (current: Shown) => Shown | undefined) => {
+			setShown((current) =>
+				current !== undefined && key(current.deleted) === undone ? change(current) : current
+			);
+		};
 		void back.then(
 			async (place) => {
-				setDeleted((current) =>
-					current !== undefined && key(current) === key(deleted) ? undefined : current
-				);
-				setFailed(undefined);
+				ofThis(() => undefined);
 				setUndoing(undefined);
 				// Back where it was, open, if its source is the one showing: the
 				// notice outlives a change of source, and it is back in its own.
@@ -85,11 +95,13 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 			},
 			(error: unknown) => {
 				setUndoing(undefined);
-				setFailed(
-					error instanceof SourceGoneError
-						? t('shell.deleted.sourceGone')
-						: t('shell.deleted.notBack')
-				);
+				ofThis((current) => ({
+					...current,
+					error:
+						error instanceof SourceGoneError
+							? t('shell.deleted.sourceGone')
+							: t('shell.deleted.notBack'),
+				}));
 			}
 		);
 	};
@@ -98,9 +110,13 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 		deleted,
 		/** What the notice says, and the key it is drawn under: a new delete is a new clock. */
 		notice:
-			deleted === undefined || undoing === key(deleted)
+			shown === undefined || undoing === key(shown.deleted)
 				? undefined
-				: { key: key(deleted), message: deletedMessage(deleted), error: failed },
+				: {
+						key: key(shown.deleted),
+						message: deletedMessage(shown.deleted),
+						error: shown.error,
+					},
 		wasDeleted,
 		dismiss,
 		undo,

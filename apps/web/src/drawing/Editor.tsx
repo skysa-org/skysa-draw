@@ -484,9 +484,10 @@ type EditorProps = Readonly<{
 	library: ReactNode;
 	/**
 	 * The drawing has been deleted, as it was before, with what the editor
-	 * held: for the notice that offers it back (`useUndoDelete`).
+	 * held: for the notice that offers it back (`useUndoDelete`), told when
+	 * the delete was made, by `performance.now()`, since it comes later.
 	 */
-	onDeleted?: (drawing: DrawingRecord) => void;
+	onDeleted?: (drawing: DrawingRecord, at: number) => void;
 }>;
 
 const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted }: EditorProps) => {
@@ -626,10 +627,11 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 				// Through the open drawing, its unsaved edits with it; the editor
 				// goes at once, and the notice offering it back once those edits,
 				// a stroke still being encoded among them, are in it.
+				const at = performance.now();
 				const before = await getDrawing(db, id, { connectionId });
 				await remove();
 				onBack();
-				if (before !== undefined) onDeleted?.(await keptInDeleted(before));
+				if (before !== undefined) onDeleted?.(await keptInDeleted(before), at);
 			}}
 			{...fileActions}
 			imageItems={imageItems}

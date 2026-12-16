@@ -87,4 +87,26 @@ describe('useUndoDelete', () => {
 		expect(spy).toHaveBeenCalledTimes(2);
 		spy.mockRestore();
 	});
+
+	it('keeps the notice of a later delete when an earlier one’s comes after it', async () => {
+		const { hook, drawing } = await rendered();
+		const earlier = { ...drawing, id: 'earlier', title: 'Sketch' };
+		const later = { ...drawing, id: 'later', title: 'Harbor' };
+		const now = performance.now();
+
+		act(() => {
+			hook.result.current.wasDeleted({ kind: 'drawing', drawing: later }, now + 2);
+		});
+		// The editor's, which waited for a stroke being encoded as it was deleted.
+		act(() => {
+			hook.result.current.wasDeleted({ kind: 'drawing', drawing: earlier }, now + 1);
+		});
+
+		expect(hook.result.current.notice?.message).toBe('“Harbor” deleted.');
+		// A delete made after both.
+		act(() => {
+			hook.result.current.wasDeleted({ kind: 'drawing', drawing: earlier }, now + 3);
+		});
+		expect(hook.result.current.notice?.message).toBe('“Sketch” deleted.');
+	});
 });

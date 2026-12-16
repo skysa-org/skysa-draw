@@ -228,7 +228,7 @@ const Routed = ({
 	first: string;
 	onBack: () => void;
 	onReplaced: (id: string) => void;
-	onDeleted?: (drawing: DrawingRecord) => void;
+	onDeleted?: (drawing: DrawingRecord, at: number) => void;
 }>) => {
 	const [id, setId] = useState(first);
 	return (
@@ -260,7 +260,7 @@ const renderEditor = async (
 	});
 	const onBack = vi.fn();
 	const onReplaced = vi.fn();
-	const onDeleted = vi.fn<(drawing: DrawingRecord) => void>();
+	const onDeleted = vi.fn<(drawing: DrawingRecord, at: number) => void>();
 	const editor = (
 		<DatabaseProvider database={db}>
 			<Routed first={made.id} onBack={onBack} onReplaced={onReplaced} onDeleted={onDeleted} />
@@ -3126,10 +3126,12 @@ describe("the user's own delete, offered back", () => {
 		act(() => document.pending(encoding.promise));
 		vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
 
+		const pressed = performance.now();
 		await deleteIt(user);
 		await waitFor(() => expect(onBack).toHaveBeenCalled());
 		expect(onDeleted).not.toHaveBeenCalled();
 		view.unmount();
+		const landing = performance.now();
 		// The stroke lands after the editor has gone.
 		act(() => {
 			document.edit(stroke);
@@ -3138,6 +3140,10 @@ describe("the user's own delete, offered back", () => {
 
 		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
 		expect(onDeleted.mock.calls[0]?.[0].text).toBe(stroke);
+		// Told when the delete was made, not when the stroke landed: a notice
+		// of a delete made meanwhile is not taken over by this one.
+		expect(onDeleted.mock.calls[0]?.[1]).toBeGreaterThanOrEqual(pressed);
+		expect(onDeleted.mock.calls[0]?.[1]).toBeLessThan(landing);
 		expect(await rowText(db, made.id)).toBe(stroke);
 		expect(await liveRows(db)).toEqual([]);
 	});

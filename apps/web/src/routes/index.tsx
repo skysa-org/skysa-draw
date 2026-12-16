@@ -119,7 +119,7 @@ const Home = () => {
 							open === id ? rest : { ...rest, d: open },
 					});
 				}}
-				onDeleted={(drawing) => undoing.wasDeleted({ kind: 'drawing', drawing })}
+				onDeleted={(drawing, at) => undoing.wasDeleted({ kind: 'drawing', drawing }, at)}
 				onReplaced={(id) => {
 					// In place of the drawing deleted from under its edits, which
 					// a step back would only find not here.
