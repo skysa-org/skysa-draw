@@ -184,8 +184,7 @@ export const useLayerDrag = <Shown>({
 	};
 
 	// Escape puts the drag down where it began, before the sheet, the frame or
-	// a tool hears the key. Heard only while a drag lasts, and again after each
-	// render of it, which is only where the place it would land changes.
+	// a tool hears the key. Heard only while a drag lasts.
 	const active = drag !== undefined;
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (event.key !== 'Escape') return;

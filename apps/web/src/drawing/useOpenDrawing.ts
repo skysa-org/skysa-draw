@@ -37,7 +37,7 @@ import { openDocument } from './document/openDocument.js';
  * (`remove`), so that it is told from that one, and takes the edits with it.
  *
  * All of that lives in a session object with cells inside, started and
- * stopped by one effect and read through `useSyncExternalStore`, rather than
+ * stopped by its store's subscribe and read through `useSyncExternalStore`, rather than
  * in React state set from effects: the opening, the saving and the row
  * watching are one piece of state machinery, and a test can drive it without
  * a component.
@@ -514,7 +514,7 @@ const createSession = (
 	/**
 	 * The row as the store has it now, taken as the one last seen. The live
 	 * query hands a row to `offer` only some time after the store took it —
-	 * a query, a render, and then its effect — so a decision made on `latest`
+	 * the query runs again before it answers — so a decision made on `latest`
 	 * alone, as raster work lands meanwhile, is made on a row the store has
 	 * since changed: a change put back would reopen the drawing twice, on the
 	 * change and on the row put back, and with it the user's undo.
@@ -908,6 +908,10 @@ const createSession = (
 			const found = foundOf(answer);
 			set({ found });
 			offer(found);
+			// Opened, on this device: the head of the drawings opened lately, which an
+			// empty search field lists (`store/recentDrawings.ts`). Once a drawing,
+			// as its row first comes, and not again at each save.
+			// A list not written is nothing lost: the drawing is open all the same.
 			const record = found !== 'missing';
 			if (record && !arrived.current) rememberRecent(db, source, id).catch(() => undefined);
 			arrived.current = record;
@@ -1009,10 +1013,6 @@ export const useOpenDrawing = (id: string, events: Events): OpenDrawing => {
 	const { found, failed, ...opened } = useSyncExternalStore(live.subscribe, live.getSnapshot);
 	if (failed !== undefined) throw failed.error;
 	const row = source === undefined || typeof found === 'string' ? undefined : found;
-	// Opened, on this device: the head of the drawings opened lately, which an
-	// empty search field lists (`store/recentDrawings.ts`). Once a drawing,
-	// as its row first comes, and not again at each save.
-	// A list not written is nothing lost: the drawing is open all the same.
 	return {
 		row,
 		// With a document open, the session says whether the row's going left

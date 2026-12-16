@@ -562,6 +562,9 @@ const EditorScreen = (props: EditorProps) => {
 		remove,
 		keptInDeleted,
 	} = useOpenDrawing(id, {
+		// The drawing was deleted elsewhere under unsaved edits, which became a
+		// drawing of their own: the editor moves to it, and says so. The notice is
+		// the frame's, so it is still there when the drawing opens.
 		replaced: (copy) => {
 			dispatch({ type: 'notify', message: t('editor.keptDeleted', { title: copy.title }) });
 			onReplaced(copy.id);
@@ -598,10 +601,6 @@ const EditorScreen = (props: EditorProps) => {
 	// The drawing changed elsewhere under unsaved edits, which were kept as a
 	// copy beside it: the user is told where they went.
 	useKeptCopyTold(keptCopy, dispatch);
-
-	// The drawing was deleted elsewhere under unsaved edits, which became a
-	// drawing of their own: the editor moves to it, and says so. The notice is
-	// the frame's, so it is still there when the drawing opens.
 
 	// Another source shows now: the drawing is not in the library beside it,
 	// so the editor goes, as Back takes it, and writes what it holds into the
