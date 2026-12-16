@@ -40,6 +40,7 @@ import {
 	maskPlanOf,
 } from './psdMasks.js';
 import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
+import { type TextBody, textBodyOf, type TextPaint } from './psdText.js';
 
 /**
  * A Photoshop file, PSD or its large form PSB, opened as a drawing of its
@@ -52,8 +53,10 @@ import { DEFAULT_ANGLE, type Styled, stylesOf } from './psdStyles.js';
  * its styles as a filter of its own (`psdStyles.ts`), and an adjustment layer
  * as the editor's own adjustments where it has them (`psdAdjustments.ts`),
  * on the layers it applies to. What a drawing cannot
- * hold is left out and named: a text layer is kept as the pixels Photoshop
- * drew it with, the adjustment layers the editor has no adjustment for are
+ * hold is left out and named: a text layer is the editor's own text where
+ * it can say it (`psdText.ts`), with its pixels kept beside it, hidden,
+ * where it says it only near, and the pixels Photoshop drew it with where it
+ * cannot, the adjustment layers the editor has no adjustment for are
  * dropped, and so are the other layer
  * styles and the blend modes CSS has no name for. A file whose
  * layers show nothing of their own, as a flattened one, is its composite
@@ -341,10 +344,11 @@ const adjustmentLossesIn = (
 
 /** What of the layers did not come through, each kind once. */
 const lostOf = (layers: readonly Layer[], context: Context): readonly ImportLoss[] => {
-	const kept = everyLayer(layers).filter((layer) => !isAdjustment(layer));
 	const adjustments = adjustmentLossesIn(layers, true, context);
+	const texts = textPlansIn(layers, context);
 	return [
-		kept.some((layer) => layer.text !== undefined) ? (['textRasterized'] as const) : [],
+		texts.some((plan) => plan === undefined) ? (['textRasterized'] as const) : [],
+		texts.some((plan) => plan?.near === true) ? (['textApproximated'] as const) : [],
 		effectsLostIn(layers, context) ? (['effectsDropped'] as const) : [],
 		adjustments.includes('adjustmentsDropped') ? (['adjustmentsDropped'] as const) : [],
 		adjustments.includes('adjustmentsNear') ? (['adjustmentsNear'] as const) : [],
@@ -667,7 +671,7 @@ const keptAdjustmentsOf = (layer: Layer, context: Context): MappedAdjustments | 
 const layersOf = (layers: readonly Layer[], context: Context): readonly ImportedLayer[] =>
 	layers.reduce<readonly ImportedLayer[]>((below, layer, index) => {
 		if (!isAdjustment(layer))
-			return [...below, layerOf(layer, clipOf(layers, index, context), context)];
+			return [...below, ...layerOf(layer, clipOf(layers, index, context), context)];
 		const kept = keptAdjustmentsOf(layer, context);
 		if (kept === undefined || kept.list.length === 0) return below;
 		const named = layer.name === undefined ? {} : { name: layer.name };
@@ -676,15 +680,105 @@ const layersOf = (layers: readonly Layer[], context: Context): readonly Imported
 			: adjustedAll(below, kept.list, named);
 	}, []);
 
-const layerOf = (layer: Layer, clip: Clip, context: Context): ImportedLayer => {
+/**
+ * A text layer's plan: its text, or `undefined` where it is kept as its
+ * pixels (`psdText.ts`). Kept as its pixels, too, where what the layer has
+ * beside its text would not come through on a vector layer as it does on a
+ * raster one: a gradient overlay, which is painted into pixels; and a mask
+ * with a filter or a clip, since a vector layer's masks are the layer's own
+ * `mask` and `clip-path`, over its styles and in the clip's place, where a
+ * raster layer's are its picture's. A colour overlay is the text's colour,
+ * as it is painted into the pixels.
+ */
+const textPlanOf = (layer: Layer, clip: Clip, context: Context): TextBody | undefined => {
+	if (layer.text === undefined || isGroup(layer)) return undefined;
+	const overlays = overlaysOf(layer, context.canvas);
+	const graded =
+		paintable(layer) &&
+		(layer.effects?.gradientOverlay ?? []).some((style) => style.enabled !== false);
+	const plan = planOf(layer, clip);
+	const masked = plan.source !== undefined || plan.clipPath !== undefined;
+	const filtered = styledOf(layer, context).filter !== undefined;
+	if (
+		graded ||
+		overlays.paints.some((each) => !each.even) ||
+		(masked && (filtered || clip === 'clipped'))
+	) {
+		return undefined;
+	}
+	const mix = mixAt(overlays.paints, layer.fillOpacity ?? 1, 0, 0);
+	const painted = overlays.paints.length > 0 && mix.opacity > 0;
+	const paint: TextPaint = {
+		recolour: ({ red, green, blue }) =>
+			painted
+				? {
+						red: ((mix.painted[0] ?? 0) + red * mix.kept) / mix.opacity,
+						green: ((mix.painted[1] ?? 0) + green * mix.kept) / mix.opacity,
+						blue: ((mix.painted[2] ?? 0) + blue * mix.kept) / mix.opacity,
+					}
+				: { red, green, blue },
+		// The overlays' opacity, as they are painted into a layer's pixels where no filter fades them (`opacityOf`).
+		opacity: overlays.paints.length > 0 && !filtered ? mix.opacity : undefined,
+	};
+	return textBodyOf(
+		layer.text,
+		showsPixels(layer, context.canvas) ? boundsOf(layer) : undefined,
+		paint
+	);
+};
+
+/** The plans of every text layer kept, groups and what they hold, depth first. */
+const textPlansIn = (
+	layers: readonly Layer[],
+	context: Context
+): readonly (TextBody | undefined)[] =>
+	layers.flatMap((layer, index) =>
+		isAdjustment(layer)
+			? []
+			: [
+					...(layer.text === undefined || isGroup(layer)
+						? []
+						: [textPlanOf(layer, clipOf(layers, index, context), context)]),
+					...textPlansIn(layer.children ?? [], context),
+				]
+	);
+
+/**
+ * A layer as the drawing's layers: one, but for a text layer drawn only
+ * near what Photoshop draws, which is its text over its pixels, hidden, so
+ * the user can show what the file showed. The pixels go under the text, and
+ * are clipped where it is, so a run of layers clipped to the text stays
+ * clipped to it.
+ */
+const layerOf = (layer: Layer, clip: Clip, context: Context): readonly ImportedLayer[] => {
+	const text = layer.text === undefined ? undefined : textPlanOf(layer, clip, context);
+	if (text === undefined) return [oneLayerOf(layer, clip, context)];
+	const mask = maskOf(layer, planOf(layer, clip), undefined);
+	const vector: ImportedLayer = {
+		kind: 'vector',
+		...layerLookOf(layer, clip, context),
+		...(mask === undefined ? {} : { mask }),
+		body: text.body,
+	};
+	return text.near ? [{ ...oneLayerOf(layer, clip, context), hidden: true }, vector] : [vector];
+};
+
+/** What any layer says of itself, but its mask, which each kind places its own way. */
+const layerLookOf = (layer: Layer, clip: Clip, context: Context) => {
 	const { filter } = styledOf(layer, context);
 	const plan = planOf(layer, clip);
-	const look = {
+	return {
 		...lookOf(layer, filter !== undefined, context.canvas),
 		...(clip === 'clipped' ? { clipped: true } : {}),
 		...(plan.clipPath === undefined ? {} : { clipPath: plan.clipPath }),
 		...(filter === undefined ? {} : { filter }),
 	};
+};
+
+const oneLayerOf = (layer: Layer, clip: Clip, context: Context): ImportedLayer => {
+	const { filter } = styledOf(layer, context);
+	const plan = planOf(layer, clip);
+	const look = layerLookOf(layer, clip, context);
 	if (isGroup(layer)) {
 		const mask = maskOf(layer, plan, undefined);
 		return {

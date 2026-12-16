@@ -297,12 +297,14 @@ describe('a Photoshop file', () => {
 		});
 	});
 
-	it('keeps a text layer as its pixels, and says so', async () => {
+	it('keeps a warped text layer as its pixels, and says so (`./psdText.test.ts` has the rest)', async () => {
 		const drawing = await drawingOf({
 			width: 4,
 			height: 4,
 			children: [
-				pixelLayer('Hello', 0, 0, 2, 1, [0, 0, 0, 255], { text: { text: 'Hello' } }),
+				pixelLayer('Hello', 0, 0, 2, 1, [0, 0, 0, 255], {
+					text: { text: 'Hello', warp: { style: 'flag', value: 20 } },
+				}),
 			],
 		});
 
