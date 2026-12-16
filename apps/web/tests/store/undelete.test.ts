@@ -1,7 +1,7 @@
 import { readDrawingId } from '@skysa/draw-core';
 import { describe, expect, it } from 'vitest';
 
-import type { DrawDatabase } from '../../src/store/db.js';
+import { type DrawDatabase, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { deletedHere } from '../../src/store/deletedHere.js';
 import {
 	createDrawing,
@@ -10,7 +10,7 @@ import {
 	keepInDeleted,
 	saveDrawing,
 } from '../../src/store/drawings.js';
-import { createFolder, deleteFolder } from '../../src/store/folders.js';
+import { createFolder, deleteFolder, folderRow } from '../../src/store/folders.js';
 import { SourceGoneError, undeleteDrawing, undeleteFolder } from '../../src/store/undelete.js';
 import { freshDatabase } from '../support/db.js';
 import { folderTree, listDrawings, svgOf, updateDrawing } from '../support/drawingRows.js';
@@ -209,6 +209,22 @@ describe('undeleteFolder', () => {
 			expect.arrayContaining([['move', 'Work/plan.svg', 'work/plan.svg']])
 		);
 		expect(queued.some((op) => op.op === 'delete')).toBe(false);
+	});
+});
+
+describe('undeleteDrawing, where the source holds a folder in two cases', () => {
+	it('brings a tombstone back into its own folder, not the one spelled another way', async () => {
+		// Drive tells `Work` from `work`, and a pull keeps both as it found them.
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		await db.folders.put(folderRow(LOCAL_CONNECTION_ID, 'work', Date.now()));
+		await updateDrawing(db, made.id, { path: 'work/plan.svg' });
+		const row = await deleted(db, made.id);
+
+		await undeleteDrawing(db, row);
+
+		expect((await getDrawing(db, made.id))?.path).toBe('work/plan.svg');
 	});
 });
 

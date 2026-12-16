@@ -202,6 +202,97 @@ describe('renameFolder', () => {
 	});
 });
 
+describe("the provider's case rule for the folders' ops", () => {
+	/** A source on `provider`, showing, as a connect leaves one. */
+	const onProvider = async (provider: 'gdrive' | 'dropbox' | 'onedrive') => {
+		const db = freshDatabase();
+		await db.syncState.put({ connectionId: 'c1', provider, clientId: 'this-browser' });
+		await db.prefs.put({ key: 'activeConnection', value: 'c1' });
+		return db;
+	};
+
+	it.each(['dropbox', 'onedrive'] as const)(
+		'on %s, queues no removal of a folder renamed only in case, the directory it lands on',
+		async (provider) => {
+			const db = await onProvider(provider);
+			await createFolder(db, 'Work');
+			await bound(db, 'Work');
+			await db.opQueue.clear();
+
+			await renameFolder(db, 'Work', 'work');
+
+			expect((await queued(db)).filter(([op]) => op === 'rmdir')).toEqual([]);
+		}
+	);
+
+	it('on Google Drive, removes the folder renamed only in case, a directory of its own there', async () => {
+		const db = await onProvider('gdrive');
+		await createFolder(db, 'Work');
+		await bound(db, 'Work');
+		await db.opQueue.clear();
+
+		await renameFolder(db, 'Work', 'work');
+
+		expect(await queued(db)).toEqual([
+			['mkdir', 'work'],
+			['rmdir', 'Work'],
+		]);
+	});
+
+	it.each(['dropbox', 'onedrive'] as const)(
+		'on %s, withdraws the removal of a folder made again in another case, or one inside it',
+		async (provider) => {
+			const db = await onProvider(provider);
+			await createFolder(db, 'Work');
+			await bound(db, 'Work');
+			await db.opQueue.clear();
+			await deleteFolder(db, 'Work');
+
+			await createFolder(db, 'work');
+			await createFolder(db, 'sub', { parentPath: 'work' });
+
+			expect((await queued(db)).filter(([op]) => op === 'rmdir')).toEqual([]);
+		}
+	);
+
+	it('on Google Drive, keeps the removal of a folder made again in another case, or one inside it', async () => {
+		const db = await onProvider('gdrive');
+		await createFolder(db, 'Work');
+		await bound(db, 'Work');
+		await db.opQueue.clear();
+		await deleteFolder(db, 'Work');
+
+		await createFolder(db, 'work');
+		await createFolder(db, 'sub', { parentPath: 'work' });
+
+		expect(await queued(db)).toEqual([
+			['rmdir', 'Work'],
+			['mkdir', 'work'],
+			['mkdir', 'work/sub'],
+		]);
+	});
+
+	it('on Google Drive, still withdraws the removal of the folder made again as it was spelled', async () => {
+		const db = await onProvider('gdrive');
+		await createFolder(db, 'Work');
+		await bound(db, 'Work');
+		await db.opQueue.clear();
+		await deleteFolder(db, 'Work');
+
+		await createFolder(db, 'Work');
+
+		expect(await queued(db)).toEqual([['mkdir', 'Work']]);
+	});
+
+	it('refuses a folder beside one of the same name in another case, on Google Drive too', async () => {
+		const db = await onProvider('gdrive');
+		await createFolder(db, 'Work');
+
+		expect(await createFolder(db, 'work')).toBeUndefined();
+		expect(await folderTree(db)).toEqual(['Work']);
+	});
+});
+
 describe('deleteFolder', () => {
 	it('tombstones every drawing inside and removes every folder, rmdirs after the deletes', async () => {
 		const db = freshDatabase();

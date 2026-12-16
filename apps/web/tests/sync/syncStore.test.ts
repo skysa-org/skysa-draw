@@ -15,7 +15,7 @@ import {
 	drawingRecordFromFile,
 	saveDrawing,
 } from '../../src/store/drawings.js';
-import { folderRow } from '../../src/store/folders.js';
+import { createFolder, deleteFolder, folderRow, renameFolder } from '../../src/store/folders.js';
 import { queueRestore } from '../../src/store/queue.js';
 import { rowsOf } from '../../src/store/rows.js';
 import {
@@ -25,7 +25,14 @@ import {
 	UnverifiedResumeError,
 } from '../../src/sync/store.js';
 import { freshDatabase } from '../support/db.js';
-import { drawingById, queuedRow, svgOf, updateDrawing } from '../support/drawingRows.js';
+import {
+	drawingById,
+	folderTree,
+	listDrawings,
+	queuedRow,
+	svgOf,
+	updateDrawing,
+} from '../support/drawingRows.js';
 
 const CONNECTION = 'dropbox-1';
 
@@ -1280,5 +1287,71 @@ describe('a queued op read back (skysa-notes #447)', () => {
 			problem: expect.stringContaining('drawingId') as unknown,
 		});
 		expect(op).not.toMatchObject({ problem: expect.stringContaining('noteId') as unknown });
+	});
+});
+
+describe('a folder spelled again in another case, on Google Drive, end to end', () => {
+	// The kit's fake compares paths exactly, as Drive does its names: `Work`
+	// and `work` are two directories in it. Listing everything, so that an
+	// `rmdir` removes the directory, where Drive's own is a `leaveFolder`
+	// the fake only logs; the case rule is the store's, and the same.
+	const onDrive = async () => {
+		const db = freshDatabase();
+		const connectionId = 'gdrive-1';
+		await db.syncState.put({ connectionId, provider: 'gdrive', clientId: 'this-browser' });
+		await db.prefs.put({ key: 'activeConnection', value: connectionId });
+		const store = createDexieSyncStore(db, { connectionId });
+		const provider = createFakeProvider({ kind: 'gdrive' });
+		await provider.ensureRoot();
+		const engine = createSyncEngine({
+			document: DRAW_FORMAT,
+			syncsHidden,
+			provider,
+			store,
+			now: () => new Date('2026-12-16T09:00:00Z'),
+		});
+		/** Everything again from the start, as a device with no cursor pulls it. */
+		const pullAll = async () => {
+			await db.syncState.update(connectionId, { cursor: undefined });
+			expect((await engine.pull()).status).toBe('ok');
+		};
+		const folders = () =>
+			provider
+				.snapshot()
+				.filter((entry) => entry.kind === 'folder')
+				.map((entry) => entry.path);
+		return { db, engine, pullAll, folders };
+	};
+
+	it('leaves no folder behind renamed only in case, empty or not, to come back with a pull', async () => {
+		const { db, engine, pullAll, folders } = await onDrive();
+		await createFolder(db, 'Work');
+		await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		await createFolder(db, 'Empty');
+		expect((await engine.sync()).status).toBe('ok');
+
+		await renameFolder(db, 'Work', 'work');
+		await renameFolder(db, 'Empty', 'empty');
+		expect((await engine.sync()).status).toBe('ok');
+		await pullAll();
+
+		expect(folders()).toEqual(['empty', 'work']);
+		expect(await folderTree(db)).toEqual(['empty', 'work']);
+		expect((await listDrawings(db)).map((drawing) => drawing.path)).toEqual(['work/plan.svg']);
+	});
+
+	it('keeps a folder deleted, made again in another case before the push', async () => {
+		const { db, engine, pullAll, folders } = await onDrive();
+		await createFolder(db, 'Work');
+		expect((await engine.sync()).status).toBe('ok');
+
+		await deleteFolder(db, 'Work');
+		await createFolder(db, 'work');
+		await createFolder(db, 'sub', { parentPath: 'work' });
+		expect((await engine.sync()).status).toBe('ok');
+		await pullAll();
+
+		expect(folders()).toEqual(['work', 'work/sub']);
+		expect(await folderTree(db)).toEqual(['work', 'work/sub']);
 	});
 });

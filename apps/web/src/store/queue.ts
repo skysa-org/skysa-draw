@@ -1,6 +1,7 @@
 import { ancestorPaths, foldName, isWithin, parentPath, pathSegments } from '@skysa/storage';
 import Dexie, { type PromiseExtended } from 'dexie';
 
+import { sameDirectoryIn } from './caseRule.js';
 import type { DrawDatabase, DrawingRecord, FileRecord, OpQueueRecord, QueuedOp } from './db.js';
 import { rowsOf } from './rows.js';
 import { isTombstone } from './rowStates.js';
@@ -255,34 +256,36 @@ export const queueRestore = (db: QueueDb, drawing: DrawingRecord): Queued =>
  * (`runRmdir`), which covers an `rmdir` already at the network; this keeps one
  * still queued from being sent at all, since it would otherwise be sent after
  * this `mkdir` and undo it.
+ *
+ * The same directory as the provider compares names (`store/caseRule.ts`): on
+ * Dropbox and OneDrive an `rmdir` of `Work` would remove `work`, and is
+ * withdrawn for it; on Drive they are two, and a `Work` deleted stays deleted.
  */
-export const queueMkdir = (db: QueueDb, connectionId: string, path: string): Queued =>
+export const queueMkdir = async (
+	db: Pick<DrawDatabase, 'opQueue' | 'syncState'>,
+	connectionId: string,
+	path: string
+): Promise<void> => {
+	const same = await sameDirectoryIn(db, connectionId);
+	const holding = [path, ...ancestorPaths(path)];
 	// By the `path` index, and only the paths that can hold such an `rmdir`:
 	// this runs once per folder a create or a move brings into being, and a
 	// device with a long offline backlog would otherwise read the whole queue
-	// each time.
-	// However it is cased: an `rmdir` of `Work` would remove `work` on a
-	// provider that does not tell the two apart.
-	db.opQueue
+	// each time. Any case, then the provider's rule.
+	const stale = await db.opQueue
 		.where('path')
-		.anyOfIgnoreCase([path, ...ancestorPaths(path)])
+		.anyOfIgnoreCase(holding)
 		.filter(
 			(op) =>
 				op.connectionId === connectionId &&
 				op.op === 'rmdir' &&
-				[path, ...ancestorPaths(path)].some((each) => foldName(each) === foldName(op.path))
+				holding.some((each) => same(each, op.path))
 		)
-		.toArray()
-		.then((stale) =>
-			db.opQueue
-				.bulkDelete(seqsOf(stale))
-				.then(() => atPath(db, connectionId, path))
-				.then((queued) =>
-					queued.some((op) => op.op === 'mkdir')
-						? undefined
-						: add(db, { connectionId, op: 'mkdir', path })
-				)
-		);
+		.toArray();
+	await db.opQueue.bulkDelete(seqsOf(stale));
+	const queued = await atPath(db, connectionId, path);
+	if (!queued.some((op) => op.op === 'mkdir')) await add(db, { connectionId, op: 'mkdir', path });
+};
 
 /**
  * The `mkdir`s queued for a folder and every folder inside it, withdrawn: the
@@ -401,7 +404,7 @@ export interface Owed {
 interface InFolder {
 	readonly folder: readonly string[];
 	readonly rank: number;
-	readonly queue: () => Queued;
+	readonly queue: () => Promise<void>;
 }
 
 const folderOf = (path: string): string[] => pathSegments(path).map(foldName);
@@ -447,7 +450,11 @@ const preOrder = (a: readonly string[], b: readonly string[]): number => {
  * dedupes it, so a folder with a `mkdir` queued, a file with an upload or a
  * drawing with a write gets nothing more, and the one queued keeps its place.
  */
-export const queueByFolder = (db: QueueDb, connectionId: string, owed: Owed): Queued =>
+export const queueByFolder = (
+	db: Pick<DrawDatabase, 'opQueue' | 'syncState'>,
+	connectionId: string,
+	owed: Owed
+): Promise<void> =>
 	[
 		...owed.folders.map((path): InFolder => ({
 			folder: folderOf(path),
@@ -466,4 +473,4 @@ export const queueByFolder = (db: QueueDb, connectionId: string, owed: Owed): Qu
 		})),
 	]
 		.sort((a, b) => preOrder(a.folder, b.folder) || a.rank - b.rank)
-		.reduce<Queued>((queued, next) => queued.then(next.queue), nothing());
+		.reduce<Promise<void>>((queued, next) => queued.then(next.queue), nothing());

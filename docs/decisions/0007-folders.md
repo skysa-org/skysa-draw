@@ -13,9 +13,13 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 
 - **A folder's rename or move is a move of each file in it**, since the engine has no op that moves a directory: every drawing a `move`, every file beside them a `move-file`, a `mkdir` for each folder where it lands, outermost first, and an `rmdir` behind them for each directory left, outermost first (`moveFolder` in `store/folders.ts`).
   A rename is a move within the parent (`renameFolder`).
-  **A rename that changes only case never removes the folder**: no `rmdir` is queued for a directory a folder lands on however it is cased, and a `mkdir` withdraws a queued `rmdir` of the same path in any case.
-  On Dropbox and OneDrive, which do not tell `Work` from `work`, the directory is the folder itself: its drawings are moved to the new spelling and the directory keeps the spelling it had there.
-  On Google Drive, which does, the drawings go into a new `work` and the old `Work` is left on the remote, empty, rather than risk a removal: the engine has no op that renames a directory, and its `rmdir` matches paths exactly.
+  **The ops follow the provider's rule for case** (`store/caseRule.ts`): no `rmdir` is queued for a directory a folder lands on, and a `mkdir` withdraws a queued `rmdir` of its path or of a folder above it, where the provider would take the two for one directory.
+  On Dropbox and OneDrive, which do not tell `Work` from `work`, a rename that changes only case never removes the folder: the directory is the folder itself, its drawings are moved to the new spelling, and the directory keeps the spelling it had there.
+  A `Work` deleted and made again as `work` before the push is the same directory there, and its `rmdir` is withdrawn.
+  On Google Drive, which tells them apart, `work` is a directory of its own: the drawings go into it and `Work` is removed behind them, or the next pull would bring it back; and a `Work` deleted stays deleted when `work` is made.
+  A source with no provider, the local pile among them, folds, as does WebDAV, whose servers differ: the local pile can be moved into a source of any kind, and folding where the provider would not leaves at worst an empty folder that a pull brings back, never a folder removed under the one the user just made.
+  **The library folds on every provider**: two folders that differ only in case are refused beside each other on Drive too, so that a library moves between sources whole, and Drive's two would be one on Dropbox.
+  Where a pull brings both from elsewhere, each is its own, and a drawing undone or moved by path goes into the one spelled as it asked before one spelled another way.
   The moved rows lose their `remoteId` until the moves land, so a full scan in between does not read the folder at the old path as moved back.
   A drawing keeps its text and its dirty flag: the move is metadata, and cannot conflict with an edit.
   A drawing that lands where one is already takes a free name beside it (`freePath`), a deleted one keeps the path it lands on, and a `mkdir` the remote never received is withdrawn rather than sent.

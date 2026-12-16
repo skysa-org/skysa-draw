@@ -10,6 +10,7 @@ import {
 } from '@skysa/storage';
 import type { PromiseExtended } from 'dexie';
 
+import { sameDirectoryIn } from './caseRule.js';
 import {
 	activeConnectionId,
 	type ConnectionScope,
@@ -81,9 +82,11 @@ export const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExte
  * The spelling `existing` already uses for `path`, or `path` unchanged when it
  * names nothing yet. So a caller that asks for `work` when the store holds
  * `Work` gets `Work`, and nothing downstream has to fold to stay consistent
- * with a check that already did.
+ * with a check that already did. As it is spelled first, where it is there:
+ * Drive can hold `Work` and `work` both, made elsewhere, and each is its own.
  */
 const spellingOf = (path: string, existing: readonly string[]): string => {
+	if (existing.includes(path)) return path;
 	const wanted = foldPath(path);
 	return existing.find((each) => foldPath(each) === wanted) ?? path;
 };
@@ -315,12 +318,14 @@ export const moveFolder = async (
 		// Last, so the drawings are out of them before the engine looks, and
 		// every directory left, outermost first: one queued op per directory is
 		// what lets a pull before the push see that the user left it. Never one
-		// a folder lands on, however it is cased: renamed `Work` to `work`, the
-		// directory on Dropbox and OneDrive is the folder itself, and with
-		// nothing in it the engine would remove it on every device.
-		const landing = new Set(paths.map(foldPath));
+		// a folder lands on, as the provider compares names (`store/caseRule.ts`):
+		// renamed `Work` to `work`, the directory on Dropbox and OneDrive is the
+		// folder itself, and with nothing in it the engine would remove it on
+		// every device; on Drive `work` is a directory of its own, and `Work`,
+		// left, would come back with the next pull.
+		const same = await sameDirectoryIn(db, connectionId);
 		await inTurn(
-			leaving.filter((folder) => !landing.has(foldPath(folder.path))),
+			leaving.filter((folder) => !paths.some((path) => same(path, folder.path))),
 			(folder) => queueRmdir(db, connectionId, folder.path, folder.remoteId)
 		);
 	});
