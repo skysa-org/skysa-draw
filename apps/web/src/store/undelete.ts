@@ -97,8 +97,20 @@ const bringBack = async (
 	const row = await rowNow(db, deleted);
 	if (row !== undefined && isLive(row)) return row;
 	if (row !== undefined && isTombstone(row)) {
-		const restored: DrawingRecord = { ...row, deletedLocally: 0, dirty: 1, updatedAt: at };
+		// Into its folder as the source spells it now: one made again meanwhile
+		// as `work` is the folder a tombstone of `Work` goes into, or the two
+		// would be twins a provider cannot tell apart. Moved there where the
+		// remote has its file under the old spelling.
+		const folder = await storedSpelling(db, row.connectionId, parentPath(row.path));
+		const restored: DrawingRecord = {
+			...row,
+			path: joinPath(folder, basename(row.path)),
+			deletedLocally: 0,
+			dirty: 1,
+			updatedAt: at,
+		};
 		await db.drawings.put(restored);
+		await queueMove(db, restored, row.path);
 		await queueRestore(db, restored);
 		await makeRoomFor(db, restored);
 		return restored;

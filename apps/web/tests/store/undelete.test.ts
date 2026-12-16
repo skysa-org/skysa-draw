@@ -156,4 +156,23 @@ describe('undeleteFolder', () => {
 		expect(await folderTree(db)).toEqual(['work']);
 		expect((await getDrawing(db, made.id))?.path).toBe('work/plan.svg');
 	});
+
+	it('brings a tombstone into a folder made again meanwhile in another case, not beside it', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		await db.drawings.update([made.connectionId, made.id], { remoteId: 'r-plan' });
+		const gone = await deleteFolder(db, 'Work');
+		await createFolder(db, 'work');
+
+		await undeleteFolder(db, gone);
+
+		expect(await folderTree(db)).toEqual(['work']);
+		expect((await getDrawing(db, made.id))?.path).toBe('work/plan.svg');
+		// The remote still has its file under the old spelling: moved there.
+		const queued = await db.opQueue.where('drawingId').equals(made.id).toArray();
+		expect(queued.map((op) => [op.op, op.path, op.targetPath])).toEqual(
+			expect.arrayContaining([['move', 'Work/plan.svg', 'work/plan.svg']])
+		);
+		expect(queued.some((op) => op.op === 'delete')).toBe(false);
+	});
 });
