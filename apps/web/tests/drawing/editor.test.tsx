@@ -2873,6 +2873,8 @@ describe('Move to folder… under More', () => {
 		await user.click(screen.getByRole('button', { name: 'More' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		// The folder made after the editor opened reaches the dialog through the live list: wait for it before reading the choices.
+		await within(dialog).findByRole('radio', { name: 'Sketches' });
 		const choices = within(dialog)
 			.getAllByRole('radio')
 			.map((radio) => radio.closest('label')?.textContent);
