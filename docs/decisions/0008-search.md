@@ -47,7 +47,7 @@ The list is twenty `[source, id]` pairs in `prefs`, so it is never synced and ho
 **The field is a combobox, built alone and placed by the sources bar.**
 `SearchField` keeps the cursor in the field while the arrows, Enter, Escape and the pointer move through the list; the field and every row are at least a target, 44 px, tall; its words are the catalog's (`search.*`).
 `Mod+Shift+F`, skysa-notes' key, puts the cursor in it, read by `appActionFor` in the one key map, which no editing action or tool reads.
-Where it sits, across the top on a wide window and how in a compact one, is the sources bar's, which is another piece of work; until then the field is drawn only in its tests.
+Where it sits is the sources bar's (record 0009): at the end of the tabs on an expanded window, beside the path bar's steps on a medium one, and on compact and in the editor's drawer a button that swaps the steps for it.
 
 **What it costs.**
 A search reads every live drawing's row from IndexedDB as it opens, and again whenever a drawing changes under it, since IndexedDB reads a row whole; the texts are let go as soon as their words are read, and on the second search are not held at all.

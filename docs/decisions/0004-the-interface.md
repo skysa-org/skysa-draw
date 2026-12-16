@@ -16,6 +16,8 @@ On compact the canvas fills the window, the tools are a bar along the bottom und
 On medium the tools are a rail down the side, the options a row over the canvas, and the panels a drawer over the canvas from the far side.
 On expanded the panels are a dock the canvas sits beside, layers over properties, both open by default from 1200 px, which is where Figma, Illustrator and Affinity put them.
 An open drawing fills the window on every size, and the library of folders and drawings is the screen before it on compact and a drawer from the top bar elsewhere, as a gallery is to a canvas.
+The library is framed by the size class as the editor is (record 0009): on its own screen on expanded, the sources are tabs across the top with the search at the bar's end, over the folders, the drawings and the drawing pane side by side; on medium and compact, and in the editor's drawer on every size, the bar is the path, source › folder › drawing, each step opening its panel over the drawings.
+`Mod+Shift+F` puts the cursor in the library's search from anywhere, opening the drawer for it from the editor.
 
 Every control is at least 44 CSS px in either direction on every size and for every pointer: Apple's minimum, a hair under Material's 48, and the size a finger needs whether or not a mouse is also attached.
 The library's rows are too, its folders' and its drawings' (record 0007, "The tree"), which were shorter while the library was a plain list.
