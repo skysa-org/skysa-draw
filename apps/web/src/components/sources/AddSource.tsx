@@ -1,6 +1,8 @@
-import { type ComponentProps, type ReactNode, type RefObject, useEffect, useRef } from 'react';
+import { type ComponentProps, type ReactNode, type RefObject, useRef } from 'react';
 
 import { t } from '../../i18n/t.js';
+import { useEscape } from '../ui/useEscape.js';
+import { usePressAway } from '../ui/usePressAway.js';
 import { ConnectChoice } from './connect/ConnectChoice.js';
 import { useAdding } from './useAdding.js';
 import type { useSourceChoices } from './useSourceChoices.js';
@@ -45,31 +47,19 @@ const Popover = ({
 	frame: RefObject<HTMLElement | null>;
 	onClose: () => void;
 }>) => {
-	useEffect(() => {
-		const element = frame.current;
-		if (element === null) return undefined;
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape' || event.defaultPrevented) return;
-			if (!(event.target instanceof Node) || !element.contains(event.target)) return;
-			event.preventDefault();
+	useEscape(
+		'body',
+		() => {
 			onClose();
 			// The control that opened it, which is the frame's first: the
 			// focus was in what has just gone.
-			element.querySelector<HTMLElement>('button')?.focus();
-		};
-		const onPress = (event: PointerEvent) => {
-			if (event.target instanceof Node && element.contains(event.target)) return;
-			onClose();
-		};
-		document.body.addEventListener('keydown', onKey);
-		// Capturing, so a press on something that stops its own event is
-		// still a press outside.
-		document.addEventListener('pointerdown', onPress, true);
-		return () => {
-			document.body.removeEventListener('keydown', onKey);
-			document.removeEventListener('pointerdown', onPress, true);
-		};
-	}, [frame, onClose]);
+			frame.current?.querySelector<HTMLElement>('button')?.focus();
+		},
+		{ inside: frame }
+	);
+	// Capturing, so a press on something that stops its own event is
+	// still a press outside.
+	usePressAway([frame], onClose, true, { capture: true });
 
 	return (
 		<div className="source-add-menu" role="group" aria-label={label}>
