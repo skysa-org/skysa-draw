@@ -72,7 +72,8 @@ export type KeyLike = Readonly<{
 	target?: EventTarget | null;
 }>;
 
-const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+const TYPING =
+	'input, textarea, select, [role="combobox"], [contenteditable]:not([contenteditable="false"])';
 
 /** Whether the keys are going into a field, where a letter is a letter and not a tool. */
 export const isTyping = (target: EventTarget | null | undefined): boolean =>

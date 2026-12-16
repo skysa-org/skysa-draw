@@ -118,10 +118,13 @@ describe('toolFor', () => {
 });
 
 describe('isTyping', () => {
-	it('is a field with the focus: an input, a textarea, a select, or anything editable', () => {
+	it('is a field with the focus: an input, a textarea, a select, a combobox, or anything editable', () => {
 		expect(isTyping(field())).toBe(true);
 		expect(isTyping(document.createElement('textarea'))).toBe(true);
 		expect(isTyping(document.createElement('select'))).toBe(true);
+		const combobox = document.createElement('button');
+		combobox.setAttribute('role', 'combobox');
+		expect(isTyping(combobox)).toBe(true);
 		const editable = document.createElement('div');
 		editable.setAttribute('contenteditable', '');
 		const inside = document.createElement('span');

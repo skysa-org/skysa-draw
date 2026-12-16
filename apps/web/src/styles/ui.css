@@ -557,8 +557,10 @@
 /*
  * Its list, at least as wide as the button: by its style in the top layer
  * (`useDropMenu`), and by the button's box, which its `.menu` is, in place.
+ * Not in the top layer, where the box is the window's and the list would be
+ * measured as wide as it, and placed at its edge.
  */
-.menu-list.select-list {
+.menu-list.select-list:not(:popover-open) {
 	min-width: 100%;
 }
 
