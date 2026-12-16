@@ -1,6 +1,6 @@
-import { type RefObject, useEffect } from 'react';
+import type { RefObject } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
+import { useListener } from '../../hooks/useListener.js';
 
 /**
  * Where Escape is listened for. Which one is deliberate in each caller, as it
@@ -9,13 +9,7 @@ import { useLatest } from '../../hooks/useLatest.js';
  * root; the body after everything in the page has had it, React's handlers
  * as well; the document after the body.
  */
-export type EscapeTarget = RefObject<Element | null> | 'document' | 'body';
-
-const resolve = (target: EscapeTarget): EventTarget | null => {
-	if (target === 'document') return document;
-	if (target === 'body') return document.body;
-	return target.current;
-};
+export type EscapeTarget = 'document' | 'body';
 
 /** A key event, the DOM's or React's: all that taking Escape needs of it. */
 type EscapeKey = Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'preventDefault'>;
@@ -62,28 +56,12 @@ export const useEscape = (
 		when?: (event: KeyboardEvent) => boolean;
 	}> = {}
 ): void => {
-	const escape = useLatest(onEscape);
-	const ours = useLatest(when);
-	useEffect(() => {
-		const element = enabled ? resolve(target) : null;
-		if (element === null) return undefined;
-		const onKeyDown = (event: Event) => {
-			if (!(event instanceof KeyboardEvent)) return;
-			const from = event.target;
-			const within = () =>
-				inside === undefined ||
-				(from instanceof Node && inside.current?.contains(from) === true);
-			takeEscape(
-				event,
-				() => {
-					escape.current();
-				},
-				() => within() && ours.current?.(event) !== false
-			);
-		};
-		element.addEventListener('keydown', onKeyDown);
-		return () => {
-			element.removeEventListener('keydown', onKeyDown);
-		};
-	}, [target, enabled, inside, escape, ours]);
+	const onKeyDown = (event: KeyboardEvent) => {
+		const from = event.target;
+		const within = () =>
+			inside === undefined ||
+			(from instanceof Node && inside.current?.contains(from) === true);
+		takeEscape(event, onEscape, () => within() && when?.(event) !== false);
+	};
+	useListener(target, 'keydown', onKeyDown, { enabled });
 };

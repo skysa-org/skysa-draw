@@ -151,7 +151,7 @@ describe('useEscape', () => {
 		when?: (event: KeyboardEvent) => boolean;
 	}) => {
 		const ref = useRef<HTMLDivElement>(null);
-		useEscape(ref, onEscape, when === undefined ? {} : { when });
+		useEscape('body', onEscape, when === undefined ? { inside: ref } : { inside: ref, when });
 		return (
 			<div ref={ref}>
 				<button type="button">Inside</button>

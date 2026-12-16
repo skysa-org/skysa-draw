@@ -1,3 +1,5 @@
+import { setTimer } from '../lib/timers.js';
+
 /**
  * The edits the editors are holding, which the store cannot see.
  *
@@ -61,11 +63,11 @@ export const FLUSH_WAIT_MS = 10_000;
 /** `work`, or `late` where it fails or `wait` goes by first. */
 export const inTime = <T>(work: Promise<T>, late: T, wait = FLUSH_WAIT_MS): Promise<T> =>
 	new Promise((resolve) => {
-		const timer = setTimeout(() => {
+		const cancel = setTimer(() => {
 			resolve(late);
 		}, wait);
 		const done = (value: T) => {
-			clearTimeout(timer);
+			cancel();
 			resolve(value);
 		};
 		work.then(done, () => {

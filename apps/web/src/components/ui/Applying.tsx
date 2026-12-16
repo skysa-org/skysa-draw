@@ -10,6 +10,7 @@ import {
 import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
+import { nextFrame, setTimer, sleep } from '../../lib/timers.js';
 import { Cover } from './Cover.js';
 
 /**
@@ -73,10 +74,13 @@ const plainly: Apply = (work) => new Promise((resolve) => resolve(work()));
 const ApplyingContext = createContext<Apply>(plainly);
 
 /** The next frame, or `FRAME_AT_MOST_MS` from now where none comes sooner. */
-const nextFrame = (): Promise<void> =>
+const frameOrAtMost = (): Promise<void> =>
 	new Promise((resolve) => {
-		if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-		setTimeout(resolve, FRAME_AT_MOST_MS);
+		if (typeof requestAnimationFrame === 'function')
+			nextFrame(() => {
+				resolve();
+			});
+		setTimer(resolve, FRAME_AT_MOST_MS);
 	});
 
 /**
@@ -84,7 +88,7 @@ const nextFrame = (): Promise<void> =>
  * second begins once the first is on its way to the screen, its animations
  * with it.
  */
-const afterTwoFrames = (): Promise<void> => nextFrame().then(nextFrame);
+const afterTwoFrames = (): Promise<void> => frameOrAtMost().then(frameOrAtMost);
 
 /** The work, or its giving up, whichever comes first; the work itself is not stopped. */
 const settledOrGivenUp = <T,>(work: Promise<T>): Promise<unknown> =>
@@ -93,7 +97,7 @@ const settledOrGivenUp = <T,>(work: Promise<T>): Promise<unknown> =>
 			() => undefined,
 			() => undefined
 		),
-		new Promise((resolve) => setTimeout(resolve, GIVEN_UP_AFTER_MS)),
+		sleep(GIVEN_UP_AFTER_MS),
 	]);
 
 /** How long the indicator stays once work is done, `elapsed` after it was put in place. */
@@ -113,10 +117,10 @@ const applier = (setJobs: Dispatch<SetStateAction<readonly Job[]>>): Apply => {
 		flushSync(() => setJobs((jobs) => [...jobs, { id, words, heard: false }]));
 		const hear = () =>
 			setJobs((jobs) => jobs.map((job) => (job.id === id ? { ...job, heard: true } : job)));
-		const heard = setTimeout(hear, SHOWN_AFTER_MS);
+		const cancelHear = setTimer(hear, SHOWN_AFTER_MS);
 		const done = afterTwoFrames().then(work);
 		void settledOrGivenUp(done).then(() => {
-			clearTimeout(heard);
+			cancelHear();
 			const close = () => setJobs((jobs) => jobs.filter((job) => job.id !== id));
 			const hold = holdFor(Date.now() - began);
 			if (hold === 0) {
@@ -126,7 +130,7 @@ const applier = (setJobs: Dispatch<SetStateAction<readonly Job[]>>): Apply => {
 			// Seen and still shown: said now where the page was held past the
 			// moment it was to be, and the work settled before the timer could.
 			hear();
-			setTimeout(close, hold);
+			setTimer(close, hold);
 		});
 		return done;
 	};

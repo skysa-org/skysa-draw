@@ -1,6 +1,6 @@
-import { type RefObject, useEffect } from 'react';
+import type { RefObject } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
+import { useListener } from '../../hooks/useListener.js';
 
 /**
  * A press anywhere outside `refs`: for a list or a popover that goes when the
@@ -24,20 +24,12 @@ export const usePressAway = (
 	enabled: boolean,
 	{ capture = false }: Readonly<{ capture?: boolean }> = {}
 ): void => {
-	const latestRefs = useLatest(refs);
-	const away = useLatest(onAway);
-	useEffect(() => {
-		if (!enabled) return undefined;
-		const onPress = (event: PointerEvent) => {
-			const path = event.composedPath();
-			const inside = (ref: RefObject<Element | null>) =>
-				ref.current !== null && path.includes(ref.current);
-			if (latestRefs.current.some(inside)) return;
-			away.current();
-		};
-		document.addEventListener('pointerdown', onPress, capture);
-		return () => {
-			document.removeEventListener('pointerdown', onPress, capture);
-		};
-	}, [enabled, capture, latestRefs, away]);
+	const onPress = (event: PointerEvent) => {
+		const path = event.composedPath();
+		const inside = (ref: RefObject<Element | null>) =>
+			ref.current !== null && path.includes(ref.current);
+		if (refs.some(inside)) return;
+		onAway();
+	};
+	useListener('document', 'pointerdown', onPress, { enabled, capture });
 };
