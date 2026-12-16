@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useRef, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { Question } from '../../src/components/account/Question.js';
 import { PathBar } from '../../src/components/shell/PathBar.js';
+import { Cover } from '../../src/components/ui/Cover.js';
 import { Menu } from '../../src/components/ui/Menu.js';
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { useEscape } from '../../src/components/ui/useEscape.js';
@@ -299,5 +300,33 @@ describe('useFocusReturn', () => {
 		elsewhere.focus();
 		fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 		expect(document.activeElement).toBe(elsewhere);
+	});
+});
+
+describe('Cover', () => {
+	it('keeps the page blocked through a render of its own, never letting it go and blocking it again', () => {
+		const watch = new MutationObserver(() => undefined);
+		watch.observe(document.body, { subtree: true, attributeFilter: ['inert'] });
+		onTestFinished(() => {
+			watch.disconnect();
+		});
+		const view = (words: string) => (
+			<>
+				<button type="button">the drawing</button>
+				<Cover className="cover" blocks>
+					<p>{words}</p>
+				</Cover>
+			</>
+		);
+		const { rerender } = render(view('Settling'));
+		const page = screen.getByRole('button', { name: 'the drawing' });
+		expect(page.closest('[inert]')).not.toBeNull();
+		expect(watch.takeRecords()).not.toHaveLength(0);
+
+		rerender(view('Settling still'));
+		rerender(view('Settling yet'));
+		expect(watch.takeRecords()).toHaveLength(0);
+		expect(page.closest('[inert]')).not.toBeNull();
+		expect(screen.getByText('Settling yet')).toBeDefined();
 	});
 });

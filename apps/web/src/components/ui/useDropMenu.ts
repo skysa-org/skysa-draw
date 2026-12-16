@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { enabledItems, MARGIN, type Place, raise } from './MenuList.js';
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
+import { useListener } from '../../hooks/useListener.js';
+import { enabledItems, MARGIN, type Place, raise, useBothRefs } from './MenuList.js';
 import { usePressAway } from './usePressAway.js';
 
 /**
@@ -93,17 +95,20 @@ export const useDropMenu = ({
 	// Measured before the menu is first painted, so it never shows on the wrong side.
 	// Each opening is placed afresh, before it is painted, so a place kept from
 	// the last one is never seen.
-	useLayoutEffect(() => {
-		if (open === 'closed') return;
-		if (root.current === null || list.current === null || button.current === null) return;
-		const side = align ?? alignFor(root.current, list.current);
-		setFitted(side);
-		setPlace(
-			raise(list.current)
-				? placeFor(button.current, list.current, side, matchWidth)
-				: undefined
-		);
-	}, [open, align, matchWidth]);
+	const placeList = useCallback(
+		(element: HTMLDivElement) => {
+			if (root.current !== null && button.current !== null) {
+				const side = align ?? alignFor(root.current, element);
+				setFitted(side);
+				setPlace(
+					raise(element) ? placeFor(button.current, element, side, matchWidth) : undefined
+				);
+			}
+			return () => undefined;
+		},
+		[align, matchWidth]
+	);
+	const listRef = useBothRefs(list, placeList);
 
 	usePressAway(
 		[root],
@@ -112,24 +117,21 @@ export const useDropMenu = ({
 		},
 		open !== 'closed'
 	);
-	useEffect(() => {
-		if (open === 'closed') return undefined;
-		const onMoved = (event: Event) => {
-			if (event.target instanceof Node && list.current?.contains(event.target)) return;
-			setOpen('closed');
-		};
-		window.addEventListener('resize', onMoved);
-		document.addEventListener('scroll', onMoved, true);
-		return () => {
-			window.removeEventListener('resize', onMoved);
-			document.removeEventListener('scroll', onMoved, true);
-		};
-	}, [open]);
+	const onMoved = (event: Event) => {
+		if (event.target instanceof Node && list.current?.contains(event.target)) return;
+		setOpen('closed');
+	};
+	useListener('window', 'resize', onMoved, { enabled: open !== 'closed' });
+	useListener('document', 'scroll', onMoved, { capture: true, enabled: open !== 'closed' });
 
-	useEffect(() => {
-		if (open === 'closed' || list.current === null) return;
-		startFor(list.current, open)?.focus();
-	}, [open]);
+	useFocusOnMount(list, {
+		enabled: open !== 'closed',
+		on: open,
+		pick: (element) =>
+			open === 'closed' || !(element instanceof HTMLElement)
+				? undefined
+				: startFor(element, open),
+	});
 
 	// Placed, and so as tall as fits: the item the focus went to in view,
 	// which the focus alone may not have brought there, coming before the
@@ -150,5 +152,5 @@ export const useDropMenu = ({
 		button.current?.focus();
 	};
 
-	return { open, setOpen, fitted, place, root, button, list, onClose };
+	return { open, setOpen, fitted, place, root, button, list: listRef, onClose };
 };

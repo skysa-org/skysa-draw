@@ -1,21 +1,16 @@
-import {
-	type KeyboardEvent,
-	useEffect,
-	useEffectEvent,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from 'react';
+import { type KeyboardEvent, useCallback, useId, useRef, useState } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
+import { useListener } from '../../hooks/useListener.js';
 import {
 	type Closing,
-	focusFirst,
+	firstChoosable,
 	MARGIN,
 	type MenuItem,
 	MenuList,
 	raise,
 	type Spot,
+	useBothRefs,
 } from './MenuList.js';
 import { useFocusReturn } from './useFocusReturn.js';
 import { usePressAway } from './usePressAway.js';
@@ -120,18 +115,25 @@ export const ContextMenu = ({
 	});
 
 	// Placed before it is painted, and again if it is opened at another point.
-	useLayoutEffect(() => {
-		if (x === undefined || y === undefined || list.current === null) return;
-		raise(list.current);
-		setSpot(spotFor({ x, y }, list.current));
-	}, [x, y]);
+	const place = useCallback(
+		(element: HTMLDivElement) => {
+			if (x !== undefined && y !== undefined) {
+				raise(element);
+				setSpot(spotFor({ x, y }, element));
+			}
+			return () => undefined;
+		},
+		[x, y]
+	);
+	const ref = useBothRefs(list, place);
 
 	// The first item that can be chosen; the list itself where none can, so
 	// that Escape still closes it.
-	useEffect(() => {
-		if (x === undefined || y === undefined || list.current === null) return;
-		focusFirst(list.current);
-	}, [x, y]);
+	useFocusOnMount(list, {
+		enabled: open,
+		on: x === undefined || y === undefined ? undefined : `${String(x)},${String(y)}`,
+		pick: firstChoosable,
+	});
 
 	// In the capture phase: before the canvas, which may keep a press to
 	// itself, and not for the press that opened the menu, gone by already.
@@ -139,30 +141,18 @@ export const ContextMenu = ({
 
 	// Placed once, at its point: when what is under it moves, or the window
 	// does, it closes rather than float away from what it was about.
-	const dismiss = useEffectEvent(() => {
+	const onOutside = (event: Event) => {
+		// By its path, not its target, which a shadow root retargets to its host.
+		if (list.current !== null && event.composedPath().includes(list.current)) return;
 		onClose();
-	});
-	useEffect(() => {
-		if (!open) return undefined;
-		const onOutside = (event: Event) => {
-			// By its path, not its target, which a shadow root retargets to its host.
-			if (list.current !== null && event.composedPath().includes(list.current)) return;
-			dismiss();
-		};
-		const onWindow = () => {
-			dismiss();
-		};
-		document.addEventListener('scroll', onOutside, true);
-		document.addEventListener('wheel', onOutside, { capture: true, passive: true });
-		window.addEventListener('resize', onWindow);
-		window.addEventListener('blur', onWindow);
-		return () => {
-			document.removeEventListener('scroll', onOutside, true);
-			document.removeEventListener('wheel', onOutside, true);
-			window.removeEventListener('resize', onWindow);
-			window.removeEventListener('blur', onWindow);
-		};
-	}, [open]);
+	};
+	const onWindow = () => {
+		onClose();
+	};
+	useListener('document', 'scroll', onOutside, { capture: true, enabled: open });
+	useListener('document', 'wheel', onOutside, { capture: true, passive: true, enabled: open });
+	useListener('window', 'resize', onWindow, { enabled: open });
+	useListener('window', 'blur', onWindow, { enabled: open });
 
 	if (at === undefined) return null;
 
@@ -174,7 +164,7 @@ export const ContextMenu = ({
 
 	return (
 		<MenuList
-			ref={list}
+			ref={ref}
 			id={id}
 			label={label}
 			items={items}

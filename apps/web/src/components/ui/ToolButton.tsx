@@ -1,6 +1,7 @@
-import { type PointerEvent, type ReactNode, useEffect, useRef } from 'react';
+import { type PointerEvent, type ReactNode, useCallback, useRef } from 'react';
 
 import { t } from '../../i18n/t.js';
+import { type Cancel, setTimer } from '../../lib/timers.js';
 import { classes } from './classes.js';
 
 /** How long a pointer is held before the press is a long one. */
@@ -51,19 +52,25 @@ export const ToolButton = ({
 	onMenu?: (button: HTMLButtonElement) => void;
 	badge?: ReactNode;
 }) => {
-	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const timer = useRef<Cancel | undefined>(undefined);
 	// Whether the press now ending was a long one, so the click that follows
 	// it is not also a short one.
 	const longPressed = useRef(false);
 
 	const cancel = () => {
 		if (timer.current === undefined) return;
-		clearTimeout(timer.current);
+		timer.current();
 		timer.current = undefined;
 	};
 
 	// A button taken down mid-press leaves no timer behind.
-	useEffect(() => cancel, []);
+	const ref = useCallback(
+		() => () => {
+			timer.current?.();
+			timer.current = undefined;
+		},
+		[]
+	);
 
 	const start = (event: PointerEvent<HTMLButtonElement>) => {
 		// Any press begins afresh, a right one too, whose menu is not a long press's.
@@ -71,7 +78,7 @@ export const ToolButton = ({
 		if (onMenu === undefined || event.button !== 0) return;
 		const button = event.currentTarget;
 		cancel();
-		timer.current = setTimeout(() => {
+		timer.current = setTimer(() => {
 			timer.current = undefined;
 			longPressed.current = true;
 			onMenu(button);
@@ -88,6 +95,7 @@ export const ToolButton = ({
 
 	return (
 		<button
+			ref={ref}
 			type="button"
 			// An icon button in looks, and a tool button for its badge.
 			className={classes('icon-button tool-button', unavailable === true && 'is-unavailable')}

@@ -1,14 +1,8 @@
 import { cell } from '@skysa/storage';
-import {
-	type CSSProperties,
-	type PointerEvent,
-	type ReactNode,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-} from 'react';
+import { type CSSProperties, type PointerEvent, type ReactNode, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useListener } from '../../hooks/useListener.js';
 import { blockPage } from './blockPage.js';
 import { HAS_POPOVER, raise } from './MenuList.js';
 import { useFocusReturn } from './useFocusReturn.js';
@@ -65,32 +59,25 @@ export const Cover = ({
 	blocks?: boolean;
 	children: ReactNode;
 }>) => {
-	const ref = useRef<HTMLDivElement>(null);
-
 	// In the commit that puts it in the page, before a key or a press can
 	// reach the page behind.
-	useLayoutEffect(() => {
-		const element = ref.current;
-		if (element === null) return undefined;
-		raise(element);
-		up.current = [...up.current, element];
-		const unblock = blocks ? blockPage(element) : undefined;
-		return () => {
-			unblock?.();
-			up.current = up.current.filter((each) => each !== element);
-		};
-	}, [blocks]);
+	const ref = useCallback(
+		(element: HTMLDivElement) => {
+			raise(element);
+			up.current = [...up.current, element];
+			const unblock = blocks ? blockPage(element) : undefined;
+			return () => {
+				unblock?.();
+				up.current = up.current.filter((each) => each !== element);
+			};
+		},
+		[blocks]
+	);
 
 	// The window's capture phase comes before every other listener but those
 	// put there earlier. Where a press took the focus all the same, it goes
 	// back where it was.
-	useEffect(() => {
-		if (blocks) return undefined;
-		window.addEventListener('keydown', holdKey, true);
-		return () => {
-			window.removeEventListener('keydown', holdKey, true);
-		};
-	}, [blocks]);
+	useListener('window', 'keydown', holdKey, { capture: true, enabled: !blocks });
 	useFocusReturn({ enabled: !blocks, onlyIfLost: true });
 
 	return createPortal(

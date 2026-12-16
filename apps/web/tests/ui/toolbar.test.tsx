@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -130,6 +130,18 @@ describe('ToolBar', () => {
 
 		await user.tab({ shift: true });
 		expect(document.activeElement).toBe(button('Pencil'));
+	});
+
+	it('keeps exactly one tab stop when the button that was it becomes disabled', async () => {
+		const { rerender } = render(<Bar />);
+		expect(tabIndexes()).toEqual([0, -1, -1, -1]);
+
+		rerender(<Bar disabled={['Select']} />);
+		await act(async () => {
+			await Promise.resolve();
+		});
+		const stops = ['Hand', 'Pencil', 'Brush'].filter((name) => button(name).tabIndex === 0);
+		expect(stops).toEqual(['Hand']);
 	});
 
 	it('leaves the keys of a control that is not one of its buttons to that control', async () => {
