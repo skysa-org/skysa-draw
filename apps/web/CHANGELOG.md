@@ -1,5 +1,44 @@
 # @skysa/draw-web
 
+## 0.3.0
+
+### Minor Changes
+
+- 8c2a081: An imported Illustrator file of several artboards makes a drawing of each, at its own size and named after the file and the artboard, rather than keeping only the first; if one cannot be stored, those made before it are kept and the rest said to be not made.
+- 8c2a081: An imported Illustrator file keeps its mesh gradients and function shadings as pictures where they sit, clipped to their shapes, rather than leaving them out.
+- 8c2a081: An imported Illustrator file keeps its pattern fills as SVG patterns, each tile drawn from the pattern's own shapes, rather than leaving them out.
+- c542dd2: An imported Illustrator file keeps its text in embedded fonts as sharp vector shapes rather than a picture, and its opacity masks and stencil pictures as SVG masks rather than leaving them out.
+- 1cfc527: Folders can be renamed, moved and deleted, and a drawing moved from one folder to another, each synced as the provider's own folders and files.
+  
+  A deleted drawing or folder can be brought back from the notice that follows the delete, a drawing deleted in the editor with the strokes made just before it.
+  
+  All drawings lists every drawing in the source, and a folder lists the drawings of the folders inside it too, each under its path, newest made first.
+  
+  The folders are a tree in the sidebar, each with a menu to make a folder inside it, rename, move or delete it, and a folder or a drawing can be dragged onto a folder; the editor's More has Move to folder… for the open drawing.
+  
+  A folder can be pinned to the top or the bottom of the folders beside it, and a drawing to the top of its folder's list; which folders are open, the pins, and the folder open last are kept on this device for each source, and come back when the source is connected again.
+- 2b65654: Where you are in the library — the source, the folder and the drawing — is now in the address after the `#`, which is never sent to the server, so folder names stay on your device. Back and Forward step through the places you have been, showing the source each was in, and a link or bookmark from before this change still opens what it named.
+  
+  On a tablet or a phone, the sources and folders panels, and the library drawer in the editor, are steps of their own: Back puts them away rather than leaving the app.
+  
+  Each drawing in the library shows a small picture of itself, made as its row comes into view. A file that is not a drawing shows a plain box.
+- af7fc0b: Search across every drawing on the device, in every source: by a drawing's name, the folder it is in, and the words inside it (its title, description, text and layer names). Each device remembers the drawings opened on it lately, for an empty search to list.
+- 9d21f2b: The library has a sources bar. On a wide window each source is a tab across the top, with the search at its end, over the folders, the drawings and the drawing side by side. On a tablet or a phone, and in the editor's library drawer, the bar shows where you are, source › folder › drawing: the source opens the sources and the folder opens the folders, and the search is a button on the bar.
+  
+  Ctrl+Shift+F, or ⇧⌘F on a Mac, puts the cursor in the search from anywhere, and in the editor opens the library drawer for it.
+- e9f6b72: A Photoshop group's layer styles are no longer cut short by a hidden layer inside it.
+  Linear dodge (add) is a layer blend mode, drawn as CSS's `plus-lighter`, offered in the editor and kept from a Photoshop file.
+  Photoshop gradient overlays, linear, radial, reflected and diamond, are now painted into the layer's pixels rather than left out.
+- 1084d08: Photoshop files now open with their clipping masks, layer masks, vector masks, drop shadows, glows, inner shadows and strokes kept, written as SVG masks, clip paths and filters.
+
+### Patch Changes
+
+- 3f2205a: The server runs on a Hono without its six recent advisories, and the server and app validate with a Zod that cannot be made to exhaust memory on an oversized collection; the build's glob and the lint's minimatch are their patched versions too.
+- da2e5e9: A Photoshop file's layers are imported in their own order, no longer upside down, and a layer's colour overlay is painted into its pixels as Photoshop draws it.
+- Updated dependencies [af7fc0b]
+- Updated dependencies [e9f6b72]
+  - @skysa/draw-core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes
