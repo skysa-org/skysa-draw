@@ -1,5 +1,5 @@
 import { api, type ApiClient, type SyncScheduler } from '@skysa/client';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
@@ -15,6 +15,7 @@ import { ProviderIcon, sourceKind } from './ProviderIcon.js';
 import { RenameField } from './RenameField.js';
 import { ShownSourceName, sourceLabel, storeSourceName } from './SourceName.js';
 import type { AccountSlot } from './SourcePanel.js';
+import { useRenameFocus } from './useRenameFocus.js';
 import { useSourceChoices } from './useSourceChoices.js';
 
 /**
@@ -72,6 +73,8 @@ export const SourceTabs = ({
 	// menu into this, and has to be drawn again once it is there.
 	const [actions, setActions] = useState<HTMLSpanElement | null>(null);
 	const [renaming, setRenaming] = useState(false);
+	const list = useRef<HTMLUListElement>(null);
+	const focusBack = useRenameFocus(list, renaming);
 	const showing = ordered.find((source) => source.active);
 	const name = showing === undefined ? '' : tabName(showing, ordered);
 
@@ -86,6 +89,7 @@ export const SourceTabs = ({
 					mark={mark}
 					className="source-tab source-rename"
 					onDone={(chosen) => {
+						focusBack(source.connectionId);
 						setRenaming(false);
 						storeSourceName(db, source.connectionId, tabWords, chosen);
 					}}
@@ -137,7 +141,7 @@ export const SourceTabs = ({
 	return (
 		<header className="source-bar">
 			<nav className="source-tabs" aria-label={t('sources.title')}>
-				<ul>
+				<ul ref={list}>
 					{ordered.map((source) => (
 						<li
 							key={source.connectionId}
