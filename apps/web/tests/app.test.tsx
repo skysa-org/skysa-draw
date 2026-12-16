@@ -12,6 +12,7 @@ import { KEEP_ASKED_KEY } from '../src/store/keeping.js';
 import { isTombstone } from '../src/store/rowStates.js';
 import { holdCredential } from './support/connection.js';
 import { freshDatabase } from './support/db.js';
+import { openIn } from './support/place.js';
 
 /**
  * The app at `/`, over a database of the test's own: the library, and a
@@ -66,7 +67,7 @@ describe('the app', () => {
 		expect(await screen.findByRole('heading', { name: 'Untitled' })).toBeDefined();
 		expect(await db.drawings.count()).toBe(1);
 		const [made] = await db.drawings.toArray();
-		expect(router.state.location.search).toEqual({ d: made?.id });
+		expect(openIn(router)).toEqual({ folder: '', drawing: made?.id });
 		// Found, not got: under a loaded run the editor's frame may come a moment after the title.
 		expect(await screen.findByRole('toolbar', { name: 'Tools' })).toBeDefined();
 
@@ -88,7 +89,7 @@ describe('the app', () => {
 		await user.type(screen.getByLabelText('Folder name'), 'Work{Enter}');
 
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({ f: 'Work' });
+			expect(openIn(router)).toEqual({ folder: 'Work' });
 		});
 		const work = await screen.findByRole('button', { name: 'Work' });
 		expect(work.getAttribute('aria-current')).toBe('page');
@@ -108,7 +109,7 @@ describe('the app', () => {
 			]);
 		});
 		expect(await screen.findByRole('heading', { name: 'Untitled' })).toBeDefined();
-		expect(router.state.location.search).toMatchObject({ f: 'Work' });
+		expect(openIn(router)).toMatchObject({ folder: 'Work' });
 	});
 
 	it('lists every drawing under All drawings, and a folder’s inner ones under their paths', async () => {
@@ -145,7 +146,7 @@ describe('the app', () => {
 		).toBe('true');
 		await user.click(await screen.findByRole('button', { name: /^Plan/ }));
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({ d: made.id });
+			expect(openIn(router)).toEqual({ folder: '', drawing: made.id });
 		});
 		expect(await opened('Plan')).toBeDefined();
 
@@ -159,13 +160,15 @@ describe('the app', () => {
 
 	it('says how connecting went on the way back from the provider, once, until put away', async () => {
 		const user = userEvent.setup();
-		const { router } = renderApp('/?f=Work&connect=ok');
+		const { router } = renderApp('/?connect=ok#/Work/');
 
 		const said = await screen.findByText('Storage connected. Your drawings will sync with it.');
 		// Out of the address at once, so a reload does not say it again.
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({ f: 'Work' });
+			expect(router.state.location.search).toEqual({});
 		});
+		// Where the user is stays where it was.
+		expect(openIn(router)).toEqual({ folder: 'Work' });
 		expect(said.closest('[role="status"]')).not.toBeNull();
 
 		await user.click(screen.getByRole('button', { name: 'Dismiss' }));
@@ -194,7 +197,7 @@ describe('the app', () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Before' });
-		renderApp(`/?d=${made.id}`, db);
+		renderApp(`/#/${made.id}`, db);
 		const heading = await opened('Before');
 		expect(heading.getAttribute('title')).toBe('Double-click to rename');
 
@@ -214,7 +217,7 @@ describe('the app', () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Before' });
-		const { router } = renderApp(`/?d=${made.id}`, db);
+		const { router } = renderApp(`/#/${made.id}`, db);
 		expect(await screen.findByRole('heading', { name: 'Before' })).toBeDefined();
 
 		await more(user, 'Rename');
@@ -236,7 +239,7 @@ describe('the app', () => {
 		expect(await screen.findByText('Choose a drawing, or make a new one.')).toBeDefined();
 		// Kept as a tombstone, for the delete to reach the source's storage.
 		expect(await liveDrawings(db)).toBe(0);
-		expect(router.state.location.search).toEqual({});
+		expect(openIn(router)).toEqual({ folder: '' });
 
 		// And offered back, for a few seconds: Undo brings it back, open.
 		const notice = await screen.findByText('“After” deleted.');
@@ -247,7 +250,9 @@ describe('the app', () => {
 		);
 		expect(await opened('After')).toBeDefined();
 		expect(await liveDrawings(db)).toBe(1);
-		expect(router.state.location.search).toEqual({ d: made.id });
+		await waitFor(() => {
+			expect(openIn(router)).toEqual({ folder: '', drawing: made.id });
+		});
 		expect(screen.queryByText('“After” deleted.')).toBeNull();
 	});
 });

@@ -13,6 +13,7 @@ import { rememberFolder } from '../../src/store/lastOpen.js';
 import { setDrawingPinned } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
+import { openIn } from '../support/place.js';
 
 /** The app at `path`, over the test's own database (docs/decisions/0007-folders.md). */
 const renderApp = (path: string, db: DrawDatabase) => {
@@ -103,7 +104,7 @@ describe('the folder tree', () => {
 
 	it('opens the folders an open folder is in', async () => {
 		const { db } = await library();
-		renderApp('/?f=Work%2FQ3', db);
+		renderApp('/#/Work/Q3/', db);
 		expect((await row('Q3')).getAttribute('aria-current')).toBe('page');
 	});
 
@@ -116,7 +117,7 @@ describe('the folder tree', () => {
 		await user.click(await screen.findByRole('menuitem', { name: 'New folder' }));
 		await user.type(screen.getByLabelText('Folder name'), 'Games{Enter}');
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({ f: 'Play/Games' });
+			expect(openIn(router)).toEqual({ folder: 'Play/Games' });
 		});
 		expect((await row('Games')).getAttribute('aria-current')).toBe('page');
 	});
@@ -124,7 +125,7 @@ describe('the folder tree', () => {
 	it('renames a folder from its menu, keeping the open folder open where it went', async () => {
 		const user = userEvent.setup();
 		const { db, deep } = await library();
-		const router = renderApp('/?f=Work%2FQ3', db);
+		const router = renderApp('/#/Work/Q3/', db);
 
 		await user.click(await screen.findByRole('button', { name: 'More for “Work”' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
@@ -134,7 +135,7 @@ describe('the folder tree', () => {
 		await user.type(field, 'Jobs{Enter}');
 
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({ f: 'Jobs/Q3' });
+			expect(openIn(router)).toEqual({ folder: 'Jobs/Q3' });
 		});
 		expect((await getDrawing(db, deep.id))?.path).toBe('Jobs/Q3/deep.svg');
 	});
@@ -182,7 +183,7 @@ describe('the folder tree', () => {
 	it('asks before deleting a folder, and offers it back with its drawings', async () => {
 		const user = userEvent.setup();
 		const { db, deep } = await library();
-		const router = renderApp('/?f=Work', db);
+		const router = renderApp('/#/Work/', db);
 
 		await user.click(await screen.findByRole('button', { name: 'More for “Work”' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
@@ -192,7 +193,7 @@ describe('the folder tree', () => {
 
 		await screen.findByText('Folder “Work” and 1 drawing deleted.');
 		await waitFor(() => {
-			expect(router.state.location.search).toEqual({});
+			expect(openIn(router)).toEqual({ folder: '' });
 		});
 		expect(await livePaths(db)).toEqual([]);
 		await waitFor(() => {
@@ -331,26 +332,26 @@ describe('the folder tree', () => {
 	it('keeps the folders open on this device, and opens the folder open last', async () => {
 		const user = userEvent.setup();
 		const { db } = await library();
-		const first = renderApp('/?f=Play', db);
+		const first = renderApp('/#/Play/', db);
 		await user.click(await screen.findByRole('button', { name: 'Folders inside “Work”' }));
 		expect(await row('Q3')).toBeDefined();
 		await waitFor(() => {
-			expect(first.state.location.search).toEqual({ f: 'Play' });
+			expect(openIn(first)).toEqual({ folder: 'Play' });
 		});
 		cleanup();
 
 		// Opened again at an address that names no place: where the user was, as they left it.
 		const again = renderApp('/', db);
 		await waitFor(() => {
-			expect(again.state.location.search).toEqual({ f: 'Play' });
+			expect(openIn(again)).toEqual({ folder: 'Play' });
 		});
 		expect((await row('Q3')).getAttribute('aria-current')).toBeNull();
 		cleanup();
 
 		// An address that names a place wins.
-		const named = renderApp('/?f=Work', db);
+		const named = renderApp('/#/Work/', db);
 		expect((await row('Work')).getAttribute('aria-current')).toBe('page');
-		expect(named.state.location.search).toEqual({ f: 'Work' });
+		expect(openIn(named)).toEqual({ folder: 'Work' });
 	});
 
 	it('opens All drawings where the folder open last is gone', async () => {
@@ -358,7 +359,9 @@ describe('the folder tree', () => {
 		await rememberFolder(db, LOCAL_CONNECTION_ID, 'Gone');
 		const router = renderApp('/', db);
 		expect((await row('All drawings')).getAttribute('aria-current')).toBe('page');
-		expect(router.state.location.search).toEqual({});
+		await waitFor(() => {
+			expect(openIn(router)).toEqual({ folder: '' });
+		});
 	});
 
 	it('lists a pinned drawing first in its group', async () => {

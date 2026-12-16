@@ -483,6 +483,12 @@ type EditorProps = Readonly<{
 	/** The folders and the drawings, in a drawer on medium and expanded. */
 	library: ReactNode;
 	/**
+	 * Whether the library's drawer is open, and how it opens and closes, where
+	 * the route holds it, in the history entry, so Back closes it
+	 * (`routes/-home/panel.ts`); the editor's own state where this is not given.
+	 */
+	drawer?: Readonly<{ open: boolean; setOpen: (open: boolean) => void }>;
+	/**
 	 * `Mod+Shift+F` asked for the search (`useSearchKey`), which is the
 	 * library's: the editor opens the drawer for it on medium and expanded, and
 	 * goes back to the library on compact, where the library is the screen
@@ -497,8 +503,25 @@ type EditorProps = Readonly<{
 	onDeleted?: (drawing: DrawingRecord, at: number) => void;
 }>;
 
+/**
+ * Whether the library's drawer is open, and the way to open or close it: the
+ * route's, where it holds it in the history entry, or else the editor's own.
+ */
+const useLibraryDrawer = (
+	drawer: EditorProps['drawer'],
+	own: boolean,
+	dispatch: Dispatch<EditorAction>
+) =>
+	[
+		drawer?.open ?? own,
+		(open: boolean) => {
+			if (drawer === undefined) dispatch({ type: 'setLibraryOpen', open });
+			else drawer.setOpen(open);
+		},
+	] as const;
+
 const EditorScreen = (props: EditorProps) => {
-	const { id, onBack, onReplaced, onElsewhere, library, onDeleted } = props;
+	const { id, onBack, onReplaced, onElsewhere, library, drawer, onDeleted } = props;
 	const sizeClass = useSizeClass();
 	const db = useDb();
 	const {
@@ -531,8 +554,12 @@ const EditorScreen = (props: EditorProps) => {
 		(message) => dispatch({ type: 'notify', message })
 	);
 
+	const [libraryOpen, setLibraryOpen] = useLibraryDrawer(drawer, state.libraryOpen, dispatch);
+
 	useEditorKeys(document, viewport, dispatch, state.toolId);
-	useLibrarySearchKey(props.onSearch, sizeClass === 'compact', onBack, dispatch);
+	useLibrarySearchKey(props.onSearch, sizeClass === 'compact', onBack, () =>
+		setLibraryOpen(true)
+	);
 	useNoticeTimeout(state.notice, dispatch);
 
 	// Another drawing opened from the library: the drawer has done its job,
@@ -583,7 +610,7 @@ const EditorScreen = (props: EditorProps) => {
 					onExport: () => setExporting(true),
 					onPlacePicture: () => pictureField.current?.click(),
 				};
-	const closeLibrary = () => dispatch({ type: 'setLibraryOpen', open: false });
+	const closeLibrary = () => setLibraryOpen(false);
 	const zoomItems: readonly MenuItem[] = [
 		{
 			id: 'fit',
@@ -615,7 +642,7 @@ const EditorScreen = (props: EditorProps) => {
 			title={title}
 			sizeClass={sizeClass}
 			onBack={onBack}
-			onOpenLibrary={() => dispatch({ type: 'setLibraryOpen', open: true })}
+			onOpenLibrary={() => setLibraryOpen(true)}
 			canUndo={snapshot?.canUndo ?? false}
 			canRedo={snapshot?.canRedo ?? false}
 			onUndo={() => step(viewport.current, document, 'undo')}
@@ -650,7 +677,7 @@ const EditorScreen = (props: EditorProps) => {
 		<PanelHost
 			placement="drawer"
 			side="start"
-			open={state.libraryOpen}
+			open={libraryOpen}
 			onClose={closeLibrary}
 			label={t('editor.library')}
 		>

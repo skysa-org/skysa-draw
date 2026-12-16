@@ -89,7 +89,8 @@ const useDrawingName = (id: string | undefined): string | undefined => {
  * take the rest.
  *
  * A panel is put away once it has done what it was opened for: a source shown,
- * a folder opened. The search is the same field in both bars, asking every
+ * a folder opened. Which is open is the route's, `panel`, held in the history
+ * entry (`panel.ts`), so Back puts it away. The search is the same field in both bars, asking every
  * source; `searchWanted` is the screen's `Mod+Shift+F` (`useSearchKey`), which
  * puts the cursor in it.
  */
@@ -101,6 +102,8 @@ export const Library = ({
 	enterCode,
 	searchWanted = false,
 	onSearchTaken,
+	panel,
+	onPanel,
 	onOpenFolder,
 	onOpenDrawing,
 	onFolderDeleted,
@@ -116,6 +119,9 @@ export const Library = ({
 	enterCode: number;
 	searchWanted?: boolean;
 	onSearchTaken?: () => void;
+	/** The path bar's panel open, and how one is opened or put away (`useLayers`). */
+	panel: LibraryPane | null;
+	onPanel: (panel: LibraryPane | null) => void;
 	onOpenFolder: (path: string) => void;
 	onOpenDrawing: (id: string) => void;
 	/** A folder deleted, for the notice that offers it back (`useUndoDelete`). */
@@ -134,27 +140,22 @@ export const Library = ({
 	const reconnect = useNeedsReconnect();
 	const drawingName = useDrawingName(openId);
 	const fieldRef = useRef<HTMLInputElement>(null);
-	const [panel, setPanel] = useState<LibraryPane | null>(null);
 	// The account panel's place at the head of the folders' column, once it is
 	// drawn: state, so the tabs draw the panel into it once it is there.
 	const [accountIn, setAccountIn] = useState<HTMLDivElement | null>(null);
 
-	// Another source shown: the sources' panel has done its job. Here as the
-	// render sees the change, as React has state follow a prop.
-	const [shownWas, setShownWas] = useState(showing?.connectionId);
-	if (shownWas !== showing?.connectionId) {
-		setShownWas(showing?.connectionId);
-		if (panel === 'sources') setPanel(null);
-	}
+	// A source shown or a folder opened puts the panel away by the step it
+	// is (`go` in `useAddress`): the place it leaves is the entry Back comes to.
 
 	// The URL asking for the code field (`?enter=code`): the `+` that has it is
 	// in the sources' panel, which opens for it. A drawer opened later does not
 	// take an ask the screen took before it.
-	const [codeWas, setCodeWas] = useState(place === 'screen' ? 0 : enterCode);
-	if (enterCode > codeWas) {
-		setCodeWas(enterCode);
-		if (!tabs) setPanel('sources');
-	}
+	const codeWas = useRef(place === 'screen' ? 0 : enterCode);
+	useEffect(() => {
+		if (enterCode <= codeWas.current) return;
+		codeWas.current = enterCode;
+		if (!tabs) onPanel('sources');
+	}, [enterCode, tabs, onPanel]);
 
 	// The tabs' field is always there: the key's ask only puts the cursor in it.
 	useEffect(() => {
@@ -188,10 +189,7 @@ export const Library = ({
 			folderPath={folderPath}
 			head={head}
 			onFolderDeleted={onFolderDeleted}
-			onOpen={(path) => {
-				setPanel(null);
-				onOpenFolder(path);
-			}}
+			onOpen={onOpenFolder}
 		/>
 	);
 	const list = <DrawingList folderPath={folderPath} openId={openId} onOpen={onOpenDrawing} />;
@@ -230,7 +228,7 @@ export const Library = ({
 				folderPath={folderPath}
 				drawing={drawingName}
 				panel={panel}
-				onPanel={setPanel}
+				onPanel={onPanel}
 				panels={{
 					sources: (
 						<SourcePanel

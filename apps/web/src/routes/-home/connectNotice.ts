@@ -194,6 +194,9 @@ export const useConnectNotice = (
 		if (connect === undefined && code === undefined) return;
 		void navigate({
 			search: ({ connect: _outcome, code: _code, ...rest }) => rest,
+			// Where the user is, and what is open over it, stay as they are.
+			hash: true,
+			state: true,
 			replace: true,
 		});
 	}, [connect, code, navigate]);
@@ -227,7 +230,12 @@ export const useEnterCode = (enter: 'code' | undefined): number => {
 	}
 	useEffect(() => {
 		if (enter === undefined) return;
-		void navigate({ search: ({ enter: _enter, ...rest }) => rest, replace: true });
+		void navigate({
+			search: ({ enter: _enter, ...rest }) => rest,
+			hash: true,
+			state: true,
+			replace: true,
+		});
 	}, [enter, navigate]);
 	return asked;
 };
