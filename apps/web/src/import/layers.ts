@@ -130,6 +130,7 @@ export type ImportLoss =
 	| 'textRasterized'
 	| 'textOutlined'
 	| 'textApproximated'
+	| 'textUnread'
 	| 'textDropped'
 	| 'picturesDropped'
 	| 'effectsDropped'

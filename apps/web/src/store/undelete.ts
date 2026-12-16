@@ -68,7 +68,8 @@ const rowNow = async (
  * drawing's name is free at once, so deleting `plan.svg`, making a new drawing
  * and undoing is all it takes, and two live drawings at one path are one file
  * on the remote. The restored one keeps the path, since the remote still has
- * its file there.
+ * its file there. Each name chosen is taken before the next is chosen, so two
+ * case twins in the way, which only Drive tells apart, get one each.
  */
 const makeRoomFor = async (
 	db: DrawDatabase,
@@ -83,12 +84,16 @@ const makeRoomFor = async (
 			same(parentPath(row.path), parentPath(restored.path)) &&
 			foldPath(basename(row.path)) === foldPath(basename(restored.path))
 	);
-	const taken = rows.filter(isLive).map((row) => row.path);
-	await inTurn(inTheWay, async (row) => {
-		const moved = { ...row, path: freePath(row.path, taken) };
-		await db.drawings.put(moved);
-		await queueMove(db, moved, row.path);
-	});
+	await inTheWay.reduce<Promise<readonly string[]>>(
+		async (pending, row) => {
+			const taken = await pending;
+			const moved = { ...row, path: freePath(row.path, taken) };
+			await db.drawings.put(moved);
+			await queueMove(db, moved, row.path);
+			return [...taken, moved.path];
+		},
+		Promise.resolve(rows.filter(isLive).map((row) => row.path))
+	);
 };
 
 /** A drawing back, and whether this undo is what brought it back. */

@@ -348,7 +348,10 @@ const lostOf = (layers: readonly Layer[], context: Context): readonly ImportLoss
 	const texts = textPlansIn(layers, context);
 	return [
 		texts.some((plan) => plan === undefined) ? (['textRasterized'] as const) : [],
-		texts.some((plan) => plan?.near === true) ? (['textApproximated'] as const) : [],
+		texts.some((plan) => plan === 'unread') ? (['textUnread'] as const) : [],
+		texts.some((plan) => typeof plan === 'object' && plan.near)
+			? (['textApproximated'] as const)
+			: [],
 		effectsLostIn(layers, context) ? (['effectsDropped'] as const) : [],
 		adjustments.includes('adjustmentsDropped') ? (['adjustmentsDropped'] as const) : [],
 		adjustments.includes('adjustmentsNear') ? (['adjustmentsNear'] as const) : [],
@@ -682,7 +685,8 @@ const layersOf = (layers: readonly Layer[], context: Context): readonly Imported
 
 /**
  * A text layer's plan: its text, or `undefined` where it is kept as its
- * pixels (`psdText.ts`). Kept as its pixels, too, where what the layer has
+ * pixels, or `'unread'` where it is kept as its pixels because reading its
+ * text threw (`psdText.ts`). Kept as its pixels, too, where what the layer has
  * beside its text would not come through on a vector layer as it does on a
  * raster one: a gradient overlay, which is painted into pixels; and a mask
  * with a filter or a clip, since a vector layer's masks are the layer's own
@@ -690,7 +694,11 @@ const layersOf = (layers: readonly Layer[], context: Context): readonly Imported
  * raster layer's are its picture's. A colour overlay is the text's colour,
  * as it is painted into the pixels.
  */
-const textPlanOf = (layer: Layer, clip: Clip, context: Context): TextBody | undefined => {
+const textPlanOf = (
+	layer: Layer,
+	clip: Clip,
+	context: Context
+): TextBody | 'unread' | undefined => {
 	if (layer.text === undefined || isGroup(layer)) return undefined;
 	const overlays = overlaysOf(layer, context.canvas);
 	const graded =
@@ -731,7 +739,7 @@ const textPlanOf = (layer: Layer, clip: Clip, context: Context): TextBody | unde
 const textPlansIn = (
 	layers: readonly Layer[],
 	context: Context
-): readonly (TextBody | undefined)[] =>
+): readonly (TextBody | 'unread' | undefined)[] =>
 	layers.flatMap((layer, index) =>
 		isAdjustment(layer)
 			? []
@@ -752,7 +760,7 @@ const textPlansIn = (
  */
 const layerOf = (layer: Layer, clip: Clip, context: Context): readonly ImportedLayer[] => {
 	const text = layer.text === undefined ? undefined : textPlanOf(layer, clip, context);
-	if (text === undefined) return [oneLayerOf(layer, clip, context)];
+	if (typeof text !== 'object') return [oneLayerOf(layer, clip, context)];
 	const mask = maskOf(layer, planOf(layer, clip), undefined);
 	const vector: ImportedLayer = {
 		kind: 'vector',

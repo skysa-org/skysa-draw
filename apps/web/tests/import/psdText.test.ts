@@ -440,7 +440,7 @@ describe('a Photoshop text layer', () => {
 });
 
 /** The text's markup from text data built by hand, as a file may hold it whatever its types. */
-const bodyOf = (
+const readOf = (
 	data: Record<string, unknown>,
 	ink?: Readonly<{ x: number; y: number; width: number; height: number }>
 ) =>
@@ -448,6 +448,15 @@ const bodyOf = (
 		recolour: (colour) => colour,
 		opacity: undefined,
 	});
+
+const bodyOf = (
+	data: Record<string, unknown>,
+	ink?: Readonly<{ x: number; y: number; width: number; height: number }>
+) => {
+	const read = readOf(data, ink);
+	if (read === 'unread') throw new Error('reading the text threw');
+	return read;
+};
 
 /** The editor's lines of a body, opened as the editor opens a drawing. */
 const linesOfBody = (body: string): readonly string[] => {
@@ -520,6 +529,11 @@ describe('a Photoshop text the editor’s text cannot draw as it was', () => {
 		const box = { shapeType: 'box', boxBounds: [0, 0, 200, 100] };
 
 		expect(bodyOf({ text: 'Mid', style: STYLE, ...box, verticalAlignment: 1 })).toBe(undefined);
+		expect(bodyOf({ text: 'Low', style: STYLE, ...box, verticalAlignment: 2 })).toBe(undefined);
+		expect(bodyOf({ text: 'Odd', style: STYLE, ...box, verticalAlignment: 'top' })).toBe(
+			undefined
+		);
+		expect(bodyOf({ text: 'Old', style: STYLE, ...box })?.near).toBe(true);
 		expect(bodyOf({ text: 'Top', style: STYLE, ...box, verticalAlignment: 0 })?.near).toBe(
 			true
 		);
@@ -604,6 +618,47 @@ describe('a Photoshop text the editor’s text cannot draw as it was', () => {
 		cases.forEach((data) => {
 			expect(bodyOf(data)).toBe(undefined);
 		});
+	});
+
+	it('keeps the pixels for a number too large or too small to draw, though finite', () => {
+		const cases: readonly Record<string, unknown>[] = [
+			{ text: 'One\nTwo', style: { ...STYLE, autoLeading: false, leading: 1e300 } },
+			{ text: 'One\nTwo', paragraphStyle: { autoLeading: 1e300 }, style: STYLE },
+			{ text: 'Hi', style: STYLE, transform: [1e300, 0, 0.5, 1, 0, 0] },
+			{ text: 'Hi', style: STYLE, transform: [1, 0, 0, 1e-300, 0, 0] },
+			{ text: 'Hi', style: { ...STYLE, fontSize: 1e-300 } },
+			{ text: 'Hi', style: { ...STYLE, fontSize: 0.0004 } },
+			{ text: 'Hi', style: { ...STYLE, fontSize: 1e12 } },
+			{ text: 'Hi', style: STYLE, transform: [1e-6, 0, 0, 1e-6, 10, 30] },
+			{ text: 'Hi', style: STYLE, transform: [0.0003, 0, 0, 0.0004, 10, 30] },
+			{ text: 'Hi', style: STYLE, transform: [0.0003, 0.0003, -0.0003, 0.0003, 10, 30] },
+			{ text: 'A\nB', style: { ...STYLE, autoLeading: false, leading: 0.0001 } },
+			{ text: 'Hi', style: { ...STYLE, tracking: 1e300 } },
+			{ text: 'Hi', style: STYLE, transform: [1, 0, 0, 1, 1e12, 0] },
+		];
+
+		cases.forEach((data) => {
+			expect(bodyOf(data)).toBe(undefined);
+		});
+		expect(bodyOf({ text: 'Hi', style: { ...STYLE, fontSize: 0.001 } })?.body).toContain(
+			'font-size="0.001"'
+		);
+		expect(
+			bodyOf({ text: 'One\nTwo', style: { ...STYLE, autoLeading: false, leading: 40 } })?.body
+		).toContain('dy="2em"');
+	});
+
+	it('says a text it could not read, where reading it threw, apart from one it keeps as pixels', () => {
+		const hostile = Object.defineProperty({ text: 'Hi', style: STYLE }, 'styleRuns', {
+			get: () => {
+				throw new Error('a hostile file');
+			},
+		}) as unknown as LayerTextData;
+
+		expect(
+			textBodyOf(hostile, undefined, { recolour: (colour) => colour, opacity: undefined })
+		).toBe('unread');
+		expect(readOf({ text: 'Hi', style: { ...STYLE, strokeFlag: true } })).toBe(undefined);
 	});
 
 	it('keeps a layer whose text has values of the wrong type as its pixels, and the file opens', () => {

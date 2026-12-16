@@ -297,6 +297,33 @@ describe("undeleteFolder, by the provider's case rule", () => {
 	);
 });
 
+describe('undeleteDrawing, where two case twins took the name meanwhile', () => {
+	it('on Google Drive, moves each to a free name of its own', async () => {
+		const db = freshDatabase();
+		await db.syncState.put({
+			connectionId: 'c1',
+			provider: 'gdrive',
+			clientId: 'this-browser',
+		});
+		await db.prefs.put({ key: 'activeConnection', value: 'c1' });
+		const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		const row = await deleted(db, made.id);
+		const lower = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
+		const upper = await createDrawing(db, { title: 'Other', folderPath: 'Work' });
+		await updateDrawing(db, lower.id, { path: 'Work/plan.svg' });
+		await updateDrawing(db, upper.id, { path: 'Work/Plan.svg' });
+
+		await undeleteDrawing(db, row);
+
+		const moved = [
+			(await getDrawing(db, lower.id))?.path,
+			(await getDrawing(db, upper.id))?.path,
+		];
+		expect((await getDrawing(db, made.id))?.path).toBe('Work/plan.svg');
+		expect([...moved].sort()).toEqual(['Work/plan-2.svg', 'Work/plan-3.svg']);
+	});
+});
+
 describe('keepInDeleted', () => {
 	it('keeps the edits the delete took in the tombstone, still deleted and owing nothing more', async () => {
 		const db = freshDatabase();

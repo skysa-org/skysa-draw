@@ -95,6 +95,9 @@ const FARTHEST = 1e9;
 /** A number the text may be written with: finite, and within `FARTHEST`. */
 const sane = (value: number): boolean => Number.isFinite(value) && Math.abs(value) <= FARTHEST;
 
+/** A size the text may be written with: sane, and not so small it is written as 0, which draws nothing and the text tool cannot size. */
+const sizable = (value: number): boolean => sane(value) && value > 0 && tidy(value) !== '0';
+
 const finite = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isFinite(value);
 
@@ -326,7 +329,7 @@ const lookOf = (style: TextStyle, scale: number, paint: TextPaint): RunLook => {
 	const shift = shiftOf(style);
 	const size = points * scale * (shift === undefined ? 1 : SCRIPT_SIZE);
 	const tracking = finite(style.tracking) ? (style.tracking / 1000) * size : 0;
-	if (fill === undefined || !sane(size) || size <= 0 || !sane(tracking)) return undefined;
+	if (fill === undefined || !sizable(size) || !sane(tracking)) return undefined;
 	const name = nameOf(style);
 	const face = faceOf(name);
 	return {
@@ -430,9 +433,16 @@ const matrixOf = (transform: unknown): Matrix | undefined => {
 	if (transform !== undefined && !Array.isArray(transform)) return undefined;
 	const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = (transform ?? []) as readonly unknown[];
 	const all = [a, b, c, d, e, f];
-	if (!all.every(finite)) return undefined;
+	if (!all.every((value) => finite(value) && sane(value))) return undefined;
 	const matrix: Matrix = [a, b, c, d, e, f] as Matrix;
 	return Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]) > 1e-9 ? matrix : undefined;
+};
+
+/** The `transform` attribute a matrix is written as, unless its numbers, taken to a thousandth, flatten it to draw nothing. */
+const transformOf = (matrix: Matrix): string | undefined => {
+	const written = matrix.map(tidy);
+	const [a = 0, b = 0, c = 0, d = 0] = written.map(Number);
+	return a * d - b * c === 0 ? undefined : ` transform="matrix(${written.join(' ')})"`;
 };
 
 /**
@@ -506,7 +516,7 @@ const linesMarkup = (
 ): string | undefined => {
 	const kept = lines.slice(0, lines.findLastIndex((line) => line.segments.length > 0) + 1);
 	const [first, ...rest] = kept;
-	const later = rest.reduce<Readonly<{ markup: string; moved: number; finite: boolean }>>(
+	const later = rest.reduce<Readonly<{ markup: string; moved: number; bounded: boolean }>>(
 		(sofar, line) => {
 			const moved = sofar.moved + line.leading;
 			if (line.segments.length === 0) return { ...sofar, moved };
@@ -515,12 +525,12 @@ const linesMarkup = (
 			return {
 				markup: `${sofar.markup}<tspan x="${at(line)}" dy="${tidy(dy)}em"${anchor}>${wordsOf(line, base)}</tspan>`,
 				moved: 0,
-				finite: sofar.finite && finite(dy),
+				bounded: sofar.bounded && sane(dy) && tidy(dy) !== '0',
 			};
 		},
-		{ markup: '', moved: 0, finite: true }
+		{ markup: '', moved: 0, bounded: true }
 	);
-	return later.finite
+	return later.bounded
 		? `${first === undefined ? '' : wordsOf(first, base)}${later.markup}`
 		: undefined;
 };
@@ -615,7 +625,7 @@ const lineOf = (
 	const leading = Math.max(...own.map((style) => leadingOf(style, paragraph)));
 	const size = Math.max(...own.map(sizeOf));
 	// A blank line has no piece to be refused by: its leading and size are asked here.
-	if (!finite(leading) || leading <= 0 || !finite(size) || size <= 0) return undefined;
+	if (!sane(leading) || leading <= 0 || !sane(size) || size <= 0) return undefined;
 	return {
 		...range,
 		segments: segmentsOf(text, pieces),
@@ -719,7 +729,7 @@ const laidOf = (
 		box !== undefined &&
 		(wraps(text, lines, box.right - box.left, matrix, ink) ||
 			overflows(text, lines, box, matrix, ink));
-	return finite(total) && !cut ? { lines, styles, box } : undefined;
+	return sane(total) && !cut ? { lines, styles, box } : undefined;
 };
 
 /**
@@ -765,9 +775,9 @@ const bodyOf = (
 	const across = lines.map((line) => place(acrossOf(box, line.anchor), 0).x);
 	if (![origin.x, origin.y, ...across].every(sane)) return undefined;
 	const at = (line: Line): string => tidy(place(acrossOf(box, line.anchor), 0).x);
-	const transform = folded ? '' : ` transform="matrix(${matrix.map(tidy).join(' ')})"`;
+	const transform = folded ? '' : transformOf(matrix);
 	const markup = linesMarkup(lines, base.look, base.points, at, firstAnchor);
-	if (markup === undefined) return undefined;
+	if (transform === undefined || markup === undefined) return undefined;
 	return {
 		body: `<text x="${tidy(origin.x)}" y="${tidy(origin.y)}"${attributesOf(base.look)}${anchorOf(firstAnchor)}${opacityOf(paint)}${transform} xml:space="preserve">${markup}</text>`,
 		near: box !== undefined || lines.some((line) => line.near),
@@ -779,16 +789,19 @@ const bodyOf = (
  * `ink` is where its pixels are on the canvas, none where it has none, and
  * `paint` what its overlays make of its colours. The file's text is read as
  * the file gives it, whatever its types; anything in it this did not expect
- * keeps the layer as its pixels rather than refusing the file.
+ * keeps the layer as its pixels rather than refusing the file, and where
+ * reading it threw, which a file that only has an unusual text does not,
+ * says `'unread'`, so the user is told the file's text could not be read
+ * (`textUnread`) rather than only that it is pixels.
  */
 export const textBodyOf = (
 	data: LayerTextData,
 	ink: Box | undefined,
 	paint: TextPaint
-): TextBody | undefined => {
+): TextBody | 'unread' | undefined => {
 	try {
 		return bodyOf(data, ink, paint);
 	} catch {
-		return undefined;
+		return 'unread';
 	}
 };
