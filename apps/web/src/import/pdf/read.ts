@@ -3,6 +3,7 @@ import { cell } from '@skysa/storage';
 import {
 	AnnotationMode,
 	getDocument,
+	ImageKind,
 	OPS,
 	type PDFDocumentProxy,
 	type PDFPageProxy,
@@ -10,23 +11,27 @@ import {
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
-import type { ImportedDrawing, ImportedLayer, ImportLoss } from '../layers.js';
+import type { ImportedDrawing, ImportedDrawings, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';
+import { MESH_LIMITS, meshPainting } from './mesh.js';
 import { type Matrix, PAGE_LIMITS, pageContent, type PageRun } from './page.js';
-import { asMatrix, shadingIdOf } from './svg.js';
+import { asMatrix, shadingIdOf, shadingOf } from './svg.js';
 import { fontCharsOf, type PdfFont, writesOutlines } from './text.js';
+import { type Cells, cellsOf } from './tiling.js';
+import type { MeshPicture } from './walk.js';
 
 /**
  * An Illustrator file read through pdf.js (§7, "Import"). Since Illustrator 9
  * an `.ai` is a PDF, and saved with "Create PDF Compatible File", as it is by
- * default, its first page is the artwork as any PDF reader draws it; the rest,
- * Illustrator's own data, is private and undocumented. So the first page is
- * read into an operator list and written as layers (`pageContent`): each
+ * default, each of its pages is an artboard as any PDF reader draws it; the
+ * rest, Illustrator's own data, is private and undocumented. So each page is
+ * read into an operator list and written as layers (`pageContent`), a
+ * drawing of each artboard: each
  * Illustrator layer, an optional content group, a layer of its own, its paths,
  * pictures and masks as SVG, its text as its glyphs' outlines, which pdf.js
  * reads from the fonts the file embeds; text in a font it has none for is
- * painted as a picture above them. Pages past the first, other artboards, are
- * left out and said to be.
+ * painted as a picture above them. A mesh or function shading is painted as
+ * a picture where it sits (`mesh.ts`).
  *
  * What is drawn on a canvas, the pictures pdf.js decodes and the text it
  * paints, is the platform's (`PdfPlatform`), so that the rest runs where
@@ -95,12 +100,17 @@ const NO_PDF_CONTENT = /saved without PDF content/i;
  * left out and said to be, as a phone could not hold it as a canvas. That
  * one is ours and not pdf.js's `maxImageSize`, which would leave such a
  * picture out of the operator list without a word, so nothing could say so.
+ * The deadline is the first artboard's; the others are read while it has not
+ * passed, and those it passes are left out and said to be, as are those past
+ * a thousand, the most Illustrator makes, and those past the markup one page
+ * may have (`PAGE_LIMITS.markup`), for all of them together.
  */
 const READ_LIMITS = {
 	deadline: 120_000,
 	objectWait: 20_000,
 	pictures: 1_000,
 	picturePixels: 2 ** 25,
+	pages: 1_000,
 } as const;
 
 type Limits = Readonly<{ deadline: number; objectWait: number }>;
@@ -112,6 +122,12 @@ type Reading = Limits & Readonly<{ stop: AbortSignal }>;
 const goOn = (reading: Reading): void => {
 	if (reading.stop.aborted) throw new ImportRefused('too-large');
 };
+
+/** Settles at the event loop's next turn, past what is waiting: a timer, the read's deadline among them, and the tab's own work. */
+const nextTurn = (): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 0);
+	});
 
 const isImage = (value: unknown): value is PdfImage =>
 	typeof value === 'object' &&
@@ -164,14 +180,24 @@ export const objectWhenSent = (
 const storeOf = (page: PDFPageProxy, id: string): ObjectStore =>
 	id.startsWith('g_') ? page.commonObjs : page.objs;
 
-/** Every argument list in the operator list, with its operator and where it is. */
-const operations = (
-	operators: Operators
-): readonly Readonly<{ fn: number; args: readonly unknown[]; index: number }>[] =>
+/** An operator, its arguments, and the key a picture in the content itself is known by there. */
+type Operation = Readonly<{ fn: number; args: readonly unknown[]; inline: string }>;
+
+const listed = (operators: Operators, prefix: string): readonly Operation[] =>
 	operators.fnArray.map((fn, index) => {
 		const args: unknown = operators.argsArray[index];
-		return { fn, args: Array.isArray(args) ? args : [], index };
+		return { fn, args: Array.isArray(args) ? args : [], inline: `inline:${prefix}${index}` };
 	});
+
+/**
+ * Every argument list in the operator list, with its operator, and then
+ * every one in its patterns' cells (`cellsOf`), each cell once, a picture in
+ * a cell's content known by its cell's number as the walk knows it.
+ */
+const operations = (operators: Operators, cells: Cells): readonly Operation[] => [
+	...listed(operators, ''),
+	...[...cells.byKey.values()].flatMap((cell) => listed(cell.operators, `c${cell.number}:`)),
+];
 
 /** Each of `items` made into a value in turn, one finished before the next is begun, and none once the read is given up. */
 const inTurn = <T, U>(
@@ -210,11 +236,11 @@ const stencilIds = (fn: number, args: readonly unknown[]): readonly string[] => 
 /** The pictures the page paints, as `data:` URLs, by object id or `inline:<index>`, each read and encoded in turn. */
 const imagesOf = async (
 	page: PDFPageProxy,
-	operators: Operators,
+	listed: readonly Operation[],
 	platform: PdfPlatform,
 	reading: Reading
 ): Promise<ReadonlyMap<string, string>> => {
-	const wanted = operations(operators).flatMap(({ fn, args, index }) => {
+	const wanted = listed.flatMap(({ fn, args, inline }) => {
 		if (fn === OPS.paintImageXObject && typeof args[0] === 'string') {
 			const id = args[0];
 			return [
@@ -226,7 +252,7 @@ const imagesOf = async (
 			];
 		}
 		if (fn === OPS.paintInlineImageXObject) {
-			return [{ key: `inline:${index}`, image: () => Promise.resolve(args[0]) }];
+			return [{ key: inline, image: () => Promise.resolve(args[0]) }];
 		}
 		return stencilIds(fn, args).map((id) => ({
 			key: id,
@@ -257,13 +283,17 @@ const imagesOf = async (
 	);
 };
 
-/** The shadings the page paints with, by object id, in the order the page first paints with each. */
+/**
+ * The shadings the page paints with, by object id, in the order the page
+ * first paints with each, and then those only its patterns' cells paint
+ * with: the page's own are known by that order (`marked.ts`).
+ */
 const shadingsOf = async (
 	page: PDFPageProxy,
-	operators: Operators,
+	listed: readonly Operation[],
 	reading: Reading
 ): Promise<ReadonlyMap<string, unknown>> => {
-	const ids = operations(operators).flatMap(({ fn, args }) => {
+	const ids = listed.flatMap(({ fn, args }) => {
 		const id = shadingIdOf(fn, args);
 		return id === undefined ? [] : [id];
 	});
@@ -277,6 +307,37 @@ const shadingsOf = async (
 		return [id, shading] as const;
 	});
 	return new Map(read);
+};
+
+/**
+ * The meshes and function shadings among the page's shadings, each painted
+ * as a picture (`meshPainting`) a batch of triangles a turn, and encoded as
+ * one is, in turn, by object id. One that cannot be, or would take the
+ * page's meshes past what they may cost (`MESH_LIMITS.work`), is not there,
+ * and the walk says it was left out.
+ */
+const meshesOf = async (
+	shadings: ReadonlyMap<string, unknown>,
+	platform: PdfPlatform,
+	reading: Reading
+): Promise<ReadonlyMap<string, MeshPicture>> => {
+	const left = cell<number>(MESH_LIMITS.work);
+	const painted = await inTurn(reading, [...shadings], async ([id, shading]) => {
+		const painting = shadingOf(shading) === undefined ? meshPainting(shading) : undefined;
+		if (painting === undefined || painting.work > left.current) return [];
+		left.current -= painting.work;
+		await inTurn(reading, painting.batches, async (batch) => {
+			await nextTurn();
+			goOn(reading);
+			painting.paint(batch);
+		});
+		const { width, height, data, box } = painting.pixels;
+		const href = await platform
+			.encodeImage({ width, height, kind: ImageKind.RGBA_32BPP, data })
+			.catch(() => undefined);
+		return href === undefined ? [] : [[id, { href, box }] as const];
+	});
+	return new Map(painted.flat());
 };
 
 /** A glyph's outline, as pdf.js sends it: its path codes, under `path`. */
@@ -299,10 +360,9 @@ const outlineOf = (value: unknown): ArrayLike<number> | undefined => {
  */
 const fontsOf = async (
 	page: PDFPageProxy,
-	operators: Operators,
+	listed: readonly Operation[],
 	reading: Reading
 ): Promise<ReadonlyMap<string, PdfFont>> => {
-	const listed = operations(operators);
 	const names = listed.flatMap(({ fn, args }) => {
 		if (fn === OPS.setFont) return typeof args[0] === 'string' ? [args[0]] : [];
 		if (fn !== OPS.setGState || !Array.isArray(args[0])) return [];
@@ -409,28 +469,42 @@ const layersOf = (
 
 type Size = Readonly<{ width: number; height: number }>;
 
+/** What a document's pages share: its layers, as they show before any is painted, and its title. */
+type Shared = Readonly<{ groups: ReadonlyMap<string, ContentGroup>; title: string | undefined }>;
+
+/** A page read: its drawing, and how many characters its markup and pictures are. */
+type PageRead = Readonly<{ drawing: ImportedDrawing; written: number }>;
+
 const readPage = async (
 	document: PDFDocumentProxy,
+	number: number,
+	{ groups, title }: Shared,
 	platform: PdfPlatform,
 	reading: Reading
-): Promise<ImportedDrawing> => {
-	const page = await document.getPage(1);
+): Promise<PageRead> => {
+	const page = await document.getPage(number);
 	const viewport = page.getViewport({ scale: 1 });
 	const size: Size = { width: viewport.width, height: viewport.height };
 	const operators = await page.getOperatorList({ annotationMode: AnnotationMode.DISABLE });
 	// Before a picture is waited for: `pageContent` would refuse it anyway.
 	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
+	// Its own, for its text painted with every group shown.
 	const optionalContent = await document.getOptionalContentConfig();
-	const groups = groupsOf(optionalContent);
-	const images = await imagesOf(page, operators, platform, reading);
-	const shadings = await shadingsOf(page, operators, reading);
-	const fonts = await fontsOf(page, operators, reading);
+	// Found once, for what the reader reads and the walk alike.
+	const cells = cellsOf(operators, PAGE_LIMITS.operators - operators.fnArray.length);
+	const listed = operations(operators, cells);
+	const images = await imagesOf(page, listed, platform, reading);
+	const shadings = await shadingsOf(page, listed, reading);
+	const meshes = await meshesOf(shadings, platform, reading);
+	const fonts = await fontsOf(page, listed, reading);
 	goOn(reading);
 	const content = pageContent(operators, viewport.transform as unknown as Matrix, size, {
 		images,
 		shadings,
+		meshes,
 		groups,
 		fonts,
+		cells,
 	});
 	const hasText = content.runs.some((run) => run.text === true);
 	if (!content.shapes && content.textShown && (await isSavedWithoutPdfContent(page))) {
@@ -465,31 +539,76 @@ const readPage = async (
 	);
 	const layers = content.runs.flatMap((run, at) => layersOf(run, texts[at], size));
 	const lost: readonly ImportLoss[] = [
-		...(textDropped ? (['textDropped'] as const) : []),
+		...(textDropped || content.textDropped ? (['textDropped'] as const) : []),
 		...(hasText && content.runs.some((_, at) => texts[at] !== undefined)
 			? (['textRasterized'] as const)
 			: []),
 		...(content.textOutlined ? (['textOutlined'] as const) : []),
 		...(content.picturesDropped ? (['picturesDropped'] as const) : []),
 		...(content.effectsDropped ? (['effectsDropped'] as const) : []),
-		...(document.numPages > 1 ? (['pagesDropped'] as const) : []),
 	];
-	const title = await titleOf(document);
+	const written =
+		content.runs.reduce((sum, run) => sum + run.body.length, 0) +
+		texts.reduce((sum, href) => sum + (href?.length ?? 0), 0);
 	return {
-		size,
-		layers,
-		...(title === undefined ? {} : { title }),
-		...(lost.length === 0 ? {} : { lost }),
+		drawing: {
+			size,
+			layers,
+			...(title === undefined ? {} : { title }),
+			...(lost.length === 0 ? {} : { lost }),
+		},
+		written,
 	};
 };
 
-/** `work`, or a refusal as too large once `wait` has passed without it. */
-const beforeDeadline = <T>(work: Promise<T>, wait: number): Promise<T> => {
-	const timer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
-	const late = new Promise<never>((_, reject) => {
-		timer.current = setTimeout(() => reject(new ImportRefused('too-large')), wait);
-	});
-	return Promise.race([work, late]).finally(() => clearTimeout(timer.current));
+/** The pages after the first read so far, how many characters they hold with the first, and whether any was left out. */
+type Further = Readonly<{
+	drawings: readonly ImportedDrawing[];
+	written: number;
+	dropped: boolean;
+}>;
+
+/**
+ * The pages after the first, each a drawing of its own, read in turn while
+ * the read has not been given up (`given`, past the deadline) and their
+ * markup, with what is read before them, is within `PAGE_LIMITS.markup`. A
+ * page that cannot be read, or would pass either, is left out, and so is
+ * each after one the deadline passes.
+ */
+const furtherPages = (
+	document: PDFDocumentProxy,
+	shared: Shared,
+	platform: PdfPlatform,
+	reading: Reading,
+	given: Promise<undefined>,
+	first: number
+): Promise<Further> => {
+	const count = Math.min(document.numPages, READ_LIMITS.pages);
+	const numbers = Array.from({ length: Math.max(0, count - 1) }, (_, at) => at + 2);
+	return numbers.reduce<Promise<Further>>(
+		async (sofar, number) => {
+			const read = await sofar;
+			if (reading.stop.aborted) return { ...read, dropped: true };
+			const page = await Promise.race([
+				readPage(document, number, shared, platform, reading).catch(() => undefined),
+				given,
+			]);
+			if (page === undefined || read.written + page.written > PAGE_LIMITS.markup) {
+				return { ...read, dropped: true };
+			}
+			const drawing: ImportedDrawing = { ...page.drawing, artboard: { number } };
+			return {
+				drawings: [...read.drawings, drawing],
+				written: read.written + page.written,
+				dropped: read.dropped,
+			};
+		},
+		Promise.resolve({
+			drawings: [],
+			written: first,
+			dropped: document.numPages > READ_LIMITS.pages,
+		})
+	);
 };
 
 const readWith = async (
@@ -497,8 +616,13 @@ const readWith = async (
 	platform: PdfPlatform,
 	worker: PDFWorker | undefined,
 	limits: Limits
-): Promise<ImportedDrawing> => {
+): Promise<ImportedDrawing | ImportedDrawings> => {
 	const stop = new AbortController();
+	// Settles, as nothing, once the read is given up past its deadline.
+	const given = new Promise<undefined>((resolve) => {
+		stop.signal.addEventListener('abort', () => resolve(undefined), { once: true });
+	});
+	const timer = setTimeout(() => stop.abort(), limits.deadline);
 	const task = getDocument({
 		...(worker === undefined ? {} : { worker }),
 		// pdf.js takes the buffer it is handed to its worker.
@@ -511,15 +635,45 @@ const readWith = async (
 		disableFontFace: true,
 		verbosity: 0,
 	});
-	const read = async (): Promise<ImportedDrawing> => {
-		const document = await task.promise.catch(() => {
-			throw new ImportRefused('unreadable');
-		});
-		return readPage(document, platform, { ...limits, stop: stop.signal });
+	const reading: Reading = { ...limits, stop: stop.signal };
+	/** `work`, or a refusal as too large once the deadline has passed without it. */
+	const inTime = async <T>(work: Promise<T>): Promise<T> => {
+		const done = await Promise.race([work.then((value) => ({ value })), given]);
+		if (done === undefined) throw new ImportRefused('too-large');
+		return done.value;
 	};
 	try {
-		return await beforeDeadline(read(), limits.deadline);
+		const document = await inTime(
+			task.promise.catch(() => {
+				throw new ImportRefused('unreadable');
+			})
+		);
+		const shared: Shared = {
+			groups: groupsOf(await inTime(document.getOptionalContentConfig())),
+			title: await inTime(titleOf(document)),
+		};
+		const first = await inTime(readPage(document, 1, shared, platform, reading));
+		if (document.numPages === 1) return first.drawing;
+		const further = await furtherPages(
+			document,
+			shared,
+			platform,
+			reading,
+			given,
+			first.written
+		);
+		const lost = [
+			...(first.drawing.lost ?? []),
+			...(further.dropped ? (['pagesDropped'] as const) : []),
+		];
+		const opened: ImportedDrawing = {
+			...first.drawing,
+			artboard: { number: 1 },
+			...(lost.length === 0 ? {} : { lost }),
+		};
+		return { drawings: [opened, ...further.drawings] };
 	} finally {
+		clearTimeout(timer);
 		// Stops what the read is still doing, past the deadline too: its
 		// waits end, and it walks and paints nothing more; and pdf.js stops.
 		stop.abort();
@@ -528,7 +682,8 @@ const readWith = async (
 };
 
 /**
- * The drawing an Illustrator file's first page is. Refuses one from before
+ * The drawing an Illustrator file's page is, or the drawings its pages are,
+ * one an artboard, where it has more than one. Refuses one from before
  * Illustrator 9, which is PostScript, or one saved without PDF content, as a
  * version the app cannot read; one past the limits (`READ_LIMITS`,
  * `PAGE_LIMITS`) as too large; and anything pdf.js cannot open as unreadable.
@@ -538,7 +693,7 @@ export const readIllustrator = async (
 	platform: PdfPlatform,
 	/** `READ_LIMITS`' times, but in a test. */
 	limits: Limits = READ_LIMITS
-): Promise<ImportedDrawing> => {
+): Promise<ImportedDrawing | ImportedDrawings> => {
 	if (startsWith(input.bytes, POSTSCRIPT)) throw new ImportRefused('unsupported-version');
 	if (!startsWith(input.bytes, PDF)) throw new ImportRefused('unreadable');
 	const started = platform.worker?.();

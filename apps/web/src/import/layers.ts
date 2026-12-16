@@ -95,6 +95,20 @@ export type ImportedDrawing = Readonly<{
 	title?: string;
 	/** What the format holds that the drawing could not keep, for the user to be told. */
 	lost?: readonly ImportLoss[];
+	/**
+	 * Which of the file's pages or artboards the drawing is, where the file
+	 * makes one drawing of each (`ImportedDrawings`): its number, from 1, and
+	 * its name where the file gives it one. Its title is the file's and this.
+	 */
+	artboard?: Readonly<{ number: number; name?: string }>;
+}>;
+
+/**
+ * A file of more than one drawing, an Illustrator file of several artboards:
+ * each made a drawing of its own, in the file's order, the first opened.
+ */
+export type ImportedDrawings = Readonly<{
+	drawings: readonly [ImportedDrawing, ...ImportedDrawing[]];
 }>;
 
 /** Something of the file that did not come through as it was, by kind: the importer's words are the catalog's. */
@@ -105,7 +119,8 @@ export type ImportLoss =
 	| 'picturesDropped'
 	| 'effectsDropped'
 	| 'adjustmentsDropped'
-	| 'pagesDropped';
+	| 'pagesDropped'
+	| 'drawingsNotMade';
 
 const PREFIX = 'draw';
 

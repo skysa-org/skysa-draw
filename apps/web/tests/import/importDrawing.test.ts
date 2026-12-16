@@ -143,6 +143,118 @@ describe('importDrawing', () => {
 		expect(outcome.made.text).toContain('draw:name="Ink"><circle r="1"/></g>');
 	});
 
+	it('makes a drawing of each artboard of a file of several, titled by the file and the artboard', async () => {
+		const db = freshDatabase();
+		const board = (number: number, name?: string) => ({
+			size: { width: 10 * number, height: 5 },
+			layers: [{ kind: 'vector' as const, body: `<circle r="${String(number)}"/>` }],
+			artboard: { number, ...(name === undefined ? {} : { name }) },
+		});
+		const boards = formatOf(3, () =>
+			Promise.resolve(() =>
+				Promise.resolve({
+					drawings: [
+						{ ...board(1), lost: ['pagesDropped' as const] },
+						{ ...board(2, ' Cover '), lost: ['textOutlined' as const] },
+						board(3),
+					] as const,
+				})
+			)
+		);
+
+		const outcome = await importDrawing(db, fileOf(new Uint8Array([3]), 'Plan.boards'), {
+			folderPath: 'Work',
+			formats: [boards],
+		});
+
+		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
+		// The first is the one opened.
+		expect(outcome.made.title).toBe('Plan – Artboard 1');
+		expect(outcome.lost).toEqual(['pagesDropped']);
+		expect(outcome.more.map(({ made, lost }) => [made.title, lost])).toEqual([
+			['Plan – Cover', ['textOutlined']],
+			['Plan – Artboard 3', []],
+		]);
+		const all = [outcome.made, ...outcome.more.map((each) => each.made)];
+		expect(all.map((made) => readDrawingSize(made.text))).toEqual([
+			{ width: 10, height: 5 },
+			{ width: 20, height: 5 },
+			{ width: 30, height: 5 },
+		]);
+		expect(new Set(all.map((made) => made.path)).size).toBe(3);
+		expect(all.every((made) => made.path.startsWith('Work/'))).toBe(true);
+		expect(await liveDrawings(db)).toHaveLength(3);
+	});
+
+	it('keeps the drawings it made before one it could not make, and says the rest were left out', async () => {
+		const db = freshDatabase();
+		const board = (number: number) => ({
+			size: { width: 10, height: 5 },
+			layers: [],
+			artboard: { number },
+		});
+		const boards = formatOf(6, () =>
+			Promise.resolve(() =>
+				Promise.resolve({ drawings: [board(1), board(2), board(3)] as const })
+			)
+		);
+		// The store refuses the second artboard's drawing, as a full disk would.
+		db.drawings.hook('creating', (_, record) => {
+			if (record.title.endsWith('Artboard 2')) throw new Error('full');
+		});
+
+		const outcome = await importDrawing(db, fileOf(new Uint8Array([6]), 'Plan.boards'), {
+			formats: [boards],
+		});
+
+		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
+		expect(outcome.made.title).toBe('Plan – Artboard 1');
+		expect(outcome.lost).toEqual(['drawingsNotMade']);
+		// None made after the one that could not be: each made once, and none twice.
+		expect(outcome.more).toEqual([]);
+		expect((await liveDrawings(db)).map((made) => made.title)).toEqual(['Plan – Artboard 1']);
+	});
+
+	it('is refused where it could make none of its drawings', async () => {
+		const db = freshDatabase();
+		const boards = formatOf(7, () =>
+			Promise.resolve(() =>
+				Promise.resolve({
+					drawings: [
+						{ size: { width: 10, height: 5 }, layers: [], artboard: { number: 1 } },
+					] as const,
+				})
+			)
+		);
+		db.drawings.hook('creating', () => {
+			throw new Error('full');
+		});
+
+		const outcome = await importDrawing(db, fileOf(new Uint8Array([7]), 'Plan.boards'), {
+			formats: [boards],
+		});
+
+		expect(outcome).toEqual({ refused: 'unreadable', format: 'test-7' });
+		expect(await liveDrawings(db)).toEqual([]);
+	});
+
+	it('makes a drawing of one artboard titled as the file is', async () => {
+		const db = freshDatabase();
+		const single = formatOf(4, () =>
+			Promise.resolve(() =>
+				Promise.resolve({ size: { width: 4, height: 3 }, layers: [], title: 'Harbor' })
+			)
+		);
+
+		const outcome = await importDrawing(db, fileOf(new Uint8Array([4]), 'Plan.one'), {
+			formats: [single],
+		});
+
+		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
+		expect(outcome.made.title).toBe('Harbor');
+		expect(outcome.more).toEqual([]);
+	});
+
 	it('gives an SVG a new id where its own is held in the source, live or deleted', async () => {
 		const db = freshDatabase();
 		const owned = SVG.replace(

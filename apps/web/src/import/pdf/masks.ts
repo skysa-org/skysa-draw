@@ -187,10 +187,11 @@ const beginMask = (walk: Walk, smask: unknown, context: Context): Walk => {
 	};
 	const color = typeof backdrop === 'string' ? backdrop : '#000000';
 	if (alpha || (/^#0{6}$/.test(color) && capture.transfer === undefined)) return started;
-	const { width, height } = context.size;
+	const { x, y, width, height } = context.area;
+	const at = `${x === 0 ? '' : ` x="${num(x)}"`}${y === 0 ? '' : ` y="${num(y)}"`}`;
 	return written(
 		started,
-		`<rect width="${num(width)}" height="${num(height)}" fill="${escape(color)}"/>`
+		`<rect${at} width="${num(width)}" height="${num(height)}" fill="${escape(color)}"/>`
 	);
 };
 

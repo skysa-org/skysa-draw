@@ -12,7 +12,28 @@ export type Paint =
 	| Readonly<{ kind: 'color'; color: string }>
 	| Readonly<{ kind: 'none' }>
 	| Readonly<{ kind: 'shading'; id: string; matrix: Matrix }>
+	| Readonly<{ kind: 'tiling'; pattern: Tiling }>
 	| Readonly<{ kind: 'unsupported' }>;
+
+/** A box, its least corner first: `[x0, y0, x1, y1]`. */
+export type Box = readonly [number, number, number, number];
+
+/**
+ * A tiling pattern as pdf.js hands it over: its cell's own operator list,
+ * which is walked as the page is (`page.ts`), its matrix, its bounding box
+ * and the steps it repeats at. An uncoloured one paints in the colour it is
+ * set with, which its cell does not choose.
+ */
+export type Tiling = Readonly<{
+	cell: Readonly<{ fnArray: readonly number[]; argsArray: readonly unknown[] }>;
+	uncoloured: boolean;
+	/** The colour an uncoloured pattern paints in, where it is given one. */
+	color: string | undefined;
+	matrix: Matrix;
+	box: Box;
+	xStep: number;
+	yStep: number;
+}>;
 
 // ---- Numbers and matrices --------------------------------------------------
 
@@ -215,8 +236,39 @@ export const gradientMarkup = (id: string, shading: Shading, transform: Matrix):
 const colorPaint = (args: readonly unknown[]): Paint =>
 	typeof args[0] === 'string' ? { kind: 'color', color: args[0] } : { kind: 'none' };
 
-/** `scn` with a pattern: a shading pattern is a gradient; a tiling pattern is not one SVG can be told here. */
+/**
+ * A tiling pattern, as pdf.js's `scn` lists it: `TilingPattern`, the colour
+ * an uncoloured one is set with, its cell's operator list, its matrix, box
+ * and steps, and whether it is coloured (1) or not (2). `undefined` for one
+ * that is not whole, or whose steps are nothing.
+ */
+export const tilingOf = (args: readonly unknown[]): Tiling | undefined => {
+	const [kind, color, list, matrix, box, xStep, yStep, paintType] = args;
+	if (kind !== 'TilingPattern' || typeof list !== 'object' || list === null) return undefined;
+	const { fnArray, argsArray } = list as Readonly<{ fnArray?: unknown; argsArray?: unknown }>;
+	const bounds = numbersOf(box);
+	if (!Array.isArray(fnArray) || !Array.isArray(argsArray) || bounds.length !== 4) {
+		return undefined;
+	}
+	if (!isNumber(xStep) || !isNumber(yStep) || xStep === 0 || yStep === 0) return undefined;
+	const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = bounds;
+	return {
+		cell: { fnArray: fnArray as readonly number[], argsArray: argsArray as readonly unknown[] },
+		uncoloured: paintType === 2,
+		color: typeof color === 'string' ? color : undefined,
+		matrix: asMatrix(matrix) ?? IDENTITY,
+		box: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)],
+		xStep,
+		yStep,
+	};
+};
+
+/** `scn` with a pattern: a shading pattern is a gradient or a mesh; a tiling pattern is a pattern of its cell. */
 const patternPaint = (args: readonly unknown[]): Paint => {
+	if (args[0] === 'TilingPattern') {
+		const pattern = tilingOf(args);
+		return pattern === undefined ? { kind: 'unsupported' } : { kind: 'tiling', pattern };
+	}
 	if (args[0] !== 'Shading' || typeof args[1] !== 'string') return { kind: 'unsupported' };
 	return { kind: 'shading', id: args[1], matrix: asMatrix(args[2]) ?? IDENTITY };
 };
@@ -259,9 +311,10 @@ export const paintsAfter = (paints: Paints, fn: number, args: readonly unknown[]
 	PAINT_OPERATORS.get(fn)?.(paints, args) ?? paints;
 
 /**
- * Whether a paint is one the walk can write: a colour, none, or a shading it
- * has, axial or radial. A tiling pattern, a mesh or a shading it could not
- * read is not.
+ * Whether text in a paint is one the walk can write as outlines: a colour,
+ * none, a tiling pattern, or a shading it has, axial or radial. A mesh, which
+ * the walk paints as a picture, or a shading it could not read is not, and
+ * text in one is painted as a picture.
  */
 export const isWritablePaint = (paint: Paint, shadings: ReadonlyMap<string, unknown>): boolean =>
 	paint.kind === 'shading'

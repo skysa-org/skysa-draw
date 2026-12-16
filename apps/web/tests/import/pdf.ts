@@ -185,3 +185,118 @@ export const SHADED_TEXT = pdfOf([
 	streamOf(`/Length1 ${EMBEDDED_FONT.length} /Length2 0 /Length3 0`, EMBEDDED_FONT),
 	'<< >>',
 ]);
+
+/**
+ * Two shapes filled with tiling patterns: a coloured one, a red square in
+ * each cell, its matrix moving it, filling two shapes; and an uncoloured one,
+ * a square in each cell in the blue it is set with.
+ */
+export const PATTERNED = pdfOf([
+	...pageObjects(
+		[
+			'/Pattern cs /P0 scn 10 10 80 40 re f',
+			'10 60 30 30 re f',
+			'/CS0 cs 0 0 1 /P1 scn 110 10 80 40 re f',
+		].join('\n'),
+		'/Pattern << /P0 6 0 R /P1 7 0 R >> /ColorSpace << /CS0 [/Pattern /DeviceRGB] >>'
+	),
+	streamOf(
+		'/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Matrix [1 0 0 1 5 5] /Resources << >>',
+		'1 0 0 rg 0 0 5 5 re f'
+	),
+	streamOf(
+		'/PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 8 8] /XStep 8 /YStep 8 /Resources << >>',
+		'0 0 4 4 re f'
+	),
+	'<< >>',
+]);
+
+/**
+ * A mesh, a triangle of red, green and blue corners, painted through a
+ * clip; and a rectangle filled with a function shading, red to yellow
+ * across it, as a shading pattern.
+ */
+export const MESHED = pdfOf([
+	...pageObjects(
+		['q 10 10 80 80 re W n /Sh0 sh Q', '/Pattern cs /P0 scn 110 10 80 40 re f'].join('\n'),
+		'/Shading << /Sh0 6 0 R >> /Pattern << /P0 7 0 R >>'
+	),
+	streamOf(
+		'/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 100 0 100 0 1 0 1 0 1]',
+		'\u0000\u0000\u0000ÿ\u0000\u0000\u0000ÿ\u0000\u0000ÿ\u0000\u0000\u0000ÿ\u0000\u0000ÿ'
+	),
+	'<< /PatternType 2 /Shading << /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 1 0 1] /Matrix [80 0 0 40 110 10] /Function 8 0 R >> >>',
+	streamOf('/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]', '{ pop 1 exch 0 }'),
+	'<< >>',
+]);
+
+/**
+ * A page painted with a mesh of `triangles` triangles, each over the whole
+ * page, red.
+ */
+export const meshOfTriangles = (triangles: number): Uint8Array<ArrayBuffer> =>
+	pdfOf([
+		...pageObjects('/Sh0 sh', '/Shading << /Sh0 6 0 R >>'),
+		streamOf(
+			'/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 100 0 1 0 1 0 1]',
+			'\u0000\u0000\u0000ÿ\u0000\u0000\u0000ÿ\u0000ÿ\u0000\u0000\u0000\u0000ÿÿ\u0000\u0000'.repeat(
+				triangles
+			)
+		),
+		'<< >>',
+	]);
+
+/** A page of `shapes` squares, each filled with one tiling pattern of `cell`: pdf.js sends the page's operators in parts of a thousand, and the pattern afresh in each. */
+const patternedPage = (shapes: number, cell: string): Uint8Array<ArrayBuffer> =>
+	pdfOf([
+		...pageObjects(
+			`/Pattern cs\n${Array.from({ length: shapes }, () => '/P0 scn 0 0 1 1 re f').join('\n')}`,
+			'/Pattern << /P0 6 0 R >>'
+		),
+		streamOf(
+			'/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>',
+			cell
+		),
+		'<< >>',
+	]);
+
+/** `patternedPage` of a cell that sets the line width `operators` times and fills a square. */
+export const patternedShapes = (shapes: number, operators: number): Uint8Array<ArrayBuffer> =>
+	patternedPage(
+		shapes,
+		`0 0 1 rg ${Array.from({ length: operators }, () => '1 w').join('\n')}\n0 0 5 5 re f`
+	);
+
+/** `patternedPage` of a cell that fills one path of `segments` lines: few operators, many numbers. */
+export const patternedPath = (shapes: number, segments: number): Uint8Array<ArrayBuffer> =>
+	patternedPage(
+		shapes,
+		`0 0 m ${Array.from({ length: segments }, (_, at) => `${String(at % 97)} ${String(at % 89)} l`).join(' ')} f`
+	);
+
+/** A file of two artboards, of which the second is not a page pdf.js can read. */
+export const BROKEN_ARTBOARD = pdfOf([
+	'<< /Type /Catalog /Pages 2 0 R >>',
+	'<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << >> >>',
+	streamOf('', '1 0 0 rg 0 0 10 10 re f'),
+	// Its second page is a number, not a page.
+	'42',
+	'<< /Title (Harbor) >>',
+]);
+
+/**
+ * A file of two artboards of their own sizes, a red square on the first and
+ * a blue one on the second, which also has a word in a font it does not
+ * embed, painted as a picture.
+ */
+export const ARTBOARDS = pdfOf([
+	'<< /Type /Catalog /Pages 2 0 R >>',
+	'<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 5 0 R /Resources << >> >>',
+	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 80] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>',
+	streamOf('', '1 0 0 rg 0 0 10 10 re f'),
+	streamOf('', '0 0 1 rg 0 0 20 20 re f BT /F1 12 Tf 5 50 Td (Hi) Tj ET'),
+	'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+	'<< /Title (Harbor) >>',
+]);

@@ -1,3 +1,4 @@
+import { cell } from '@skysa/storage';
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { ImportRefused } from '../formats.js';
@@ -24,12 +25,15 @@ import {
 	matrixText,
 	num,
 	numbersOf,
+	type Paint,
 	paintsAfter,
 	pathArgument,
 	pathData,
 	shadingOf,
+	type Tiling,
 } from './svg.js';
 import { INITIAL_TEXT, withFont } from './text.js';
+import { cellsOf } from './tiling.js';
 import {
 	BLENDS,
 	blendStyle,
@@ -40,6 +44,8 @@ import {
 	type FillRule,
 	type Graphics,
 	type Handler,
+	type MeshPicture,
+	meshUse,
 	opacityAttribute,
 	type OpenRun,
 	PAGE_LIMITS,
@@ -51,7 +57,9 @@ import {
 	rectangle,
 	restore,
 	save,
+	scopeOf,
 	setClip,
+	type Tiled,
 	transform,
 	UNIT_SQUARE,
 	type Walk,
@@ -76,9 +84,11 @@ export { PAGE_LIMITS, type PageContent, type PageObjects, type PageRun } from '.
  * used where it is shown; text in a font it has none for, a run says is
  * there, and the reader paints it as a picture. A soft mask, Illustrator's
  * opacity mask, is a `<mask>` its group is walked into, and a picture used as
- * a stencil is a mask of its bits over the fill (`masks.ts`). What the walk
- * cannot write, a tiling pattern or a mesh gradient, is left out and said
- * (`effectsDropped`). The walk's state, and how it writes, is `walk.ts`.
+ * a stencil is a mask of its bits over the fill (`masks.ts`). A tiling
+ * pattern is an SVG `<pattern>` whose cell is walked as the page is
+ * (`tiling.ts`, `tile`). A mesh or function shading, which no browser draws
+ * as SVG, is painted as a picture where it sits, clipped to the shape it
+ * fills (`mesh.ts`). The walk's state, and how it writes, is `walk.ts`.
  *
  * Pure: everything pdf.js answers asynchronously, pictures, shadings and
  * fonts, is read first and handed in (`PageObjects`).
@@ -210,6 +220,8 @@ const setGState: Handler = (walk, args) => {
 
 /** `BMC`, `BDC` and `EMC`: an optional content group opens a run, and its end opens the one outside. */
 const marks: Handler = (walk, args, index, context) => {
+	// A cell's marks open no run: it is drawn in the run that paints with it.
+	if (context.cell !== undefined) return walk;
 	const fn = context.operators.fnArray[index] ?? 0;
 	const { marking, opened } = markingAfter(walk.marking, fn, args, context.objects.groups);
 	const moved = { ...walk, marking };
@@ -222,15 +234,19 @@ const marks: Handler = (walk, args, index, context) => {
 const shadingFill: Handler = (walk, args, _index, context) => {
 	const shading =
 		typeof args[0] === 'string' ? shadingOf(context.objects.shadings.get(args[0])) : undefined;
+	const mesh = typeof args[0] === 'string' ? context.objects.meshes?.get(args[0]) : undefined;
+	if (shading === undefined && mesh !== undefined && typeof args[0] === 'string') {
+		return paintMesh(walk, args[0], mesh, context);
+	}
 	const toShading = inverse(walk.graphics.ctm);
 	if (shading === undefined || toShading === undefined) return { ...walk, effectsDropped: true };
-	// The whole page, in the shading's space: the clip is what bounds it.
-	const { width, height } = context.size;
+	// The whole page, or the cell's box, in the shading's space: the clip is what bounds it.
+	const { x, y, width, height } = context.area;
 	const corners = [
-		apply(toShading, 0, 0),
-		apply(toShading, width, 0),
-		apply(toShading, 0, height),
-		apply(toShading, width, height),
+		apply(toShading, x, y),
+		apply(toShading, x + width, y),
+		apply(toShading, x, y + height),
+		apply(toShading, x + width, y + height),
 	];
 	const xs = corners.map(([x]) => x);
 	const ys = corners.map(([, y]) => y);
@@ -242,6 +258,18 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 	const id = named.id;
 	const markup = `<rect x="${num(left)}" y="${num(top)}" width="${num(Math.max(...xs) - left)}" height="${num(Math.max(...ys) - top)}" transform="${matrixText(graphics.ctm)}" fill="url(#${id})"${opacityAttribute('fill-opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}/>`;
 	return emit(named.walk, markup, gradientMarkup(id, shading, IDENTITY), context);
+};
+
+/**
+ * A mesh painted where it sits, as a picture of the box it covers in user
+ * space, inside the clip, which is what bounds it, as a `sh` is.
+ */
+const paintMesh = (walk: Walk, key: string, mesh: MeshPicture, context: Context): Walk => {
+	const graphics = walk.graphics;
+	if (!isFiniteMatrix(graphics.ctm)) return walk;
+	const look = `${opacityAttribute('opacity', graphics.fillAlpha * graphics.groupAlpha)}${blendStyle(graphics)}`;
+	const { use, defs } = meshUse(walk, key, mesh, graphics.ctm, context, look);
+	return emit(walk, use, defs, context);
 };
 
 const dropped: Handler = (walk) => ({ ...walk, effectsDropped: true });
@@ -287,7 +315,9 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 		OPS.setStrokeColorN,
 	].map((fn): readonly [number, Handler] => [
 		fn,
-		(walk, args) => {
+		(walk, args, _index, context) => {
+			// An uncoloured pattern's cell paints in the colour the pattern is set with.
+			if (context.cell?.uncoloured === true) return walk;
 			const { fill, stroke } = walk.graphics;
 			return withGraphics(walk, paintsAfter({ fill, stroke }, fn, args));
 		},
@@ -305,7 +335,12 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 	],
 	[
 		OPS.paintInlineImageXObject,
-		(walk, _args, index, context) => paintImage(walk, `inline:${index}`, context),
+		(walk, _args, index, context) =>
+			paintImage(
+				walk,
+				`inline:${context.cell === undefined ? '' : `c${context.cell.number}:`}${index}`,
+				context
+			),
 	],
 	[
 		OPS.paintSolidColorImageMask,
@@ -385,6 +420,101 @@ const INITIAL: Omit<Graphics, 'ctm' | 'base'> = {
 	text: INITIAL_TEXT,
 };
 
+/** The colour an uncoloured pattern's cell paints in: the one its `<use>` is given. */
+const CURRENT_COLOR: Paint = { kind: 'color', color: 'currentColor' };
+
+/** Each operator of `operators` walked in turn, from `start`. */
+const walkList = (operators: Operators, start: Walk, context: Context): Walk =>
+	operators.fnArray.reduce<Walk>((walk, fn, index) => {
+		const handler = HANDLERS.get(fn);
+		if (handler === undefined) return walk;
+		const raw: unknown = operators.argsArray[index];
+		const args: readonly unknown[] = Array.isArray(raw) ? raw : [];
+		return handler(walk, args, index, context);
+	}, start);
+
+/** A walk with nothing written yet, from the graphics state `graphics`. */
+const fresh = (graphics: Graphics, serial: number): Walk => ({
+	graphics,
+	saved: [],
+	pendingClip: undefined,
+	serial,
+	marking: NO_MARKING,
+	run: { body: '', ordinal: NO_MARKING.ordinal, text: false },
+	runs: [],
+	written: 0,
+	groups: [],
+	pendingMask: undefined,
+	effectsDropped: false,
+	picturesDropped: false,
+	textShown: false,
+	textOutlined: false,
+	textDropped: false,
+	shapes: false,
+});
+
+/**
+ * A pattern's cell, walked as the page is, in the pattern's own space and
+ * from the state a page starts in, and defined once in the walk's scope: a
+ * group of what it paints, clipped to its box, which each tile of a pattern
+ * of it uses (`walk.ts`, `tilingPaint`). An uncoloured one paints in
+ * `currentColor`, its own colours left aside. What it defines is named for
+ * a scope of its own, inside the one it is written in, so a cell written in
+ * two layers, or in a soft mask written again in each, defines nothing
+ * twice. Each walk of it counts against the page's operators, so a large
+ * cell written in many layers is not walked past `PAGE_LIMITS.operators`:
+ * past them, its pattern is left out and said. Text in it that is not written as outlines is left out and said:
+ * no picture of the page paints it there.
+ */
+const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined => {
+	const cell = context.cells.byKey.get(context.cells.keyOf(pattern) ?? '');
+	if (cell === undefined) return undefined;
+	const scope = scopeOf(outer);
+	const id = `pdf-cell-${cell.number}-${scope}`;
+	const defined = `${scope}:cell:${cell.number}`;
+	if (context.defined.has(defined)) return { walk: outer, id, defs: '' };
+	if (pattern.cell.fnArray.length > context.left.current) {
+		return { walk: { ...outer, effectsDropped: true }, id: undefined, defs: '' };
+	}
+	context.left.current -= pattern.cell.fnArray.length;
+	const paint = pattern.uncoloured ? CURRENT_COLOR : BLACK;
+	const start: Walk = {
+		...fresh(
+			{ ...INITIAL, fill: paint, stroke: paint, ctm: IDENTITY, base: IDENTITY },
+			outer.serial + 1
+		),
+		cellScope: `c${outer.serial}-${scope}`,
+	};
+	const [x0, y0, x1, y1] = pattern.box;
+	const inCell: Context = {
+		...context,
+		operators: pattern.cell,
+		area: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+		repeated: new Set(),
+		cell: {
+			number: cell.number,
+			depth: (context.cell?.depth ?? 0) + 1,
+			uncoloured: pattern.uncoloured,
+		},
+	};
+	const walked = unmasked(walkList(pattern.cell, start, inCell));
+	context.defined.add(defined);
+	const box = `${id}-box`;
+	return {
+		walk: {
+			...outer,
+			serial: walked.serial,
+			effectsDropped: outer.effectsDropped || walked.effectsDropped,
+			picturesDropped: outer.picturesDropped || walked.picturesDropped,
+			textShown: outer.textShown || walked.textShown,
+			textOutlined: outer.textOutlined || walked.textOutlined,
+			textDropped: outer.textDropped || walked.textDropped || walked.run.text,
+		},
+		id,
+		defs: `<defs><clipPath id="${box}"><path d="${rectangle([x0, y0, x1, y1]) ?? ''}"/></clipPath><g id="${id}" clip-path="url(#${box})">${walked.run.body}</g></defs>`,
+	};
+};
+
 /**
  * The page's content as runs, bottom first. `viewport` takes PDF's space,
  * whose y grows upward, to the drawing's, of `size`. Throws
@@ -397,37 +527,23 @@ export const pageContent = (
 	objects: PageObjects
 ): PageContent => {
 	if (operators.fnArray.length > PAGE_LIMITS.operators) throw new ImportRefused('too-large');
+	const cells =
+		objects.cells ?? cellsOf(operators, PAGE_LIMITS.operators - operators.fnArray.length);
 	const context: Context = {
 		operators,
 		objects,
-		size,
+		area: { x: 0, y: 0, ...size },
 		defined: new Set(),
 		repeated: repeatedPictures(operators),
+		cells,
+		left: cell(PAGE_LIMITS.operators - operators.fnArray.length),
+		tile,
 	};
-	const start: Walk = {
-		graphics: { ...INITIAL, ctm: viewport, base: viewport },
-		saved: [],
-		pendingClip: undefined,
-		serial: 1,
-		marking: NO_MARKING,
-		run: { body: '', ordinal: NO_MARKING.ordinal, text: false },
-		runs: [],
-		written: 0,
-		groups: [],
-		pendingMask: undefined,
-		effectsDropped: false,
-		picturesDropped: false,
-		textShown: false,
-		textOutlined: false,
-		shapes: false,
-	};
-	const walked = operators.fnArray.reduce<Walk>((walk, fn, index) => {
-		const handler = HANDLERS.get(fn);
-		if (handler === undefined) return walk;
-		const raw: unknown = operators.argsArray[index];
-		const args: readonly unknown[] = Array.isArray(raw) ? raw : [];
-		return handler(walk, args, index, context);
-	}, start);
+	const walked = walkList(
+		operators,
+		fresh({ ...INITIAL, ctm: viewport, base: viewport }, 1),
+		context
+	);
 	const ended = nextRun(unmasked(walked), 'outside', walked.marking.ordinal + 1);
 	return {
 		runs: ended.runs,
@@ -435,6 +551,7 @@ export const pageContent = (
 		picturesDropped: ended.picturesDropped,
 		textShown: ended.textShown,
 		textOutlined: ended.textOutlined,
+		textDropped: ended.textDropped,
 		shapes: ended.shapes,
 	};
 };

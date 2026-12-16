@@ -52,7 +52,12 @@ const textLook = (
 	const graphics = walk.graphics;
 	const fills = textFills(state.mode);
 	const strokes = textStrokes(state.mode);
-	const dropped: Walk = paintsUnsupported(graphics, fills ? 'nonzero' : undefined, strokes)
+	const dropped: Walk = paintsUnsupported(
+		graphics,
+		fills ? 'nonzero' : undefined,
+		strokes,
+		context
+	)
 		? { ...walk, effectsDropped: true }
 		: walk;
 	const filled = fills ? paintOf(dropped, graphics.fill, context, space) : undefined;

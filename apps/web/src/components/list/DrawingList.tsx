@@ -16,8 +16,8 @@ const formatNames = new Intl.ListFormat(undefined, { type: 'disjunction' });
 /** What the user is told of a file imported, a sentence each: nothing where it came through whole. */
 const saidOf = (outcome: ImportOutcome, name: string): readonly string[] => {
 	if ('made' in outcome) {
-		return outcome.lost.map((lost) =>
-			t(`importing.lost.${lost}`, { title: outcome.made.title })
+		return [outcome, ...outcome.more].flatMap(({ made, lost }) =>
+			lost.map((each) => t(`importing.lost.${each}`, { title: made.title }))
 		);
 	}
 	const known = IMPORT_FORMATS.find((each) => each.id === outcome.format);
@@ -60,7 +60,7 @@ export const DrawingList = ({
 	const [busy, setBusy] = useState(false);
 	const [notices, setNotices] = useState<readonly string[]>([]);
 
-	/** The files imported one after another, into the open folder; the last made opens. */
+	/** The files imported one after another, into the open folder; the last made opens, the first artboard of a file of several. */
 	const importFiles = async (files: readonly File[]): Promise<void> => {
 		if (files.length === 0 || busy) return;
 		setBusy(true);
@@ -74,7 +74,11 @@ export const DrawingList = ({
 		);
 		setBusy(false);
 		const made = outcomes.flatMap((outcome) => ('made' in outcome ? [outcome.made] : []));
-		made.forEach((each) => keepIfLocal(db, each));
+		outcomes
+			.flatMap((outcome) =>
+				'made' in outcome ? [outcome.made, ...outcome.more.map((each) => each.made)] : []
+			)
+			.forEach((each) => keepIfLocal(db, each));
 		setNotices(outcomes.flatMap((outcome, at) => saidOf(outcome, files[at]?.name ?? '')));
 		const last = made.at(-1);
 		if (last !== undefined) onOpen(last.id);

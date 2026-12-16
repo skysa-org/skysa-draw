@@ -310,6 +310,42 @@ describe('a PDF page’s text', () => {
 	});
 });
 
+describe('a PDF page’s text in a tiling pattern', () => {
+	it('is written as outlines filled with the pattern, and the walk and the filter agree', () => {
+		const cell = list([OPS.constructPath, OPS.fill, [square], null]);
+		const operators = list(
+			[OPS.beginText],
+			[OPS.setFont, 'F1', 10],
+			[
+				OPS.setFillColorN,
+				'TilingPattern',
+				null,
+				cell,
+				[1, 0, 0, 1, 0, 0],
+				[0, 0, 20, 20],
+				20,
+				20,
+				1,
+				1,
+				true,
+			],
+			[OPS.showText, [glyph('a')]],
+			[OPS.endText]
+		);
+		const content = walked(operators);
+		expect(content.effectsDropped).toBe(false);
+		const [run] = content.runs;
+		expect(run?.text).toBeUndefined();
+		expect(run?.body).toMatch(
+			/<pattern id="(pdf-paint-\d+)" patternUnits="userSpaceOnUse" width="20" height="20" patternTransform="matrix\(1 0 0 1 0 0\)"><use href="#pdf-cell-0-0"\/><\/pattern><g transform="matrix\(1 0 0 -1 0 100\)" fill="url\(#\1\)"><title>a<\/title>/
+		);
+		const painted = textFilters(new Map(), (text, paints, args) =>
+			writesOutlines(OBJECTS, text, paints, args)
+		)(0);
+		expect(painted(3, operators)).toBe(false);
+	});
+});
+
 describe('a PDF page’s soft masks', () => {
 	/** A soft mask's group, as pdf.js lists it before the `gs` that sets it, its content `inside`. */
 	const maskGroup = (smask: unknown, ...inside: ReadonlyArray<readonly [number, ...unknown[]]>) =>

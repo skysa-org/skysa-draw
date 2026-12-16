@@ -1,6 +1,10 @@
+import type { Cell } from '@skysa/storage';
+
 import { ImportRefused } from '../formats.js';
 import { type ContentGroup, type Marking, MAX_DEPTH, type Operators } from './marked.js';
 import {
+	apply,
+	type Box,
 	escape,
 	gradientMarkup,
 	inverse,
@@ -10,9 +14,11 @@ import {
 	num,
 	type Paint,
 	shadingOf,
+	type Tiling,
 	times,
 } from './svg.js';
 import type { PdfFont, TextState } from './text.js';
+import { type Cells, copiesOf, MAX_CELL_DEPTH } from './tiling.js';
 
 /**
  * The walk of a PDF page's operators (`page.ts`): its state, the graphics
@@ -49,7 +55,14 @@ export type PageObjects = Readonly<{
 	groups: ReadonlyMap<string, ContentGroup>;
 	/** The fonts the page's text is shown in, by pdf.js's name for each. */
 	fonts: ReadonlyMap<string, PdfFont>;
+	/** A mesh or function shading painted as a picture (`mesh.ts`), by the shading's object id. */
+	meshes?: ReadonlyMap<string, MeshPicture>;
+	/** The page's patterns' cells, where the reader has found them already (`cellsOf`). */
+	cells?: Cells;
 }>;
+
+/** A shading painted as a picture: its `data:` URL, and the box it covers in the shading's space, its first row at `box`'s least y. */
+export type MeshPicture = Readonly<{ href: string; box: Box }>;
 
 /** A stretch of the page's content that becomes a layer. */
 export type PageRun = Readonly<{
@@ -73,6 +86,8 @@ export type PageContent = Readonly<{
 	textShown: boolean;
 	/** Whether text was written as outlines, which are shapes, no longer text. */
 	textOutlined: boolean;
+	/** Whether text that is no shapes was shown where no picture can paint it: in a pattern's cell. */
+	textDropped: boolean;
 	/** Whether the page paints anything but text. */
 	shapes: boolean;
 }>;
@@ -159,17 +174,35 @@ export type Walk = Readonly<{
 	picturesDropped: boolean;
 	textShown: boolean;
 	textOutlined: boolean;
+	textDropped: boolean;
 	shapes: boolean;
+	/** The scope a pattern's cell is walked in, which what it defines is named for: none on the page. */
+	cellScope?: string;
 }>;
+
+/** A pattern's cell being walked: its number among the page's cells, how deep it is, and whether it paints in its own colours. */
+type InCell = Readonly<{ number: number; depth: number; uncoloured: boolean }>;
+
+/** A cell walked and defined in the scope: its id, what defines it, and the walk past it; no id where the page's operators ran out before it. */
+export type Tiled = Readonly<{ walk: Walk; id: string | undefined; defs: string }>;
 
 export type Context = Readonly<{
 	operators: Operators;
 	objects: PageObjects;
-	size: Readonly<{ width: number; height: number }>;
+	/** What a soft mask covers, and a shading fills: the page, or a pattern's cell's box. */
+	area: Readonly<{ x: number; y: number; width: number; height: number }>;
 	/** The definitions already written, each once in the run or the soft mask it is in (`scopeOf`), by its scope and name. */
 	defined: Set<string>;
 	/** The pictures painted more than once, by object id: each written once a run, and used where it is painted. */
 	repeated: ReadonlySet<string>;
+	/** The page's patterns' cells. */
+	cells: Cells;
+	/** The operators the page's cells may yet walk, each walk of one in each run or soft mask counted: what `PAGE_LIMITS.operators` leaves past the page's own. */
+	left: Cell<number>;
+	/** The cell being walked, where one is. */
+	cell?: InCell;
+	/** A pattern's cell walked, and defined in the walk's scope where it is not yet (`page.ts`). */
+	tile: (walk: Walk, pattern: Tiling, context: Context) => Tiled | undefined;
 }>;
 
 export type Handler = (
@@ -227,12 +260,13 @@ const WRITTEN_IN = '\u0001';
  */
 export const scopeOf = (walk: Walk): string => {
 	const capture = capturing(walk);
-	return capture === undefined ? String(walk.runs.length) : `m${capture.serial}-${WRITTEN_IN}`;
+	if (capture !== undefined) return `m${capture.serial}-${WRITTEN_IN}`;
+	return walk.cellScope ?? String(walk.runs.length);
 };
 
-/** A gradient's id, and the walk past it: unique in the drawing, and in a soft mask unique in each run it is written in. */
+/** A gradient's id, and the walk past it: unique in the drawing, and in a soft mask or a cell unique in each run it is written in. */
 export const paintId = (walk: Walk): Readonly<{ id: string; walk: Walk }> => ({
-	id: `pdf-paint-${walk.serial}${capturing(walk) === undefined ? '' : `-${scopeOf(walk)}`}`,
+	id: `pdf-paint-${walk.serial}${capturing(walk) === undefined && walk.cellScope === undefined ? '' : `-${scopeOf(walk)}`}`,
 	walk: { ...walk, serial: walk.serial + 1 },
 });
 
@@ -244,7 +278,8 @@ export const paintId = (walk: Walk): Readonly<{ id: string; walk: Walk }> => ({
  * table.
  */
 const maskMarkup = (softMask: SoftMask, id: string, content: string, context: Context): string => {
-	const area = `x="0" y="0" width="${num(context.size.width)}" height="${num(context.size.height)}"`;
+	const { x, y, width, height } = context.area;
+	const area = `x="${num(x)}" y="${num(y)}" width="${num(width)}" height="${num(height)}"`;
 	const { transfer } = softMask;
 	if (transfer === undefined) {
 		return `<mask id="${id}" maskUnits="userSpaceOnUse" ${area}${softMask.alpha ? ' mask-type="alpha"' : ''}>${content}</mask>`;
@@ -301,26 +336,139 @@ export const emit = (
 	);
 };
 
-/** A paint as an attribute's value, with the gradient it needs; `undefined` where it paints nothing. */
+type Painted = Readonly<{ value: string; defs: string; walk: Walk }>;
+
+/**
+ * A tiling pattern as an SVG `<pattern>`, a tile its steps wide and high in
+ * the pattern's space (`space`), drawing its cell, defined once in the scope,
+ * where the cell's box reaches it; an uncoloured one in its colour, which
+ * the cell paints in as `currentColor`.
+ */
+const tilingPaint = (
+	walk: Walk,
+	pattern: Tiling,
+	space: Matrix,
+	context: Context
+): Painted | undefined => {
+	const copies = copiesOf(pattern);
+	const tiled = copies === undefined ? undefined : context.tile(walk, pattern, context);
+	if (copies === undefined || tiled === undefined) return undefined;
+	if (tiled.id === undefined) return { value: 'none', defs: '', walk: tiled.walk };
+	const named = paintId(tiled.walk);
+	const color =
+		pattern.uncoloured && pattern.color !== undefined
+			? ` color="${escape(pattern.color)}"`
+			: '';
+	const uses = copies
+		.map(
+			([dx, dy]) =>
+				`<use href="#${tiled.id}"${dx === 0 && dy === 0 ? '' : ` transform="translate(${num(dx)} ${num(dy)})"`}${color}/>`
+		)
+		.join('');
+	return {
+		value: `url(#${named.id})`,
+		defs: `${tiled.defs}<pattern id="${named.id}" patternUnits="userSpaceOnUse" width="${num(Math.abs(pattern.xStep))}" height="${num(Math.abs(pattern.yStep))}" patternTransform="${matrixText(space)}">${uses}</pattern>`,
+		walk: named.walk,
+	};
+};
+
+/** The box of `box` taken through `m`. */
+const boxThrough = (m: Matrix, [x0, y0, x1, y1]: Box): Box => {
+	const corners = [apply(m, x0, y0), apply(m, x1, y0), apply(m, x0, y1), apply(m, x1, y1)];
+	const xs = corners.map(([x]) => x);
+	const ys = corners.map(([, y]) => y);
+	return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+
+/**
+ * A mesh's picture, defined once in the scope as an `<image>` at its box's
+ * size, and the `<use>` of it, `placed` taking the shading's space to the
+ * element's.
+ */
+export const meshUse = (
+	walk: Walk,
+	key: string,
+	mesh: MeshPicture,
+	placed: Matrix,
+	context: Context,
+	attributes = ''
+): Readonly<{ use: string; defs: string }> => {
+	const [x0, y0, x1, y1] = mesh.box;
+	const id = `pdf-mesh-${idPart(key)}-${scopeOf(walk)}`;
+	const defined = `${scopeOf(walk)}:${id}`;
+	const defs = context.defined.has(defined)
+		? ''
+		: `<defs><image id="${id}" href="${escape(mesh.href)}" width="${num(x1 - x0)}" height="${num(y1 - y0)}" preserveAspectRatio="none"/></defs>`;
+	context.defined.add(defined);
+	const at = times(placed, [1, 0, 0, 1, x0, y0]);
+	return { use: `<use href="#${id}" transform="${matrixText(at)}"${attributes}/>`, defs };
+};
+
+/**
+ * A mesh as a pattern of its picture, which fills the shape painted with it,
+ * the shape still a shape: one tile over the picture and the shape both
+ * (`extent`, in the element's space), so the picture repeats nowhere the
+ * shape is.
+ */
+const meshPaint = (
+	walk: Walk,
+	key: string,
+	mesh: MeshPicture,
+	space: Matrix,
+	context: Context,
+	extent: Box | undefined
+): Painted | undefined => {
+	const toShading = inverse(space);
+	const shape =
+		extent === undefined || toShading === undefined ? undefined : boxThrough(toShading, extent);
+	const tile: Box =
+		shape === undefined || !shape.every((value) => Number.isFinite(value))
+			? mesh.box
+			: [
+					Math.min(mesh.box[0], shape[0]),
+					Math.min(mesh.box[1], shape[1]),
+					Math.max(mesh.box[2], shape[2]),
+					Math.max(mesh.box[3], shape[3]),
+				];
+	const [x0, y0, x1, y1] = tile;
+	if (!(x1 > x0 && y1 > y0)) return undefined;
+	const named = paintId(walk);
+	// The tile's content starts at its corner.
+	const { use, defs } = meshUse(named.walk, key, mesh, [1, 0, 0, 1, -x0, -y0], context);
+	return {
+		value: `url(#${named.id})`,
+		defs: `${defs}<pattern id="${named.id}" patternUnits="userSpaceOnUse" x="${num(x0)}" y="${num(y0)}" width="${num(x1 - x0)}" height="${num(y1 - y0)}" patternTransform="${matrixText(space)}">${use}</pattern>`,
+		walk: named.walk,
+	};
+};
+
+/** A paint as an attribute's value, with the gradient or pattern it needs; `undefined` where it paints nothing. */
 export const paintOf = (
 	walk: Walk,
 	paint: Paint,
 	context: Context,
 	/** The space of the element painted: user space, unless it is in one of its own. */
-	element: Matrix = walk.graphics.ctm
-): Readonly<{ value: string; defs: string; walk: Walk }> | undefined => {
+	element: Matrix = walk.graphics.ctm,
+	/** The box of what is painted, in the element's space, where it is known: a mesh's pattern covers it. */
+	extent?: Box
+): Painted | undefined => {
 	if (paint.kind === 'color') {
 		return paint.color === 'transparent' ? undefined : { value: paint.color, defs: '', walk };
 	}
-	if (paint.kind === 'none') return undefined;
-	const shading =
-		paint.kind === 'shading' ? shadingOf(context.objects.shadings.get(paint.id)) : undefined;
+	if (paint.kind === 'none' || paint.kind === 'unsupported') return undefined;
 	const toElement = inverse(element);
-	if (paint.kind === 'unsupported' || shading === undefined || toElement === undefined) {
-		return undefined;
-	}
-	const space = times(toElement, times(walk.graphics.base, paint.matrix));
+	if (toElement === undefined) return undefined;
+	const matrix = paint.kind === 'tiling' ? paint.pattern.matrix : paint.matrix;
+	const space = times(toElement, times(walk.graphics.base, matrix));
 	if (!isFiniteMatrix(space)) return undefined;
+	if (paint.kind === 'tiling') return tilingPaint(walk, paint.pattern, space, context);
+	const shading = shadingOf(context.objects.shadings.get(paint.id));
+	if (shading === undefined) {
+		const mesh = context.objects.meshes?.get(paint.id);
+		return mesh === undefined
+			? undefined
+			: meshPaint(walk, paint.id, mesh, space, context, extent);
+	}
 	const named = paintId(walk);
 	return {
 		value: `url(#${named.id})`,
@@ -365,14 +513,49 @@ export const strokeAttributes = (graphics: Graphics, value: string): string => {
 	].join('');
 };
 
-/** Whether the path is painted with what SVG cannot be told here: a tiling pattern, a mesh. */
+/**
+ * Whether a paint is one the walk can draw: not a pattern pdf.js could not
+ * read, a tiling pattern nested past `MAX_CELL_DEPTH` or reaching past its
+ * copies' limit, or a shading that is neither a gradient nor a mesh painted
+ * as a picture.
+ */
+const isDrawable = (paint: Paint, context: Context): boolean => {
+	if (paint.kind === 'unsupported') return false;
+	if (paint.kind === 'tiling') {
+		return (
+			(context.cell?.depth ?? 0) < MAX_CELL_DEPTH &&
+			copiesOf(paint.pattern) !== undefined &&
+			context.cells.byKey.has(context.cells.keyOf(paint.pattern) ?? '')
+		);
+	}
+	if (paint.kind !== 'shading') return true;
+	const shading: unknown = context.objects.shadings.get(paint.id);
+	return (
+		shading === undefined ||
+		shadingOf(shading) !== undefined ||
+		context.objects.meshes?.has(paint.id) === true
+	);
+};
+
+/** Whether the path is painted with what the walk cannot draw (`isDrawable`). */
 export const paintsUnsupported = (
 	graphics: Graphics,
 	fill: FillRule | undefined,
-	stroke: boolean
+	stroke: boolean,
+	context: Context
 ): boolean =>
-	(fill !== undefined && graphics.fill.kind === 'unsupported') ||
-	(stroke && graphics.stroke.kind === 'unsupported');
+	(fill !== undefined && !isDrawable(graphics.fill, context)) ||
+	(stroke && !isDrawable(graphics.stroke, context));
+
+/** The box of a path's points, its control points with them, in its own space: every number of its data, in pairs. */
+const extentOf = (d: string): Box | undefined => {
+	const numbers = (d.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+	const xs = numbers.filter((_, at) => at % 2 === 0);
+	const ys = numbers.filter((_, at) => at % 2 === 1);
+	return xs.length === 0 || ys.length === 0
+		? undefined
+		: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
 
 /** A path painted: filled by `rule`, stroked, or both, with `also` its attributes and definitions; nothing where neither paints. */
 export const paintPath = (
@@ -385,12 +568,28 @@ export const paintPath = (
 ): Walk => {
 	const graphics = start.graphics;
 	if (!isFiniteMatrix(graphics.ctm)) return start;
-	const dropped: Walk = paintsUnsupported(graphics, fill, stroke)
+	const dropped: Walk = paintsUnsupported(graphics, fill, stroke, context)
 		? { ...start, effectsDropped: true }
 		: start;
-	const filled = fill === undefined ? undefined : paintOf(dropped, graphics.fill, context);
+	const extent = extentOf(d);
+	const filled =
+		fill === undefined
+			? undefined
+			: paintOf(dropped, graphics.fill, context, graphics.ctm, extent);
 	const afterFill = filled?.walk ?? dropped;
-	const stroked = stroke ? paintOf(afterFill, graphics.stroke, context) : undefined;
+	// A stroke reaches past the path by half its width, and further at a mitred corner.
+	const reach = (graphics.lineWidth * Math.max(1, graphics.miterLimit)) / 2;
+	const stroked = stroke
+		? paintOf(
+				afterFill,
+				graphics.stroke,
+				context,
+				graphics.ctm,
+				extent === undefined
+					? undefined
+					: [extent[0] - reach, extent[1] - reach, extent[2] + reach, extent[3] + reach]
+			)
+		: undefined;
 	const walk = stroked?.walk ?? afterFill;
 	if (filled === undefined && stroked === undefined) return walk;
 	const fills =
