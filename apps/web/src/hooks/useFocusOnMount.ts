@@ -12,9 +12,10 @@ type Focusable = HTMLElement | SVGElement;
  * already in `target`; with `select`, a field's text selected too.
  *
  * A passive effect, deliberately: it runs after every layout step of the
- * same commit, a parent's `showPopover`, `Cover`'s `blockPage` and
- * `useFocusReturn`'s read of where the focus was, which a child's ref
- * callback runs before.
+ * same commit, a parent's `showPopover` and `Cover`'s `blockPage`, which a
+ * child's ref callback runs before. It runs after `useFocusReturn`'s read of
+ * where the focus was only where that read is in the same component and
+ * called first, or is timed `read-early` or `early`.
  */
 export const useFocusOnMount = (
 	target: RefObject<Focusable | null>,

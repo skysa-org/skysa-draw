@@ -13,7 +13,7 @@ The kit's `@skysa/eslint-config` 1.2.0 refuses both, `skysa/no-effects` and `sky
   Each looks its global up as it is called, so fake timers are the ones used.
 - **`apps/web/src/hooks/useLatest.ts`**, a ref holding the last value rendered, read at call time in a handler, a timer or a listener without being stale; it is also the replacement for `useEffectEvent`, which the kit refuses outside these files.
 - **`apps/web/src/hooks/useListener.ts`**, a listener on the window, the document or the body, named rather than given, for as long as the component is in the page; an element's own listener goes in React's props or a ref callback.
-- **`apps/web/src/hooks/useFocusOnMount.ts`**, the focus given to an element as it appears, after every layout step of the same commit, a parent's `showPopover`, `Cover`'s blocking of the page and `useFocusReturn`'s read of where the focus was, which a child's ref callback runs before.
+- **`apps/web/src/hooks/useFocusOnMount.ts`**, the focus given to an element as it appears, after every layout step of the same commit, a parent's `showPopover` and `Cover`'s blocking of the page, which a child's ref callback runs before; it runs after `useFocusReturn`'s read of where the focus was where that read is in the same component and comes first, or is timed `read-early` or `early`.
 - **`apps/web/src/components/ui/useFocusReturn.ts`**, the focus given back where it came from as a panel, a question, a menu or a cover closes, however it closes.
 
 ## Until 1.2.0 is adopted
@@ -21,9 +21,10 @@ The kit's `@skysa/eslint-config` 1.2.0 refuses both, `skysa/no-effects` and `sky
 This repository pins `@skysa/eslint-config` 1.1.0, which has neither rule, so nothing yet enforces this record.
 When 1.2.0 is released and taken, its rules run in the one `eslint .` pass, and what is left is written once to `eslint-suppressions.json` at the root, a baseline that only goes down.
 In it go the editor's effects and timers (below), and outside the editor the few sites whose replacement changes behaviour enough to need its own change: the address and the opened place (`routes/-home/useAddress.ts`, `useOpenPlace.ts`), the connect notice's checks and the URL it tidies (`routes/-home/connectNotice.ts`), the library's and the path bar's answers to the search key (`Library.tsx`, `PathBar.tsx`), the folder tree's open ancestors (`FolderTree.tsx`), another source's ask (`components/account/useAsked.ts`), the update prompt's offer and its slow timer (`UpdatePrompt.tsx`), the drop menu's scroll of its focused item (`useDropMenu.ts`) and the dialog form's Enter and first focus (`DialogForm.tsx`).
-`apps/web/tests/hardening.test.ts` holds the baseline to the kit's three rules and to a ceiling, and refuses a `skysa/` rule switched off inline, or any rule switched off without being named.
+`apps/web/tests/hardening.test.ts` holds the baseline to the kit's rules, these two and `skysa/no-comments`, which this repository has not yet turned on, and to a ceiling, and refuses a `skysa/` rule switched off inline, or any rule switched off without being named.
+Its ceiling is 0 while there is no baseline; the change that adopts 1.2.0 writes the baseline and sets the ceiling to its total in the same commit, and from then on the ceiling only goes down.
 
 ## The editor
 
 The editor, `apps/web/src/drawing/**`, is not yet migrated: its effects follow the live SVG and the viewport, and whether they move, with an amendment to §7, "The editor", or stay in the baseline, waits on the owner's decision.
-Its timers that had no effect beside them already go through `lib/timers.ts`.
+Its timers in files with no effect already go through `lib/timers.ts`; the ones beside its effects wait with them.
