@@ -1,5 +1,14 @@
 # @skysa/draw-core
 
+## 0.3.0
+
+### Minor Changes
+
+- af7fc0b: Search across every drawing on the device, in every source: by a drawing's name, the folder it is in, and the words inside it (its title, description, text and layer names). Each device remembers the drawings opened on it lately, for an empty search to list.
+- e9f6b72: A Photoshop group's layer styles are no longer cut short by a hidden layer inside it.
+  Linear dodge (add) is a layer blend mode, drawn as CSS's `plus-lighter`, offered in the editor and kept from a Photoshop file.
+  Photoshop gradient overlays, linear, radial, reflected and diamond, are now painted into the layer's pixels rather than left out.
+
 ## 0.2.0
 
 ### Minor Changes

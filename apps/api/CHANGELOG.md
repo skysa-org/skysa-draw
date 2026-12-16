@@ -1,5 +1,14 @@
 # @skysa/draw-api
 
+## 0.3.0
+
+### Patch Changes
+
+- 3f2205a: The server runs on a Hono without its six recent advisories, and the server and app validate with a Zod that cannot be made to exhaust memory on an oversized collection; the build's glob and the lint's minimatch are their patched versions too.
+- Updated dependencies [af7fc0b]
+- Updated dependencies [e9f6b72]
+  - @skysa/draw-core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes
