@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { DrawDatabase } from '../../src/store/db.js';
 import { deletedHere } from '../../src/store/deletedHere.js';
-import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
+import {
+	createDrawing,
+	deleteDrawing,
+	getDrawing,
+	keepInDeleted,
+	saveDrawing,
+} from '../../src/store/drawings.js';
 import { createFolder, deleteFolder } from '../../src/store/folders.js';
 import { SourceGoneError, undeleteDrawing, undeleteFolder } from '../../src/store/undelete.js';
 import { freshDatabase } from '../support/db.js';
@@ -203,5 +209,53 @@ describe('undeleteFolder', () => {
 			expect.arrayContaining([['move', 'Work/plan.svg', 'work/plan.svg']])
 		);
 		expect(queued.some((op) => op.op === 'delete')).toBe(false);
+	});
+});
+
+describe('keepInDeleted', () => {
+	it('keeps the edits the delete took in the tombstone, still deleted and owing nothing more', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const before = await deleted(db, made.id);
+		const queued = await db.opQueue.toArray();
+
+		const offered = await keepInDeleted(db, before, svgOf('mine'));
+
+		const tombstone = await getDrawing(db, made.id);
+		expect(tombstone?.deletedLocally).toBe(1);
+		expect(tombstone?.text).toContain('mine');
+		expect(offered).toEqual(tombstone);
+		expect(await db.opQueue.toArray()).toEqual(queued);
+		await undeleteDrawing(db, offered);
+		expect((await listDrawings(db)).map((each) => each.text)).toEqual([tombstone?.text]);
+	});
+
+	it('leaves a tombstone a pull changed meanwhile, and the undo keeps the edits beside it', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const before = await deleted(db, made.id);
+		await updateDrawing(db, made.id, { text: svgOf('theirs', made.id), contentHash: 'other' });
+
+		const offered = await keepInDeleted(db, before, svgOf('mine'));
+
+		expect(offered.text).toContain('mine');
+		expect((await getDrawing(db, made.id))?.text).toContain('theirs');
+		await undeleteDrawing(db, offered);
+		const texts = (await listDrawings(db)).map((each) => each.text);
+		expect(texts).toHaveLength(2);
+		expect(texts.some((text) => text.includes('mine'))).toBe(true);
+	});
+
+	it('answers the edits where the delete was sent and the tombstone purged, for the undo to make it from', async () => {
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Plan' });
+		const before = await deleted(db, made.id);
+		await purged(db, made.id);
+
+		const offered = await keepInDeleted(db, before, svgOf('mine'));
+
+		expect(await getDrawing(db, made.id)).toBeUndefined();
+		await undeleteDrawing(db, offered);
+		expect((await getDrawing(db, made.id))?.text).toContain('mine');
 	});
 });

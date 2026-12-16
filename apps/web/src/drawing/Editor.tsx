@@ -504,6 +504,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 		elsewhere,
 		written,
 		remove,
+		keptInDeleted,
 	} = useOpenDrawing(id);
 	const snapshot = useDocumentSnapshot(document);
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
@@ -622,15 +623,13 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 			onMove={row === undefined ? undefined : () => setMoving(true)}
 			pin={pin}
 			onDelete={async () => {
-				// The drawing as the store has it, for the notice that offers it
-				// back; then through the open drawing, so that the edits not yet
-				// saved go with it rather than being kept as a drawing of their
-				// own. Those edits are not offered back: the delete does not wait
-				// for a stroke still being encoded.
+				// Through the open drawing, its unsaved edits with it; the editor
+				// goes at once, and the notice offering it back once those edits,
+				// a stroke still being encoded among them, are in it.
 				const before = await getDrawing(db, id, { connectionId });
 				await remove();
-				if (before !== undefined) onDeleted?.(before);
 				onBack();
+				if (before !== undefined) onDeleted?.(await keptInDeleted(before));
 			}}
 			{...fileActions}
 			imageItems={imageItems}

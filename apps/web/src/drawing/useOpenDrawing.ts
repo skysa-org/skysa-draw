@@ -5,7 +5,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
 import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
-import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../store/drawings.js';
+import {
+	createDrawing,
+	deleteDrawing,
+	getDrawing,
+	keepInDeleted,
+	saveDrawing,
+} from '../store/drawings.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
 import { useDrawing, useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
@@ -99,6 +105,8 @@ interface Session {
 	readonly start: () => () => void;
 	/** The user's own delete of the drawing, unsaved edits and all. */
 	readonly remove: () => Promise<void>;
+	/** After `remove`: the edits it took, landed and kept in the tombstone (`keptInDeleted`). */
+	readonly keptInDeleted: (deleted: DrawingRecord) => Promise<DrawingRecord>;
 }
 
 /**
@@ -827,6 +835,28 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		}
 	};
 
+	/**
+	 * The drawing as the user's own delete left it, the edits it took among
+	 * it: raster work still pending landed first, since a stroke is an edit
+	 * only once its encoding does, and then the editor's text kept in the
+	 * tombstone (`keepInDeleted`), so that the undo brings it back as it was
+	 * last seen. The delete itself does not wait for this: the editor has gone
+	 * by the time a stroke still being encoded lands, and the notice waits for
+	 * it no longer than a close does (`inTime`), keeping what has landed by
+	 * then. Never rejects: what could not be kept leaves `deleted`, as the
+	 * store had it.
+	 */
+	const keptInDeleted = async (deleted: DrawingRecord): Promise<DrawingRecord> => {
+		const document = state.current.document;
+		if (document === undefined) return deleted;
+		try {
+			await inTime(document.settle(), undefined);
+			return await keepInDeleted(db, deleted, document.text());
+		} catch {
+			return deleted;
+		}
+	};
+
 	const start = () => {
 		// A newer build closing the database, a source let go, an export: each
 		// has the editor write what it holds first, and hears what it could not
@@ -879,6 +909,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		written,
 		start,
 		remove,
+		keptInDeleted,
 	};
 };
 
@@ -907,6 +938,8 @@ type OpenDrawing = Opened &
 		written: () => Promise<void>;
 		/** The user's own delete: the edits not yet saved go with the drawing. */
 		remove: () => Promise<void>;
+		/** After `remove`: the drawing as deleted, the edits it took kept in it. */
+		keptInDeleted: (deleted: DrawingRecord) => Promise<DrawingRecord>;
 	}>;
 
 /** No session yet, until the store has said which source is showing. */
@@ -915,6 +948,7 @@ const NO_SESSION = {
 	getSnapshot: () => NOTHING_OPEN,
 	written: () => Promise.resolve(),
 	remove: () => Promise.reject(new Error('no drawing open')),
+	keptInDeleted: (deleted: DrawingRecord) => Promise.resolve(deleted),
 } as const;
 
 /** The drawing `id` and the source it was opened in. */
@@ -962,5 +996,6 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 		elsewhere: source !== undefined && showing !== undefined && showing !== source,
 		written: live.written,
 		remove: live.remove,
+		keptInDeleted: live.keptInDeleted,
 	};
 };

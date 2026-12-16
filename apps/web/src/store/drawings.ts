@@ -24,6 +24,7 @@ import {
 	type ConnectionScope,
 	type DrawDatabase,
 	type DrawingKey,
+	drawingKey,
 	type DrawingRecord,
 } from './db.js';
 import { deletedHere } from './deletedHere.js';
@@ -382,6 +383,42 @@ export const deleteDrawing = async (
 		await db.drawings.put(deleted);
 		await queueDelete(db, deleted);
 		await deletedHere.add(db, row);
+	});
+};
+
+/**
+ * The edits the user's own delete took, written into its tombstone once they
+ * have landed, so that the undo, which restores the tombstone, brings them
+ * back with it (skysa-notes' `deleteForUndo`). The tombstone stays deleted and
+ * owes the remote nothing more: its `delete` is what is queued. Answers the
+ * drawing as deleted, edits and all, for the notice that offers it back,
+ * which makes it again from that should the delete have been sent and the
+ * tombstone gone. A drawing live again, or other text in the tombstone by a
+ * pull meanwhile, is not written over: the undo keeps the edits beside it.
+ */
+export const keepInDeleted = async (
+	db: DrawDatabase,
+	deleted: DrawingRecord,
+	text: string,
+	now: () => number = Date.now
+): Promise<DrawingRecord> => {
+	const { hash, text: content } = await digestText(text, deleted.id);
+	return db.transaction('rw', db.drawings, async () => {
+		const row = await db.drawings.get(drawingKey(deleted));
+		const base = row !== undefined && isTombstone(row) ? row : undefined;
+		const kept: DrawingRecord = {
+			...(base ?? deleted),
+			text: content,
+			title: titleOf(content, deleted.path),
+			contentHash: hash,
+			dirty: 1,
+			updatedAt: now(),
+		};
+		if (base === undefined) return kept;
+		if (base.contentHash === hash) return base;
+		if (base.contentHash !== deleted.contentHash) return kept;
+		await db.drawings.put(kept);
+		return kept;
 	});
 };
 

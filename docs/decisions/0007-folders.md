@@ -29,8 +29,10 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 
 - **A delete is offered back by a notice for ten seconds** (`DeletedNotice`, `UNDO_WINDOW_MS`), as skysa-notes offers a note's: a status that takes no focus, held while a mouse rests on it or the focus is in it, a second delete taking it over and the first staying deleted.
   The owner chose this over a trash in the app: a drawing deleted is gone from every device once its delete is sent, and the notice is the way back.
-- **The notice holds what was deleted, as it was** (`useUndoDelete` in `routes/-home/`): the drawing's row as the store had it when the editor deleted it, or what a folder's delete answers (`DeletedFolder`).
-  Edits the editor had not saved yet go with the delete and are not offered back, since the delete does not wait for a stroke still being encoded.
+- **The notice holds what was deleted, as it was** (`useUndoDelete` in `routes/-home/`): the drawing as the editor last showed it, or what a folder's delete answers (`DeletedFolder`).
+  The editor's delete goes at once, and its edits not saved yet go with it, a stroke still being encoded among them: once that lands they are kept in the tombstone (`keepInDeleted`), still deleted and owing the remote nothing more, as skysa-notes' `deleteForUndo` does, and the notice comes then, holding them.
+  The notice waits for a stroke no longer than a closing editor does (`FLUSH_WAIT_MS`).
+  A tombstone a pull changed meanwhile is not written over: the notice holds the edits, and the undo keeps them beside it.
 - **The undo is one transaction** (`store/undelete.ts`).
   A tombstone still there is restored, its `delete` withdrawn and a `write` owed, and whatever took its name meanwhile moves to a free one beside it.
   One already gone, its delete sent, is made again from the notice's copy: the same id, cut loose from the remote file, dirty, a `write` queued, at its path or a free one beside it, in the source it was deleted from.
