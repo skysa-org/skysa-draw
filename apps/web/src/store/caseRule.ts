@@ -27,7 +27,8 @@ const tellsCaseApart = (provider: ProviderKind | undefined): boolean => provider
 export type SameDirectory = (a: string, b: string) => boolean;
 
 const exactly: SameDirectory = (a, b) => normalizePath(a) === normalizePath(b);
-const folded: SameDirectory = (a, b) => foldPath(a) === foldPath(b);
+/** As the library compares, and a provider that folds. */
+export const folded: SameDirectory = (a, b) => foldPath(a) === foldPath(b);
 
 /** How the source `connectionId`'s provider compares paths, read where its sync state is. */
 export const sameDirectoryIn = async (

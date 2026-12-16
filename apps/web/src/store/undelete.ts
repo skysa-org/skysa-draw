@@ -1,6 +1,7 @@
 import { conflictPath, withDrawingId } from '@skysa/draw-core';
 import { basename, joinPath, parentPath, ROOT } from '@skysa/storage';
 
+import { type SameDirectory, sameDirectoryIn } from './caseRule.js';
 import {
 	type DrawDatabase,
 	drawingKey,
@@ -62,16 +63,25 @@ const rowNow = async (
 
 /**
  * Whatever has taken a restored drawing's path since moves to a free name
- * beside it, compared folded: a deleted drawing's name is free at once, so
- * deleting `plan.svg`, making a new drawing and undoing is all it takes, and
- * two live drawings at one path are one file on the remote. The restored one
- * keeps the path, since the remote still has its file there.
+ * beside it, its folder compared as the provider compares (`sameDirectoryIn`)
+ * and its filename folded, as the library compares names: a deleted
+ * drawing's name is free at once, so deleting `plan.svg`, making a new drawing
+ * and undoing is all it takes, and two live drawings at one path are one file
+ * on the remote. The restored one keeps the path, since the remote still has
+ * its file there.
  */
-const makeRoomFor = async (db: DrawDatabase, restored: DrawingRecord): Promise<void> => {
+const makeRoomFor = async (
+	db: DrawDatabase,
+	restored: DrawingRecord,
+	same: SameDirectory
+): Promise<void> => {
 	const rows = await rowsOf(db.drawings, restored.connectionId).toArray();
-	const at = foldPath(restored.path);
 	const inTheWay = rows.filter(
-		(row) => row.id !== restored.id && isLive(row) && foldPath(row.path) === at
+		(row) =>
+			row.id !== restored.id &&
+			isLive(row) &&
+			same(parentPath(row.path), parentPath(restored.path)) &&
+			foldPath(basename(row.path)) === foldPath(basename(restored.path))
 	);
 	const taken = rows.filter(isLive).map((row) => row.path);
 	await inTurn(inTheWay, async (row) => {
@@ -102,8 +112,10 @@ const bringBack = async (db: DrawDatabase, deleted: DrawingRecord, at: number): 
 		// Into its folder as the source spells it now: one made again meanwhile
 		// as `work` is the folder a tombstone of `Work` goes into, or the two
 		// would be twins a provider cannot tell apart. Moved there where the
-		// remote has its file under the old spelling.
-		const folder = await storedSpelling(db, row.connectionId, parentPath(row.path));
+		// remote has its file under the old spelling. On Drive, which tells
+		// them apart, `work` beside `Work` is a folder of its own, not this one.
+		const same = await sameDirectoryIn(db, row.connectionId);
+		const folder = await storedSpelling(db, row.connectionId, parentPath(row.path), same);
 		const restored: DrawingRecord = {
 			...row,
 			path: joinPath(folder, basename(row.path)),
@@ -114,16 +126,19 @@ const bringBack = async (db: DrawDatabase, deleted: DrawingRecord, at: number): 
 		await db.drawings.put(restored);
 		await queueMove(db, restored, row.path);
 		await queueRestore(db, restored);
-		await makeRoomFor(db, restored);
+		await makeRoomFor(db, restored, same);
 		return { row: restored, broughtBack: true };
 	}
 	const source = deleted.connectionId;
 	if (source !== LOCAL_CONNECTION_ID && (await db.syncState.get(source)) === undefined) {
 		throw new SourceGoneError(source);
 	}
-	const folder = await storedSpelling(db, source, parentPath(deleted.path));
+	const same = await sameDirectoryIn(db, source);
+	const folder = await storedSpelling(db, source, parentPath(deleted.path), same);
+	// Only the drawings in that folder, as the provider tells folders apart:
+	// on Drive a twin `work` holding `plan.svg` does not take `Work`'s.
 	const taken = (await rowsOf(db.drawings, source).toArray())
-		.filter(isLive)
+		.filter((each) => isLive(each) && same(parentPath(each.path), folder))
 		.map((each) => each.path);
 	const {
 		remoteId: _remoteId,
@@ -209,8 +224,10 @@ export const undeleteDrawing = async (
  * Undo a folder's delete: its folders made again, each owed a `mkdir`, which
  * withdraws an `rmdir` still queued for it, and every drawing it deleted
  * brought back as `undeleteDrawing` brings one back. A folder made again
- * meanwhile at one of the paths, however it is cased, is the one they go into.
- * Answers the drawings back.
+ * meanwhile at one of the paths is the one they go into, compared as the
+ * provider compares (`sameDirectoryIn`): however it is cased where the provider
+ * folds, and only as it is spelled on Drive, where `work` beside `Work` is a
+ * directory of its own. Answers the drawings back.
  */
 export const undeleteFolder = async (
 	db: DrawDatabase,
@@ -225,10 +242,11 @@ export const undeleteFolder = async (
 			if (source !== LOCAL_CONNECTION_ID && (await db.syncState.get(source)) === undefined) {
 				throw new SourceGoneError(source);
 			}
-			const there = new Set(
-				(await rowsOf(db.folders, source).toArray()).map((folder) => foldPath(folder.path))
+			const same = await sameDirectoryIn(db, source);
+			const there = (await rowsOf(db.folders, source).toArray()).map((folder) => folder.path);
+			const missing = deleted.folders.filter(
+				(folder) => !there.some((path) => same(path, folder.path))
 			);
-			const missing = deleted.folders.filter((folder) => !there.has(foldPath(folder.path)));
 			const rows = missing.map(({ remoteId: _remoteId, ...folder }): FolderRecord => ({
 				...folder,
 			}));

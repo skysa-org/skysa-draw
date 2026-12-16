@@ -10,7 +10,7 @@ import {
 } from '@skysa/storage';
 import type { PromiseExtended } from 'dexie';
 
-import { sameDirectoryIn } from './caseRule.js';
+import { folded, type SameDirectory, sameDirectoryIn } from './caseRule.js';
 import {
 	activeConnectionId,
 	type ConnectionScope,
@@ -85,25 +85,29 @@ export const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExte
  * with a check that already did. As it is spelled first, where it is there:
  * Drive can hold `Work` and `work` both, made elsewhere, and each is its own.
  */
-const spellingOf = (path: string, existing: readonly string[]): string => {
-	if (existing.includes(path)) return path;
-	const wanted = foldPath(path);
-	return existing.find((each) => foldPath(each) === wanted) ?? path;
-};
+const spellingOf = (
+	path: string,
+	existing: readonly string[],
+	same: SameDirectory = folded
+): string => (existing.includes(path) ? path : (existing.find((each) => same(each, path)) ?? path));
 
 /**
  * `path` as the source already spells it, folder by folder, where it has such
  * a folder: so a drawing moved into `work` where the store holds `Work` lands
  * in `Work`, not in a second row beside it. Inside the caller's transaction.
+ * Folded unless `same` says otherwise: an undo, which puts back what was
+ * there, compares as the provider does (`sameDirectoryIn`), so that on Drive
+ * a folder's twin in another case is not taken for it.
  */
 export const storedSpelling = (
 	db: DrawDatabase,
 	connectionId: string,
-	path: string
+	path: string,
+	same: SameDirectory = folded
 ): PromiseExtended<string> =>
 	folderPaths(db, connectionId).then((existing) =>
 		ancestorsOf(path).reduce(
-			(spelled, each) => spellingOf(joinPath(spelled, basename(each)), existing),
+			(spelled, each) => spellingOf(joinPath(spelled, basename(each)), existing, same),
 			ROOT
 		)
 	);
