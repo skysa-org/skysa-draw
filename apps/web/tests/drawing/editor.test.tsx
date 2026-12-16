@@ -2885,6 +2885,36 @@ describe('Move to folder… under More', () => {
 			expect((await getDrawing(db, made.id))?.path).toBe('Sketches/harbor.svg')
 		);
 	});
+
+	it('cannot move a drawing at the top level where there is no folder to move it to', async () => {
+		const user = userEvent.setup();
+		await renderEditor('expanded', 'Harbor');
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		expect(within(dialog).queryAllByRole('radio')).toEqual([]);
+		expect(within(dialog).getByRole('button', { name: 'Move' })).toHaveProperty(
+			'disabled',
+			true
+		);
+	});
+
+	it('moves a drawing at the top level into the first folder offered, as soon as one is', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded', 'Harbor');
+		await createFolder(db, 'Sketches');
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		const sketches = await within(dialog).findByRole('radio', { name: 'Sketches' });
+		// Chosen without a press: the only place it can go.
+		expect(sketches).toHaveProperty('checked', true);
+		expect(within(dialog).queryByRole('radio', { name: 'Top level' })).toBeNull();
+		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+		await waitFor(async () =>
+			expect((await getDrawing(db, made.id))?.path).toBe('Sketches/harbor.svg')
+		);
+	});
 });
 
 describe('Pin to top under More', () => {

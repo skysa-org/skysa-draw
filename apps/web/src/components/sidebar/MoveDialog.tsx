@@ -33,15 +33,22 @@ export const MoveDialog = ({
 	onMove: (to: string) => void;
 	onClose: () => void;
 }>) => {
-	const [to, setTo] = useState(destinations[0] ?? ROOT);
+	// What the user checked, where it is still a destination; the first one
+	// until then. Derived rather than kept: the destinations can arrive after
+	// the dialog does, as the folders' query answers, and a choice frozen at
+	// the first draw would be none of them.
+	const [chosen, setChosen] = useState<string | undefined>(undefined);
+	const to = chosen !== undefined && destinations.includes(chosen) ? chosen : destinations[0];
 	const title = t('folders.moveTitle', { name });
 	return (
 		<PanelHost placement={placement} open onClose={onClose} label={title}>
 			<DialogForm
 				title={title}
 				applyLabel={t('folders.moveApply')}
-				canApply={destinations.length > 0}
-				onApply={() => onMove(to)}
+				canApply={to !== undefined}
+				onApply={() => {
+					if (to !== undefined) onMove(to);
+				}}
 				onClose={onClose}
 			>
 				<RadioRows
@@ -50,8 +57,8 @@ export const MoveDialog = ({
 						value: path,
 						label: path === ROOT ? t('folders.topLevel') : path,
 					}))}
-					value={to}
-					onChange={setTo}
+					value={to ?? ''}
+					onChange={setChosen}
 				/>
 			</DialogForm>
 		</PanelHost>
