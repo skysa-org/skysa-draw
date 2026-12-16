@@ -624,6 +624,12 @@ The view holds itself, in its own setter (`viewport/heldView.ts`), so a wheel, a
 Keys on every size, since a tablet may have a keyboard: a letter per tool and the editing keys users know, in one map (`drawing/keys.ts`).
 `prefers-color-scheme` and `prefers-reduced-motion` are honored through the tokens (`styles/tokens.css`); safe areas through `env(safe-area-inset-*)`; the canvas draws at `devicePixelRatio`.
 
+### Effects and timers
+
+Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening.md).
+Product code outside the editor sets no timer and runs no effect of its own: timers go through `lib/timers.ts`, and effects through `hooks/useLatest.ts`, `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, which the kit's `skysa/no-effects` and `skysa/no-timers` enforce once `@skysa/eslint-config` 1.2.0 is taken.
+The editor, `drawing/**`, is not yet migrated, pending the owner's decision.
+
 ### The app's words
 
 Carried over from skysa-notes.
