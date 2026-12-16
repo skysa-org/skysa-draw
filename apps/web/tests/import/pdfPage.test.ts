@@ -650,6 +650,39 @@ describe('two tiling patterns of one cell and two boxes', () => {
 });
 
 describe('one large cell in many layers', () => {
+	const patternOf = (cell: Operators) => [
+		'TilingPattern',
+		null,
+		cell,
+		[1, 0, 0, 1, 0, 0],
+		[0, 0, 10, 10],
+		10,
+		10,
+		1,
+		1,
+		false,
+	];
+	/** A page of `count` layers, each filling a square with a pattern of `cell`. */
+	const layered = (cell: Operators, count: number) => {
+		const layers = Array.from({ length: count }, (_, at) => `${String(at)}R`);
+		const groups = new Map(layers.map((id) => [id, { name: id, visible: true }]));
+		return pageContent(
+			list(
+				...layers.flatMap((id) => [
+					[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id }] as const,
+					[OPS.setFillColorN, ...patternOf(cell)] as const,
+					path(OPS.fill),
+					[OPS.endMarkedContent] as const,
+				])
+			),
+			FLIP,
+			SIZE,
+			{ ...NOTHING, groups }
+		);
+	};
+	const walkedIn = (content: ReturnType<typeof pageContent>) =>
+		content.runs.filter((run) => run.body.includes('<clipPath')).length;
+
 	it('walks it within the page’s operators, and says what it left out', () => {
 		const size = Math.floor(PAGE_LIMITS.operators / 8);
 		const cell: Operators = {
@@ -664,38 +697,40 @@ describe('one large cell in many layers', () => {
 				null,
 			],
 		};
-		const pattern = [
-			'TilingPattern',
-			null,
-			cell,
-			[1, 0, 0, 1, 0, 0],
-			[0, 0, 10, 10],
-			10,
-			10,
-			1,
-			1,
-			false,
-		];
-		const layers = Array.from({ length: 12 }, (_, at) => `${String(at)}R`);
-		const groups = new Map(layers.map((id) => [id, { name: id, visible: true }]));
-		const content = pageContent(
-			list(
-				...layers.flatMap((id) => [
-					[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id }] as const,
-					[OPS.setFillColorN, ...pattern] as const,
-					path(OPS.fill),
-					[OPS.endMarkedContent] as const,
-				])
-			),
-			FLIP,
-			SIZE,
-			{ ...NOTHING, groups }
-		);
-		const walked = content.runs.filter((run) => run.body.includes('<clipPath')).length;
+		const content = layered(cell, 12);
+		const walked = walkedIn(content);
 		expect(walked).toBeGreaterThan(0);
 		expect(walked * (size + 2)).toBeLessThanOrEqual(PAGE_LIMITS.operators);
 		expect(content.runs).toHaveLength(12);
 		expect(content.effectsDropped).toBe(true);
+	});
+
+	it('charges each walk by its arguments: one long path is many numbers, not two operators', () => {
+		// One path of 400,000 lines, two operators and some 1.2 million numbers, in sixty layers.
+		const segments = 400_000;
+		const data = new Float32Array([
+			0,
+			0,
+			0,
+			...Array.from({ length: segments }, (_, at) => [1, at % 97, at % 89]).flat(),
+		]);
+		const cell = list([OPS.constructPath, OPS.fill, [data], [0, 0, 97, 89]], [OPS.fill]);
+		const started = Date.now();
+		const content = layered(cell, 60);
+		const took = Date.now() - started;
+		const walked = walkedIn(content);
+		expect(walked).toBeGreaterThan(0);
+		expect(walked * data.length).toBeLessThanOrEqual(PAGE_LIMITS.operators);
+		expect(content.runs).toHaveLength(60);
+		expect(content.effectsDropped).toBe(true);
+		expect(took).toBeLessThan(5_000);
+	}, 30_000);
+
+	it('walks an ordinary cell in every layer that paints with it', () => {
+		const cell = list(path(OPS.fill, square(1)), path(OPS.stroke, square(2)));
+		const content = layered(cell, 200);
+		expect(walkedIn(content)).toBe(200);
+		expect(content.effectsDropped).toBe(false);
 	});
 });
 

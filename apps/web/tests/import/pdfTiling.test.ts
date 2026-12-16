@@ -81,6 +81,20 @@ describe('the cells of a page', () => {
 		expect(cells.operators).toBe(filled.fnArray.length);
 	});
 
+	it('costs a cell what reading it walks, its arguments with its operators, for each layer to charge', () => {
+		const long: Operators = {
+			fnArray: [OPS.constructPath, OPS.fill],
+			argsArray: [[OPS.fill, [new Float32Array(300_000)], null], null],
+		};
+		const page: Operators = {
+			fnArray: [OPS.setFillColorN, OPS.setFillColorN],
+			argsArray: [pattern(filled), pattern(long, [0, 0, 5, 5])],
+		};
+		const sizes = [...cellsOf(page, 1_000).byKey.values()].map((each) => each.size);
+		// Two operators each; the path's three arguments, its list of one and its numbers.
+		expect(sizes).toEqual([2 + 3 + 1 + 6, 2 + 3 + 1 + 300_000]);
+	});
+
 	it('is refused as too large where its cells hold more operators than the page may', () => {
 		const big: Operators = {
 			fnArray: Array.from({ length: 50 }, () => OPS.setLineWidth),

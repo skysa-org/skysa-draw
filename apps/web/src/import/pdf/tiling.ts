@@ -100,8 +100,13 @@ const same = (a: unknown, b: unknown): boolean => {
 	);
 };
 
-/** A cell of the page's: its number among them, in the order they are found, and its operators. */
-type Cell = Readonly<{ number: number; operators: Operators }>;
+/**
+ * A cell of the page's: its number among them, in the order they are found,
+ * its operators, and what walking it costs, in elements (`sizeOf`): its
+ * operators and their arguments, a nested pattern's but its list, which is
+ * walked, and charged, as a cell of its own.
+ */
+type Cell = Readonly<{ number: number; operators: Operators; size: number }>;
 
 /**
  * The page's cells, found once a page and handed to the reader and the walk
@@ -157,6 +162,8 @@ const plainNumbers = (_key: string, value: unknown): unknown =>
 export const cellsOf = (operators: Operators, budget: number): Cells => {
 	/** Each content's number, by its text. */
 	const contents = new Map<string, number>();
+	/** What reading each content costs, in elements, by its number: what walking it costs in each layer (`Cell`). */
+	const sizes = new Map<number, number>();
 	/** Each list's content's number, by its operators' array, which is the list's own. */
 	const listed = new WeakMap<object, number>();
 	const byKey = new Map<string, Cell>();
@@ -175,13 +182,14 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
 		// Every list read counted, sent again or not, before it is read: its operators and their arguments, a nested pattern's list but its own.
 		const left = CELL_READ_LIMIT - read.current;
-		read.current += list.fnArray.reduce((sum, fn, index) => {
+		const size = list.fnArray.reduce((sum, fn, index) => {
 			if (sum > left) return sum;
 			const own = argumentsAt(list, index);
 			const nested = isPaintOperator(fn) && tilingOf(own) !== undefined;
 			const argument = nested ? [...own.slice(0, 2), ...own.slice(3)] : list.argsArray[index];
 			return sum + 1 + sizeOf(argument, left - sum);
 		}, 0);
+		read.current += size;
 		if (read.current > CELL_READ_LIMIT) throw new ImportRefused('too-large');
 		const args = !list.fnArray.some(isPaintOperator)
 			? list.argsArray
@@ -214,6 +222,7 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		if (counted.current > budget) throw new ImportRefused('too-large');
 		const content = was ?? contents.size;
 		if (was === undefined) contents.set(text, content);
+		if (!sizes.has(content)) sizes.set(content, size);
 		lastOfLength.set(list.fnArray.length, { fnArray: list.fnArray, args, content });
 		listed.set(list.fnArray, content);
 		return content;
@@ -222,7 +231,13 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 	const found = (pattern: Tiling, depth: number): number => {
 		const content = contentOf(pattern.cell, depth);
 		const key = keyFor(pattern, content);
-		if (!byKey.has(key)) byKey.set(key, { number: byKey.size, operators: pattern.cell });
+		if (!byKey.has(key)) {
+			byKey.set(key, {
+				number: byKey.size,
+				operators: pattern.cell,
+				size: sizes.get(content) ?? pattern.cell.fnArray.length,
+			});
+		}
 		return content;
 	};
 	const patterns = patternsIn(operators);
