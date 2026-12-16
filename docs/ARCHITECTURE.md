@@ -251,6 +251,7 @@ fileBytes    [connectionId+id], connectionId, [pinned+lastUsedAt]
 `prefs` also keeps, per source and never synced, how this device shows the source's library (`decisions/0007-folders.md`, "Kept on this device"): the folders open in the tree (`store/openFolders.ts`), the folders pinned to the top or the bottom of their level and the drawings pinned to the top of their group (`store/pins.ts`), and the folder open last (`store/lastOpen.ts`), each a row keyed `<name>:<connectionId>` (`store/prefs.ts`).
 Folders are kept by path, moved with a folder that a rename, a move or a pull moves, and let go of with one deleted, in the same transaction; drawings by id, which a move does not change.
 They go where the source's drawings go (`store/sourcePrefs.ts`): held for the account when its source leaves the device and given back when the account is connected again under any id, carried with the device's own drawings into the source they go into, and forgotten with a source whose account was never named.
+The drawings opened lately are in `prefs` too (§7, "Search"), but as one list for every source, by source and id: carried with the rows `moveRowsTo` moves, under the id each has after, and taken out with a source let go of rather than held for its account (`store/recentDrawings.ts`).
 
 ### Sync engine
 
