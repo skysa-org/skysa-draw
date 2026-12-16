@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { DrawingView } from '../components/drawing/DrawingView.js';
+import { MoveDrawingDialog } from '../components/sidebar/MoveDialog.js';
 import { ApplyingProvider } from '../components/ui/Applying.js';
 import type { MenuItem } from '../components/ui/Menu.js';
 import { Notice } from '../components/ui/Notice.js';
@@ -507,6 +508,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 	const [scale, setScale] = useState(1);
 	const [exporting, setExporting] = useState(false);
+	const [moving, setMoving] = useState(false);
 	const viewport = useRef<ViewportHandle>(null);
 	const pictureField = useRef<HTMLInputElement>(null);
 	const activeLayerId = activeLayerIn(snapshot?.layers ?? [], state.activeLayerId);
@@ -615,6 +617,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 				await written();
 				await renameDrawing(db, id, next, { connectionId });
 			}}
+			onMove={row === undefined ? undefined : () => setMoving(true)}
 			onDelete={async () => {
 				// The drawing as the store has it, for the notice that offers it
 				// back; then through the open drawing, so that the edits not yet
@@ -643,6 +646,14 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 			</Panel>
 		</PanelHost>
 	);
+	const moveDialog = moving && row !== undefined && (
+		<MoveDrawingDialog
+			row={row}
+			placement={sizeClass === 'compact' ? 'sheet' : 'drawer'}
+			onFailed={() => dispatch({ type: 'notify', message: t('folders.failed') })}
+			onClose={() => setMoving(false)}
+		/>
+	);
 	const tool = toolById(state.toolId);
 
 	// Not said of a drawing whose source has gone from showing, let go of, say:
@@ -665,6 +676,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 					topBar={topBar()}
 				/>
 				{libraryDrawer}
+				{moveDialog}
 			</>
 		);
 	}
@@ -686,6 +698,7 @@ const EditorScreen = ({ id, onBack, onReplaced, onElsewhere, library, onDeleted 
 				placing={placing}
 			/>
 			{libraryDrawer}
+			{moveDialog}
 			<ExportDialog
 				document={document}
 				title={title}

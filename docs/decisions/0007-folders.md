@@ -47,3 +47,15 @@ The owner's choices (2026-12-15): the word is "folders", not notebooks, which th
 - **A drawing chosen from a group inside opens where the list is**, the open folder staying the open folder, where skysa-notes opens the notebook the note is in: the editor fills the window anyway, and the list is where the user was browsing when they come back.
 - The tree and the drawings are separate live queries, so a drawing in a folder the tree does not have yet goes in a group after the rest, by path, rather than nowhere.
 - A folder that has not changed is the tree node it was (`keptTree`), so a row is drawn again only when what it shows changes.
+
+## The tree
+
+- **The folders are a tree down the side** (`FolderTree` in `components/sidebar/`), as skysa-notes' notebooks are: a folder with folders in it shows them only while it is open, by the chevron before its name, a button of its own, or by Right and Left on its row, Right going into it once it is open and Left going out to the folder it is in, as a tree view's keys do; Up and Down walk the rows.
+  The folders the open folder is in open with it, once, so one shut afterwards stays shut (skysa-notes' record 0004).
+- **Each row counts every drawing under it**, at any depth, which a screen reader hears after its name.
+- **Each row has a `⋯` menu**: New folder, inside it; Rename, in place of the row; Move…, a dialog; and Delete, a question in place of the row that says how many drawings go with it, after which the notice offers it all back.
+  A rename onto a folder that is there is refused in the field, saying so.
+- **Moving is a command and a drag** (WCAG 2.5.7): Move… lists every folder a folder can go to, and the top level, and the editor's More has Move to folder… for the open drawing; a folder's row dragged onto another's moves it there, and a drawing's row from the list onto a folder's, or onto All drawings for the top level.
+  A drop of a folder into itself is refused, saying so.
+- **The open folder follows its folder**: renamed or moved, the folder open in the list, or one inside it, stays open where it went; deleted, its parent opens.
+- **Every row is 44 px tall** (record 0004), a folder's chevron and its menu 44 px square beside it, and each level inside indented by a step.

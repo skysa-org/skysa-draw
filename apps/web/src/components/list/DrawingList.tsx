@@ -10,6 +10,7 @@ import { createDrawing } from '../../store/drawings.js';
 import { useDrawings, useFolderTree } from '../../store/hooks.js';
 import { keeping } from '../../store/keeping.js';
 import { groupedUnder } from '../../store/tree.js';
+import { DRAWING_TYPE } from '../sidebar/FolderTree.js';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -60,6 +61,13 @@ const DrawingRow = ({
 			type="button"
 			className="drawing-row"
 			aria-current={open ? 'true' : undefined}
+			draggable
+			onDragStart={(event) => {
+				// Onto a folder in the sidebar, which moves it there; the menu's
+				// Move to folder… in the editor does the same without a drag.
+				event.dataTransfer.setData(DRAWING_TYPE, drawing.id);
+				event.dataTransfer.effectAllowed = 'move';
+			}}
 			onClick={() => onOpen(drawing.id)}
 		>
 			<span className="drawing-row-title">{drawing.title}</span>

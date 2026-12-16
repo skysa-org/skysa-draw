@@ -22,6 +22,7 @@ import { DatabaseProvider } from '../../src/store/database.js';
 import { type DrawDatabase, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import type * as drawings from '../../src/store/drawings.js';
 import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
+import { createFolder } from '../../src/store/folders.js';
 import {
 	editorsRegistered,
 	FLUSH_WAIT_MS,
@@ -2863,6 +2864,26 @@ describe('placing a picture and exporting', () => {
 	});
 });
 
+describe('Move to folder… under More', () => {
+	it('offers every folder but its own and the top level, and moves the drawing there', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded', 'Harbor', 'Work');
+		await createFolder(db, 'Sketches');
+		await user.click(screen.getByRole('button', { name: 'More' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
+		const choices = within(dialog)
+			.getAllByRole('radio')
+			.map((radio) => radio.closest('label')?.textContent);
+		expect(choices).toEqual(['Top level', 'Sketches']);
+		await user.click(within(dialog).getByRole('radio', { name: 'Sketches' }));
+		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+		await waitFor(async () =>
+			expect((await getDrawing(db, made.id))?.path).toBe('Sketches/harbor.svg')
+		);
+	});
+});
+
 describe('the Image operations under More', () => {
 	beforeEach(() => {
 		fake.settings.kind = 'vector';
@@ -2899,6 +2920,7 @@ describe('the Image operations under More', () => {
 			'Reveal all',
 			'—',
 			'Rename',
+			'Move to folder…',
 			'Delete',
 		]);
 	});

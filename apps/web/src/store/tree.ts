@@ -144,6 +144,10 @@ const inSidebarOrder = (node: FolderNode): string[] => [
 	...node.children.flatMap(inSidebarOrder),
 ];
 
+/** Every folder in the tree, at any depth, as the sidebar lists them. */
+export const folderPathsOf = (tree: readonly FolderNode[]): string[] =>
+	tree.flatMap(inSidebarOrder);
+
 /** Drawings, or anything with a path, together under the folder each is in. */
 export interface Group<T> {
 	/** The folder's path. */

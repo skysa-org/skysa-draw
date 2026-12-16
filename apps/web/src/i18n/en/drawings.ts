@@ -16,6 +16,8 @@ export const drawings = {
 	title: 'Title',
 	save: 'Save',
 	delete: 'Delete',
+	/** The top bar's More: moves the open drawing to another folder. */
+	move: 'Move to folder…',
 	/** Asked before a drawing is deleted, which a notice then offers back for a few seconds. */
 	confirmDelete: 'Delete “{title}”?',
 	/** A list row, for a screen reader: the title and when it last changed. */

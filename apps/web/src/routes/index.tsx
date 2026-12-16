@@ -73,6 +73,7 @@ const Home = () => {
 			<Sidebar
 				folderPath={folderPath}
 				enterCode={enterCode}
+				onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
 				onOpen={(path) => {
 					void navigate({ search: path === ROOT ? {} : { f: path } });
 				}}
