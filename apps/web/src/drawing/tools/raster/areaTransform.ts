@@ -49,10 +49,6 @@ export type Grip = Handle | 'move';
 /** Half a handle's target on the screen, in CSS pixels: 44 px across, a finger's, for every pointer. */
 const GRIP_PX = 22;
 
-/** Two matrices the same, as far as a drag can tell. */
-export const sameMatrix = (a: Mat, b: Mat): boolean =>
-	a.every((value, i) => Math.abs(value - (b[i] ?? 0)) < 1e-9);
-
 const subpathOf = (points: readonly Point[]): string => {
 	const [first, ...rest] = points;
 	if (first === undefined) return '';

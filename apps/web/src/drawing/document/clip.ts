@@ -1,7 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
-import { invert, type Mat, multiply, parseTransform, translate } from '../geometry.js';
+import { invert, type Mat, multiply, parseTransform, sameMatrix, translate } from '../geometry.js';
 import { isPlainTransform, matrixText, numberOf, tidy } from './canvasTransform.js';
 import { attributeCommand, compound, previousLayerSibling } from './commands.js';
 import { removeUnreferenced, setDefinition } from './definitions.js';
@@ -129,9 +129,6 @@ const clipUseOf = (root: Element, maskId: string): Element | undefined => {
 /** Past float noise, two transforms are the same. */
 const SLACK = 1e-6;
 
-const sameMatrix = (one: Mat, other: Mat): boolean =>
-	one.every((value, index) => Math.abs(value - (other[index] ?? 0)) < SLACK);
-
 /**
  * The matrix as a `transform`: `translate(x y)` where it only moves, as the
  * inverse of a move does, `matrix(…)` otherwise, and the empty string, no
@@ -139,9 +136,9 @@ const sameMatrix = (one: Mat, other: Mat): boolean =>
  */
 const transformText = (m: Mat): string => {
 	const [a, b, c, d, e, f] = m;
-	const moves = sameMatrix([a, b, c, d, 0, 0], [1, 0, 0, 1, 0, 0]);
+	const moves = sameMatrix([a, b, c, d, 0, 0], [1, 0, 0, 1, 0, 0], SLACK);
 	if (!moves) return matrixText(m);
-	return sameMatrix(m, [1, 0, 0, 1, 0, 0]) ? '' : `translate(${tidy(e)} ${tidy(f)})`;
+	return sameMatrix(m, [1, 0, 0, 1, 0, 0], SLACK) ? '' : `translate(${tidy(e)} ${tidy(f)})`;
 };
 
 /**
@@ -175,7 +172,7 @@ const clipTransformOf = (element: Element, use?: Element): string | undefined =>
 const sameTransform = (one: string | null | undefined, other: string | undefined): boolean =>
 	one !== undefined &&
 	other !== undefined &&
-	sameMatrix(parseTransform(one), parseTransform(other));
+	sameMatrix(parseTransform(one), parseTransform(other), SLACK);
 
 /** `transform` set, or taken off for none. */
 const writeTransform = (element: Element, value: string): void => {

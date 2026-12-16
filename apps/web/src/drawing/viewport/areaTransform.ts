@@ -2,7 +2,15 @@ import { cell } from '@skysa/storage';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { covered } from '../../components/ui/Cover.js';
-import { type Box, IDENTITY, type Mat, multiply, type Point, translate } from '../geometry.js';
+import {
+	type Box,
+	IDENTITY,
+	type Mat,
+	multiply,
+	type Point,
+	sameMatrix,
+	translate,
+} from '../geometry.js';
 import { editActionFor, isCommitKey, isTyping, nudgeFor } from '../keys.js';
 import type { SelectionActionId } from '../selectionActions.js';
 import { areaPolygons } from '../tools/raster/area.js';
@@ -13,7 +21,6 @@ import {
 	gripMatrix,
 	type Outline,
 	placeOutline,
-	sameMatrix,
 } from '../tools/raster/areaTransform.js';
 import type { PointerSample, Region, ToolBehavior, ToolId } from '../tools/types.js';
 import { drawSelectionBox } from '../tools/vector/selection.js';

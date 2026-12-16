@@ -430,8 +430,15 @@ export const parseTransform = (attribute: string | null): Mat =>
 		IDENTITY
 	);
 
-const isIdentity = (m: Mat): boolean =>
-	m.every((value, i) => Math.abs(value - (IDENTITY[i] ?? 0)) < 1e-9);
+/**
+ * Whether two matrices are the same, each entry nearer than `slack`: 1e-9 by
+ * default, past float noise; a caller comparing matrices that went through
+ * the file's text gives a wider one.
+ */
+export const sameMatrix = (a: Mat, b: Mat, slack = 1e-9): boolean =>
+	a.every((value, i) => Math.abs(value - (b[i] ?? 0)) < slack);
+
+const isIdentity = (m: Mat): boolean => sameMatrix(m, IDENTITY);
 
 /** `matrix(a b c d e f)` to `decimals`; the empty string for the identity, which is no attribute. */
 const matrixTo = (m: Mat, decimals: number): string =>

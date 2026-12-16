@@ -24,6 +24,7 @@ import {
 	rectFrom,
 	rotate,
 	sameBox,
+	sameMatrix,
 	scale,
 	segmentBox,
 	simplify,
@@ -374,5 +375,14 @@ describe('box helpers', () => {
 
 	it('finds the point part of the way between two', () => {
 		expect(lerpPoint({ x: 0, y: 10 }, { x: 4, y: 2 }, 0.25)).toEqual({ x: 1, y: 8 });
+	});
+});
+
+describe('sameMatrix', () => {
+	it('is the same past float noise, or within a slack given', () => {
+		expect(sameMatrix(IDENTITY, [1, 0, 0, 1, 1e-12, 0])).toBe(true);
+		expect(sameMatrix(IDENTITY, [1, 0, 0, 1, 1e-7, 0])).toBe(false);
+		expect(sameMatrix(IDENTITY, [1, 0, 0, 1, 1e-7, 0], 1e-6)).toBe(true);
+		expect(sameMatrix(IDENTITY, [1, 0, 0, 1, 1e-6, 0], 1e-6)).toBe(false);
 	});
 });
