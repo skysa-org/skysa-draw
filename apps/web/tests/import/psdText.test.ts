@@ -630,6 +630,9 @@ describe('a Photoshop text the editor’s text cannot draw as it was', () => {
 			{ text: 'Hi', style: { ...STYLE, fontSize: 0.0004 } },
 			{ text: 'Hi', style: { ...STYLE, fontSize: 1e12 } },
 			{ text: 'Hi', style: STYLE, transform: [1e-6, 0, 0, 1e-6, 10, 30] },
+			{ text: 'Hi', style: STYLE, transform: [0.0003, 0, 0, 0.0004, 10, 30] },
+			{ text: 'Hi', style: STYLE, transform: [0.0003, 0.0003, -0.0003, 0.0003, 10, 30] },
+			{ text: 'A\nB', style: { ...STYLE, autoLeading: false, leading: 0.0001 } },
 			{ text: 'Hi', style: { ...STYLE, tracking: 1e300 } },
 			{ text: 'Hi', style: STYLE, transform: [1, 0, 0, 1, 1e12, 0] },
 		];

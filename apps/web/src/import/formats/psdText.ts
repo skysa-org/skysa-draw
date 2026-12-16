@@ -438,6 +438,13 @@ const matrixOf = (transform: unknown): Matrix | undefined => {
 	return Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]) > 1e-9 ? matrix : undefined;
 };
 
+/** The `transform` attribute a matrix is written as, unless its numbers, taken to a thousandth, flatten it to draw nothing. */
+const transformOf = (matrix: Matrix): string | undefined => {
+	const written = matrix.map(tidy);
+	const [a = 0, b = 0, c = 0, d = 0] = written.map(Number);
+	return a * d - b * c === 0 ? undefined : ` transform="matrix(${written.join(' ')})"`;
+};
+
 /**
  * Whether Photoshop wraps a line of a text in a box, which the file does not
  * say: where the text is upright and drawn, its pixels are taller than its
@@ -518,7 +525,7 @@ const linesMarkup = (
 			return {
 				markup: `${sofar.markup}<tspan x="${at(line)}" dy="${tidy(dy)}em"${anchor}>${wordsOf(line, base)}</tspan>`,
 				moved: 0,
-				bounded: sofar.bounded && sane(dy),
+				bounded: sofar.bounded && sane(dy) && tidy(dy) !== '0',
 			};
 		},
 		{ markup: '', moved: 0, bounded: true }
@@ -768,9 +775,9 @@ const bodyOf = (
 	const across = lines.map((line) => place(acrossOf(box, line.anchor), 0).x);
 	if (![origin.x, origin.y, ...across].every(sane)) return undefined;
 	const at = (line: Line): string => tidy(place(acrossOf(box, line.anchor), 0).x);
-	const transform = folded ? '' : ` transform="matrix(${matrix.map(tidy).join(' ')})"`;
+	const transform = folded ? '' : transformOf(matrix);
 	const markup = linesMarkup(lines, base.look, base.points, at, firstAnchor);
-	if (markup === undefined) return undefined;
+	if (transform === undefined || markup === undefined) return undefined;
 	return {
 		body: `<text x="${tidy(origin.x)}" y="${tidy(origin.y)}"${attributesOf(base.look)}${anchorOf(firstAnchor)}${opacityOf(paint)}${transform} xml:space="preserve">${markup}</text>`,
 		near: box !== undefined || lines.some((line) => line.near),
