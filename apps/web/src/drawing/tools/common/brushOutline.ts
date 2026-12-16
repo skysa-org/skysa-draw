@@ -1,6 +1,7 @@
 import type { Point } from '../../geometry.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { createSvg, setAttributes } from '../vector/svg.js';
+import { viewScale } from './view.js';
 
 /**
  * The brush's outline (docs/decisions/0004-the-interface.md, "The brush's
@@ -92,12 +93,6 @@ const diameterOf = (context: ToolContext, edge: BrushEdge): number => {
 	return Number.isFinite(size) && size > 0 ? size * edge(context.options) : 0;
 };
 
-/** The screen's pixels per user unit, or 1 where the view has not said. */
-const scaleOf = (context: ToolContext): number => {
-	const { scale } = context.viewport;
-	return Number.isFinite(scale) && scale > 0 ? scale : 1;
-};
-
 /** The outline's parts placed about `at`, the circle `diameter` across, in user units. */
 const place = (outline: Element, at: Point, diameter: number, scale: number): void => {
 	const arm = ARM_PX / scale;
@@ -139,7 +134,7 @@ const follow = (context: ToolContext, sample: PointerSample, edge: BrushEdge): v
 		outlineIn(context.overlay),
 		{ x: sample.x, y: sample.y },
 		diameterOf(context, edge),
-		scaleOf(context)
+		viewScale(context)
 	);
 };
 
@@ -179,6 +174,6 @@ export const withBrushOutline = (behavior: ToolBehavior, edge: BrushEdge = HARD)
 		const outline = outlineOf(context.overlay);
 		const at = outline === null ? undefined : centerOf(outline);
 		if (outline === null || at === undefined) return;
-		place(outline, at, diameterOf(context, edge), scaleOf(context));
+		place(outline, at, diameterOf(context, edge), viewScale(context));
 	},
 });

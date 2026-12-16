@@ -12,6 +12,8 @@ import type { Command } from '../../document/model.js';
 import { type Box, constrainRect, type Point, rectFrom, simplify } from '../../geometry.js';
 import { areaModeOf, type Held } from '../../keys.js';
 import { releaseCanvas } from '../../pictures/encode.js';
+import { pointOf } from '../../viewport/pointer.js';
+import { viewScale } from '../common/view.js';
 import type {
 	AreaMode,
 	PointerSample,
@@ -98,8 +100,6 @@ const CLICK_PX = 3;
 /** How far a lasso's point may stray from the line its neighbors make and be let go, in CSS pixels. */
 const LASSO_SLACK_PX = 0.5;
 
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
-
 /**
  * The marquee's rectangle, from where the drag began to the pointer: square
  * with the constrain option or Shift, from its center with Alt, unless the
@@ -128,10 +128,6 @@ const lassoPreview = (points: readonly Point[]): string => {
 	return `M ${first.x} ${first.y} ${rest.map((p) => `L ${p.x} ${p.y}`).join(' ')}`;
 };
 
-/** Screen pixels per user unit, never nothing. */
-const scaleOf = (context: ToolContext): number =>
-	context.viewport.scale > 0 ? context.viewport.scale : 1;
-
 /** The closed path the drag made, in user units; none for a click, or an outline with no inside. */
 const madeBy = (
 	kind: AreaKind,
@@ -139,7 +135,7 @@ const madeBy = (
 	sample: PointerSample,
 	context: ToolContext
 ): string | undefined => {
-	const scale = scaleOf(context);
+	const scale = viewScale(context);
 	if (kind === 'marquee') {
 		const box = marqueeBox(drag.start, sample, context.options, drag.held);
 		if (Math.max(box.width, box.height) * scale < CLICK_PX) return undefined;
@@ -293,7 +289,7 @@ export const regionBehavior = (kind: AreaKind): ToolBehavior => {
 			}
 			const far =
 				Math.max(Math.abs(sample.x - drag.start.x), Math.abs(sample.y - drag.start.y)) *
-				scaleOf(context);
+				viewScale(context);
 			const next = drag.moved || far < CLICK_PX ? drag : { ...drag, moved: true };
 			outline.current = next;
 			place(context, outlineMoved(next, sample));

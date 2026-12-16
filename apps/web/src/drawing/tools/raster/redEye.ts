@@ -4,7 +4,9 @@ import { cell } from '@skysa/storage';
 import { t } from '../../../i18n/t.js';
 import { type Box, type Point, rectFrom } from '../../geometry.js';
 import { releaseCanvas } from '../../pictures/encode.js';
-import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
+import { pointOf } from '../../viewport/pointer.js';
+import { viewScale } from '../common/view.js';
+import type { ToolBehavior, ToolContext } from '../types.js';
 import { type Area, areaMask, areaOf, rectPath } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';
 import { surfacePixelBox } from './pixelBox.js';
@@ -60,12 +62,6 @@ interface Press {
 /** Where to look for a pupil and how far it may grow, in user units, and where the user aimed. */
 type Search = Readonly<{ search: Box; reach: Box; at: Point }>;
 
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
-
-/** Screen pixels per user unit, never nothing. */
-const scaleOf = (context: ToolContext): number =>
-	context.viewport.scale > 0 ? context.viewport.scale : 1;
-
 /** A square of `side` around a point. */
 const squareAround = (at: Point, side: number): Box => ({
 	x: at.x - side / 2,
@@ -76,7 +72,7 @@ const squareAround = (at: Point, side: number): Box => ({
 
 /** What a press from `start` to `end` searches: a square on screen around a click, or the box a drag drew. */
 const searchOf = (context: ToolContext, start: Point, end: Point): Search => {
-	const scale = scaleOf(context);
+	const scale = viewScale(context);
 	const box = rectFrom(start, end);
 	if (Math.max(box.width, box.height) * scale >= CLICK_PX) {
 		const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

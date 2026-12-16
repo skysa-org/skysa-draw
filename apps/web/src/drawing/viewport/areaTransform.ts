@@ -25,7 +25,7 @@ import {
 import type { PointerSample, Region, ToolBehavior, ToolId } from '../tools/types.js';
 import { drawSelectionBox } from '../tools/vector/selection.js';
 import { type Observable, observable } from './observable.js';
-import { IS_MAC } from './pointer.js';
+import { IS_MAC, pointOf } from './pointer.js';
 import type { ViewportSelection } from './selectionState.js';
 import type { View } from './transform.js';
 
@@ -138,8 +138,6 @@ export type AreaTransform = Readonly<{
 	 */
 	connect: () => () => void;
 }>;
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 /** The transform's machine, one for the viewport's life; `useAreaTransform` makes it and connects it. */
 const createAreaTransform = (deps: Deps): AreaTransform => {

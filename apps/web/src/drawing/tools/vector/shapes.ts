@@ -10,6 +10,7 @@ import {
 	rectFrom,
 } from '../../geometry.js';
 import { rounded } from '../../numbers.js';
+import { pointOf } from '../../viewport/pointer.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, inkOf, opacityOf, paintOf, setAttributes } from './svg.js';
@@ -36,8 +37,6 @@ const ELEMENT: Readonly<Record<ShapeKind, string>> = {
 const LEAST_DRAG = 1;
 
 type Drag = Readonly<{ from: Point; preview: SVGElement }>;
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 const attributesOf = (
 	kind: ShapeKind,

@@ -15,6 +15,7 @@ import {
 	unionBox,
 } from '../../geometry.js';
 import { layerExtentIn } from '../../viewport/layerExtent.js';
+import { pointOf } from '../../viewport/pointer.js';
 import type { Offset } from '../common/align.js';
 import { createDragSnap, type ExtentOf, raiseGuides } from '../common/snap.js';
 import type { Handover, PointerSample, ToolBehavior, ToolContext, ToolId } from '../types.js';
@@ -93,8 +94,6 @@ type TransformDrag = Exclude<Drag, { kind: 'marquee' }>;
 
 /** What a double press hands over as the pointer lifts: the tool, and what it is to edit. */
 type Handing = Readonly<{ id: ToolId; handover: Handover }>;
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 /**
  * The element of `layer` a press at `point`, in the drawing's units, is on:

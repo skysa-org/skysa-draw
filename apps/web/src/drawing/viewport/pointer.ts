@@ -1,3 +1,4 @@
+import type { Point } from '../geometry.js';
 import type { PointerSample } from '../tools/types.js';
 import { toUser, type View } from './transform.js';
 
@@ -89,3 +90,6 @@ const isMac = (): boolean => {
 
 /** `isMac`, read once for the app: the platform does not change under a page. */
 export const IS_MAC = isMac();
+
+/** A sample's point alone, in user units. */
+export const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });

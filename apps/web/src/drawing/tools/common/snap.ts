@@ -7,6 +7,7 @@ import { layerExtentIn } from '../../viewport/layerExtent.js';
 import type { PointerSample, ToolContext } from '../types.js';
 import { createSvg } from '../vector/svg.js';
 import type { LayerExtent, Offset } from './align.js';
+import { viewScale } from './view.js';
 
 /**
  * Snapping, as Photoshop's View › Snap with its smart guides
@@ -277,12 +278,6 @@ export type DragSnap = Readonly<{
 	cancel: (context: ToolContext) => void;
 }>;
 
-/** The screen's pixels per user unit, or 1 where the view has not said. */
-const scaleOf = (context: ToolContext): number => {
-	const { scale } = context.viewport;
-	return Number.isFinite(scale) && scale > 0 ? scale : 1;
-};
-
 /** How many times, at most, what moves is measured before the drag goes on without snapping. */
 const MEASURES = 3;
 
@@ -369,7 +364,7 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 
 	const snappedFor = (context: ToolContext, sample: PointerSample, proposed: Offset): Snapped => {
 		const box = moving.current;
-		const scale = scaleOf(context);
+		const scale = viewScale(context);
 		away.current = away.current || Math.hypot(...proposed) * scale >= STILL_PX;
 		if (box === undefined || !away.current || !context.options.snap || sample.controlKey) {
 			return { offset: proposed, guides: [] };

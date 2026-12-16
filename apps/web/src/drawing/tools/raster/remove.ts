@@ -12,8 +12,9 @@ import {
 	unionBox,
 } from '../../geometry.js';
 import { releaseCanvas } from '../../pictures/encode.js';
+import { pointOf } from '../../viewport/pointer.js';
 import { withBrushOutline } from '../common/brushOutline.js';
-import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
+import type { ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { affineOf, type Area, areaOf, reachesArea } from './area.js';
 import {
 	type Coverage,
@@ -117,8 +118,6 @@ interface Stroke {
 	/** Which stroke this is on the screen canvas, so only the latest clears it. */
 	readonly serial: number;
 }
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 /** The brush's radius in user units: half its size, and never under half a unit. */
 const radiusOf = (options: ToolOptions): number =>

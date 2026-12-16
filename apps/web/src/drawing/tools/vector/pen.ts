@@ -3,6 +3,7 @@ import { cell } from '@skysa/storage';
 import { editLayer } from '../../document/commands.js';
 import { constrainLine, distance, type Point } from '../../geometry.js';
 import { isTyping } from '../../keys.js';
+import { pointOf } from '../../viewport/pointer.js';
 import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { mirror } from './path/edit.js';
@@ -69,8 +70,6 @@ type Drawing = Readonly<{
 	restoring: boolean;
 	stop: () => void;
 }>;
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 /**
  * The paint a pen path gets: the shape tools' (`paintOf`), the fill and the

@@ -1,8 +1,9 @@
 import { cell } from '@skysa/storage';
 
 import { type Box, unionBox } from '../../geometry.js';
+import { pointOf } from '../../viewport/pointer.js';
 import { softEdge, withBrushOutline } from '../common/brushOutline.js';
-import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../types.js';
+import type { ToolBehavior, ToolContext, ToolOptions } from '../types.js';
 import { type Area, areaMask, areaOf, pixelsToScreen, reachesArea } from './area.js';
 import { pixelsPerUnit } from './brushEngine.js';
 import { claimScreen, clearScreen, guardedSurface, releaseScreen, reportFailure } from './guard.js';
@@ -61,8 +62,6 @@ interface Stroke {
 
 /** Below this, in pixels, a dab would hold nothing. */
 const MIN_RADIUS = 0.5;
-
-const pointOf = (sample: PointerSample): Point => ({ x: sample.x, y: sample.y });
 
 /**
  * The dab's radius in the layer's pixels: half its size, which is in the
