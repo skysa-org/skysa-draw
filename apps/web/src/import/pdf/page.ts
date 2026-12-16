@@ -1,3 +1,4 @@
+import { cell } from '@skysa/storage';
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import { ImportRefused } from '../formats.js';
@@ -460,7 +461,9 @@ const fresh = (graphics: Graphics, serial: number): Walk => ({
  * `currentColor`, its own colours left aside. What it defines is named for
  * a scope of its own, inside the one it is written in, so a cell written in
  * two layers, or in a soft mask written again in each, defines nothing
- * twice. Text in it that is not written as outlines is left out and said:
+ * twice. Each walk of it counts against the page's operators, so a large
+ * cell written in many layers is not walked past `PAGE_LIMITS.operators`:
+ * past them, its pattern is left out and said. Text in it that is not written as outlines is left out and said:
  * no picture of the page paints it there.
  */
 const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined => {
@@ -470,6 +473,10 @@ const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined
 	const id = `pdf-cell-${cell.number}-${scope}`;
 	const defined = `${scope}:cell:${cell.number}`;
 	if (context.defined.has(defined)) return { walk: outer, id, defs: '' };
+	if (pattern.cell.fnArray.length > context.left.current) {
+		return { walk: { ...outer, effectsDropped: true }, id: undefined, defs: '' };
+	}
+	context.left.current -= pattern.cell.fnArray.length;
 	const paint = pattern.uncoloured ? CURRENT_COLOR : BLACK;
 	const start: Walk = {
 		...fresh(
@@ -529,6 +536,7 @@ export const pageContent = (
 		defined: new Set(),
 		repeated: repeatedPictures(operators),
 		cells,
+		left: cell(PAGE_LIMITS.operators - operators.fnArray.length),
 		tile,
 	};
 	const walked = walkList(

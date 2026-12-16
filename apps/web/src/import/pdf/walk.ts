@@ -1,3 +1,5 @@
+import type { Cell } from '@skysa/storage';
+
 import { ImportRefused } from '../formats.js';
 import { type ContentGroup, type Marking, MAX_DEPTH, type Operators } from './marked.js';
 import {
@@ -181,8 +183,8 @@ export type Walk = Readonly<{
 /** A pattern's cell being walked: its number among the page's cells, how deep it is, and whether it paints in its own colours. */
 type InCell = Readonly<{ number: number; depth: number; uncoloured: boolean }>;
 
-/** A cell walked and defined in the scope: its id, what defines it, and the walk past it. */
-export type Tiled = Readonly<{ walk: Walk; id: string; defs: string }>;
+/** A cell walked and defined in the scope: its id, what defines it, and the walk past it; no id where the page's operators ran out before it. */
+export type Tiled = Readonly<{ walk: Walk; id: string | undefined; defs: string }>;
 
 export type Context = Readonly<{
 	operators: Operators;
@@ -195,6 +197,8 @@ export type Context = Readonly<{
 	repeated: ReadonlySet<string>;
 	/** The page's patterns' cells. */
 	cells: Cells;
+	/** The operators the page's cells may yet walk, each walk of one in each run or soft mask counted: what `PAGE_LIMITS.operators` leaves past the page's own. */
+	left: Cell<number>;
 	/** The cell being walked, where one is. */
 	cell?: InCell;
 	/** A pattern's cell walked, and defined in the walk's scope where it is not yet (`page.ts`). */
@@ -349,6 +353,7 @@ const tilingPaint = (
 	const copies = copiesOf(pattern);
 	const tiled = copies === undefined ? undefined : context.tile(walk, pattern, context);
 	if (copies === undefined || tiled === undefined) return undefined;
+	if (tiled.id === undefined) return { value: 'none', defs: '', walk: tiled.walk };
 	const named = paintId(tiled.walk);
 	const color =
 		pattern.uncoloured && pattern.color !== undefined

@@ -648,3 +648,53 @@ describe('two tiling patterns of one cell and two boxes', () => {
 		expect(body).toContain('<use href="#pdf-cell-1-0"/>');
 	});
 });
+
+describe('one large cell in many layers', () => {
+	it('walks it within the page’s operators, and says what it left out', () => {
+		const size = Math.floor(PAGE_LIMITS.operators / 8);
+		const cell: Operators = {
+			fnArray: [
+				...Array.from({ length: size }, () => OPS.setLineWidth),
+				OPS.constructPath,
+				OPS.fill,
+			],
+			argsArray: [
+				...Array.from({ length: size }, () => [1]),
+				[OPS.fill, [square(1)], [0, 0, 1, 1]],
+				null,
+			],
+		};
+		const pattern = [
+			'TilingPattern',
+			null,
+			cell,
+			[1, 0, 0, 1, 0, 0],
+			[0, 0, 10, 10],
+			10,
+			10,
+			1,
+			1,
+			false,
+		];
+		const layers = Array.from({ length: 12 }, (_, at) => `${String(at)}R`);
+		const groups = new Map(layers.map((id) => [id, { name: id, visible: true }]));
+		const content = pageContent(
+			list(
+				...layers.flatMap((id) => [
+					[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id }] as const,
+					[OPS.setFillColorN, ...pattern] as const,
+					path(OPS.fill),
+					[OPS.endMarkedContent] as const,
+				])
+			),
+			FLIP,
+			SIZE,
+			{ ...NOTHING, groups }
+		);
+		const walked = content.runs.filter((run) => run.body.includes('<clipPath')).length;
+		expect(walked).toBeGreaterThan(0);
+		expect(walked * (size + 2)).toBeLessThanOrEqual(PAGE_LIMITS.operators);
+		expect(content.runs).toHaveLength(12);
+		expect(content.effectsDropped).toBe(true);
+	});
+});
