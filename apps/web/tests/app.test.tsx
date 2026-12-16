@@ -153,7 +153,8 @@ describe('the app', () => {
 		await user.click(await screen.findByRole('button', { name: 'Drawings' }));
 		const library = await screen.findByRole('dialog', { name: 'Drawings' });
 		const bar = within(library).getByRole('navigation', { name: 'Where you are' });
-		expect(within(bar).getByText('Plan')).toBeDefined();
+		// The drawing's name comes from a live query: waited for, not assumed there.
+		expect(await within(bar).findByText('Plan')).toBeDefined();
 		await user.click(await within(bar).findByRole('button', { name: 'Source: This device' }));
 		expect(within(library).getByRole('region', { name: 'Sources' })).toBeDefined();
 	});

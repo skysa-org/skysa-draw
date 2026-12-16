@@ -76,7 +76,10 @@ export const useAddress = (showing: string | undefined) => {
 						void go({ source: showing }, { replace: true });
 					}
 				},
-				() => undefined
+				() => {
+					// Not shown, so nothing of the hook's is still to land.
+					if (asking.current === source) asking.current = undefined;
+				}
 			);
 		};
 		if (place.source === undefined) {
@@ -94,6 +97,8 @@ export const useAddress = (showing: string | undefined) => {
 				ask(place.source);
 				return;
 			}
+			// A switch from outside: whatever the hook asked for is overtaken.
+			asking.current = undefined;
 			void go({ source: showing });
 			return;
 		}
