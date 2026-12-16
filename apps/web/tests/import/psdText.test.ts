@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { linesIn } from '../../src/drawing/tools/vector/textMarkup.js';
 import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
+import { textBodyOf } from '../../src/import/formats/psdText.js';
 import { drawingText, type ImportedDrawing, type ImportedLayer } from '../../src/import/layers.js';
 
 /**
@@ -435,5 +436,205 @@ describe('a Photoshop text layer', () => {
 
 		const once = withDrawingId(text, 'abc');
 		expect(withDrawingId(once, 'abc')).toBe(once);
+	});
+});
+
+/** The text's markup from text data built by hand, as a file may hold it whatever its types. */
+const bodyOf = (
+	data: Record<string, unknown>,
+	ink?: Readonly<{ x: number; y: number; width: number; height: number }>
+) =>
+	textBodyOf({ transform: [1, 0, 0, 1, 10, 30], ...data } as unknown as LayerTextData, ink, {
+		recolour: (colour) => colour,
+		opacity: undefined,
+	});
+
+/** The editor's lines of a body, opened as the editor opens a drawing. */
+const linesOfBody = (body: string): readonly string[] => {
+	const document = openDocument(
+		drawingText({ size: { width: 200, height: 100 }, layers: [{ kind: 'vector', body }] })
+	);
+	const text = document?.root.querySelector('text');
+	if (text === null || text === undefined) throw new Error('no text');
+	return linesIn(text);
+};
+
+describe('a Photoshop text the editor’s text cannot draw as it was', () => {
+	it('keeps a stroked text, and one with its fill off, as its pixels', () => {
+		expect(
+			bodyOf({
+				text: 'Outline',
+				style: {
+					...STYLE,
+					fillFlag: false,
+					strokeFlag: true,
+					strokeColor: { r: 255, g: 0, b: 0 },
+				},
+			})
+		).toBe(undefined);
+		expect(bodyOf({ text: 'Unfilled', style: { ...STYLE, fillFlag: false } })).toBe(undefined);
+		expect(bodyOf({ text: 'Stroked', style: { ...STYLE, strokeFlag: true } })).toBe(undefined);
+	});
+
+	it('puts a decoration on the runs that have it, never on the text, so it does not spread', () => {
+		const body = bodyOf({
+			text: 'Sale now',
+			style: STYLE,
+			styleRuns: [
+				{ length: 4, style: { underline: true } },
+				{ length: 4, style: {} },
+			],
+		});
+		const all = bodyOf({ text: 'All', style: { ...STYLE, strikethrough: true } });
+
+		expect(body?.body).toBe(
+			'<text x="10" y="30" font-family="\'Arial\', sans-serif" font-size="20" fill="#c81e0a" xml:space="preserve"><tspan text-decoration="underline">Sale</tspan> now</text>'
+		);
+		expect(linesOfBody(body?.body ?? '')).toEqual(['Sale now']);
+		expect(all?.body).toContain(
+			'xml:space="preserve"><tspan text-decoration="line-through">All</tspan></text>'
+		);
+		expect(all?.body.match(/text-decoration/g)).toHaveLength(1);
+	});
+
+	it('keeps a text in a box as its pixels where its lines pass the box’s bottom, or its pixels are much shorter than its lines', () => {
+		const lines = 'a\nb\nc\nd\ne\nf\ng\nh';
+		const box = { shapeType: 'box', boxBounds: [0, 0, 200, 30] };
+
+		expect(bodyOf({ text: lines, style: STYLE, ...box })).toBe(undefined);
+		expect(
+			bodyOf(
+				{ text: lines, style: STYLE, shapeType: 'box', boxBounds: [0, 0, 200, 400] },
+				{ x: 10, y: 30, width: 20, height: 25 }
+			)
+		).toBe(undefined);
+		expect(
+			bodyOf(
+				{ text: lines, style: STYLE, shapeType: 'box', boxBounds: [0, 0, 200, 400] },
+				{ x: 10, y: 30, width: 20, height: 190 }
+			)?.near
+		).toBe(true);
+	});
+
+	it('keeps a text in a box aligned to its middle or bottom as its pixels', () => {
+		const box = { shapeType: 'box', boxBounds: [0, 0, 200, 100] };
+
+		expect(bodyOf({ text: 'Mid', style: STYLE, ...box, verticalAlignment: 1 })).toBe(undefined);
+		expect(bodyOf({ text: 'Top', style: STYLE, ...box, verticalAlignment: 0 })?.near).toBe(
+			true
+		);
+	});
+
+	it('takes the text’s size and baseline from a run on the baseline, not a superscript it starts with', () => {
+		const body = bodyOf({
+			text: 'x2\nnext',
+			style: STYLE,
+			styleRuns: [
+				{ length: 1, style: { fontBaseline: 1 } },
+				{ length: 6, style: {} },
+			],
+		});
+
+		expect(body?.body).toBe(
+			'<text x="10" y="30" font-family="\'Arial\', sans-serif" font-size="20" fill="#c81e0a" xml:space="preserve"><tspan font-size="11.66" baseline-shift="super">x</tspan>2<tspan x="10" dy="1.2em">next</tspan></text>'
+		);
+		expect(body?.near).toBe(true);
+		expect(bodyOf({ text: 'x', style: { ...STYLE, fontBaseline: 1 } })).toBe(undefined);
+	});
+
+	it('keeps a character past the Basic Multilingual Plane whole where a run ends inside it', () => {
+		const body = bodyOf({
+			text: 'a\u{1F600}b',
+			style: STYLE,
+			styleRuns: [
+				{ length: 2, style: {} },
+				{ length: 2, style: { fillColor: { r: 255, g: 0, b: 0 } } },
+			],
+		});
+
+		expect(body?.body).toContain('>a\u{1F600}<tspan fill="#ff0000">b</tspan></text>');
+	});
+
+	it('writes no number that is not finite, and keeps the pixels instead', () => {
+		const cases: readonly Record<string, unknown>[] = [
+			{
+				text: 'One\n\nThree',
+				style: STYLE,
+				styleRuns: [
+					{ length: 4, style: {} },
+					{ length: 1, style: { fontSize: Number.NaN } },
+					{ length: 5, style: {} },
+				],
+			},
+			{ text: 'One\n\n\nFour', style: { ...STYLE, autoLeading: false, leading: 1e308 } },
+			{
+				text: 'Hi',
+				style: { ...STYLE, fontSize: 1e200 },
+				transform: [1e200, 0, 0, 1e200, 0, 0],
+			},
+			{ text: 'Hi', style: { ...STYLE, fillColor: { r: Number.NaN, g: 0, b: 0 } } },
+			{
+				text: '\nHi',
+				style: STYLE,
+				shapeType: 'box',
+				boxBounds: [0, 0, 200, 100],
+				styleRuns: [
+					{ length: 1, style: { fontSize: Number.NaN } },
+					{ length: 2, style: {} },
+				],
+			},
+			{
+				text: 'One\n\nThree',
+				style: STYLE,
+				styleRuns: [
+					{ length: 4, style: {} },
+					{ length: 1, style: { fontSize: -500 } },
+					{ length: 5, style: {} },
+				],
+			},
+			{
+				text: 'Far',
+				style: STYLE,
+				transform: [1, 0, 0, 1, 1e308, 0],
+				shapeType: 'box',
+				boxBounds: [0, 0, 1e308, 100],
+			},
+		];
+
+		cases.forEach((data) => {
+			expect(bodyOf(data)).toBe(undefined);
+		});
+	});
+
+	it('keeps a layer whose text has values of the wrong type as its pixels, and the file opens', () => {
+		const cases: readonly Record<string, unknown>[] = [
+			{ text: 'Hi', style: { ...STYLE, font: { name: 5 } } },
+			{ text: 'Hi', style: STYLE, shapeType: 'box', boxBounds: 5 },
+			{ text: 'Hi', style: { ...STYLE, fillColor: 7 } },
+			{ text: 'Hi', style: STYLE, styleRuns: 'runs' },
+			{ text: 'Hi', style: STYLE, transform: 3 },
+			{ text: 5, style: STYLE },
+			{ text: 'Hi', style: STYLE, paragraphStyle: { justification: 4 } },
+		];
+
+		expect(bodyOf({ text: 'Hi', style: { ...STYLE, font: { name: 5 } } })?.body).toContain(
+			'font-family="sans-serif"'
+		);
+		cases.slice(1).forEach((data) => {
+			const body = bodyOf(data);
+			expect(body === undefined || !/NaN|Infinity|undefined/.test(body.body)).toBe(true);
+		});
+		expect(bodyOf({ text: 'Hi', style: STYLE, shapeType: 'box', boxBounds: 5 })).toBe(
+			undefined
+		);
+		expect(bodyOf({ text: 'Hi', style: { ...STYLE, fillColor: 7 } })).toBe(undefined);
+		expect(bodyOf({ text: 5, style: STYLE })).toBe(undefined);
+		expect(
+			bodyOf({ text: 'x', style: { ...STYLE, fontBaseline: 'constructor' } })?.body
+		).not.toContain('baseline-shift');
+		expect(
+			bodyOf({ text: 'x', style: STYLE, paragraphStyle: { justification: 'constructor' } })
+				?.body
+		).not.toContain('text-anchor');
 	});
 });

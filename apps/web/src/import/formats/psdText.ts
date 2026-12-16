@@ -22,9 +22,11 @@ import type { Box } from './psdGradient.js';
  * `psdRead.ts` keeps the pixels beside a text drawn near, hidden, and the
  * pixels alone for one not written. The rule is that text is kept as text
  * where it would look as it did, give or take the face, and as its pixels
- * where it would look wrong: a warp, text on a path, vertical text, text in
- * a box whose lines Photoshop wraps, which the file does not say where, and
- * a colour the app cannot read. The words are written as XML text, escaped,
+ * where it would look wrong: a warp, text on a path, vertical text, a
+ * stroke or a fill turned off, text in a box whose lines Photoshop wraps,
+ * which the file does not say where, or cuts at the box's bottom, or aligns
+ * to its middle or bottom, a colour the app cannot read, and anything in the
+ * file's text of a type or a size it should not be. The words are written as XML text, escaped,
  * never as markup: a `<` in the file is a `<` drawn.
  */
 
@@ -77,8 +79,21 @@ const BREAKS: ReadonlySet<number> = new Set([0x0a, 0x0d, 0x03]);
 /** User units to a thousandth, as `drawingText` writes them. */
 const tidy = (value: number): string => {
 	const rounded = Math.round(value * 1000) / 1000;
+	// A number too large to take to a thousandth is written as it is.
+	if (!Number.isFinite(rounded)) return String(value);
 	return String(rounded === 0 ? 0 : rounded);
 };
+
+/**
+ * How far from the origin a place or a size the text is written with may
+ * be, in user units: past what any drawing reaches (`MASK_REACH` in
+ * `../layers.ts` is a million), so a number past it is the file's nonsense,
+ * and the layer is kept as its pixels.
+ */
+const FARTHEST = 1e9;
+
+/** A number the text may be written with: finite, and within `FARTHEST`. */
+const sane = (value: number): boolean => Number.isFinite(value) && Math.abs(value) <= FARTHEST;
 
 const finite = (value: unknown): value is number =>
 	typeof value === 'number' && Number.isFinite(value);
@@ -87,6 +102,13 @@ type Range = Readonly<{ start: number; end: number }>;
 
 /** A run of characters and its style: the whole text's, with the run's over it. */
 type Run<Style> = Range & Readonly<{ style: Style }>;
+
+/** A run as the file should give one: a length, and a style that is an object. */
+const isRun = (run: unknown): run is Readonly<{ length: number; style: object }> => {
+	if (typeof run !== 'object' || run === null) return false;
+	const { length, style } = run as Readonly<{ length?: unknown; style?: unknown }>;
+	return finite(length) && length >= 0 && typeof style === 'object' && style !== null;
+};
 
 /**
  * The runs over the text, each `length` characters (UTF-16 units, as
@@ -98,7 +120,7 @@ const runsOf = <Style extends object>(
 	base: Style,
 	runs: readonly Readonly<{ length: number; style: Style }>[] | undefined
 ): readonly Run<Style>[] => {
-	const given = (runs ?? []).filter((run) => finite(run.length) && run.length >= 0);
+	const given = Array.isArray(runs) ? (runs as readonly unknown[]).filter(isRun) : [];
 	const starts = given.reduce<readonly number[]>(
 		(sofar, run) => [...sofar, (sofar.at(-1) ?? 0) + run.length],
 		[0]
@@ -109,6 +131,7 @@ const runsOf = <Style extends object>(
 			index === given.length - 1
 				? Math.max(length, starts[index + 1] ?? 0)
 				: (starts[index + 1] ?? 0),
+		// The file's own keys over the text's; what each says is checked where it is read.
 		style: { ...base, ...run.style },
 	}));
 	return made.length === 0 ? [{ start: 0, end: length, style: base }] : made;
@@ -183,6 +206,14 @@ const faceOf = (postScript: string | undefined): Face => {
 	return { family, weight, italic: /italic|oblique|^it$/i.test(style) };
 };
 
+/** The face's PostScript name, where the file gives one as a string. */
+const nameOf = (style: TextStyle): string | undefined => {
+	const font: unknown = style.font;
+	if (typeof font !== 'object' || font === null || !Object.hasOwn(font, 'name')) return undefined;
+	const { name } = font as Readonly<{ name: unknown }>;
+	return typeof name === 'string' ? name : undefined;
+};
+
 /** The family as CSS names it: the face's, quoted, then its generic one. */
 const familyOf = (face: Face, postScript: string | undefined): string => {
 	const generic = genericOf(postScript ?? '');
@@ -202,6 +233,7 @@ type Read = Readonly<{ colour: Rgb; near: boolean }> | undefined;
  */
 const colourOf = (color: Color | undefined): Read => {
 	if (color === undefined) return { colour: { red: 0, green: 0, blue: 0 }, near: false };
+	if (typeof color !== 'object' || (color as unknown) === null) return undefined;
 	if ('r' in color) {
 		return {
 			colour: { red: color.r, green: color.g, blue: color.b },
@@ -222,14 +254,17 @@ const colourOf = (color: Color | undefined): Read => {
 	return undefined;
 };
 
-const hexOf = ({ red, green, blue }: Rgb): string =>
-	`#${[red, green, blue]
-		.map((value) =>
-			Math.round(Math.min(255, Math.max(0, value)))
-				.toString(16)
-				.padStart(2, '0')
-		)
-		.join('')}`;
+/** A colour as `#rrggbb`; none where a channel is not a number. */
+const hexOf = ({ red, green, blue }: Rgb): string | undefined =>
+	![red, green, blue].every(finite)
+		? undefined
+		: `#${[red, green, blue]
+				.map((value) =>
+					Math.round(Math.min(255, Math.max(0, value)))
+						.toString(16)
+						.padStart(2, '0')
+				)
+				.join('')}`;
 
 /** The attributes a run is drawn with, in the order they are written, and their defaults. */
 const LOOK = [
@@ -250,14 +285,13 @@ type Look = Readonly<Record<LookName, string>>;
 /** A run's look, its size in user units, and whether it is near; none for one that cannot be drawn. */
 type RunLook = Readonly<{ look: Look; size: number; upper: boolean; near: boolean }> | undefined;
 
-/** Whether a style asks what the editor's text draws only near: a scale, a shift, all caps, a stroke. */
+/** Whether a style asks what the editor's text draws only near: a scale, a shift, all caps. */
 const nearStyle = (style: TextStyle): boolean =>
 	(finite(style.horizontalScale) && style.horizontalScale !== 1) ||
 	(finite(style.verticalScale) && style.verticalScale !== 1) ||
 	(finite(style.baselineShift) && style.baselineShift !== 0) ||
 	(finite(style.fontBaseline) && style.fontBaseline !== 0) ||
-	style.fontCaps === 2 ||
-	style.strokeFlag === true;
+	style.fontCaps === 2;
 
 const weightOf = (style: TextStyle, face: Face): string => {
 	const weight = style.fauxBold === true ? Math.max(700, face.weight) : face.weight;
@@ -273,18 +307,28 @@ const decorationOf = (style: TextStyle): string => {
 	return decorations.length === 0 ? 'none' : decorations.join(' ');
 };
 
-const SHIFTS: Readonly<Record<number, string>> = { 1: 'super', 2: 'sub' };
+/** A superscript's or a subscript's shift, by Photoshop's `fontBaseline`; none for the baseline. */
+const shiftOf = (style: TextStyle): string | undefined => {
+	if (style.fontBaseline === 1) return 'super';
+	return style.fontBaseline === 2 ? 'sub' : undefined;
+};
 
+/**
+ * A run's look, or `undefined` where the editor's text cannot draw it: a
+ * size or a colour that is not a number, and a stroke or a fill turned off,
+ * which a text with only a fill would draw as something else or as nothing.
+ */
 const lookOf = (style: TextStyle, scale: number, paint: TextPaint): RunLook => {
-	const points = style.fontSize ?? DEFAULT_SIZE;
-	const unfilled = style.fillFlag === false;
-	const read = unfilled ? undefined : colourOf(style.fillColor);
-	if (!finite(points) || points <= 0 || (!unfilled && read === undefined)) return undefined;
-	const shift = SHIFTS[style.fontBaseline ?? 0];
+	if (style.fillFlag === false || style.strokeFlag === true) return undefined;
+	const points = sizeOf(style);
+	const read = colourOf(style.fillColor);
+	const fill = read === undefined ? undefined : hexOf(paint.recolour(read.colour));
+	const shift = shiftOf(style);
 	const size = points * scale * (shift === undefined ? 1 : SCRIPT_SIZE);
-	const name = style.font?.name;
-	const face = faceOf(name);
 	const tracking = finite(style.tracking) ? (style.tracking / 1000) * size : 0;
+	if (fill === undefined || !sane(size) || size <= 0 || !sane(tracking)) return undefined;
+	const name = nameOf(style);
+	const face = faceOf(name);
 	return {
 		look: {
 			'font-family': familyOf(face, name),
@@ -292,7 +336,7 @@ const lookOf = (style: TextStyle, scale: number, paint: TextPaint): RunLook => {
 			'font-weight': weightOf(style, face),
 			'font-style': face.italic || style.fauxItalic === true ? 'italic' : 'normal',
 			'font-variant': style.fontCaps === 1 ? 'small-caps' : 'normal',
-			fill: read === undefined ? 'none' : hexOf(paint.recolour(read.colour)),
+			fill,
 			'letter-spacing': tidy(tracking),
 			'text-decoration': decorationOf(style),
 			'baseline-shift': shift ?? 'baseline',
@@ -303,7 +347,12 @@ const lookOf = (style: TextStyle, scale: number, paint: TextPaint): RunLook => {
 	};
 };
 
-/** The look's attributes that differ from `from`'s; with no `from`, those not at their default but the three every text names. */
+/**
+ * The look's attributes that differ from `from`'s; with no `from`, those not
+ * at their default but the three every text names. A decoration is never the
+ * text's own (`baseOf`): one on an element is drawn through every element in
+ * it, and no `none` inside takes it away.
+ */
 const attributesOf = (look: Look, from?: Look): string =>
 	LOOK.filter(([name, fallback]) =>
 		from === undefined
@@ -316,9 +365,15 @@ const attributesOf = (look: Look, from?: Look): string =>
 		.map(([name]) => ` ${name}="${escape(look[name])}"`)
 		.join('');
 
+/** A style's size in points, NaN where the file's is not a number. */
+const sizeOf = (style: TextStyle): number => {
+	const size: unknown = style.fontSize ?? DEFAULT_SIZE;
+	return finite(size) ? size : NaN;
+};
+
 /** The leading of a style, baseline to baseline, in the text's own units. */
 const leadingOf = (style: TextStyle, paragraph: ParagraphStyle): number => {
-	const size = style.fontSize ?? DEFAULT_SIZE;
+	const size = sizeOf(style);
 	const auto = (finite(paragraph.autoLeading) ? paragraph.autoLeading : AUTO_LEADING) * size;
 	return style.autoLeading === false && finite(style.leading) ? style.leading : auto;
 };
@@ -333,9 +388,18 @@ const ANCHORS: Readonly<Record<Justification, string>> = {
 	'justify-right': 'end',
 };
 
+/** A paragraph's anchor: its justification's, where it is one Photoshop has. */
+const anchorFor = (paragraph: ParagraphStyle): string => {
+	const justification: unknown = paragraph.justification;
+	return typeof justification === 'string' && Object.hasOwn(ANCHORS, justification)
+		? ANCHORS[justification as Justification]
+		: 'start';
+};
+
 /** Whether a paragraph asks what the editor's text draws only near: justified lines, indents, space around it. */
 const nearParagraph = (paragraph: ParagraphStyle): boolean =>
-	(paragraph.justification ?? 'left').startsWith('justify') ||
+	(typeof paragraph.justification === 'string' &&
+		paragraph.justification.startsWith('justify')) ||
 	[
 		paragraph.firstLineIndent,
 		paragraph.startIndent,
@@ -347,7 +411,7 @@ const nearParagraph = (paragraph: ParagraphStyle): boolean =>
 /** A line as it is written: its range, its runs' looks, its leading and its paragraph's anchor. */
 type Line = Range &
 	Readonly<{
-		segments: readonly Readonly<{ words: string; look: Look }>[];
+		segments: readonly Segment[];
 		leading: number;
 		anchor: string;
 		size: number;
@@ -362,10 +426,13 @@ const blank = (text: string, line: Range): boolean =>
 /** The layer's transform: Photoshop's six numbers, as SVG's `matrix()` has them. */
 type Matrix = readonly [number, number, number, number, number, number];
 
-const matrixOf = (transform: readonly number[] | undefined): Matrix | undefined => {
-	const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = transform ?? [];
-	const all = [a, b, c, d, e, f] as const;
-	return all.every(finite) && Math.abs(a * d - b * c) > 1e-9 ? all : undefined;
+const matrixOf = (transform: unknown): Matrix | undefined => {
+	if (transform !== undefined && !Array.isArray(transform)) return undefined;
+	const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = (transform ?? []) as readonly unknown[];
+	const all = [a, b, c, d, e, f];
+	if (!all.every(finite)) return undefined;
+	const matrix: Matrix = [a, b, c, d, e, f] as Matrix;
+	return Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]) > 1e-9 ? matrix : undefined;
 };
 
 /**
@@ -393,6 +460,32 @@ const wraps = (
 	return shown.some((line) => line.width > width);
 };
 
+/** Where the first baseline of a text in a box is, in the text's own units. */
+const firstBaselineOf = (box: TextBox, lines: readonly Line[]): number =>
+	box.top + ASCENT * (lines[0]?.size ?? DEFAULT_SIZE);
+
+/**
+ * Whether Photoshop leaves out lines of a text in a box, as it does those
+ * past the box's bottom: the last line that holds anything, its descent
+ * taken as a quarter em, is below the bottom; or, where the text is upright
+ * and drawn, its pixels are much shorter than its lines span, as where the
+ * box is shorter than its lines however the face is.
+ */
+const overflows = (
+	text: string,
+	lines: readonly Line[],
+	box: TextBox,
+	matrix: Matrix,
+	ink: Box | undefined
+): boolean => {
+	const last = lines.findLastIndex((line) => !blank(text, line));
+	const span = lines.slice(1, last + 1).reduce((sum, line) => sum + line.leading, 0);
+	const lowest = firstBaselineOf(box, lines) + span + 0.25 * (lines[last]?.size ?? 0);
+	const [a, b, c, d] = matrix;
+	const upright = b === 0 && c === 0 && a > 0 && d > 0 && ink !== undefined && ink.height > 0;
+	return lowest > box.bottom || (upright && ink.height / d < 0.75 * span);
+};
+
 /** The segments' markup: a run that looks as the text does as its words, any other a `<tspan>` of what differs. */
 const wordsOf = (line: Line, base: Look): string =>
 	line.segments
@@ -410,36 +503,52 @@ const linesMarkup = (
 	baseSize: number,
 	at: (line: Line) => string,
 	firstAnchor: string
-): string => {
+): string | undefined => {
 	const kept = lines.slice(0, lines.findLastIndex((line) => line.segments.length > 0) + 1);
 	const [first, ...rest] = kept;
-	const later = rest.reduce<Readonly<{ markup: string; moved: number }>>(
+	const later = rest.reduce<Readonly<{ markup: string; moved: number; finite: boolean }>>(
 		(sofar, line) => {
 			const moved = sofar.moved + line.leading;
 			if (line.segments.length === 0) return { ...sofar, moved };
 			const anchor = line.anchor === firstAnchor ? '' : ` text-anchor="${line.anchor}"`;
+			const dy = moved / baseSize;
 			return {
-				markup: `${sofar.markup}<tspan x="${at(line)}" dy="${tidy(moved / baseSize)}em"${anchor}>${wordsOf(line, base)}</tspan>`,
+				markup: `${sofar.markup}<tspan x="${at(line)}" dy="${tidy(dy)}em"${anchor}>${wordsOf(line, base)}</tspan>`,
 				moved: 0,
+				finite: sofar.finite && finite(dy),
 			};
 		},
-		{ markup: '', moved: 0 }
+		{ markup: '', moved: 0, finite: true }
 	);
-	return `${first === undefined ? '' : wordsOf(first, base)}${later.markup}`;
+	return later.finite
+		? `${first === undefined ? '' : wordsOf(first, base)}${later.markup}`
+		: undefined;
 };
 
 /** A run of a line's characters, its style and its look; no look for one that cannot be drawn. */
 type Piece = Range & Readonly<{ style: TextStyle; look: RunLook }>;
 
-/** The line's characters cut where a style run starts. */
+/**
+ * Whether a cut at `at` falls between the two halves of a character past
+ * the Basic Multilingual Plane, an emoji, which a run counted in UTF-16 units
+ * can: the character goes with the run it starts in, whole.
+ */
+const splitsPair = (text: string, at: number): boolean => {
+	const before = text.charCodeAt(at - 1);
+	const after = text.charCodeAt(at);
+	return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+};
+
+/** The line's characters cut where a style run starts, never inside a character. */
 const piecesOf = (
+	text: string,
 	range: Range,
 	styles: readonly Run<TextStyle>[],
 	scale: number,
 	paint: TextPaint
 ): readonly Piece[] => {
 	const starts = styles
-		.map((run) => run.start)
+		.map((run) => (splitsPair(text, run.start) ? run.start + 1 : run.start))
 		.filter((at) => at > range.start && at < range.end);
 	const cuts = [...new Set([range.start, ...starts, range.end])];
 	return cuts.slice(0, -1).map((start, index) => {
@@ -453,7 +562,8 @@ const piecesOf = (
 	});
 };
 
-type Segment = Readonly<{ words: string; look: Look }>;
+/** Words in one look, and the size in points of the run they are of. */
+type Segment = Readonly<{ words: string; look: Look; points: number }>;
 
 /** The pieces' words, in capitals where they are all caps, and those that look the same run together. */
 const segmentsOf = (text: string, pieces: readonly Piece[]): readonly Segment[] =>
@@ -462,17 +572,19 @@ const segmentsOf = (text: string, pieces: readonly Piece[]): readonly Segment[] 
 			if (piece.look === undefined) return [];
 			const words = text.slice(piece.start, piece.end);
 			return [
-				{ words: piece.look.upper ? words.toUpperCase() : words, look: piece.look.look },
+				{
+					words: piece.look.upper ? words.toUpperCase() : words,
+					look: piece.look.look,
+					points: sizeOf(piece.style),
+				},
 			];
 		})
 		.reduce<readonly Segment[]>((merged, segment) => {
 			const last = merged.at(-1);
 			return last !== undefined && attributesOf(segment.look, last.look) === ''
-				? [...merged.slice(0, -1), { words: last.words + segment.words, look: last.look }]
+				? [...merged.slice(0, -1), { ...last, words: last.words + segment.words }]
 				: [...merged, segment];
 		}, []);
-
-const sizeOf = (style: TextStyle): number => style.fontSize ?? DEFAULT_SIZE;
 
 /** How wide the pieces are taken to be, at `CHARACTER_WIDTH` a character and their tracking, in the text's own units. */
 const widthOf = (pieces: readonly Piece[]): number =>
@@ -496,16 +608,20 @@ const lineOf = (
 	paint: TextPaint
 ): Line | undefined => {
 	const paragraph = styleAt(paragraphs, range.start);
-	const pieces = piecesOf(range, styles, scale, paint);
+	const pieces = piecesOf(text, range, styles, scale, paint);
 	if (pieces.some((piece) => piece.look === undefined)) return undefined;
 	const own =
 		pieces.length === 0 ? [styleAt(styles, range.start)] : pieces.map((piece) => piece.style);
+	const leading = Math.max(...own.map((style) => leadingOf(style, paragraph)));
+	const size = Math.max(...own.map(sizeOf));
+	// A blank line has no piece to be refused by: its leading and size are asked here.
+	if (!finite(leading) || leading <= 0 || !finite(size) || size <= 0) return undefined;
 	return {
 		...range,
 		segments: segmentsOf(text, pieces),
-		leading: Math.max(...own.map((style) => leadingOf(style, paragraph))),
-		anchor: ANCHORS[paragraph.justification ?? 'left'],
-		size: Math.max(...own.map(sizeOf)),
+		leading,
+		anchor: anchorFor(paragraph),
+		size,
 		width: widthOf(pieces),
 		near: nearParagraph(paragraph) || pieces.some((piece) => piece.look?.near === true),
 	};
@@ -513,26 +629,48 @@ const lineOf = (
 
 /** Whether the text can be written at all: placed by a transform that can be undone, upright, flat, and not empty. */
 const writable = (data: LayerTextData): Matrix | undefined => {
-	const warped = data.warp?.style !== undefined && data.warp.style !== 'none';
+	const warp: unknown = data.warp;
+	const warped =
+		typeof warp === 'object' &&
+		warp !== null &&
+		(warp as Readonly<{ style?: unknown }>).style !== undefined &&
+		(warp as Readonly<{ style?: unknown }>).style !== 'none';
 	const flat = !warped && data.textPath === undefined && data.orientation !== 'vertical';
-	const runs = Math.max(data.styleRuns?.length ?? 0, data.paragraphStyleRuns?.length ?? 0);
-	return flat && runs <= MOST_RUNS && data.text.trim() !== ''
+	const countOf = (runs: unknown): number => (Array.isArray(runs) ? runs.length : 0);
+	const runs = Math.max(countOf(data.styleRuns), countOf(data.paragraphStyleRuns));
+	return flat && runs <= MOST_RUNS && typeof data.text === 'string' && data.text.trim() !== ''
 		? matrixOf(data.transform)
 		: undefined;
 };
 
 /** The box a text in a box is set in, in the text's own units; none for a point text. */
-const boxOf = (
-	data: LayerTextData
-): Readonly<{ left: number; top: number; right: number }> | undefined => {
-	const [left = 0, top = 0, right = 0, bottom = 0] = data.boxBounds ?? [];
-	return data.shapeType === 'box' && [left, top, right, bottom].every(finite) && right > left
-		? { left, top, right }
+type TextBox = Readonly<{ left: number; top: number; right: number; bottom: number }>;
+
+/**
+ * The box a text in a box is set in, in the text's own units, `none` for a
+ * point text, or `undefined` for one the app does not place: bounds that are
+ * not four numbers, or aligned in the box other than to its top, by
+ * `verticalAlignment`, whose other values the app does not place.
+ */
+const boxOf = (data: LayerTextData): TextBox | 'none' | undefined => {
+	if (data.shapeType !== 'box') return 'none';
+	const bounds: unknown = data.boxBounds;
+	if (!Array.isArray(bounds)) return undefined;
+	const [left, top, right, bottom] = bounds as readonly unknown[];
+	const aligned = data.verticalAlignment === undefined || data.verticalAlignment === 0;
+	return aligned &&
+		finite(left) &&
+		finite(top) &&
+		finite(right) &&
+		finite(bottom) &&
+		right > left &&
+		bottom > top
+		? { left, top, right, bottom }
 		: undefined;
 };
 
 /** Where a line of the anchor `anchor` starts across, in the text's own units: at the box's edge or middle, or at its origin for a point text. */
-const acrossOf = (box: ReturnType<typeof boxOf>, anchor: string): number => {
+const acrossOf = (box: TextBox | undefined, anchor: string): number => {
 	if (box === undefined) return 0;
 	if (anchor === 'middle') return (box.left + box.right) / 2;
 	return anchor === 'end' ? box.right : box.left;
@@ -551,7 +689,7 @@ const opacityOf = (paint: TextPaint): string =>
 type Laid = Readonly<{
 	lines: readonly Line[];
 	styles: readonly Run<TextStyle>[];
-	box: ReturnType<typeof boxOf>;
+	box: TextBox | undefined;
 }>;
 
 const laidOf = (
@@ -572,17 +710,39 @@ const laidOf = (
 	if (ranges.length > MOST_LINES) return undefined;
 	const made = ranges.map((range) => lineOf(text, range, styles, paragraphs, scale, paint));
 	const lines = made.filter((line): line is Line => line !== undefined);
-	const box = boxOf(data);
-	const wrapped = box !== undefined && wraps(text, lines, box.right - box.left, matrix, ink);
-	return lines.length === made.length && !wrapped ? { lines, styles, box } : undefined;
+	const placed = boxOf(data);
+	if (lines.length !== made.length || placed === undefined) return undefined;
+	const box = placed === 'none' ? undefined : placed;
+	// Every partial sum of the leadings is under their whole, so one check holds for each `dy`.
+	const total = lines.reduce((sum, line) => sum + line.leading, 0);
+	const cut =
+		box !== undefined &&
+		(wraps(text, lines, box.right - box.left, matrix, ink) ||
+			overflows(text, lines, box, matrix, ink));
+	return finite(total) && !cut ? { lines, styles, box } : undefined;
 };
 
 /**
- * The text layer's markup, or `undefined` where it is kept as its pixels:
- * `ink` is where its pixels are on the canvas, none where it has none, and
- * `paint` what its overlays make of its colours.
+ * The text's own look, which a run that looks as it does is written in
+ * without a `<tspan>`, and its size in points, which the lines' `dy` is in
+ * ems of: the first run on the baseline, so a text that starts with a
+ * superscript is not all moved and spaced by it, and with no decoration,
+ * which each run that has one carries itself (`attributesOf`). None for a
+ * text with no run on the baseline.
  */
-export const textBodyOf = (
+const baseOf = (lines: readonly Line[]): Readonly<{ look: Look; points: number }> | undefined => {
+	const found = lines
+		.flatMap((line) => line.segments)
+		.find(
+			(segment) =>
+				segment.words.trim() !== '' && segment.look['baseline-shift'] === 'baseline'
+		);
+	return found === undefined || !finite(found.points) || found.points <= 0
+		? undefined
+		: { look: { ...found.look, 'text-decoration': 'none' }, points: found.points };
+};
+
+const bodyOf = (
 	data: LayerTextData,
 	ink: Box | undefined,
 	paint: TextPaint
@@ -593,23 +753,42 @@ export const textBodyOf = (
 	// A scale the same both ways is taken into the sizes, so the text needs no transform.
 	const folded = b === 0 && c === 0 && a === d && a > 0;
 	const laid = laidOf(data, matrix, folded ? a : 1, ink, paint);
-	if (laid === undefined) return undefined;
-	const { lines, styles, box } = laid;
-	const firstShown = lines.find((line) => !blank(data.text, line));
-	const base = firstShown?.segments[0]?.look;
-	const baseSize = sizeOf(styleAt(styles, firstShown?.start ?? 0));
-	if (base === undefined || !(baseSize > 0)) return undefined;
+	const base = laid === undefined ? undefined : baseOf(laid.lines);
+	if (laid === undefined || base === undefined) return undefined;
+	const { lines, box } = laid;
 	const place = (x: number, y: number) => (folded ? { x: a * x + e, y: a * y + f } : { x, y });
 	const firstAnchor = lines[0]?.anchor ?? 'start';
 	const origin = place(
 		acrossOf(box, firstAnchor),
-		box === undefined ? 0 : box.top + ASCENT * (lines[0]?.size ?? baseSize)
+		box === undefined ? 0 : firstBaselineOf(box, lines)
 	);
+	const across = lines.map((line) => place(acrossOf(box, line.anchor), 0).x);
+	if (![origin.x, origin.y, ...across].every(sane)) return undefined;
 	const at = (line: Line): string => tidy(place(acrossOf(box, line.anchor), 0).x);
 	const transform = folded ? '' : ` transform="matrix(${matrix.map(tidy).join(' ')})"`;
-	const markup = linesMarkup(lines, base, baseSize, at, firstAnchor);
+	const markup = linesMarkup(lines, base.look, base.points, at, firstAnchor);
+	if (markup === undefined) return undefined;
 	return {
-		body: `<text x="${tidy(origin.x)}" y="${tidy(origin.y)}"${attributesOf(base)}${anchorOf(firstAnchor)}${opacityOf(paint)}${transform} xml:space="preserve">${markup}</text>`,
+		body: `<text x="${tidy(origin.x)}" y="${tidy(origin.y)}"${attributesOf(base.look)}${anchorOf(firstAnchor)}${opacityOf(paint)}${transform} xml:space="preserve">${markup}</text>`,
 		near: box !== undefined || lines.some((line) => line.near),
 	};
+};
+
+/**
+ * The text layer's markup, or `undefined` where it is kept as its pixels:
+ * `ink` is where its pixels are on the canvas, none where it has none, and
+ * `paint` what its overlays make of its colours. The file's text is read as
+ * the file gives it, whatever its types; anything in it this did not expect
+ * keeps the layer as its pixels rather than refusing the file.
+ */
+export const textBodyOf = (
+	data: LayerTextData,
+	ink: Box | undefined,
+	paint: TextPaint
+): TextBody | undefined => {
+	try {
+		return bodyOf(data, ink, paint);
+	} catch {
+		return undefined;
+	}
 };
