@@ -12,6 +12,7 @@ import {
 } from '../../geometry.js';
 import { coordinate } from '../../numbers.js';
 import type { Region, ToolContext } from '../types.js';
+import { surfacePixelBox } from './pixelBox.js';
 import type { Point } from './pixels.js';
 import type { RasterSurface } from './surface.js';
 
@@ -455,18 +456,8 @@ export const holdsColor = (
 };
 
 /** The area's box in the surface's pixels, whole pixels and inside the canvas; none where it misses. */
-export const areaPixelBox = (surface: Grid, area: Area): Box | undefined => {
-	if (area.bounds === undefined) return undefined;
-	const corners = cornersOf(area.bounds).map((p) => surface.toPixel(p.x, p.y));
-	const xs = corners.map(([x]) => x);
-	const ys = corners.map(([, y]) => y);
-	const left = Math.max(0, Math.floor(Math.min(...xs)));
-	const top = Math.max(0, Math.floor(Math.min(...ys)));
-	const right = Math.min(surface.canvas.width, Math.ceil(Math.max(...xs)));
-	const bottom = Math.min(surface.canvas.height, Math.ceil(Math.max(...ys)));
-	if (right <= left || bottom <= top) return undefined;
-	return { x: left, y: top, width: right - left, height: bottom - top };
-};
+export const areaPixelBox = (surface: Grid, area: Area): Box | undefined =>
+	area.bounds === undefined ? undefined : surfacePixelBox(surface, area.bounds);
 
 /**
  * Whether the area covers any of a surface's pixels: its box meets them, and

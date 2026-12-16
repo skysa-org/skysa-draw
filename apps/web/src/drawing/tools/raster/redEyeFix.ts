@@ -1,3 +1,5 @@
+import { wholePixelsWithin } from './pixelBox.js';
+
 /**
  * The red eye tool's correction (docs/decisions/0004-the-interface.md), with
  * no canvas in it, so it runs and is tested in Node: a pupil a flash turned
@@ -141,16 +143,6 @@ const smooth = (low: number, high: number, value: number): number => {
 const unit = (value: number, otherwise: number): number =>
 	Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : otherwise;
 
-/** The search kept to whole pixels inside the pixels; none where nothing is left of it. */
-const clampBox = (box: PixelBox, width: number, height: number): PixelBox | undefined => {
-	const left = Math.max(0, Math.floor(box.x));
-	const top = Math.max(0, Math.floor(box.y));
-	const right = Math.min(width, Math.ceil(box.x + box.width));
-	const bottom = Math.min(height, Math.ceil(box.y + box.height));
-	if (!(right > left && bottom > top)) return undefined;
-	return { x: left, y: top, width: right - left, height: bottom - top };
-};
-
 /* eslint-disable functional/immutable-data -- masks, queues and the pixels themselves are filled in place, as the fill's flood is; a copy per pixel would be the whole picture */
 /**
  * The pixels joined by their sides to the ones `seeds` marks, through pixels
@@ -280,7 +272,7 @@ export const fixRedEye = (request: RedEyeRequest): RedEyeResult => {
 	const { coverage } = request;
 	const covered = (index: number): number =>
 		coverage === undefined ? 1 : channel(coverage, index * 4 + 3) / 255;
-	const search = clampBox(request.search, width, height);
+	const search = wholePixelsWithin(request.search, width, height);
 	if (search === undefined) return unchanged(data, 'notFound');
 	const { seed, outside } = findSeed(request, search, covered);
 	if (seed === undefined) return unchanged(data, outside ? 'outsideArea' : 'notFound');

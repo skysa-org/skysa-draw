@@ -19,6 +19,7 @@ import {
 	keepCovered,
 	takeOutline,
 } from './area.js';
+import { wholePixelsWithin } from './pixelBox.js';
 import type { Point } from './pixels.js';
 
 /**
@@ -123,15 +124,8 @@ export const footprintCanvas = (
  * A box in user units in a canvas's pixels, through `matrix`: whole pixels,
  * inside the canvas; none where it misses every pixel.
  */
-export const pixelBoxOf = (canvas: HTMLCanvasElement, matrix: Mat, box: Box): Box | undefined => {
-	const mapped = transformBox(matrix, box);
-	const left = Math.max(0, Math.floor(mapped.x));
-	const top = Math.max(0, Math.floor(mapped.y));
-	const right = Math.min(canvas.width, Math.ceil(mapped.x + mapped.width));
-	const bottom = Math.min(canvas.height, Math.ceil(mapped.y + mapped.height));
-	if (!(right > left) || !(bottom > top)) return undefined;
-	return { x: left, y: top, width: right - left, height: bottom - top };
-};
+export const pixelBoxOf = (canvas: HTMLCanvasElement, matrix: Mat, box: Box): Box | undefined =>
+	wholePixelsWithin(transformBox(matrix, box), canvas.width, canvas.height);
 
 /** The pixels of `canvas` in `box` of them on a canvas of its own, transparent where the box leaves it. */
 export const cropTo = (canvas: HTMLCanvasElement, box: Box): HTMLCanvasElement => {

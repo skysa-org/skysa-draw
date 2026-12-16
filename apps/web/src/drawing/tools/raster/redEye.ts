@@ -7,6 +7,7 @@ import { releaseCanvas } from '../../pictures/encode.js';
 import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 import { type Area, areaMask, areaOf, rectPath } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';
+import { surfacePixelBox } from './pixelBox.js';
 import { fixRedEye, type PixelBox, type RedEyeOutcome } from './redEyeFix.js';
 import type { RasterSurface } from './surface.js';
 
@@ -89,28 +90,6 @@ const searchOf = (context: ToolContext, start: Point, end: Point): Search => {
 	};
 };
 
-/**
- * A box in user units as the whole pixels of the surface it covers, through
- * the layer's map, its `transform` included; kept inside the pixels, and
- * none where it misses them.
- */
-const pixelBoxOf = (surface: RasterSurface, box: Box): PixelBox | undefined => {
-	const corners = [
-		surface.toPixel(box.x, box.y),
-		surface.toPixel(box.x + box.width, box.y),
-		surface.toPixel(box.x + box.width, box.y + box.height),
-		surface.toPixel(box.x, box.y + box.height),
-	];
-	const xs = corners.map(([x]) => x);
-	const ys = corners.map(([, y]) => y);
-	const left = Math.max(0, Math.floor(Math.min(...xs)));
-	const top = Math.max(0, Math.floor(Math.min(...ys)));
-	const right = Math.min(surface.canvas.width, Math.ceil(Math.max(...xs)));
-	const bottom = Math.min(surface.canvas.height, Math.ceil(Math.max(...ys)));
-	if (right <= left || bottom <= top) return undefined;
-	return { x: left, y: top, width: right - left, height: bottom - top };
-};
-
 /** How much the area covers each pixel of `region`, as RGBA; none for no area, or where the browser cannot draw its mask. */
 const coverageOf = (
 	surface: RasterSurface,
@@ -143,8 +122,8 @@ const correct = (context: ToolContext, press: Press, end: Point): void => {
 	const { pupilSize, darken } = context.options;
 	const work = surface
 		.paint('redEye.command', (ctx) => {
-			const region = pixelBoxOf(surface, reach);
-			const within = pixelBoxOf(surface, search);
+			const region = surfacePixelBox(surface, reach);
+			const within = surfacePixelBox(surface, search);
 			if (region === undefined || within === undefined) {
 				context.notify(NOTICES.notFound());
 				return false;
