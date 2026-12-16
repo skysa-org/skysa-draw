@@ -120,6 +120,11 @@ const SELECTION_KEYS: Readonly<Partial<Record<EditAction, SelectionActionId>>> =
 	fillDialog: 'fillDialog',
 };
 
+const keyedRef = (_key: readonly unknown[], run: () => void) => (): (() => void) => {
+	run();
+	return () => undefined;
+};
+
 type Stroke = Readonly<{
 	pointerId: number;
 	behavior: ToolBehavior;
@@ -288,10 +293,7 @@ export const Viewport = ({
 		abandon: cancelStroke,
 	});
 	const { apply } = transform;
-	const applied = useCallback(() => {
-		apply();
-		return () => undefined;
-	}, [apply, toolId, layerId]);
+	const applied = useMemo(() => keyedRef([toolId, layerId], apply), [apply, toolId, layerId]);
 	/**
 	 * The behavior for a press on a layer of `kind`: the transform's while it
 	 * is on, and the layers move's where the chosen move together (`chosenToo`).
@@ -323,10 +325,13 @@ export const Viewport = ({
 	);
 
 	// An area is the drawing's it was made on: another drawing starts with none.
-	const cleared = useCallback(() => {
-		regions.set(undefined);
-		return () => undefined;
-	}, [document, regions]);
+	const cleared = useMemo(
+		() =>
+			keyedRef([document], () => {
+				regions.set(undefined);
+			}),
+		[document, regions]
+	);
 
 	// Fitted to the window for each document and each change of its user
 	// units, as soon as the viewport measures something: now, or at the first
