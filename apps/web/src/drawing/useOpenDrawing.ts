@@ -108,8 +108,6 @@ interface Session {
 	readonly getSnapshot: () => Opened;
 	/** Raster work still pending landed, then the pending save, and any it set off, in the store. */
 	readonly written: () => Promise<void>;
-	/** Listens for the page going away; returns the stop. */
-	readonly start: () => () => void;
 	/** The user's own delete of the drawing, unsaved edits and all. */
 	readonly remove: () => Promise<void>;
 	/** After `remove`: the edits it took, landed and kept in the tombstone (`keptInDeleted`). */
@@ -943,7 +941,6 @@ const createSession = (
 		},
 		getSnapshot: () => state.current,
 		written,
-		start,
 		remove,
 		keptInDeleted,
 	};
