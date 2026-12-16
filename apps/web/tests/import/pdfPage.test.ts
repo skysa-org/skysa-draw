@@ -698,3 +698,55 @@ describe('one large cell in many layers', () => {
 		expect(content.effectsDropped).toBe(true);
 	});
 });
+
+describe('cells that differ only in the patterns nested in them', () => {
+	it('draws each with its nested pattern’s own colour and steps', () => {
+		const inner = list(path(OPS.fill, square(1)));
+		const nested = (color: string, step: number) =>
+			[
+				'TilingPattern',
+				color,
+				inner,
+				[1, 0, 0, 1, 0, 0],
+				[0, 0, 4, 4],
+				step,
+				step,
+				2,
+				1,
+				false,
+			] as const;
+		const outer = (color: string, step: number) =>
+			list([OPS.setFillColorN, ...nested(color, step)], path(OPS.fill));
+		const set = (cell: Operators) =>
+			[
+				OPS.setFillColorN,
+				'TilingPattern',
+				null,
+				cell,
+				[1, 0, 0, 1, 0, 0],
+				[0, 0, 10, 10],
+				10,
+				10,
+				1,
+				1,
+				false,
+			] as const;
+		const [body = ''] = bodies(
+			list(
+				set(outer('#ff0000', 4)),
+				path(OPS.fill),
+				set(outer('#0000ff', 4)),
+				path(OPS.fill),
+				set(outer('#ff0000', 8)),
+				path(OPS.fill)
+			)
+		);
+		// Three cells, each with its own pattern of the one nested cell.
+		expect(body.match(/<g id="pdf-cell-\d+-0" /g)).toHaveLength(3);
+		expect(body).toContain('color="#0000ff"');
+		expect(body).toMatch(/<pattern [^>]*width="8" height="8"/);
+		expect(body).toMatch(
+			/<pattern [^>]*width="4" height="4"[^>]*>(?:(?!<\/pattern>).)*color="#ff0000"/
+		);
+	});
+});

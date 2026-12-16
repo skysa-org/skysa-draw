@@ -117,7 +117,8 @@ const plainNumbers = (_key: string, value: unknown): unknown =>
  * otherwise be read twice as often at each depth down. A cell is known by
  * what it holds rather than by pdf.js's object, which it sends afresh in each
  * part of the operator list: its operators as text, a nested pattern in them
- * by the number of what its cell holds, so no text holds another's; with its
+ * by its own arguments, its colour, matrix and steps, and the number of what
+ * its cell holds in place of its list, so no text holds another's; with its
  * box, which clips it, and whether it is coloured. Each list sent is read
  * once, against the last read of its length before it is written as text,
  * and each content's operators are counted once however often it is sent.
@@ -153,9 +154,15 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 					const pattern = isPaintOperator(fn)
 						? tilingOf(argumentsAt(list, index))
 						: undefined;
-					return pattern === undefined
-						? list.argsArray[index]
-						: ['cell', keyFor(pattern, found(pattern, depth + 1))];
+					if (pattern === undefined) return list.argsArray[index];
+					// Its own arguments, colour, matrix, box and steps among them, kept: only its list is known by its key.
+					const own = argumentsAt(list, index);
+					return [
+						'cell',
+						keyFor(pattern, found(pattern, depth + 1)),
+						...own.slice(0, 2),
+						...own.slice(3),
+					];
 				});
 		// The same list sent again in another part of the page is the last of its length, and need not be written as text.
 		const last = lastOfLength.get(list.fnArray.length);
