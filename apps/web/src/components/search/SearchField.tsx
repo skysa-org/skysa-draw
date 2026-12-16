@@ -18,8 +18,9 @@ import { usePressAway } from '../ui/usePressAway.js';
  * Ported from skysa-notes' `components/shell/SearchField.tsx` (at 2e8d6a3).
  *
  * It searches every source on the device and every folder in them, so it
- * belongs to no one of them: the frame places it (the sources bar, when it is
- * built), and it reads no viewport of its own. The answers hang from the field
+ * belongs to no one of them: the frame places it, in the sources bar
+ * (`SourceTabs`, `PathBar`; docs/decisions/0009-the-sources-bar.md), and it
+ * reads no viewport of its own. The answers hang from the field
  * rather than taking the library over, so the folder the user was in is still
  * there behind them, and choosing one is the end of the search: the drawing
  * opens, the field empties, and the list goes.
@@ -265,6 +266,8 @@ export const SearchField = ({
 					}}
 					onKeyDown={(event) => {
 						if (event.key === 'Escape') {
+							// The field's: not also a drawer's the field is in.
+							event.preventDefault();
 							close();
 							return;
 						}
