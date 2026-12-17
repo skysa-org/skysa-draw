@@ -21,6 +21,7 @@
 		"db:migrate": "pnpm --filter @skysa/draw-api run db:migrate",
 		"db:migrate:remote": "pnpm --filter @skysa/draw-api run db:migrate:remote",
 		"lint:fix": "eslint . --fix",
+		"lint:prune": "eslint . --prune-suppressions",
 		"knip": "knip",
 		"verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm test",
 		"deploy": "pnpm typecheck && pnpm build && pnpm --filter @skysa/draw-api run deploy",

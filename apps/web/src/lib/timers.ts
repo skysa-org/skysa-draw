@@ -6,13 +6,16 @@ export type Cancel = () => void;
 /** How long a frame is taken to be where the page has none to wait for. */
 const FRAME_MS = 16;
 
+/** Whether the page draws frames to wait for; jsdom draws none. */
+export const framesDrawn = (): boolean => typeof requestAnimationFrame === 'function';
+
 /**
  * `run` before the next frame is drawn, with its time, unless cancelled
  * first; where there are no frames to wait for, as in jsdom, a frame's
  * length from now.
  */
 export const nextFrame = (run: (time: number) => void): Cancel => {
-	if (typeof requestAnimationFrame !== 'function')
+	if (!framesDrawn())
 		return setTimer(() => {
 			run(performance.now());
 		}, FRAME_MS);

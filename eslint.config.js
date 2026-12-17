@@ -103,6 +103,20 @@ export default skysa({
 	],
 	// Handed in rather than detected; keep in sync with apps/web's react dependency.
 	react: { files: ['apps/web/**/*.{ts,tsx}'], version: '19.3.0' },
+	hardening: {
+		effects: {
+			allow: [
+				'apps/web/src/hooks/useListener.ts',
+				'apps/web/src/hooks/useFocusOnMount.ts',
+				'apps/web/src/components/ui/useFocusReturn.ts',
+			],
+			hint: 'Do the work in the handler that caused it, a ref callback that returns its cleanup, or useListener and useFocusOnMount from src/hooks/, and read a value that must stay fresh with useLatest from @skysa/client.',
+		},
+		timers: {
+			allow: ['apps/web/src/lib/timers.ts'],
+			hint: 'Import setTimer, sleep or afterThis from @skysa/client, or nextFrame or handBack from src/lib/timers.ts.',
+		},
+	},
 	blocks: [
 		// ---- The app's words ------------------------------------------------
 

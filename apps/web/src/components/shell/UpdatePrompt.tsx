@@ -123,12 +123,9 @@ export const UpdatePrompt = ({
 
 	useEffect(() => {
 		if (updating !== 'asked') return undefined;
-		const timer = setTimeout(() => {
+		return setTimer(() => {
 			setUpdating('slow');
 		}, slowAfter);
-		return () => {
-			clearTimeout(timer);
-		};
 	}, [updating, slowAfter]);
 
 	if (updating === 'settling') return <Settling />;
