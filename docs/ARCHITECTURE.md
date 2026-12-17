@@ -507,6 +507,7 @@ The pupil is flooded from the seed's red through pixels above a threshold Pupil 
 A press that finds no red pupil, or red only outside the area, writes nothing and says so.
 
 **Export** (`drawing/export/`) is a render of the SVG onto a canvas (`<img>` of a `blob:` URL drawn with `drawImage`, the root given the export's pixels as its size) for PNG, JPEG and WebP from 0.5× to 4×, the longer side kept to 16,384 px (`EXPORT_MAX_SIDE`), a JPEG on white unless another background is chosen; and the file itself for SVG.
+An `<image>` an `<img>` of a `blob:` cannot reach, one whose `href` is relative or on another host, renders blank, so `inlineReferences` (`export/render.ts`) is where such a picture is to be inlined as a `data:` URL before the render; every picture is inline today, so it hands the text back as it is.
 The root's size is the `<img>`'s natural size, so the vectors are drawn at the export's pixels rather than a smaller bitmap scaled up, and a file with no size of its own, which Firefox will not draw on a canvas, has one.
 A picture placed from a file, a paste or a drop is a new raster layer holding the file's bytes as they came, of the type its header says, fitted inside the canvas and never enlarged (`placePicture`); an SVG is placed the same way, as `data:image/svg+xml`, which a browser draws as a picture with no script.
 

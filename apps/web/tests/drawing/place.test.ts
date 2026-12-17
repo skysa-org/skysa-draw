@@ -101,6 +101,7 @@ describe('placePicture', () => {
 		expect(image?.getAttribute('href')).toBe(`data:image/png;base64,${SMALL_PNG}`);
 		expect(image?.getAttribute('preserveAspectRatio')).toBe('none');
 		expect(document.text()).toContain(`href="data:image/png;base64,${SMALL_PNG}"`);
+		expect(command.bytes, 'the picture is counted in the history').toBeGreaterThan(0);
 	});
 
 	it('centers a picture smaller than the canvas, at one pixel a unit, never made larger', async () => {

@@ -46,7 +46,10 @@ export interface Command {
 	readonly label: string;
 	readonly apply: (root: SVGSVGElement) => void;
 	readonly revert: (root: SVGSVGElement) => void;
-	/** What it costs the history, in bytes of what it keeps. */
+	/**
+	 * What it costs the history, in bytes of what it keeps, read once the command
+	 * has run: on most commands a getter, which a wrapper forwards rather than spreads.
+	 */
 	readonly bytes: number;
 }
 
