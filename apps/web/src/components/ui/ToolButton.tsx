@@ -5,7 +5,6 @@ import { t } from '../../i18n/t.js';
 import type { Cancel } from '../../lib/timers.js';
 import { classes } from './classes.js';
 
-/** How long a pointer is held before the press is a long one. */
 const LONG_PRESS_MS = 500;
 
 /**
@@ -40,22 +39,13 @@ export const ToolButton = ({
 	shortcut?: string;
 	pressed?: boolean;
 	disabled?: boolean;
-	/**
-	 * The tool does nothing where it would act now, as a tool in hand on a
-	 * layer of a kind it has no use for: shown faded, and still pressed and
-	 * pressable, so it does not vanish from under the hand.
-	 */
 	unavailable?: boolean;
-	/** The ids of what says more than the name, as the colors the color pair holds. */
 	describedBy?: string;
 	onClick: () => void;
-	/** The button's menu asked for, with the button to open it from. */
 	onMenu?: (button: HTMLButtonElement) => void;
 	badge?: ReactNode;
 }) => {
 	const timer = useRef<Cancel | undefined>(undefined);
-	// Whether the press now ending was a long one, so the click that follows
-	// it is not also a short one.
 	const longPressed = useRef(false);
 
 	const cancel = () => {
@@ -64,7 +54,6 @@ export const ToolButton = ({
 		timer.current = undefined;
 	};
 
-	// A button taken down mid-press leaves no timer behind.
 	const ref = useCallback(
 		() => () => {
 			timer.current?.();
@@ -74,7 +63,6 @@ export const ToolButton = ({
 	);
 
 	const start = (event: PointerEvent<HTMLButtonElement>) => {
-		// Any press begins afresh, a right one too, whose menu is not a long press's.
 		longPressed.current = false;
 		if (onMenu === undefined || event.button !== 0) return;
 		const button = event.currentTarget;
@@ -98,7 +86,6 @@ export const ToolButton = ({
 		<button
 			ref={ref}
 			type="button"
-			// An icon button in looks, and a tool button for its badge.
 			className={classes('icon-button tool-button', unavailable === true && 'is-unavailable')}
 			aria-pressed={pressed}
 			aria-haspopup={onMenu === undefined ? undefined : 'menu'}
@@ -107,8 +94,6 @@ export const ToolButton = ({
 			title={shortcut === undefined ? label : t('ui.labelWithShortcut', { label, shortcut })}
 			disabled={disabled}
 			onClick={click}
-			// A press that went long and was let go off the button sent no click
-			// to swallow; the keyboard's click is never the one meant.
 			onKeyDown={() => {
 				longPressed.current = false;
 			}}
@@ -116,9 +101,6 @@ export const ToolButton = ({
 			onPointerUp={cancel}
 			onPointerLeave={cancel}
 			onPointerCancel={cancel}
-			// The button's own menu, for a right-click and the menu key, in
-			// place of the browser's; a long press is already one, so the menu
-			// a touch screen sends after it is not a second.
 			onContextMenu={
 				onMenu === undefined
 					? undefined

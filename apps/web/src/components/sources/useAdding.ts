@@ -13,7 +13,6 @@ import { useCallback, useState } from 'react';
 export const useAdding = (enterCode: number | undefined, offering: boolean) => {
 	const [adding, setAdding] = useState(false);
 	const [openAt, setOpenAt] = useState<number | undefined>(undefined);
-	// In render, as React has state follow a prop.
 	const [taken, setTaken] = useState(0);
 	if (enterCode !== undefined && enterCode > taken && offering) {
 		setTaken(enterCode);

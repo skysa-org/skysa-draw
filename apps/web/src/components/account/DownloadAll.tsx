@@ -48,7 +48,6 @@ export const DownloadAll = ({
 	holds,
 	downloading,
 }: Readonly<{
-	/** `holdsAnything`, as the panel has read it: undefined until it has. */
 	holds: boolean | undefined;
 	downloading: Downloading;
 }>) =>

@@ -54,9 +54,6 @@ export const Select = <T extends string>({
 		},
 	}));
 
-	// The arrows up and down open the list, on the choice in force; along a
-	// bar, the arrows across, Home and End are the bar's, as they are a
-	// menu's button's.
 	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
 		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 		event.preventDefault();

@@ -17,47 +17,14 @@ import { focusLost } from '../ui/useFocusReturn.js';
 import { MoveUnsent, otherLiveSources } from './MoveUnsent.js';
 import { Question, QuestionActions } from './Question.js';
 
-/**
- * A source this device no longer reaches, which is still here because it holds
- * something its remote was never sent (`SyncStateRecord.detached`).
- *
- * The panel is where the user decides what becomes of that, and it offers the
- * four things that can: connect the account again, which sends it; move it into
- * another connected source; download it; or discard it. Nothing here happens on
- * its own, and the move is a separate, explicit act that names the account it
- * is going to, since it is the one thing here that crosses between two people's
- * storage (docs/ARCHITECTURE.md §10).
- *
- * Discarding takes two steps, and the second one names what goes. These drawings
- * are the only copies there are, so "Discard…" is not the button that does it:
- * it shows the titles, says that this cannot be undone, puts the focus on
- * Cancel, and keeps a download within reach. What the user was shown is exactly
- * what is discarded (`releaseConnection`'s `seen`): a drawing another tab wrote
- * meanwhile was not in the list, and stays, and so does text written since into
- * a drawing that was.
- */
-
 interface DetachedSourceProps {
 	readonly bound: SyncStateRecord;
-	/** Start connecting this source's account again, where the server lets the user. */
 	readonly reconnect: ReactNode;
-	/** Hand the drawings to the user as a file. Injected: jsdom cannot make a blob URL. */
 	readonly download: (listed: Unsynced) => Promise<void>;
-	/**
-	 * The source has gone, and this panel with it. Called for the focus, which
-	 * was on a button that no longer exists: the caller puts it somewhere that
-	 * still does.
-	 */
 	readonly onReleased?: () => void;
-	/** Something the caller has to say about how the source came to be here. */
 	readonly notice?: string | null;
 }
 
-/**
- * What is going besides the drawings listed by title, or nothing to add: "1
- * rename, 2 deletes", each count a whole phrase of the catalog's, listed as
- * the files that could not be read are (`account.paths.separator`).
- */
 const alsoGoing = (unsynced: Unsynced): string | null => {
 	const parts = [
 		...(unsynced.renames.length > 0
@@ -81,12 +48,6 @@ const alsoGoing = (unsynced: Unsynced): string | null => {
 		: t('unsent.detached.alsoGoing', { list: parts.join(t('account.paths.separator')) });
 };
 
-/**
- * A delete the source still owes is carried out on reconnecting, however long
- * that takes and whatever has been done to the file meanwhile: the delete wins
- * (docs/ARCHITECTURE.md §7). Over weeks rather than seconds that is worth saying
- * plainly, with the way to withdraw it, which is Discard.
- */
 const stillOwed = (unsynced: Unsynced, bound: SyncStateRecord): string | null => {
 	const count = unsynced.deletes.length;
 	if (count === 0) return null;
@@ -95,17 +56,8 @@ const stillOwed = (unsynced: Unsynced, bound: SyncStateRecord): string | null =>
 		: t('unsent.detached.stillOwed', { count, provider: PROVIDER_LABELS[bound.provider] });
 };
 
-/**
- * A save the store would not take, found at the last moment: the drawing and the
- * source around it are kept rather than removed with the rest, so the text has
- * somewhere to land when it can be written.
- */
 const heldBack = (): string => t('unsent.detached.heldBack');
 
-/**
- * What is left to say of a move, where what happened was not quite what was
- * asked for. None of them lost anything, so none is said as a failure.
- */
 const wentAs = (outcome: MoveOutcome): string | null => {
 	switch (outcome) {
 		case 'detached':
@@ -125,13 +77,6 @@ const wentAs = (outcome: MoveOutcome): string | null => {
 	}
 };
 
-/**
- * What the second step asks. A source can be left holding nothing — the one
- * unsent drawing deleted since — and then there is nothing to lose and the
- * question is only whether to take it off the list. A single drawing is "this
- * drawing", which is not a count, and so its own message rather than a plural's
- * `one`: in some languages that is 21 as well.
- */
 const question = (unsynced: Unsynced): string => {
 	if (isEmpty(unsynced)) return t('unsent.detached.remove');
 	if (unsynced.drawings.length === 0) return t('unsent.discard.unsentOnly');
@@ -140,11 +85,6 @@ const question = (unsynced: Unsynced): string => {
 		: t('unsent.detached.discardDrawings', { count: unsynced.drawings.length });
 };
 
-/**
- * The second step of a discard: what goes, by name, and that it goes for good.
- * The list is the one the user was shown, held still while they read it — not
- * the live one, which is what the answer is then held to (`seenIn`).
- */
 const DiscardConfirm = ({
 	listed,
 	busy,
@@ -209,27 +149,18 @@ export const DetachedSource = ({
 		() => unsyncedIn(database, connectionId),
 		[database, connectionId]
 	);
-	// Where what is here could go instead of waiting for an account that may
-	// never come back. Live sources only: a detached one cannot send it either.
 	const others = useConnectedSources();
 	const targets = otherLiveSources(others, connectionId);
-	/** The list the user is being asked about, as it stood when they asked. */
 	const [listed, setListed] = useState<Unsynced | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
 
-	// The question takes the focus as every question does (`Question`), as
-	// in the disconnect confirm; closed, it goes back to Discard, which is
-	// drawn again in its place and so is not the button that opened it.
 	const openButton = useRef<HTMLButtonElement>(null);
 	const panel = useRef<HTMLElement>(null);
 
 	const name = sourceName(bound) ?? UNKNOWN_LABEL;
 	const held = unsynced === undefined ? undefined : countOf(unsynced);
 
-	// A download that fails says so here, in the panel's own alert: one that
-	// silently does nothing is a user who goes on to discard, thinking they
-	// have a copy.
 	const save = (shown: Unsynced) => {
 		setProblem(null);
 		void download(shown).catch((error: unknown) => {
@@ -240,13 +171,8 @@ export const DetachedSource = ({
 	const ask = () => {
 		setBusy(true);
 		setProblem(null);
-		// The editors write first: a sentence still inside the autosave window is
-		// in no row, and a list made without it would leave out the very thing
-		// the user is about to be told is going for good.
 		void settleEditors()
 			.then(async (settled) => {
-				// This source's drawings only: a save failing in some other source is
-				// that source's problem, and no reason to hold this one up.
 				if (holdsTextFor(settled, connectionId)) {
 					setProblem(t('unsent.cannotList'));
 					return;
@@ -266,19 +192,10 @@ export const DetachedSource = ({
 			setBusy(false);
 			setListed(null);
 		});
-		// Only focus that is still here to move: a user who went back to a drawing
-		// while the editors were being settled keeps typing into the drawing.
 		const here = focusLost() || panel.current?.contains(document.activeElement) === true;
 		if (here) openButton.current?.focus();
 	}, []);
 
-	/**
-	 * Into another account, which is the one thing here that is not about this
-	 * source alone. The list is the one the user was just shown, and the editors
-	 * write once more first: a sentence typed while they were reading it is in
-	 * no row, and a drawing that has changed since is kept rather than carried into
-	 * a stranger's storage under a description that no longer fits it.
-	 */
 	const move = (shown: Unsynced, target: string) => {
 		setBusy(true);
 		setProblem(null);
@@ -308,10 +225,6 @@ export const DetachedSource = ({
 	const discard = (shown: Unsynced) => {
 		setBusy(true);
 		setProblem(null);
-		// The editors write once more first: a sentence typed into a listed drawing
-		// while the list was open is in no row, and would go with the row. In a
-		// row, it makes the drawing one the list did not stand for, and it is kept.
-		// What they still cannot write is named, and kept for the same reason.
 		void settleEditors()
 			.then((settled) =>
 				releaseConnection(database, {
@@ -365,9 +278,6 @@ export const DetachedSource = ({
 					targets={targets}
 					busy={busy}
 					disabled={false}
-					// The list the second step was about, not whatever the live query
-					// has made of it since: what the user was shown is what the move
-					// is held to (`seenIn`).
 					onMove={(target, shown) => {
 						move(shown, target);
 					}}

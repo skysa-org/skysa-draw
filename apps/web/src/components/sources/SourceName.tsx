@@ -23,7 +23,6 @@ export const storeSourceName = (
 	was: string,
 	chosen: string | undefined
 ): void => {
-	// Escape, or nothing changed: nothing to store.
 	if (chosen === undefined || chosen.trim() === was) return;
 	void renameSource(db, connectionId, chosen).catch(() => undefined);
 };

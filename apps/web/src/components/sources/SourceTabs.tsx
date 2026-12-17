@@ -50,27 +50,18 @@ export const SourceTabs = ({
 	search,
 }: Readonly<{
 	client?: Pick<ApiClient, 'config' | 'startConnect' | 'checkConnectCode'>;
-	/** Whether the showing source needs connecting again, which its mark shows. */
 	sync?: Pick<SyncScheduler, 'status' | 'subscribe'>;
-	/** Where the provider's callback should send the browser back to. */
 	returnTo: string;
-	/** Seam for tests: jsdom has no navigation. */
 	navigate?: (url: string) => void;
-	/** How many times the app's URL has asked for the code field (`useEnterCode`). */
 	enterCode?: number;
-	/** The account panel of the source showing, drawn into `accountIn`. */
 	account?: (slot: AccountSlot) => ReactNode;
-	/** Where the account panel goes; nowhere while it is `null`. */
 	accountIn?: HTMLElement | null;
-	/** The search field, at the bar's end: it asks every source, so it is beside them all. */
 	search?: ReactNode;
 }>) => {
 	const db = useDb();
 	const choices = useSourceChoices(client);
 	const { ordered } = choices;
 	const reconnect = useNeedsReconnect(sync);
-	// State rather than a ref, as in `SourcePanel`: the account panel draws its
-	// menu into this, and has to be drawn again once it is there.
 	const [actions, setActions] = useState<HTMLSpanElement | null>(null);
 	const [renaming, setRenaming] = useState(false);
 	const list = useRef<HTMLUListElement>(null);
@@ -113,9 +104,6 @@ export const SourceTabs = ({
 					}}
 				>
 					{mark}
-					{/* A hidden bold copy of the name, its state with it, holds the
-					    tab's width, so a tab lit in bold does not shove those after
-					    it (library.css). The button's label names it once. */}
 					<span className="source-tab-name">
 						<span>
 							<ShownSourceName source={source} name={tabWords} />
@@ -136,7 +124,6 @@ export const SourceTabs = ({
 			: { onRename: () => setRenaming(true) }),
 		menuIn: actions,
 		name,
-		// No other source has a `⋯` here to ask anything of the one showing.
 		asked: null,
 		onAsked: () => undefined,
 	};
@@ -161,8 +148,6 @@ export const SourceTabs = ({
 					client={client}
 					returnTo={returnTo}
 					navigate={navigate}
-					// A bare `+`, as skysa-notes' bar has it, named for what it does,
-					// whether or not anything is connected yet.
 					button={({ adding, toggle, offering, label }) => (
 						<IconButton
 							className="source-add-button"

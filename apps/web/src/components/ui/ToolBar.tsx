@@ -4,17 +4,11 @@ import { classes } from './classes.js';
 
 export type Orientation = 'horizontal' | 'vertical';
 
-/** The arrow keys that move along a bar, by the way it runs. */
 const ARROWS = {
 	horizontal: { next: 'ArrowRight', previous: 'ArrowLeft' },
 	vertical: { next: 'ArrowDown', previous: 'ArrowUp' },
 } as const;
 
-/**
- * The buttons the arrow keys move among: a disabled one is passed over, and
- * so is the item of a menu open in the bar, or the option of a select's
- * list, whose arrows are the list's own. A select's button is one of them.
- */
 const enabledButtons = (bar: HTMLElement): HTMLButtonElement[] => [
 	...bar.querySelectorAll<HTMLButtonElement>(
 		'button:not(:disabled):not([role^="menuitem"]):not([role="option"])'
@@ -30,13 +24,11 @@ const enabledButtons = (bar: HTMLElement): HTMLButtonElement[] => [
 export const ToolBarRule = ({ orientation }: Readonly<{ orientation: Orientation }>) => (
 	<span
 		role="separator"
-		// A rule runs across the bar it is in.
 		aria-orientation={orientation === 'horizontal' ? 'vertical' : 'horizontal'}
 		className="toolbar-rule"
 	/>
 );
 
-/** Where a key moves focus from `at` among `count` buttons, wrapping at the ends. */
 const moveTo = (
 	key: string,
 	orientation: Orientation,
@@ -50,12 +42,6 @@ const moveTo = (
 	return undefined;
 };
 
-/**
- * One tab stop for the whole bar: the button focused, else the one focused
- * last, else the first. The others are reached with the arrow keys, not Tab.
- * Written on the buttons themselves, since they are the caller's and arrive
- * as children.
- */
 const rove = (bar: HTMLElement, preferred: readonly (Element | null)[]) => {
 	const buttons = enabledButtons(bar);
 	const stop =
@@ -87,10 +73,8 @@ export const ToolBar = ({
 	children: ReactNode;
 	className?: string;
 }) => {
-	// The button the bar's tab stop goes back to when focus comes in again.
 	const last = useRef<Element | null>(null);
 
-	// Whenever the children, and which of them is disabled, change.
 	const ref = useCallback((bar: HTMLDivElement) => {
 		const again = () => {
 			rove(bar, [document.activeElement, last.current]);
@@ -103,8 +87,6 @@ export const ToolBar = ({
 		};
 	}, []);
 
-	// Focus coming to one of the buttons makes it the stop; coming to some
-	// other control in the bar leaves the stop where it was.
 	const onFocus = (event: FocusEvent<HTMLDivElement>) => {
 		const focused: EventTarget = event.target;
 		const button = enabledButtons(event.currentTarget).find((each) => each === focused);

@@ -52,15 +52,10 @@ export interface AccountSlot {
 
 interface SourcePanelProps {
 	readonly client?: Pick<ApiClient, 'config' | 'startConnect' | 'checkConnectCode'>;
-	/** Whether the showing source needs connecting again, which its mark shows. */
 	readonly sync?: Pick<SyncScheduler, 'status' | 'subscribe'>;
-	/** Where the provider's callback should send the browser back to. */
 	readonly returnTo: string;
-	/** Seam for tests: jsdom has no navigation. */
 	readonly navigate?: (url: string) => void;
-	/** The account panel — what the showing source is syncing with — under the sources. */
 	readonly account?: (slot: AccountSlot) => ReactNode;
-	/** How many times the app's URL has asked for the code field (`useEnterCode`). */
 	readonly enterCode?: number;
 }
 
@@ -90,31 +85,23 @@ export const SourcePanel = ({
 	const choices = useSourceChoices(client);
 	const { ordered } = choices;
 	const reconnect = useNeedsReconnect(sync);
-	// State rather than a ref: the account panel draws its menu into this, and
-	// has to be drawn again once it is there.
 	const [actions, setActions] = useState<HTMLSpanElement | null>(null);
 	const [asked, setAsked] = useState<SourceAsk | null>(null);
 	const onAsked = useCallback(() => {
 		setAsked(null);
 	}, []);
 	const ids = ordered.map((source) => source.connectionId);
-	// Which sources hold anything, so another's `⋯` offers a download only
-	// where there is something to download, as the showing one's does.
 	const holding = useLiveQuery(async () => {
 		const holds = await Promise.all(ids.map((id) => holdsAnything(db, id)));
 		return new Set(ids.filter((_, index) => holds[index] === true));
 	}, [db, ids.join(' ')]);
 	const showing = ordered.find((source) => source.active);
 	const showingId = showing?.connectionId;
-	// An ask still waiting is let go once another source is shown: it was for
-	// the one the user went to, not for whenever that one is next shown. Here
-	// as the render sees the change, as React has state follow a prop.
 	const [shownWas, setShownWas] = useState(showingId);
 	if (shownWas !== showingId) {
 		setShownWas(showingId);
 		if (asked !== null && asked.connectionId !== showingId) setAsked(null);
 	}
-	/** The source whose name is being typed, if one is. */
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const list = useRef<HTMLUListElement>(null);
 	const focusBack = useRenameFocus(list);
@@ -132,7 +119,6 @@ export const SourcePanel = ({
 			});
 		storeSourceName(db, connectionId, was, chosen);
 	};
-	/** Every source but this device's has a name of the user's to give it. */
 	const renameItem = (source: ConnectedSource): MenuItem[] =>
 		source.connectionId === LOCAL_CONNECTION_ID
 			? []
@@ -146,7 +132,6 @@ export const SourcePanel = ({
 					},
 				];
 
-	/** Another source's `⋯`: what its panel would offer once it is showing. */
 	const itemsFor = (source: ConnectedSource): MenuItem[] => {
 		if (!isLiveSource(source)) return renameItem(source);
 		const show = (action?: SourceAsk['action']) => () => {

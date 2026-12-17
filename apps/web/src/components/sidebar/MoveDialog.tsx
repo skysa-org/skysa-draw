@@ -27,17 +27,11 @@ export const MoveDialog = ({
 	onClose,
 }: Readonly<{
 	placement: Floating;
-	/** What is moving: a folder's name or a drawing's title. */
 	name: string;
-	/** Paths it can go to, `ROOT` for the top of the source. */
 	destinations: readonly string[];
 	onMove: (to: string) => void;
 	onClose: () => void;
 }>) => {
-	// What the user checked, where it is still a destination; the first one
-	// until then. Derived rather than kept: the destinations can arrive after
-	// the dialog does, as the folders' query answers, and a choice frozen at
-	// the first draw would be none of them.
 	const [chosen, setChosen] = useState<string | undefined>(undefined);
 	const to = chosen !== undefined && destinations.includes(chosen) ? chosen : destinations[0];
 	const title = t('folders.moveTitle', { name });

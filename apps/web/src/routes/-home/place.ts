@@ -1,30 +1,6 @@
 import { normalizePath, ROOT } from '@skysa/storage';
 import { defaultParseSearch, defaultStringifySearch } from '@tanstack/react-router';
 
-/**
- * Where the user is — which source, which folder in it, and which drawing is
- * open — as the URL's hash carries it (docs/ARCHITECTURE.md §7, "Where the
- * user is, in the URL"; docs/decisions/0010-the-address-and-thumbnails.md).
- * A fragment never reaches the server, so neither do the folders' names.
- *
- * The hash is the source's id, then the folder's path between slashes, then
- * the drawing's id, each name escaped on its own:
- *
- * - `#c1/Work/Projects/` — the folder `Work/Projects` of the source `c1`;
- * - `#c1/Work/Projects/<id>` — the drawing `<id>` open over that folder,
- *   which need not be the folder it is in (a drawing chosen from a group
- *   inside opens where the list is, decisions/0007-folders.md);
- * - `#c1/` — All drawings, the top of the source; `#c1/<id>` a drawing open over it;
- * - `#c1` — the source, and no place in it: the folder open last there opens
- *   (`useOpenPlace`), as for a source shown by its tab;
- * - `#/Work/` — a place with no source, the one showing: what a link from
- *   before the hash is turned into (`legacyAddress`), and what an address
- *   typed by hand may say; the source showing is written in at once.
- *
- * A drawing's id is the last name, after the folder's closing slash, so no
- * folder name can be read as an id, and no id as a folder.
- */
-
 /** Where the user is, as far as the hash says. */
 export interface Place {
 	/** The source's connection id; the one showing where the hash names none. */
@@ -35,10 +11,8 @@ export interface Place {
 	readonly drawing?: string | undefined;
 }
 
-/** A name as the hash writes it: escaped, so a `/`, a `#` or a `%` in it stays in it. */
 const spell = encodeURIComponent;
 
-/** A folder's path as the hash writes it: `/` for the top, `/Work/Projects/` for a folder. */
 const spellFolder = (folder: string): string =>
 	folder === ROOT ? '/' : `/${folder.split('/').map(spell).join('/')}/`;
 
@@ -52,7 +26,6 @@ export const placeHash = ({ source, folder, drawing }: Place): string => {
 	return `${head}${spellFolder(folder ?? ROOT)}${drawing === undefined ? '' : spell(drawing)}`;
 };
 
-/** Each name in a part of the hash, unescaped, or `undefined` for a broken escape. */
 const unspell = (names: readonly string[]): readonly string[] | undefined => {
 	try {
 		return names.map(decodeURIComponent);
@@ -61,7 +34,6 @@ const unspell = (names: readonly string[]): readonly string[] | undefined => {
 	}
 };
 
-/** A name a folder's path cannot have: empty, or a step up or in place. */
 const notAName = (name: string): boolean => name === '' || name === '.' || name === '..';
 
 /**
@@ -100,7 +72,6 @@ export const fragmentOf = (href: string): string => {
 export const namesPlace = (place: Place): boolean =>
 	place.folder !== undefined || place.drawing !== undefined;
 
-/** The query's value as a string: the router writes one that reads as a number in quotes, a hand may not. */
 const asText = (value: unknown): string | undefined =>
 	typeof value === 'string'
 		? value

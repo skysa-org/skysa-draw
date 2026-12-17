@@ -13,11 +13,6 @@ export type Open = 'closed' | 'first' | 'last' | 'selected';
 
 export type Align = 'start' | 'end';
 
-/**
- * The side of its button a menu hangs from when the caller has not said: the
- * start, unless the menu would then run past the window's end, as one at the
- * end of a bar would.
- */
 const alignFor = (root: HTMLElement, list: HTMLElement): Align => {
 	const box = root.getBoundingClientRect();
 	const width = list.offsetWidth;
@@ -28,15 +23,8 @@ const alignFor = (root: HTMLElement, list: HTMLElement): Align => {
 	return overflows ? 'end' : 'start';
 };
 
-/** Between the button and its menu, in CSS pixels. */
 const GAP = 4;
 
-/**
- * Where a menu in the top layer goes: under its button, on the side `align`
- * says, or over it where there is more room above than the menu needs below,
- * and never past the window's edges. A select's list is at least as wide as
- * its button (`matchWidth`), as the choice it shows is.
- */
 const placeFor = (
 	button: HTMLElement,
 	list: HTMLElement,
@@ -62,7 +50,6 @@ const placeFor = (
 	};
 };
 
-/** The item the focus goes to as the list opens. */
 const startFor = (list: HTMLElement, open: Exclude<Open, 'closed'>): HTMLElement | undefined => {
 	const enabled = enabledItems(list);
 	const chosen = enabled.find((item) => item.getAttribute('aria-selected') === 'true');
@@ -92,9 +79,6 @@ export const useDropMenu = ({
 	const button = useRef<HTMLButtonElement>(null);
 	const list = useRef<HTMLDivElement>(null);
 
-	// Measured before the menu is first painted, so it never shows on the wrong side.
-	// Each opening is placed afresh, before it is painted, so a place kept from
-	// the last one is never seen.
 	const placeList = useCallback(
 		(element: HTMLDivElement) => {
 			if (root.current !== null && button.current !== null) {
@@ -133,20 +117,12 @@ export const useDropMenu = ({
 				: startFor(element, open),
 	});
 
-	// Placed, and so as tall as fits: the item the focus went to in view,
-	// which the focus alone may not have brought there, coming before the
-	// list was given its height.
 	useEffect(() => {
 		const focused = document.activeElement;
 		if (place === undefined || !(focused instanceof HTMLElement)) return;
 		if (list.current?.contains(focused) === true) focused.scrollIntoView({ block: 'nearest' });
 	}, [place]);
 
-	// The list gives the focus back before the item acts, so that an item
-	// which opens something of its own is not then robbed of the focus it
-	// took. Tab, given back the focus too before it acts, moves it on from
-	// the button, to what comes after the menu, as the pattern has it,
-	// rather than from an item gone with the list.
 	const onClose = () => {
 		setOpen('closed');
 		button.current?.focus();

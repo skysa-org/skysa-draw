@@ -5,21 +5,10 @@ import { classes } from './classes.js';
 import { isNone, toHex } from './color.js';
 import { ToolButton } from './ToolButton.js';
 
-/**
- * The two colors in the tool bar (docs/ARCHITECTURE.md §7, "The interface"),
- * as Photoshop's tool bar shows its foreground and background: the fill in
- * front at the top left, the stroke behind it at the bottom right, as one
- * tool button that opens the color panel and, pressed again, closes it. The
- * swap and the reset Photoshop keeps beside them are the panel's, and X's
- * and D's, so the bar spends one target on the pair.
- */
-
 type Slot = 'fill' | 'stroke';
 
-/** A color as a name says it: `#rrggbb` where it has that form, as written where it does not. */
 const shown = (color: string): string => toHex(color) ?? color.trim();
 
-/** Each color's control's name, a whole sentence whether or not there is a color. */
 const NAMES: Readonly<Record<Slot, (color: string) => string>> = {
 	fill: (color) =>
 		isNone(color) ? t('colorPair.fillNone') : t('colorPair.fill', { color: shown(color) }),
@@ -27,11 +16,9 @@ const NAMES: Readonly<Record<Slot, (color: string) => string>> = {
 		isNone(color) ? t('colorPair.strokeNone') : t('colorPair.stroke', { color: shown(color) }),
 };
 
-/** A color as a square, drawn in `currentColor` (`ui.css`); none is struck through. */
 const Square = ({ color, className }: Readonly<{ color: string; className?: string }>) => (
 	<span
 		className={classes('color-pair-square', isNone(color) && 'is-none', className)}
-		// The color is the one style set here.
 		style={isNone(color) ? undefined : { color }}
 		aria-hidden="true"
 	/>
@@ -57,7 +44,6 @@ export const ColorPairMark = ({
 type ColorPairProps = Readonly<{
 	fill: string;
 	stroke: string;
-	/** Whether the color panel is open, which the pair opens and closes. */
 	open: boolean;
 	onToggle: () => void;
 }>;

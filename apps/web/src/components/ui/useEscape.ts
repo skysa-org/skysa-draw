@@ -9,7 +9,6 @@ import { useListener } from '../../hooks/useListener.js';
  */
 export type EscapeTarget = 'document' | 'body';
 
-/** A key event, the DOM's or React's: all that taking Escape needs of it. */
 type EscapeKey = Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'preventDefault'>;
 
 /**

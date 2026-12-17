@@ -8,16 +8,10 @@ import { LEFT_AT_PROVIDER, UNSEEN_AT_PROVIDER } from '../../sync/account.js';
 import type { MenuItem } from '../ui/Menu.js';
 import { InfoSheet } from './Question.js';
 
-/** How many of the files that could not be read are named before "and N more". */
 const UNREADABLE_NAMED = 5;
 
 const byName = (one: string, two: string): number => one.localeCompare(two);
 
-/**
- * `a.svg, b.svg, … and 3 more`. Each path is its own `<bdi>`, so a name
- * written right-to-left cannot reorder the list around it or swallow the comma
- * after it — the path is data, and the sentence is not.
- */
 const PathList = ({ paths }: Readonly<{ paths: readonly string[] }>) => {
 	const named = paths.slice(0, UNREADABLE_NAMED);
 	const more = paths.length - named.length;
@@ -66,7 +60,6 @@ export const UnreadableNotice = ({
 				},
 				{ count: paths.length, path: only, provider: label }
 			)}
-			{/* A sentence of its own, with a count of its own. */}
 			{moved.length > 0 && (
 				<>
 					{' '}

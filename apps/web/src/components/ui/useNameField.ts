@@ -35,18 +35,9 @@ export const useNameField = ({
 	stopKeys = 'escape',
 }: Readonly<{
 	initial: string;
-	/** Escape, outside a composition. */
 	onCancel: () => void;
-	/** Enter, where the field is not in a form that hears it as a submit. */
 	onEnter?: () => void;
-	/** Focused, with its text selected, as it appears. */
 	takeFocus?: boolean;
-	/**
-	 * Which keys stay the field's: Escape alone, so the panel around it does
-	 * not close as well; every key, where the row around it reads Delete, the
-	 * arrows and the letters as its own; or none, where what is around it goes
-	 * by the Escape being marked as handled (`PathBar`).
-	 */
 	stopKeys?: 'escape' | 'all' | 'none';
 }>): NameField => {
 	const ref = useRef<HTMLInputElement>(null);

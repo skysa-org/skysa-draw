@@ -44,10 +44,6 @@ import { importingHere, isSyncable, SyncState } from './SyncState.js';
 import { useAsked } from './useAsked.js';
 import { type Disconnecting, prepare } from './useDisconnects.js';
 
-/**
- * What the account is called: as the server has just said it, or else as it
- * last did — the panel has to be able to name the account offline too.
- */
 const accountName = (state: AccountState | undefined, bound: SyncStateRecord): string | null => {
 	const said =
 		state?.kind === 'connected' && state.connection.id === bound.connectionId
@@ -56,7 +52,6 @@ const accountName = (state: AccountState | undefined, bound: SyncStateRecord): s
 	return said ?? bound.displayName ?? null;
 };
 
-/** The provider, as the user knows it, or plain "storage" where the source no longer says. */
 const providerLabel = (bound: SyncStateRecord): string =>
 	bound.provider === undefined ? t('connection.someStorage') : PROVIDER_LABELS[bound.provider];
 
@@ -66,27 +61,18 @@ interface ConnectedProps {
 	readonly bound: SyncStateRecord;
 	readonly config: Asked<InstanceConfig>;
 	readonly account: Asked<AccountState>;
-	/** Every disconnect that has been asked for, by source: see `useDisconnects`. */
 	readonly disconnects: Readonly<Record<string, Disconnecting>>;
 	readonly onDisconnect: (
 		connectionId: string,
 		answer: Omit<LetGoInput, 'connectionId'>
 	) => Promise<void>;
-	/** Hand the drawings that were never sent to the user as a file. */
 	readonly download: (listed: Unsynced) => Promise<void>;
-	/** Hand the whole source to the user as a file. */
 	readonly downloadAll: (library: Library) => void;
 	readonly returnTo: string;
 	readonly navigate?: (url: string) => void;
 	readonly slot?: AccountSlot;
 }
 
-/**
- * Where a connected source's panel ends: the status line (`StatusLine`), with
- * how syncing is going and the count of the other devices, and the source's
- * `⋯` at the end of its row above. The menu also opens what the provider
- * keeps from the app, said over the library, the line having no room for it.
- */
 const ConnectedFoot = ({
 	slot,
 	bound,
@@ -104,12 +90,7 @@ const ConnectedFoot = ({
 }: Readonly<
 	Omit<Parameters<typeof storageItems>[0], 'about' | 'phase' | 'download'> & {
 		slot: AccountSlot | undefined;
-		/** Pause syncing, from its details (`SyncDetails`). */
 		onPause: () => void;
-		/**
-		 * Whether the source can be downloaded now: not while a first import is
-		 * filling it, nor while the disconnect question is open.
-		 */
 		downloadable: boolean;
 		holds: boolean | undefined;
 		downloading: Downloading;
@@ -123,8 +104,6 @@ const ConnectedFoot = ({
 >) => {
 	const [about, setAbout] = useState(false);
 	const [details, setDetails] = useState(false);
-	// Not while a first import holds the source: what it says is all there is
-	// to say. Nor while nothing syncs it, when the line has nothing to open.
 	const tappable = !importingHere(bound) && status.phase !== 'local';
 	const items = storageItems({
 		...actions,
@@ -137,9 +116,6 @@ const ConnectedFoot = ({
 	});
 	const said = lineStatus(status, label, isSyncable(bound));
 	const count = syncCount(status.progress, label);
-	// Who the account is, which the line has no room for, and the whole of
-	// what it says about syncing, where that is more than its few words. Each
-	// a sentence of its own, on a line of its own.
 	const title = [
 		displayName === null
 			? t('account.title.syncing', { provider: label })
@@ -195,15 +171,6 @@ const ConnectedFoot = ({
 	);
 };
 
-/**
- * Where the disconnect has got to. Closed; sending what is left, which can take
- * as long as a provider takes; or asking, holding the list the question is
- * about and the record of it the answer will be held to.
- *
- * `onServer` rides along from the item that started it: the same question is
- * asked for a plain Disconnect and for "stop syncing on this device", and the
- * only difference is whether the server is told.
- */
 type Step =
 	| Readonly<{ kind: 'closed' }>
 	| Readonly<{ kind: 'pushing'; onServer: boolean }>
@@ -228,31 +195,22 @@ export const Connected = ({
 	const [rescanning, setRescanning] = useState(false);
 	const [trouble, setTrouble] = useState<string | null>(null);
 	const status = useSyncStatus(sync);
-	// Only ever this source's. Named once per render, so the choice below is
-	// about the source the user was looking at when they made it.
 	const connectionId = bound.connectionId;
 	const holds = useLiveQuery(
 		() => holdsAnything(database, connectionId),
 		[database, connectionId]
 	);
 	const downloading = useDownloadAll(connectionId, downloadAll);
-	// The other live sources, which what this one never sent could go to.
 	const sources = useConnectedSources();
 	const targets = otherLiveSources(sources, connectionId);
-	// Here rather than in the list, because the question counts them too.
 	const devices = useGrants(client, connectionId);
 	const disconnecting = disconnects[connectionId];
 	const busy = disconnecting?.busy === true;
 	const problem = disconnecting?.problem ?? null;
 	const stranded = disconnecting?.stranded === true;
-	// Which question the answer coming back belongs to (`ask`).
 	const asking = useRef(0);
 	const open = step.kind !== 'closed';
-	// The question gives the focus back as it closes, to the `⋯` it was asked
-	// from (`Question`), rather than letting it fall to the page.
 	const cancel = useCallback(() => {
-		// A question nobody is waiting for the answer to: whatever the last push
-		// is doing, it can go on doing.
 		asking.current += 1;
 		setStep({ kind: 'closed' });
 	}, []);
@@ -262,18 +220,11 @@ export const Connected = ({
 
 	const pushable = worthPushing(status);
 
-	/**
-	 * Ask the question. Only the newest one's answer is taken up: a user who
-	 * cancels while the last push is out, and chooses Disconnect again, must not
-	 * have the first list arrive on top of the second.
-	 */
 	const ask = (onServer: boolean) => {
 		asking.current += 1;
 		const mine = asking.current;
 		setTrouble(null);
 		setStep({ kind: 'pushing', onServer });
-		// Again, for the question's sake: whether this is the last device decides
-		// what it says, and a device may have joined since the panel opened.
 		if (onServer) devices.ask();
 		void prepare(database, connectionId, pushable ? () => sync.syncNow() : undefined)
 			.then((ready) => {
@@ -290,22 +241,13 @@ export const Connected = ({
 	const answered = (choice: UnsentAnswer) => {
 		if (step.kind !== 'asking') return;
 		const { seen, onServer } = step;
-		// Closing the question is this instance's to do, and nothing if it has
-		// gone; what came of the disconnect is the panel's, and is kept.
 		void onDisconnect(connectionId, { unsent: choice, seen, onServer }).finally(() => {
 			cancel();
 		});
 	};
 
 	const downloadable = bound.importing === undefined && !open;
-	// Not while the server is still being asked on open: its answer could bind
-	// the device again right after. Nor while a disconnect of this source is
-	// still out, which may have been started before the user looked at another
-	// source and back.
 	const disconnectBlocked = account.kind === 'asking' || busy;
-	// Asked from this source's row before it was showing: done as its own
-	// item here would do it, once it can be, and dropped where it would not
-	// be offered.
 	useAsked(slot, connectionId, (action) => {
 		switch (action) {
 			case 'download':
@@ -341,11 +283,6 @@ export const Connected = ({
 				rescanning={rescanning}
 				onRescanning={setRescanning}
 			/>
-			{/*
-			 * Not while an import is filling the source, when the archive would be
-			 * whatever part of it had arrived; nor while the disconnect question
-			 * is open, which offers its own download of what was never sent.
-			 */}
 			{downloadable && <DownloadAll holds={holds} downloading={downloading} />}
 			{(problem ?? trouble) !== null && (
 				<p className="muted" role="alert">

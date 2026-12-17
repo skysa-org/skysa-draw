@@ -32,8 +32,6 @@ export const ConnectNotice = ({
 		>
 			<p className="connect-notice-message">{notice.message}</p>
 			{notice.action !== undefined && (
-				// In this window, as connecting is; `noreferrer`, so the operator's
-				// page is not told which drawing was open.
 				<a className="connect-notice-action" href={notice.action.url} rel="noreferrer">
 					{notice.action.label}
 				</a>

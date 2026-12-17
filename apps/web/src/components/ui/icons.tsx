@@ -33,12 +33,9 @@ const Icon = ({
 	</svg>
 );
 
-/** A point an icon marks: a dot, filled, since a ring this small reads as a smudge. */
 const Dot = ({ cx, cy }: Readonly<{ cx: number; cy: number }>) => (
 	<circle cx={cx} cy={cy} r={1.4} fill="currentColor" stroke="none" />
 );
-
-// ---- Tools --------------------------------------------------------------------
 
 const SelectIcon = (props: IconProps) => (
 	<Icon {...props}>
@@ -102,11 +99,6 @@ const SmudgeIcon = (props: IconProps) => (
 
 const RemoveIcon = (props: IconProps) => (
 	<Icon {...props}>
-		{/*
-		 * A dashed shape being painted away, a solid brush tip in it and one small
-		 * solid sparkle: the shape, not a stroke, is what the eye meets first, which
-		 * the brush, the eraser, the eyedropper and the wand have none of.
-		 */}
 		<circle cx="10" cy="14" r="6.5" strokeDasharray="1 3.54" />
 		<path d="M16 7l2.5 2.5-3 3Q13.9 13.6 11.75 13.75 11.9 11.6 13 10z" fill="currentColor" />
 		<path d="M17.25 8.25l3.5-3.5" />
@@ -120,11 +112,6 @@ const RemoveIcon = (props: IconProps) => (
 
 const RedEyeIcon = (props: IconProps) => (
 	<Icon {...props}>
-		{/*
-		 * An almond eye, its lids meeting in points, with an iris and a solid pupil
-		 * in it and a flash's three rays off its corner: the layers' eye (`EyeIcon`)
-		 * is wide and round-lidded, with an open pupil and nothing beside it.
-		 */}
 		<path d="M2 15q8.5-9 17 0-8.5 9-17 0z" />
 		<circle cx="10.5" cy="15" r="3" />
 		<circle cx="10.5" cy="15" r="1.3" fill="currentColor" stroke="none" />
@@ -143,7 +130,6 @@ const FillIcon = (props: IconProps) => (
 
 const EyedropperIcon = (props: IconProps) => (
 	<Icon {...props}>
-		{/* A solid bulb, a collar wider than it and a drop at the tip: what the pencil has none of. */}
 		<path d="M15.5 5.1l1.9-1.9a2.4 2.4 0 0 1 3.4 3.4l-1.9 1.9z" fill="currentColor" />
 		<path d="M13.4 5l5.6 5.6" />
 		<path d="M15 7.8L6.8 16.7l8.9-8.2" />
@@ -207,7 +193,6 @@ const LassoIcon = (props: IconProps) => (
 
 const WandIcon = (props: IconProps) => (
 	<Icon {...props}>
-		{/* A stick with a band at its tip, and a sparkle off it: no point, as the pencil and the brush have. */}
 		<path d="M4.6 21.2l-1.8-1.8 9.7-9.7 1.8 1.8z" />
 		<path d="M10.2 12l1.8 1.8" />
 		<path d="M17 2.5c.4 2.4 1.6 3.6 4 4-2.4.4-3.6 1.6-4 4-.4-2.4-1.6-3.6-4-4 2.4-.4 3.6-1.6 4-4z" />
@@ -221,9 +206,6 @@ const CropIcon = (props: IconProps) => (
 		<path d="M2.5 6.5h15v15" />
 	</Icon>
 );
-
-// ---- The selection tools' modes -----------------------------------------------
-// Photoshop's four: what is selected after is filled, and the outlines met are drawn.
 
 const AreaNewIcon = (props: IconProps) => (
 	<Icon {...props}>
@@ -252,14 +234,6 @@ const AreaIntersectIcon = (props: IconProps) => (
 	</Icon>
 );
 
-// ---- The move tool's alignment ------------------------------------------------
-// Photoshop's and Figma's: an alignment is a guide with two bars of different
-// lengths set against it; a distribution is three bars with the edges or the
-// centers it spaces evenly marked, or, for the spacing, one bar midway between
-// two guides. A center's guide or marks stop at the bars rather than cross
-// them, so each bar reads whole.
-
-/** What lines the bars up, a guide or the marks of their edges or centers, and the bars, outlined. */
 const Arranged = ({
 	guide,
 	bars,
@@ -271,9 +245,7 @@ const Arranged = ({
 	</Icon>
 );
 
-/** Three bars standing side by side, of different heights, 7 apart edge to edge and center to center. */
 const BARS_ACROSS = 'M3 7h4v10h-4zM10 9h4v6h-4zM17 6h4v12h-4z';
-/** The same three lying down, one over another. */
 const BARS_DOWN = 'M7 3h10v4h-10zM9 10h6v4h-6zM6 17h12v4h-12z';
 
 const AlignLeftIcon = (props: IconProps) => (
@@ -339,8 +311,6 @@ const DistributeSpaceYIcon = (props: IconProps) => (
 const DistributeSpaceXIcon = (props: IconProps) => (
 	<Arranged {...props} guide="M3.5 3v18M20.5 3v18" bars="M9.5 6h5v12h-5z" />
 );
-
-// ---- Panels and the top bar ---------------------------------------------------
 
 export const LayersIcon = (props: IconProps) => (
 	<Icon {...props}>

@@ -16,15 +16,8 @@ interface DetachedProps {
 	readonly bound: SyncStateRecord;
 	readonly download: (listed: Unsynced) => Promise<void>;
 	readonly onReleased: () => void;
-	/**
-	 * What came of the disconnect that left it detached, where that is not what
-	 * was asked for — the panel underneath the answer changes as the answer
-	 * lands, so the source's own panel is where it has to be said.
-	 */
 	readonly notice: string | null;
-	/** Where the provider sends the browser back to. */
 	readonly returnTo: string;
-	/** How to leave for the provider: a seam for tests, as jsdom has no navigation. */
 	readonly navigate?: (url: string) => void;
 	readonly slot?: AccountSlot;
 }
@@ -59,11 +52,6 @@ export const Detached = ({
 		settings?.providers.includes(provider) === true;
 	return (
 		<>
-			{/*
-			 * Its own choices are what to do with what it holds, each a question
-			 * with its answers beside it, and they stay in the panel; the menu is
-			 * there, empty, so its row has the shape the others have.
-			 */}
 			<ActionsMenu slot={slot} name={sourceName(bound) ?? UNKNOWN_LABEL} items={[]} />
 			<DetachedSource
 				bound={bound}

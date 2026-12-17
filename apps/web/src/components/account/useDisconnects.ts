@@ -12,14 +12,6 @@ import { type LetGoInput, letGoOfSource, type LetGoResult } from '../../sync/acc
 import type { Client } from './clients.js';
 import { failureMessage, refusalMessage } from './statusWords.js';
 
-/**
- * How long the last push before a disconnect is given, before the user is asked
- * anyway.
- *
- * A push still going is not canceled — whatever it lands is one less thing on
- * the list — but nobody is kept waiting on a provider that is not answering,
- * and the question is the same either way: what is left when it stops.
- */
 const LAST_PUSH_MS = 10_000;
 
 /**
@@ -68,14 +60,6 @@ export interface Disconnecting {
 	readonly stranded: boolean;
 }
 
-/**
- * What is left to say once a source has been let go — or has not been.
- *
- * `released` is the whole of what was asked for, and says nothing. The other
- * three each mean the user's answer was not carried out in full, and each names
- * something that happened while they were deciding, so none of them is a
- * failure to report as one: nothing was lost in any of them.
- */
 const wentAs = (result: LetGoResult): Disconnecting | undefined => {
 	if (!result.ok) {
 		return { busy: false, problem: refusalMessage(result.refusal), stranded: true };
@@ -117,8 +101,6 @@ const wentAs = (result: LetGoResult): Disconnecting | undefined => {
 export const useDisconnects = (client: Client) => {
 	const database = useDb();
 	const [disconnects, setDisconnects] = useState<Readonly<Record<string, Disconnecting>>>({});
-	// Read where a second one is refused: state as the last render saw it would
-	// let two clicks in one tick both through.
 	const pending = useRef(new Set<string>());
 
 	const put = useCallback((connectionId: string, next: Disconnecting | undefined) => {
@@ -139,8 +121,6 @@ export const useDisconnects = (client: Client) => {
 				.catch((error: unknown) => {
 					put(connectionId, {
 						busy: false,
-						// What was asked of whom, which is what decides which outcome
-						// the message may leave open.
 						problem: failureMessage(error, answer.onServer),
 						stranded: true,
 					});

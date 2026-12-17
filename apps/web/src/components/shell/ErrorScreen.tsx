@@ -19,8 +19,6 @@ import { t } from '../../i18n/t.js';
  * did: it is kept folded away, and nothing here logs or sends it anywhere.
  */
 export const ErrorScreen = ({ error, reset }: ErrorComponentProps) => {
-	// `throw` takes anything, and a boundary is the one place that must not
-	// throw over what it was handed.
 	const message = messageOf(error);
 
 	return (
@@ -28,8 +26,6 @@ export const ErrorScreen = ({ error, reset }: ErrorComponentProps) => {
 			<h1>{t('shell.error.title')}</h1>
 			<p>{t('shell.error.text')}</p>
 			<div className="error-actions">
-				{/* Renders the same screen again, which is enough when what failed has
-			    since passed — the other tab closed, the space freed. */}
 				<button type="button" onClick={reset}>
 					{t('common.tryAgain')}
 				</button>

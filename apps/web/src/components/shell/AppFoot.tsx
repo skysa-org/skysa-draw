@@ -5,7 +5,6 @@ import { subscribeTabState, tabState } from '../../store/staleTab.js';
 import { StaleTabGate } from './StaleTabGate.js';
 import { UpdatePrompt } from './UpdatePrompt.js';
 
-/** Nothing in place of a bar: the page, and the other bar, go on without it. */
 const NoBar = () => null;
 
 /**
