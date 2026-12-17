@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 const CEILING: Readonly<Record<string, number>> = {
 	'skysa/no-effects': 31,
 	'skysa/no-timers': 0,
-	'skysa/no-comments': 8143,
+	'skysa/no-comments': 0,
 };
 
 const here = fileURLToPath(import.meta.url);
