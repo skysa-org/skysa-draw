@@ -114,7 +114,7 @@ export default skysa({
 		},
 		timers: {
 			allow: ['apps/web/src/lib/timers.ts'],
-			hint: 'Import setTimer, sleep or afterThis from @skysa/client, or nextFrame or handBack from src/lib/timers.ts.',
+			hint: 'Import setTimer, sleep or afterThis from @skysa/client, or nextFrame, handBack or framesDrawn from src/lib/timers.ts.',
 		},
 	},
 	blocks: [

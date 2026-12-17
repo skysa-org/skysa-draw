@@ -641,7 +641,7 @@ Timers go through the kit's `setTimer`, `sleep` and `afterThis`, from `@skysa/cl
 Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, and a value read later without being stale through the kit's `useLatest`, from `@skysa/client`.
 The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.0, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
 The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit").
-What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling.
+What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline of the files that import an effect, which `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling; another effect in a file already listed is left to review.
 `skysa/no-comments` stays off until the owner decides how strict it is to be.
 `useLatest` is a getter that reads the value written at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
 
