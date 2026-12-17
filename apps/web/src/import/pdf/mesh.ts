@@ -1,46 +1,18 @@
 import { type Box, isNumber } from './svg.js';
 
-/**
- * A mesh or function shading painted as a picture (`page.ts`): no browser
- * draws SVG 2's mesh gradient, and pdf.js hands both over as one thing, a
- * list of triangles with a colour at each corner, which is painted here,
- * each triangle's colours blended across it as pdf.js's canvas does, into
- * pixels over the box the triangles cover. The walk places the picture
- * where the shading is painted, clipped to its shape, or fills a shape with
- * it as a pattern, the shape still a shape.
- *
- * Without a canvas: the reader paints it a batch at a time, within what a
- * page's meshes may cost (`MESH_LIMITS`), and encodes the pixels as it does
- * a picture's (`PdfPlatform.encodeImage`).
- */
-
-/**
- * The picture's longer side, in pixels: two a unit of the shading's space,
- * a point on the page as Illustrator writes it, enough for a blend of
- * colours to be smooth at twice the page's size; but at least 256 for a
- * small one and at most 1,024, a picture of 4 MiB.
- */
 const SIDE = { perUnit: 2, least: 256, most: 1_024 } as const;
 
-/** How far outside a triangle a pixel's centre may be and still be in it: an edge two triangles share is painted by both, and no pixel falls between them. */
 const EDGE = 1e-6;
 
 type MeshPixels = Readonly<{
 	width: number;
 	height: number;
-	/** RGBA, a row at a time from the box's least y, clear where no triangle is. */
 	data: Uint8ClampedArray<ArrayBuffer>;
-	/** What the picture covers, in the shading's space. */
 	box: Box;
 }>;
 
-/** A mesh's triangles: each corner's position, two numbers, and its colour, four bytes of which the last is not used; three corners a triangle. */
 type Mesh = Readonly<{ xy: ArrayLike<number>; rgb: ArrayLike<number>; corners: number }>;
 
-/**
- * A mesh as pdf.js describes it, `['Mesh', type, positions, colours, count,
- * …]`; `undefined` for anything else.
- */
 const meshOf = (value: unknown): Mesh | undefined => {
 	if (!Array.isArray(value) || value[0] !== 'Mesh') return undefined;
 	const [, , positions, colors, count] = value as readonly unknown[];
@@ -53,7 +25,6 @@ const meshOf = (value: unknown): Mesh | undefined => {
 	return { xy, rgb, corners: corners - (corners % 3) };
 };
 
-/** The range of `x` where `slope * x + offset` is at least `-EDGE`, inside `[low, high]`. */
 const where = (
 	[low, high]: readonly [number, number],
 	slope: number,
@@ -66,12 +37,6 @@ const where = (
 
 const unit = (weight: number): number => (weight < 0 ? 0 : weight > 1 ? 1 : weight);
 
-/**
- * The triangle of corners `a`, `b` and `c` painted into `data`, a picture
- * `width` × `height`, `xy` its corners in pixels: each pixel whose centre is
- * in it the blend of its corners' colours by how near the centre is to each,
- * row by row.
- */
 const paintTriangle = (
 	data: Uint8ClampedArray,
 	width: number,
@@ -92,12 +57,10 @@ const paintTriangle = (
 	const top = Math.max(0, Math.floor(Math.min(ay, by, cy)));
 	const bottom = Math.min(height - 1, Math.ceil(Math.max(ay, by, cy)));
 	if (bottom < top) return;
-	// Each corner's weight at (x, y) is a line in x: its slope, and its offset on the row.
 	const sb = (cy - ay) / area;
 	const sc = -(by - ay) / area;
 	const sa = -sb - sc;
 	const color = (corner: number, channel: number): number => rgb[corner * 4 + channel] ?? 0;
-	// Typed arrays' own `forEach` and `map`, which run several times faster than `Array.from` over a length.
 	new Uint8Array(bottom - top + 1).forEach((_, at) => {
 		const row = top + at;
 		const y = row + 0.5;
@@ -141,7 +104,6 @@ export const MESH_LIMITS = {
 	batch: 2 ** 18,
 } as const;
 
-/** Triangles `[from, to)`, by number. */
 type Batch = readonly [number, number];
 
 /**
@@ -155,7 +117,6 @@ export type MeshPainting = Readonly<{
 	paint: (batch: Batch) => void;
 }>;
 
-/** What painting triangle `triangle` costs: the pixels of its box in the picture, and `MESH_LIMITS.perTriangle`. */
 const costOf = (placed: Float64Array, triangle: number, width: number, height: number): number => {
 	const corner = (at: number, axis: number): number =>
 		placed[(triangle * 3 + at) * 2 + axis] ?? NaN;
@@ -176,10 +137,8 @@ const costOf = (placed: Float64Array, triangle: number, width: number, height: n
 export const meshPainting = (value: unknown): MeshPainting | undefined => {
 	const mesh = meshOf(value);
 	if (mesh === undefined || mesh.corners < 3) return undefined;
-	// So many triangles that the planning alone would hold the tab are not looked at one by one.
 	if (mesh.corners / 3 > MESH_LIMITS.triangles) return undefined;
 	const { xy, rgb, corners } = mesh;
-	// Not by spreading them: a function shading has a million corners and more.
 	const box = new Uint8Array(corners).reduce<Box>(
 		([x0, y0, x1, y1], _, at) => {
 			const [x = NaN, y = NaN] = [xy[at * 2], xy[at * 2 + 1]];
@@ -196,14 +155,12 @@ export const meshPainting = (value: unknown): MeshPainting | undefined => {
 	const width = Math.max(1, Math.ceil(((x1 - x0) / longer) * side));
 	const height = Math.max(1, Math.ceil(((y1 - y0) / longer) * side));
 	const [sx, sy] = [width / (x1 - x0), height / (y1 - y0)];
-	// In pixels; a corner at no number is at none, and its triangle paints nothing.
 	const placed = new Float64Array(corners * 2).map((_, at) =>
 		at % 2 === 0 ? ((xy[at] ?? NaN) - x0) * sx : ((xy[at] ?? NaN) - y0) * sy
 	);
 	const costs = new Float64Array(corners / 3).map((_, triangle) =>
 		costOf(placed, triangle, width, height)
 	);
-	// Each batch closed where the next triangle would take it past `MESH_LIMITS.batch`.
 	const batched = costs.reduce<
 		Readonly<{ batches: readonly Batch[]; from: number; sum: number; work: number }>
 	>(

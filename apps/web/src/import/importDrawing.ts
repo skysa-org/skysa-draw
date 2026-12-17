@@ -21,22 +21,12 @@ import { declaredType, stemOf } from './picture.js';
 import { IMPORT_FORMATS } from './registry.js';
 
 /**
- * A file opened as a drawing of its own (docs/ARCHITECTURE.md §7, "Import"):
- * the format its bytes are found to be (`IMPORT_FORMATS`) turns it into a
- * drawing, which is made in `folderPath` of the source showing, or of
- * `connectionId`, as any new drawing is, and owed a write; a file of several
- * artboards, a drawing of each. The file itself is not kept: the drawing is
- * what the app made of it.
- */
-
-/**
  * The largest file opened, in bytes. A drawing is held whole in memory and in
  * the store, its pictures inline, so a file past this is refused rather than
  * left to run the page out of memory.
  */
 export const IMPORT_MAX_BYTES = 200 * 1024 * 1024;
 
-/** A drawing made of a file, and what the file held that it could not keep. */
 type ImportMade = Readonly<{ made: DrawingRecord; lost: readonly ImportLoss[] }>;
 
 export type ImportOutcome =
@@ -58,12 +48,6 @@ export const formatOf = (
 	return formats.find((format) => format.detects(head, named));
 };
 
-/**
- * The text, given a new id where the id it claims is one the source already
- * holds, live, deleted or with a delete still to push: a file imported twice,
- * or exported from the app and brought back, is a second drawing, as a file
- * that arrives from the provider with a taken id is.
- */
 const ownedText = async (db: DrawDatabase, text: string, source: string): Promise<string> => {
 	const claimed = readDrawingId(text);
 	if (claimed === undefined) return text;
@@ -81,10 +65,6 @@ const isText = (
 	result: ImportedDrawing | ImportedDrawings | ImportedText
 ): result is ImportedText => 'text' in result;
 
-/**
- * A drawing's title: the one the file gives, or else its name; and where it
- * is one of the file's artboards, that and the artboard's name or number.
- */
 const titleOf = (drawing: ImportedDrawing, stem: string | undefined): string | undefined => {
 	const title = drawing.title ?? stem;
 	const { artboard } = drawing;
@@ -106,7 +86,6 @@ export const importDrawing = async (
 	}: Readonly<{
 		folderPath?: string;
 		connectionId?: string;
-		/** The formats asked, in order: the app's own, but in a test. */
 		formats?: readonly ImportFormat[];
 	}> = {}
 ): Promise<ImportOutcome> => {
@@ -132,7 +111,6 @@ export const importDrawing = async (
 			text: string,
 			lost: readonly ImportLoss[] | undefined
 		): Promise<ImportMade> => {
-			// The title the file gives, as a new drawing's is, or else the file's name.
 			const title = readDrawingTitle(text) ?? stem;
 			const made = await createDrawing(db, {
 				text,
@@ -147,11 +125,9 @@ export const importDrawing = async (
 			return { ...made, format: format.id, more: [] };
 		}
 		const [first, ...rest] = 'drawings' in result ? result.drawings : [result];
-		// Each written as a drawing before any is made: a file that cannot be makes none.
 		const texts = [first, ...rest].map(
 			(drawing) => [drawingText(drawing, titleOf(drawing, stem)), drawing.lost] as const
 		);
-		// Made in turn, and no more after one that cannot be: those made are the user's drawings now, and are kept and opened; what was not made is said.
 		const tried = await texts.reduce<
 			Promise<Readonly<{ made: readonly ImportMade[]; failed?: unknown }>>
 		>(

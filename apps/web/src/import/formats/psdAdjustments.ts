@@ -9,46 +9,14 @@ import {
 } from '../../drawing/document/adjustmentKinds.js';
 import type { ImportedLayer } from '../layers.js';
 
-/**
- * A Photoshop adjustment layer as the editor's own adjustments
- * (`drawing/document/adjustments.ts`; decisions/0006-import.md), where the
- * editor has one for it: which, in the order they apply, and whether they
- * draw it only near what Photoshop does. What `psdRead.ts` does with them,
- * whose layers they apply to, is decided there; this is the arithmetic.
- *
- * The editor's adjustments are the CSS filter functions, so a kind maps
- * exactly only where Photoshop's is one of those, or a straight line through
- * the tones that a brightness and a contrast make between them:
- * - an invert is an invert;
- * - levels and curves are, where they change the three channels alike and
- *   in a straight line: levels at a gamma of 1, a curve of points on one line;
- * - a hue/saturation's lightness is, and its hue and saturation are near,
- *   Photoshop turning hue in HSL where `hue-rotate` turns it by a matrix;
- * - a black & white is a grayscale, near, as its mix of the six colours is
- *   not the luminance's;
- * - a brightness/contrast, an exposure and a vibrance's saturation are near.
- * The rest (colour balance, photo filter, channel mixer, colour lookup,
- * posterize, threshold, gradient map, selective colour), a curve that bends,
- * levels or curves of one channel, a hue/saturation of a range of colours or
- * colorized, a black & white tinted, a vibrance, and an exposure with an
- * offset or a gamma, have no adjustment in the editor: none.
- */
-
 export type MappedAdjustments = Readonly<{ list: readonly Adjustment[]; near: boolean }>;
 
-/** One adjustment, its one parameter at `value`: a kind and the value as the panel shows it. */
 type Part = readonly [AdjustmentKind, number];
 
-/** Nearer than this to nothing, a value changes nothing a pixel shows. */
 const NOTHING = 1e-3;
 
-/** The one parameter of a kind that a part sets: its first. */
 const parameterOf = (kind: AdjustmentKind) => ADJUSTMENT_PARAMETERS[kind][0];
 
-/**
- * The parts as adjustments, each clamped to its slider's range, which makes
- * it near; a part that changes nothing is left out.
- */
 const mapped = (parts: readonly Part[], near: boolean): MappedAdjustments => {
 	const kept = parts.filter(([, value]) => Math.abs(value) > NOTHING);
 	const list = kept.flatMap(([kind, value]): readonly Adjustment[] => {
@@ -64,18 +32,6 @@ const mapped = (parts: readonly Part[], near: boolean): MappedAdjustments => {
 	return { list, near: near || clamped };
 };
 
-/**
- * The tones taken along `y = slope × x + intercept`, each 0 to 1, as a
- * brightness, a slope `a`, and a contrast, a slope `c` about the middle,
- * after an invert, `1 − x`, for a line that falls. SVG holds each
- * primitive's tones between 0 and 1, so the order matters: a brightness
- * first, `c × a × x + (1 − c) / 2`, is exact where it lifts no tone past
- * white that the contrast would bring back, `a ≤ 1` or `c ≥ 1`; a contrast
- * first, `a × c × x + a × (1 − c) / 2`, where it takes no tone past white
- * that the brightness would not take there too, `c ≤ 1` or `a ≥ 1`. One of
- * the two is, for any line that rises, while each is in its slider's range,
- * which `mapped` says.
- */
 const lineOf = (slope: number, intercept: number, near: boolean): MappedAdjustments => {
 	if (slope < 0) {
 		const rising = lineOf(-slope, slope + intercept, near);
@@ -110,12 +66,6 @@ const lineOf = (slope: number, intercept: number, near: boolean): MappedAdjustme
 	return exact ?? brightnessFirst ?? contrastFirst ?? mapped([['contrast', -100]], true);
 };
 
-/**
- * The tones from `(x0, y0)` to `(x1, y1)` on Photoshop's scale of 0 to 255,
- * flat past either end as Photoshop holds them: a line, which SVG clamps at
- * 0 and 1, so it is exact where each end is at an edge, of what goes in or
- * of what comes out.
- */
 const rampOf = (x0: number, y0: number, x1: number, y1: number): MappedAdjustments | undefined => {
 	if (!(x1 > x0)) return undefined;
 	const slope = (y1 - y0) / (x1 - x0);
@@ -146,7 +96,6 @@ const unchangedCurve = (points: CurvePoints | undefined): boolean =>
 	points.length === 0 ||
 	points.every((point) => point.input === point.output);
 
-/** Whether every point is on the line from the first to the last, to half a level. */
 const straight = (points: CurvePoints): boolean => {
 	const first = points[0];
 	const last = points.at(-1);
@@ -173,7 +122,6 @@ const levelsOf = (adjustment: Of<'levels'>): MappedAdjustments | undefined => {
 };
 
 const curvesOf = (adjustment: Of<'curves'>): MappedAdjustments | undefined => {
-	// A curve drawn with the pencil is a table of 256 levels a channel.
 	if (adjustment.values !== undefined) return undefined;
 	const [all, ...channels] = adjustment.channels ?? [];
 	if (!channels.every(unchangedCurve)) return undefined;
@@ -201,7 +149,6 @@ const hueSaturationOf = (adjustment: Of<'hue/saturation'>): MappedAdjustments | 
 	);
 	if (adjustment.colorize === true || ranged) return undefined;
 	const { hue = 0, saturation = 0, lightness = 0 } = adjustment.master ?? {};
-	// Lightness takes the tones toward black, a brightness, or toward white.
 	const light =
 		lightness <= 0
 			? mapped([['brightness', lightness]], false)
@@ -219,11 +166,9 @@ const hueSaturationOf = (adjustment: Of<'hue/saturation'>): MappedAdjustments | 
 const exposureOf = (adjustment: Of<'exposure'>): MappedAdjustments | undefined => {
 	if (Math.abs(adjustment.offset ?? 0) > NOTHING) return undefined;
 	if (Math.abs((adjustment.gamma ?? 1) - 1) > NOTHING) return undefined;
-	// Stops of light, which is linear, as a slope on tones, which are not.
 	return nearly([['brightness', (2 ** ((adjustment.exposure ?? 0) / 2.2) - 1) * 100]]);
 };
 
-/** Each kind the editor has adjustments for, by Photoshop's name; the rest have none. */
 const MAPS: Readonly<{
 	[Type in AdjustmentLayer['type']]?: (adjustment: Of<Type>) => MappedAdjustments | undefined;
 }> = {
@@ -233,8 +178,6 @@ const MAPS: Readonly<{
 	'hue/saturation': hueSaturationOf,
 	'black & white': (adjustment) =>
 		adjustment.useTint === true ? undefined : nearly([['grayscale', 100]]),
-	// Matched at the middle grey: Photoshop's brightness lifts it by
-	// `brightness / 255`, a brightness of `1 + 2 × brightness / 255` too.
 	'brightness/contrast': (adjustment) =>
 		nearly([
 			['brightness', ((adjustment.brightness ?? 0) * 200) / 255],
@@ -249,13 +192,11 @@ const MAPS: Readonly<{
 
 /** The adjustment as the editor's, or none where the editor has no adjustment for it. */
 export const mapPsdAdjustment = (adjustment: AdjustmentLayer): MappedAdjustments | undefined => {
-	// The map for the adjustment's own type, which takes it.
 	const map = MAPS[adjustment.type] as
 		((adjustment: AdjustmentLayer) => MappedAdjustments | undefined) | undefined;
 	return map?.(adjustment);
 };
 
-/** The kinds whose amount above nothing can take a tone past white, which SVG holds there. */
 const CLIPPING: readonly AdjustmentKind[] = ['brightness', 'contrast', 'saturation'];
 
 /**
@@ -291,13 +232,8 @@ export const fadedBy = (mapped: MappedAdjustments, opacity: number): MappedAdjus
 	};
 };
 
-/** The adjustment layer's name, which a group made for it takes. */
 type Named = Readonly<{ name?: string }>;
 
-/**
- * `layer` with the adjustments after its own, where it has no filter of its
- * own, its styles', for them to take the place of: a layer has one filter.
- */
 const withAdjustments = (
 	layer: ImportedLayer,
 	list: readonly Adjustment[]
