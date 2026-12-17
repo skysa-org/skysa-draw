@@ -1,16 +1,3 @@
-// Recolors the background of the app icons, leaving the artwork on it as it
-// is: `node apps/web/brand/recolor.mjs <from dir> <to dir> <from #RRGGBB> <to #RRGGBB>`.
-//
-// The default icons in `icons/` are drawn by `icons.mjs` on whatever color
-// it is given, so they never need this; it is for a set of icons drawn by
-// hand on one color that a deployment wants on another.
-//
-// Each pixel is read as some of the background color over a gray (the page,
-// its ruled lines and its shadow are all grays), and only the background's
-// share is moved. A pixel the fit does not explain, such as the yellow of the
-// curl, keeps its color. Plain Node, no dependencies: it reads and writes only
-// the 8-bit, non-interlaced RGB and RGBA PNGs these icons are.
-
 import { Buffer } from 'node:buffer';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -114,7 +101,8 @@ const encode = ({ width, height, type, channels, pixels }) => {
 	]);
 };
 
-/** How much of `from` is in the pixel, fitting it as a·from + b·(1, 1, 1). */
+const OFF_GRAY_PLANE_BY_MORE_THAN_ROUNDING = 24;
+
 const share = (from, [r, g, b]) => {
 	const ss = from[0] ** 2 + from[1] ** 2 + from[2] ** 2;
 	const s1 = from[0] + from[1] + from[2];
@@ -123,8 +111,7 @@ const share = (from, [r, g, b]) => {
 	const a = (3 * sp - s1 * p1) / (3 * ss - s1 * s1);
 	const gray = (p1 - a * s1) / 3;
 	const off = Math.hypot(r - a * from[0] - gray, g - a * from[1] - gray, b - a * from[2] - gray);
-	// Off the blue-to-gray plane by more than rounding: some other color.
-	return off > 24 ? 0 : Math.min(1, Math.max(0, a));
+	return off > OFF_GRAY_PLANE_BY_MORE_THAN_ROUNDING ? 0 : Math.min(1, Math.max(0, a));
 };
 
 const recolor = (image, from, to) => {
