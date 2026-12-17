@@ -196,6 +196,7 @@ Nothing aggregates connections under a person, and there is no sign-in.
 
 **Per-connection credentials.**
 The device generates 32 random bytes (`sk1_…`), keeps them in IndexedDB, and sends only their SHA-256 ([kit §6](https://github.com/skysa-org/skysa-kit/blob/main/docs/ARCHITECTURE.md#per-connection-credentials)).
+The connect button writes the credential to IndexedDB, and waits for it, before it posts the hash, and leaves for the provider only once the post is answered (`ConnectButton`): a consent given with nothing written here would be a connection this device can neither reach nor revoke.
 
 **Seams.**
 `createApp` takes an `EntitlementProvider`, a `RateLimiter` and a relay; the defaults allow everything and limit nothing.
@@ -582,6 +583,9 @@ drawer     ┌ path: source › folder › drawing ······ search ─┐   
 ```
 
 The tabs (`components/sources/SourceTabs.tsx`) show a source by `showConnection`, as the list's rows do; the showing tab ends in the account panel's `⋯`, and the account panel is at the head of the folders' column.
+The account panel is keyed by the source it shows, so nothing it holds, a question half asked or a list of devices, is drawn or acted on under another source's name.
+What a source never sent goes only by the user's answer to a question asked before anything happens, and a discard or a move is held to the list the user was shown (`releaseConnection`'s `seen`), never the live one.
+A move of it into another account names that account in both of its steps, and says that a drawing sent once stays there in its older version and that an unsent rename or delete is not carried.
 The path bar (`components/shell/PathBar.tsx`) is the source › the folder › the drawing open; the source's step opens the sources as a list (`SourcePanel`) with the account panel, the folder's the tree (`Sidebar`), each put away by its step, by Escape, by Back, or once a source is shown or a folder opened, each a step in the history, as the editor's library drawer is (§7, "Where the user is, in the URL").
 `Mod+Shift+F` (`useSearchKey`) puts the cursor in the search: the library's field on its own screen, and from the editor the drawer's, opened for it, or on compact the library's, going back to it.
 A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
