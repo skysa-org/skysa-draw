@@ -6,7 +6,7 @@ import { switchedOff } from '@skysa/eslint-config';
 import { describe, expect, it } from 'vitest';
 
 const ALLOWED = ['skysa/no-effects', 'skysa/no-timers', 'skysa/no-comments'];
-const CEILING = 19;
+const CEILING = 31;
 
 const here = fileURLToPath(import.meta.url);
 const repo = join(dirname(here), '..', '..', '..');

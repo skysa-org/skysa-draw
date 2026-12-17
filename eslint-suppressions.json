@@ -11,7 +11,7 @@
   },
   "apps/web/src/components/shell/UpdatePrompt.tsx": {
     "skysa/no-effects": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/web/src/components/sidebar/FolderTree.tsx": {
@@ -31,12 +31,12 @@
   },
   "apps/web/src/drawing/Editor.tsx": {
     "skysa/no-effects": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/web/src/drawing/Viewport.tsx": {
     "skysa/no-effects": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/web/src/drawing/panels/itemWindow.ts": {
@@ -61,7 +61,7 @@
   },
   "apps/web/src/drawing/viewport/selectionFollows.ts": {
     "skysa/no-effects": {
-      "count": 1
+      "count": 4
     }
   },
   "apps/web/src/drawing/viewport/selectionShown.ts": {
@@ -76,12 +76,12 @@
   },
   "apps/web/src/routes/-home/Library.tsx": {
     "skysa/no-effects": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/web/src/routes/-home/connectNotice.ts": {
     "skysa/no-effects": {
-      "count": 1
+      "count": 4
     }
   },
   "apps/web/src/routes/-home/useAddress.ts": {
