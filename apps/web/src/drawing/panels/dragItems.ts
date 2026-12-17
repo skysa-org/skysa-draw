@@ -7,16 +7,6 @@ import {
 } from './itemDrop.js';
 import type { Dragged } from './useLayerDrag.js';
 
-/**
- * A vector layer's items dragged in the layers panel to another place among
- * its elements, or into another vector layer (docs/ARCHITECTURE.md §7, "The
- * interface"), by the panel's one drag (`useLayerDrag`). Where they would
- * land is `itemDropAt` over the rows as they are drawn, each row saying what
- * the drop reads of it on itself (`LayerRow`, `LayerItemRow`); a place
- * `canMoveElements` refuses, a no-op among them, shows nothing and drops
- * nothing.
- */
-
 /** The drag the panel draws: the items dragged, and where they would land. */
 export type ItemsDrag = Readonly<{
 	kind: 'items';
@@ -28,11 +18,6 @@ export type ItemsDrag = Readonly<{
 	target: ItemDropTarget | undefined;
 }>;
 
-/**
- * A row of the list as the drop reads it, from what it carries, or none for a
- * row that is neither a layer's nor an item's, and none for the space that
- * stands for items' rows not drawn (`ItemRows`), where nothing is aimed at.
- */
 const measureItemRow = (row: Element): readonly MeasuredItemRow[] => {
 	if (!(row instanceof HTMLElement) || row.dataset.gap !== undefined) return [];
 	const { itemOf, layerId, position, itemCount, takesItems } = row.dataset;

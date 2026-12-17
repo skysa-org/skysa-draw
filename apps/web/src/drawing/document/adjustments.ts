@@ -16,33 +16,6 @@ import { drawingPrefixOf, idsIn, layerById, styleValue } from './layers.js';
 import type { Command } from './model.js';
 
 /**
- * Adjustments (docs/decisions/0003-layers.md: "adjustments are SVG's own
- * filters … so they stay editable and a flattened export is a render"): a
- * stack of SVG's own filter primitives on one layer, non-destructive, in a
- * `<filter id="adjust-<layer id>">` in the root's `<defs>` that the layer
- * names with `filter="url(#adjust-…)"`. Any renderer draws them; the app
- * reads them back from its own attributes on each primitive:
- *
- * ```xml
- * <filter id="adjust-layer-3" color-interpolation-filters="sRGB" x="-50%" y="-50%" width="200%" height="200%">
- *   <feComponentTransfer draw:adjust="brightness" draw:amount="20">
- *     <feFuncR type="linear" slope="1.2" intercept="0"/>…
- *   </feComponentTransfer>
- *   <feGaussianBlur draw:adjust="blur" draw:radius="4" stdDeviation="4"/>
- * </filter>
- * ```
- *
- * One primitive per adjustment, in the order they apply, each taking the one
- * before it as its input. `draw:adjust` names the adjustment and
- * `draw:<parameter>` holds each of its parameters as the panel shows it;
- * SVG's own attributes are written from those every time and never read, so
- * a parameter SVG cannot say exactly (a contrast is a slope and an intercept)
- * comes back as it was set. A filter of the file's own, or one with anything
- * in it the app did not write, is another tool's, shown as such and left
- * alone.
- */
-
-/**
  * A layer's filter as the panel sees it: the app's adjustments, in order, or
  * a filter from another tool.
  */
@@ -50,7 +23,6 @@ export type LayerAdjustments =
 	| Readonly<{ own: true; filterId: string; list: readonly Adjustment[] }>
 	| Readonly<{ own: false }>;
 
-/** One of the app's primitives read back, or nothing for one it did not write. */
 const adjustmentOf = (primitive: Element): Adjustment | undefined => {
 	const kind = primitive.getAttributeNS(DRAWING_NAMESPACE, 'adjust');
 	if (!isAdjustmentKind(kind)) return undefined;
@@ -113,11 +85,6 @@ const primitiveFor = (root: SVGSVGElement, adjustment: Adjustment): Element => {
 	return primitive;
 };
 
-/**
- * The region the filter draws in, past the layer's box on every side, so a
- * blur or a shadow is not cut off at the layer's edge as the default 10% would
- * cut it.
- */
 const REGION = { x: '-50%', y: '-50%', width: '200%', height: '200%' } as const;
 
 const filterFor = (root: SVGSVGElement, id: string, list: readonly Adjustment[]): Element => {
@@ -130,7 +97,6 @@ const filterFor = (root: SVGSVGElement, id: string, list: readonly Adjustment[])
 	return filter;
 };
 
-/** Whether anything but `layer` uses the filter: a duplicate of the layer shares it. */
 const sharedBeyond = (root: Element, layer: Element, id: string): boolean =>
 	[...root.querySelectorAll('[filter]')].some(
 		(element) => element !== layer && soleReference(element.getAttribute('filter')) === id

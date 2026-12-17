@@ -20,47 +20,10 @@ import {
 import { idsIn, isLayerElement, layerById, layerElementsOf, styleValue } from './layers.js';
 import type { Command } from './model.js';
 
-/**
- * A layer clipped to the one below it (docs/decisions/0003-layers.md: "a
- * mask, a clip and an adjustment are `mask`, `clip-path` and `filter`
- * referring into the root's `<defs>`"): Photoshop's clipping mask, which shows
- * the layer only where the layer below has paint, said SVG's way. The layer
- * gets `mask="url(#clip-<its id>)"`, and the `<defs>` a mask of that id whose
- * one child is a `<use>` of the layer below, read by its alpha:
- *
- * ```xml
- * <mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-2" transform="translate(-40 0)"/></mask>
- * ```
- *
- * The mask names the layer below by its id, as everything here does, so the
- * clip follows that layer when either is moved, and a layer clipped to one
- * that is deleted shows nothing until the clip is released. A mask of the
- * file's own, or of another tool's, is never touched.
- *
- * A mask is drawn in the user space of the element that uses it, the
- * clipped layer's own `transform` included, so the `<use>` carries the
- * inverse of that `transform` (`clipTransformOf`), none where the layer has
- * none: the layer below is drawn inside the mask exactly where it is drawn
- * on the canvas, and a move of the clipped layer moves its paint over the
- * layer below and leaves the clip's shape where it is, as Photoshop's does.
- * Inside a group nothing more is needed, since the group's `transform` is
- * common to both. Every command that changes a layer's own `transform` is
- * wrapped in `keepingClips`, which keeps this true in the same step, and a
- * drag that moves layers live shows it live (`previewClips`). A file whose
- * `<use>` does not say so, made before this or by hand, is left as it is
- * until its clipped layer's `transform` is changed.
- *
- * A duplicate of a clipped layer shares its mask. The first change that
- * would give the two different `transform`s gives the one changed a mask of
- * its own, `clip-<its id>`, as a filter two layers share is forked on its
- * first edit (`adjustments.ts`).
- */
-
 const CLIP_PREFIX = 'clip-';
 
 type ClipState = 'none' | 'clipped' | 'foreign';
 
-/** A `<mask>` that is the app's clip: its id says so, and it holds one `<use>` of a `#…`. */
 const isOwnClip = (mask: Element, id: string): boolean => {
 	const children = [...mask.children];
 	const [only] = children;
@@ -72,7 +35,6 @@ const isOwnClip = (mask: Element, id: string): boolean => {
 	);
 };
 
-/** The id of the app's clip mask the layer uses, or nothing. */
 const ownClipId = (root: Element, layer: Element): string | undefined => {
 	const id = soleReference(layer.getAttribute('mask'));
 	if (id === undefined || styleValue(layer, 'mask') !== undefined) return undefined;
@@ -93,7 +55,6 @@ export const layerBelow = (root: Element, id: string): Element | undefined => {
 	return layer === undefined ? undefined : previousLayerSibling(layer);
 };
 
-/** The layers before this one among its siblings, nearest first: those it is painted over. */
 const layersUnder = (layer: Element): readonly Element[] => {
 	const siblings = [...(layer.parentElement?.children ?? [])];
 	return siblings.slice(0, siblings.indexOf(layer)).reverse();
@@ -119,7 +80,6 @@ export const clipBaseOf = (root: Element, layer: Element): Element | undefined =
 	return named ?? previousLayerSibling(layer);
 };
 
-/** The one `<use>` of the app's clip mask `maskId`. */
 const clipUseOf = (root: Element, maskId: string): Element | undefined => {
 	const mask = definitionById(root, maskId, 'mask');
 	return mask !== undefined && isOwnClip(mask, maskId)
@@ -127,14 +87,8 @@ const clipUseOf = (root: Element, maskId: string): Element | undefined => {
 		: undefined;
 };
 
-/** Past float noise, two transforms are the same. */
 const SLACK = 1e-6;
 
-/**
- * The matrix as a `transform`: `translate(x y)` where it only moves, as the
- * inverse of a move does, `matrix(…)` otherwise, and the empty string, no
- * attribute, for the identity.
- */
 const transformText = (m: Mat): string => {
 	const [a, b, c, d, e, f] = m;
 	const moves = sameMatrix([a, b, c, d, 0, 0], [1, 0, 0, 1, 0, 0], SLACK);
@@ -142,11 +96,6 @@ const transformText = (m: Mat): string => {
 	return sameMatrix(m, [1, 0, 0, 1, 0, 0], SLACK) ? '' : `translate(${tidy(e)} ${tidy(f)})`;
 };
 
-/**
- * The inverse of an element's own `transform`; none where it is not SVG's
- * own list of plain numbers, which cannot be read as one matrix exactly, or
- * where it flattens the plane, which draws nothing.
- */
 const inverseOf = (element: Element): Mat | undefined => {
 	const text = element.getAttribute('transform')?.trim() ?? '';
 	if (text !== '' && !isPlainTransform(text)) return undefined;
@@ -154,13 +103,6 @@ const inverseOf = (element: Element): Mat | undefined => {
 	return Math.abs(m[0] * m[3] - m[1] * m[2]) < 1e-12 ? undefined : invert(m);
 };
 
-/**
- * The `transform` a clip's `<use>` has for `element`, which the clip masks:
- * the inverse of the element's own `transform`, before the `<use>`'s own `x`
- * and `y`, which SVG draws after it, so the layer below is drawn inside the
- * mask where it is drawn outside it. The empty string for none; nothing
- * where the element's `transform` has no inverse to write (`inverseOf`).
- */
 const clipTransformOf = (element: Element, use?: Element): string | undefined => {
 	const inverse = inverseOf(element);
 	if (inverse === undefined) return undefined;
@@ -169,13 +111,11 @@ const clipTransformOf = (element: Element, use?: Element): string | undefined =>
 	return transformText(multiply(inverse, translate(-x, -y)));
 };
 
-/** Whether two `transform`s, the empty string or `null` for none, are the same matrix. */
 const sameTransform = (one: string | null | undefined, other: string | undefined): boolean =>
 	one !== undefined &&
 	other !== undefined &&
 	sameMatrix(parseTransform(one), parseTransform(other), SLACK);
 
-/** The mask `maskId` as `clipToBelow` makes it: a `<use>` of `below`, carrying `transform`. */
 const clipMask = (
 	live: SVGSVGElement,
 	maskId: string,
@@ -234,11 +174,6 @@ export const releaseClip = (root: SVGSVGElement, id: string): Command => {
 	]);
 };
 
-/**
- * The `<use>` of the clip `maskId` given `transform`, none for the empty
- * string. Its attributes are kept before, all of them in order, so undo
- * gives back the very bytes.
- */
 const setClipTransform = (maskId: string, transform: string): Command => {
 	const before = cell<readonly SavedAttribute[] | undefined>(undefined);
 	return {
@@ -261,12 +196,6 @@ const setClipTransform = (maskId: string, transform: string): Command => {
 	};
 };
 
-/**
- * The layer's `mask` pointed at the clip `maskId`. Only that attribute is
- * kept and put back, and a clipped layer always has it, so it keeps its
- * place among the layer's attributes, and a drag that moves the layer's
- * `transform` meanwhile is not undone with it.
- */
 const pointClip = (layerId: string, maskId: string): Command => {
 	const before = cell<string | null | undefined>(undefined);
 	return {
@@ -289,11 +218,6 @@ const pointClip = (layerId: string, maskId: string): Command => {
 	};
 };
 
-/**
- * The layer given a mask of its own, a copy of the shared mask `from` as
- * `clip-<its id>`, or the next free id from there, its `<use>` carrying
- * `transform`.
- */
 const forkClip = (
 	root: SVGSVGElement,
 	layerId: string,
@@ -316,20 +240,11 @@ const forkClip = (
 	]);
 };
 
-/** Everything that uses the mask `maskId` by its `mask` attribute. */
 const usersOf = (root: Element, maskId: string): readonly Element[] =>
 	[...root.querySelectorAll('[mask]')].filter(
 		(element) => soleReference(element.getAttribute('mask')) === maskId
 	);
 
-/**
- * What keeps the clip of `layer` true once its `transform` changed: its
- * `<use>` given the inverse of the new one, in place where nothing else
- * uses the mask or everything that does has the same `transform`, and in a
- * mask of the layer's own where something that uses it has another;
- * nothing where it is true already, or where the layer is not clipped by
- * the app, or has no inverse to write.
- */
 const keepClip = (root: SVGSVGElement, layer: Element): Command | undefined => {
 	const layerId = layer.getAttribute('id') ?? '';
 	const maskId = ownClipId(root, layer);
@@ -345,7 +260,6 @@ const keepClip = (root: SVGSVGElement, layer: Element): Command | undefined => {
 		: setClipTransform(maskId, transform);
 };
 
-/** The `transform` of every layer the app clips, by id, `null` for none: what `keepClips` compares with. */
 type ClipTransforms = ReadonlyMap<string, string | null>;
 
 const clipTransformsOf = (root: SVGSVGElement): ClipTransforms =>
@@ -355,12 +269,6 @@ const clipTransformsOf = (root: SVGSVGElement): ClipTransforms =>
 			.map((layer) => [layer.getAttribute('id') ?? '', layer.getAttribute('transform')])
 	);
 
-/**
- * The clip kept true, one after another, for every layer of `before` whose
- * `transform` is not what it was, each applied as it is made so the next
- * sees what it did: the commands, applied, for a redo to apply again and an
- * undo to revert in the reverse order.
- */
 const keepClips = (root: SVGSVGElement, before: ClipTransforms): readonly Command[] =>
 	[...before].reduce<readonly Command[]>((kept, [id, transform]) => {
 		const layer = layerById(root, id);

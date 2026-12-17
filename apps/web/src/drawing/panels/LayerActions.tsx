@@ -48,16 +48,12 @@ export const LayerActions = ({
 	document: EditorDocument;
 	snapshot: DocumentSnapshot;
 	active: LayerInfo | undefined;
-	/** The layers chosen, top first, the active one among them. */
 	chosen: readonly string[];
-	/** Every layer's id as the rows would show them with no group collapsed, top first. */
 	order: readonly string[];
-	/** Where the layer actions menu is open over a row, or none. */
 	menuAt: MenuPoint | undefined;
 	onMenuClosed: () => void;
 	onActivate: (id: string) => void;
 	onSelectLayers: (selection: LayerSelection) => void;
-	/** Groups just made, shown expanded, so what went into them is seen. */
 	onShowGroups: (ids: readonly string[]) => void;
 	onNotify: (message: string) => void;
 }>) => {
@@ -81,9 +77,6 @@ export const LayerActions = ({
 		document.execute(made);
 		onActivate(made.id);
 	};
-	// The copies are chosen after, as the originals were: the copy of the
-	// active one active, or the topmost copy where that one was inside a group
-	// copied whole.
 	const duplicate = () => {
 		if (chosen.length === 0) return;
 		const originals = outermostLayers(root, chosen);
@@ -92,7 +85,6 @@ export const LayerActions = ({
 		onShowGroups(made.ids);
 		const copy = made.ids[originals.indexOf(active?.id ?? '')] ?? made.ids.at(-1);
 		if (copy === undefined) return;
-		// The copies lie apart, none inside another, so top first is paint order turned round.
 		onSelectLayers({ active: copy, selected: [...made.ids].reverse(), anchor: copy });
 	};
 	return (

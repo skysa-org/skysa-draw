@@ -1,37 +1,5 @@
 import type { LayerPlace } from '../document/arrange.js';
 
-/**
- * Where layers dragged in the layers panel would land (docs/ARCHITECTURE.md
- * §7, "The interface"), and where Alt with an arrow key moves them, as a place
- * in the stack (`LayerPlace`, `document/arrange.ts`). Pure, over the panel's
- * rows top first, a group's layers under it, one deeper; the panel measures
- * the rows and draws what this says.
- *
- * Over a row, its upper half is the gap above it and its lower half the gap
- * below it; on a group's row the middle band is into the group, at its top,
- * as a folder takes what is dropped on it. The gap above a row places as that
- * row's sibling, directly above it. The gap below a row places as its sibling,
- * directly below it, except that the pointer's x can choose a shallower depth,
- * as far out as the depth of the row under the gap, which is directly below
- * the row's group at that depth: so the bottom of a group, and each level out
- * of it, can be reached at the foot of a nested group, where every one of
- * them is the same gap. Under the last row is the bottom of the drawing.
- * Whether a place can be had at all, not into a dragged group nor where the
- * layers already are, is `canPlaceLayers`'s to say.
- *
- * A collapsed group shows no rows of its layers, so it is one row here: into
- * it is still at its top, above its top layer, and under its row is under the
- * group, beside it, never among layers no row shows; Alt with an arrow passes
- * over it whole.
- *
- * An expanded vector layer's items are rows of their own under the layer's,
- * which hold no layers and take no drop of layers, only of items
- * (`itemDrop.ts`): the layer is one row here, whose `foot` is where its
- * items' rows end. Over them is under the layer, as the lower half of its own
- * row is, so the line is drawn under the last of them, on the next layer's
- * row, between a layer's row and the next layer's wherever items' rows sit.
- */
-
 export type DropRow = Readonly<{
 	id: string;
 	/** 0 at the root; one more inside each group. */
@@ -50,10 +18,8 @@ export type DropRow = Readonly<{
  */
 export type MeasuredRow = DropRow & Readonly<{ top: number; bottom: number; foot?: number }>;
 
-/** Where what a row shows ends: its items' rows, or its own. */
 const footOf = (row: MeasuredRow): number => Math.max(row.bottom, row.foot ?? row.bottom);
 
-/** How far down a row the point is, as a share of its height; under it, over its items, is all the way. */
 const shareOf = (row: MeasuredRow, y: number): number => {
 	const height = row.bottom - row.top;
 	if (y >= row.bottom) return 1;
@@ -72,24 +38,19 @@ export type DropTarget =
 	| Readonly<{ kind: 'gap'; before: number; depth: number; place: LayerPlace }>
 	| Readonly<{ kind: 'into'; id: string; place: LayerPlace }>;
 
-/** The middle of a group's row, as a share of its height, that drops into the group. */
 const INTO_FROM = 0.25;
 const INTO_TO = 0.75;
 
 const BOTTOM: LayerPlace = { parentId: undefined, aboveId: undefined };
 
-/** Directly above the row `at`, among its siblings. */
 const aboveRow = (rows: readonly DropRow[], at: number): LayerPlace => ({
 	parentId: rows[at]?.parentId,
 	aboveId: rows[at]?.id,
 });
 
-/** Directly below the row `at`, among its siblings: above the next of them, or at their bottom. */
 const belowRow = (rows: readonly DropRow[], at: number): LayerPlace => {
 	const row = rows[at];
 	if (row === undefined) return BOTTOM;
-	// Past what the row holds, the next row as deep or shallower is its next
-	// sibling, or, where the row is the last of them, a layer further out.
 	const next = rows.slice(at + 1).find((each) => each.depth <= row.depth);
 	return {
 		parentId: row.parentId,
@@ -97,10 +58,6 @@ const belowRow = (rows: readonly DropRow[], at: number): LayerPlace => {
 	};
 };
 
-/**
- * Into the group at `at`, at its top: above its top layer, the row under it
- * or, collapsed, the one no row shows; or its only place where it is empty.
- */
 const intoGroup = (rows: readonly DropRow[], at: number): LayerPlace => {
 	const row = rows[at];
 	const next = rows[at + 1];
@@ -110,7 +67,6 @@ const intoGroup = (rows: readonly DropRow[], at: number): LayerPlace => {
 	};
 };
 
-/** The row `at`, or the group holding it at `depth`, as an index into `rows`. */
 const ancestorAt = (rows: readonly DropRow[], at: number, depth: number): number => {
 	const row = rows[at];
 	if (row === undefined || row.depth <= depth) return at;
@@ -121,18 +77,11 @@ const ancestorAt = (rows: readonly DropRow[], at: number, depth: number): number
 	);
 };
 
-/** Every depth from `deepest` out to `shallowest`, both included. */
 const depthsFrom = (deepest: number, shallowest: number): readonly number[] =>
 	Array.from({ length: Math.max(0, deepest - shallowest) + 1 }, (_, step) => deepest - step);
 
 type GapPlace = Readonly<{ depth: number; place: LayerPlace }>;
 
-/**
- * The places in the gap under the row `at`, deepest first: under a group's
- * row, over its first layer, into it, the one place there; elsewhere directly
- * below the row and below each group holding it, out to the depth of the row
- * under the gap, or the root's under the last.
- */
 const placesUnder = (rows: readonly DropRow[], at: number): readonly GapPlace[] => {
 	const row = rows[at];
 	if (row === undefined) return [];
@@ -170,8 +119,6 @@ export const dropTargetAt = (
 	if (share < 0.5)
 		return { kind: 'gap', before: at, depth: row.depth, place: aboveRow(rows, at) };
 	const choices = placesUnder(rows, at);
-	// The depth whose indent the pointer is past, from the left: each depth is
-	// a column `step` wide, so pointing left of a row's own indent goes out.
 	const wanted =
 		indent.step > 0
 			? Math.floor((point.x - indent.left) / indent.step)
@@ -185,12 +132,6 @@ export const dropTargetAt = (
 const samePlace = (one: LayerPlace, other: LayerPlace): boolean =>
 	one.parentId === other.parentId && one.aboveId === other.aboveId;
 
-/**
- * Every place a drop could go, top to bottom, over rows that hold none of the
- * layers moved: above the first row, into each empty group, and every place
- * in each gap, deepest first, since the foot of a group is above what is
- * below the group. A collapsed group is passed over whole: into it is no step.
- */
 const everyPlace = (rows: readonly DropRow[]): readonly LayerPlace[] =>
 	rows.length === 0
 		? [BOTTOM]
@@ -204,7 +145,6 @@ const everyPlace = (rows: readonly DropRow[]): readonly LayerPlace[] =>
 				]),
 			];
 
-/** The ids of the rows `ids` name and of every row inside them. */
 const movingIn = (rows: readonly DropRow[], ids: readonly string[]): ReadonlySet<string> =>
 	rows.reduce<ReadonlySet<string>>(
 		(moving, row) =>
@@ -245,10 +185,8 @@ export const nextPlace = (
 	return ahead.find((place) => !samePlace(place, here) && accepts(place));
 };
 
-/** How near the scrolling box's top or bottom a drag scrolls it, in CSS px: a control's height. */
 const SCROLL_EDGE_PX = 44;
 
-/** The most a drag scrolls the box in a frame, in CSS px: at its edge, or past it. */
 const SCROLL_MOST_PX = 12;
 
 /**

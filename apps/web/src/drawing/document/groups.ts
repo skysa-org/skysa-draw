@@ -24,14 +24,6 @@ import {
 import type { Command } from './model.js';
 
 /**
- * Groups (docs/decisions/0003-layers.md: "a `group` is a `<g>` of layers …
- * for the folders every layers panel has"): a layer put in a new group of its
- * own where it was, and a group's layers put back in its parent where it was.
- * Moving a layer up or down keeps it among its siblings (`moveLayer`); a
- * drag in the layers panel moves it into or out of a group (`arrange.ts`).
- */
-
-/**
  * The layer in a new `<g draw:kind="group">` in its place, under the next free
  * `layer-n`, which the caller makes the active layer. Undo takes the layer
  * out of the group again and the group away.
@@ -68,7 +60,6 @@ export const groupLayer = (root: SVGSVGElement, id: string): Command & Readonly<
 	};
 };
 
-/** `display` values that change nothing: Inkscape writes `display:inline` on every layer. */
 const SHOWN = new Set(['inline', 'block', 'inherit', 'initial', 'unset']);
 
 /**
@@ -96,7 +87,6 @@ export const ungroupProblem = (root: Element, id: string): 'notGroup' | 'styled'
 	return styled ? 'styled' : undefined;
 };
 
-/** A node the history can find again: a layer by its id, anything else as itself. */
 type Anchor = Readonly<{ id: string }> | Readonly<{ node: Node }>;
 
 const anchorOf = (node: Node): Anchor => {
@@ -107,19 +97,16 @@ const anchorOf = (node: Node): Anchor => {
 const resolve = (root: Element, anchor: Anchor): Node | undefined =>
 	'id' in anchor ? layerById(root, anchor.id) : anchor.node;
 
-/** The siblings from `first` to `last`, both included. */
 const runFrom = (first: Node | null, last: Node): readonly Node[] => {
 	if (first === null) return [];
 	return first === last ? [first] : [first, ...runFrom(first.nextSibling, last)];
 };
 
 type Ungrouped = Readonly<{
-	/** The group, out of the document, holding the indentation of its first and last lines. */
 	group: Element;
 	trail: Node | undefined;
 	first: Anchor;
 	last: Anchor;
-	/** Each layer's attributes as they were before the group's transform went onto it. */
 	layers: readonly Readonly<{ id: string; attributes: readonly SavedAttribute[] }>[];
 }>;
 

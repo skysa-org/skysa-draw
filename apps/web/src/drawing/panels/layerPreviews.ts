@@ -17,41 +17,6 @@ import { layerSpace } from '../tools/vector/guard.js';
 import { elementsOf, placedBox } from '../tools/vector/hit.js';
 import { type Measure, measureOf } from '../tools/vector/measure.js';
 
-/**
- * A layer's picture for the layers panel, Photoshop's layer thumbnail
- * (docs/decisions/0004-the-interface.md, "The layers panel's previews"): a
- * standalone SVG text, built from the live root, which the sanitizer has
- * cleaned, and shown through an `<img>` of a `blob:` URL, never in the page
- * (docs/ARCHITECTURE.md §7, "The editor"; §9). The root is never changed:
- * what is kept is copied into an inert document of its own, which loads and
- * runs nothing, and the copy is changed instead.
- *
- * What the picture shows is the layer as it paints by itself. Its content is
- * kept with what places and shapes it, its `transform`, its `filter` (its
- * adjustments), a `clip-path` or a mask of the file's own; how it is painted
- * onto what is under it is left out, its `opacity`, a `display` that hides
- * it, its `mix-blend-mode` and the app's clip to the layer below
- * (`document/clip.ts`), so a hidden, faint or clipped layer still shows its
- * own pixels. The groups it is in are kept as shells, by the same rule: their
- * `transform` and `filter` stay, their compositing goes, and their other
- * layers go. Every other layer is left out. One item of a vector layer is the
- * layer's shell holding that element alone. A group's own picture, which the
- * panel does not ask for, is its layers together, as the group paints them.
- *
- * Of what is not a layer, every `<style>` is kept, and of the definitions,
- * wherever they are in the file, those the picture refers to, by `url(#…)`
- * or a `#…` link, and those they refer to in turn, copied into one `<defs>`;
- * the rest is left out. A definition the picture does not use cannot change
- * it, so an adjustment changed on one layer gives that layer a new picture
- * and leaves every other one as it was.
- *
- * A picture in the file's own bytes, a raster layer's every pixel, is drawn
- * by its stand-in (`previewPictures.ts`), a few hundred pixels across, so the
- * SVG a preview holds is kilobytes where the layer is megabytes; where the
- * stand-in is not made yet the build says so (`BuiltPreview.wanted`), and the
- * picture shown stays as it was until it is.
- */
-
 /** Which picture: a layer, or one item of a vector layer, by where it is among the layer's elements (`elementsOf`). */
 export type PreviewTarget = Readonly<{
 	layerId: string;
@@ -102,11 +67,9 @@ export type PreviewContext = Readonly<{
 
 const idOf = (element: Element): string => element.getAttribute('id') ?? '';
 
-/** The elements by id, the first one where two share an id. */
 const firstById = <T extends Element>(elements: readonly T[]): ReadonlyMap<string, T> =>
 	new Map([...elements].reverse().map((element) => [idOf(element), element]));
 
-/** A table made the first time it is read, and not before: a round that builds nothing reads none. */
 const once = <T>(make: () => T): (() => T) => {
 	const made = cell<Readonly<{ value: T }> | undefined>(undefined);
 	return () => {
@@ -116,7 +79,6 @@ const once = <T>(make: () => T): (() => T) => {
 	};
 };
 
-/** Every picture drawn by itself, as a test of the rest wants it. */
 const asItself: StandIn = (href) => href;
 
 export const previewContext = (
@@ -145,23 +107,13 @@ export const topLevelOf = (root: Node, node: Node): Node | undefined => {
 	return parent === root ? node : topLevelOf(root, parent);
 };
 
-/** Three places are more than a thumbnail shows, and keep float noise out of the text. */
 const tidy = (value: number): number => Number(value.toFixed(3));
 
-/** Room round an item, a share of its larger side, and at least a few units for a stroke its box leaves out. */
 const ITEM_MARGIN = 0.12;
 const ITEM_MARGIN_UNITS = 2;
 
-/** The most an item is enlarged, in CSS px to a unit, so a dot is not blown up to fill the box. */
 const ITEM_MOST_ZOOM = 2;
 
-/**
- * What an item's picture frames: the item itself, as Illustrator's layers
- * panel shows each object, since on the whole canvas most items are a dot.
- * Its box as it is seen on the canvas (`placedBox`, its own `transform` and
- * its layer's), with room round it, at the room's aspect, centered on it;
- * the canvas for an item with no box, an empty text or group.
- */
 const itemFrame = (
 	layer: Element,
 	item: Element,
@@ -195,20 +147,17 @@ const fitOf = (canvas: CanvasBox): PreviewFit => {
 	};
 };
 
-/** The element and the groups it is in, outermost first, from the root's child down. */
 const pathTo = (root: Element, element: Element): readonly Element[] => {
 	const parent = element.parentElement;
 	if (parent === null || parent === root) return [element];
 	return [...pathTo(root, parent), element];
 };
 
-/** A copy, and the live elements it holds whole, which need no definition copied for them. */
 type Placed = Readonly<{ copy: Element; whole: readonly Element[] }>;
 
 const within = (holders: readonly Element[], element: Element): boolean =>
 	holders.some((holder) => holder.contains(element));
 
-/** The copy of `live` as it paints by itself: everything it says, but how it is put onto what is under it. */
 const alone = (root: Element, live: Element, copy: Element): Element => {
 	writeLayerOpacity(copy, 1);
 	writeLayerHidden(copy, false);
@@ -222,11 +171,6 @@ const wholeCopy = (inert: Document, live: Element): Placed => ({
 	whole: [live],
 });
 
-/**
- * `live` as a shell: its own attributes, by itself (`alone`), holding a copy
- * of each child `child` gives one for, in order. Text between the children is
- * left out: a `<g>` draws none.
- */
 const shellOf = (
 	root: Element,
 	inert: Document,
@@ -239,11 +183,6 @@ const shellOf = (
 	return { copy, whole: placed.flatMap((each) => each.whole) };
 };
 
-/**
- * The layer by itself, whole, or as a shell holding the one item and what
- * draws nothing, its own definitions or a title; a loose layer is its own one
- * item.
- */
 const placedLayer = (
 	root: Element,
 	inert: Document,
@@ -261,7 +200,6 @@ const placedLayer = (
 	});
 };
 
-/** The path down to the layer, each group a shell holding what draws nothing and the next step down. */
 const placedPath = (
 	root: Element,
 	inert: Document,
@@ -278,7 +216,6 @@ const placedPath = (
 	});
 };
 
-/** `url(#…)` in a style sheet's text, as `dom.ts` reads one in an attribute. */
 const STYLE_REFERENCE = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
 
 const idsInStyles = (styles: readonly Element[]): readonly string[] =>
@@ -286,11 +223,6 @@ const idsInStyles = (styles: readonly Element[]): readonly string[] =>
 		[...style.textContent.matchAll(STYLE_REFERENCE)].map((match) => match[2] ?? '')
 	);
 
-/**
- * The definitions the picture needs, found by id in the live root, and what
- * they need in turn, until nothing new is named; never one the picture holds
- * already (`skip`), and never one inside another already found.
- */
 const definitionsFor = (
 	context: PreviewContext,
 	wanted: readonly string[],
@@ -315,7 +247,6 @@ const definitionsFor = (
 	);
 };
 
-/** Of elements that may hold one another, those no other one holds, in the file's order. */
 const outermost = (elements: readonly Element[]): readonly Element[] =>
 	elements
 		.filter((element) =>
@@ -325,13 +256,10 @@ const outermost = (elements: readonly Element[]): readonly Element[] =>
 			one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
 		);
 
-/** A value at least this long is a part of its own, a raster layer's picture or a traced path. */
 const LONG_VALUE = 1024;
 
-/** What `XMLSerializer` writes otherwise than as it is in an attribute's value. */
 const ESCAPED = /[&<>"\t\n\r]/;
 
-/** Marks a long value's place in the markup: a private-use character either side of its number. */
 const MARK = '\uE000';
 const MARKED = /\uE000(\d+)\uE000/;
 
@@ -352,19 +280,10 @@ const heldValues = (svg: Element): readonly Held[] =>
 			}))
 	);
 
-/** Whether the pieces are the markup between the marks, and the marks every one of them, in order, and nothing else. */
 const marksInOrder = (pieces: readonly string[], count: number): boolean =>
 	pieces.length === count * 2 + 1 &&
 	pieces.every((piece, index) => index % 2 === 0 || piece === String((index - 1) / 2));
 
-/**
- * The copy serialized (`XMLSerializer`, as the file is) in parts. Each long
- * value is swapped for a mark while the rest is serialized, put back, and
- * given as a part of its own, so the markup around a picture of megabytes is
- * all that is written out; only a value with nothing to escape is, so a part
- * is exactly what the serializer would have written. Where the file holds
- * something that reads as a mark, the copy is serialized whole instead.
- */
 const partsOf = (svg: Element): readonly string[] => {
 	const held = heldValues(svg);
 	if (held.length === 0) return [serializeDrawing(svg, '')];
@@ -382,7 +301,6 @@ const partsOf = (svg: Element): readonly string[] => {
 	);
 };
 
-/** Where an `<image>` names its picture: SVG 2's `href`, or the `xlink:href` an older file writes. */
 const PICTURE_ATTRIBUTES = [
 	[null, 'href'],
 	[XLINK_NAMESPACE, 'href'],
@@ -390,11 +308,9 @@ const PICTURE_ATTRIBUTES = [
 
 type Picture = Readonly<{ image: Element; attribute: Attr }>;
 
-/** A picture in the file's own bytes: a `data:` URL long enough to be a part of its own. */
 const isOwnPicture = (href: string): boolean =>
 	href.length >= LONG_VALUE && href.startsWith('data:');
 
-/** The pictures in the file's own bytes that `copy`, or what it holds, draws. */
 const picturesIn = (copy: Element): readonly Picture[] =>
 	[copy, ...copy.getElementsByTagNameNS(SVG_NAMESPACE, 'image')]
 		.filter(
@@ -411,11 +327,6 @@ const picturesIn = (copy: Element): readonly Picture[] =>
 
 type StoodIn = Readonly<{ pictures: readonly string[]; wanted: readonly string[] }>;
 
-/**
- * Each picture in the file's own bytes in the copy drawn by its stand-in,
- * where it is made: before anything else reads the copy's attributes, so no
- * pass over them reads a picture's megabytes.
- */
 const standInFor = (copy: Element, standIn: StandIn): StoodIn => {
 	const found = picturesIn(copy).map(({ image, attribute }) => {
 		const href = attribute.value;
@@ -431,7 +342,6 @@ const standInFor = (copy: Element, standIn: StandIn): StoodIn => {
 	};
 };
 
-/** The layers at the root, but `own`, that `copied` came from. */
 const sourcesOf = (root: Element, own: Element, copied: readonly Element[]): ReadonlySet<string> =>
 	new Set(
 		copied
@@ -465,7 +375,6 @@ export const buildPreview = (
 
 	const frame = item === undefined ? canvas : itemFrame(layer, item, canvas, context.measure);
 	const fit = fitOf(frame);
-	// Not to be shown until its stand-ins are made, so nothing is spent writing it out.
 	if (drawn.wanted.length > 0) {
 		return {
 			parts: [],

@@ -11,23 +11,11 @@ import {
 import { type Cancel, nextFrame } from '../../lib/timers.js';
 import { observable } from '../viewport/observable.js';
 
-/**
- * A long run of a vector layer's items' rows drawn as a window onto it
- * (`ItemRows`; docs/ARCHITECTURE.md §7, "The interface"): the rows the panel's
- * body shows, and a few either side, each a row and a preview, with the rest
- * stood for by space of their height, so a layer of a thousand strokes costs
- * what a screenful does to open, to scroll and to change. Every row is the
- * same height, the panel's target (`.layer-item` in `editor.css`), so where
- * each one is follows from where the first is.
- */
-
 /** From this many items a layer's rows are a window; fewer are all drawn, as any list is. */
 export const WINDOW_FROM = 60;
 
-/** Rows drawn past either edge of what is seen, so a short scroll or a step of the arrows finds them drawn. */
 const OVERSCAN = 6;
 
-/** What is drawn before the rows are first measured: about a screenful. */
 const FIRST_DRAWN = 24;
 
 /** Rows by their index, top first: from `from`, up to and not including `to`. */
@@ -84,7 +72,6 @@ const sameWindow = (one: ItemWindow, other: ItemWindow): boolean =>
 	one.window.from === other.window.from &&
 	one.window.to === other.window.to;
 
-/** A row's height where none is drawn to measure: the panel's target at a 16 px rem. */
 const ROW_FALLBACK_PX = 44;
 
 /**
@@ -100,8 +87,6 @@ export const useItemWindow = (
 	count: number,
 	windowed: boolean
 ): Readonly<{ view: ItemWindow; watch: (top: HTMLElement) => () => void }> => {
-	// Measured from a layout effect and from listeners on the body, so held
-	// outside React and read through it, as the viewport's view is.
 	const [store] = useState(() =>
 		observable<ItemWindow>({
 			window: { from: 0, to: windowed ? Math.min(count, FIRST_DRAWN) : count },

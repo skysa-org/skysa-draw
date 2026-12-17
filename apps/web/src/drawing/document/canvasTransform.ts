@@ -19,36 +19,6 @@ import type { Command } from './model.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
 
 /**
- * Everything drawn moved by one matrix, for the Image operations that turn,
- * flip or scale the whole drawing (`canvasOps.ts`). Position is `transform`
- * (docs/ARCHITECTURE.md §3, "Layers"), so each element drawn at the root, a
- * layer, a group or a loose element, takes the matrix in front of its own
- * `transform`, and whatever it refers to in its own user space, a mask, a
- * clip, a gradient, a pattern or a filter, goes with it untouched.
- *
- * What draws nothing is left where it is: a layer with nothing in it yet,
- * and a raster layer with no picture yet, which covers whatever the canvas is
- * (`boundsFor`), so what is painted on it afterward is upright and at one
- * pixel a unit. A raster layer with no picture inside a group that moves is
- * given the inverse, in its parent's units, so it stays where it was too.
- *
- * A `<use>` draws what it names with that element's own `transform`, so a
- * `<use>` of an element at the root that moved would move twice: the clip of
- * a layer to the one below (`clip.ts`) is one, drawn in the clipped layer's
- * user space. Each `<use>` of an element that moved, where what it draws
- * moves with the drawing, inside an element that moved or inside a definition
- * one of those reaches, takes the inverse after its own `transform` and its
- * `x` and `y`, so every clip shows the layer below where that layer is drawn.
- *
- * A `transform` that is a plain list of SVG's functions is folded with the
- * matrix into one `matrix(…)`; anything else, units or a function this does
- * not know, is kept as written, the matrix beside it. Not seen: a transform
- * in `style` or in a stylesheet, which beats the attribute, and the root's
- * own `mask`, `clip-path` and `filter`, which are in the root's units and do
- * not move with the drawing.
- */
-
-/**
  * Nine places, past which a sine of a right angle is noise, so a layer moved
  * and the `<use>` that undoes the move meet to a hundred-thousandth of a unit
  * on the largest canvas.
@@ -66,7 +36,6 @@ const ONE_NUMBER = new RegExp(`^${NUMBER_SOURCE}$`);
 
 const FUNCTION = /([A-Za-z]+)\s*\(([^)]*)\)/g;
 
-/** How many numbers each of SVG's transform functions takes. */
 const ARITY = new Map<string, readonly number[]>([
 	['matrix', [6]],
 	['translate', [1, 2]],
@@ -120,7 +89,6 @@ type Rewritten = Readonly<{
 	after: readonly SavedAttribute[];
 }>;
 
-/** Where an element is under the root: the place of each element above it among its parent's children. */
 const pathOf = (root: Element, element: Element): readonly number[] => {
 	const parent = element.parentElement;
 	if (element === root || parent === null) return [];
@@ -195,20 +163,14 @@ export const rewriteCommand = (
 	};
 };
 
-/** What draws at the root: a layer, a group, a loose element, and a link around any of them. */
 const isDrawnAtRoot = (element: Element): boolean =>
 	isLayerElement(element) || isSvgElement(element, 'a');
 
-/** A raster layer that holds no picture yet. */
 const isBlankRaster = (element: Element): boolean =>
 	element.localName === 'g' &&
 	layerKindOf(element) === 'raster' &&
 	hrefOf(imageOf(element)) === undefined;
 
-/**
- * Whether an element drawn at the root draws nothing: a raster layer with no
- * picture, or a `<g>` with nothing in it but such, at any depth.
- */
 const drawsNothing = (element: Element): boolean => {
 	if (element.localName !== 'g') return false;
 	if (layerKindOf(element) === 'raster') return isBlankRaster(element);
@@ -224,18 +186,15 @@ export const placeOf = (root: Element, element: Element | null): Mat =>
 				parseTransform(element.getAttribute('transform'))
 			);
 
-/** The child of the root `element` is in, itself where it is one. */
 const topOf = (root: Element, element: Element): Element | undefined => {
 	const parent = element.parentElement;
 	if (parent === null) return undefined;
 	return parent === root ? element : topOf(root, parent);
 };
 
-/** `element` and every element above it short of the root. */
 const ancestry = (root: Element, element: Element | null): readonly Element[] =>
 	element === null || element === root ? [] : [element, ...ancestry(root, element.parentElement)];
 
-/** Every id that `start` reaches, through the definitions each one it names refers to in turn. */
 const reached = (
 	start: Iterable<string>,
 	onward: (id: string) => Iterable<string>
@@ -250,12 +209,6 @@ const reached = (
 	return seen;
 };
 
-/**
- * Whether what a `<use>` draws moves with the drawing: it is inside an
- * element at the root that moves, or inside a definition that one of those
- * refers to, by `url(#…)` or by a link, directly or through other
- * definitions.
- */
 const movesWithDrawing = (
 	root: Element,
 	moving: ReadonlySet<Element>
@@ -288,7 +241,6 @@ const movesWithDrawing = (
 	};
 };
 
-/** The id a `<use>` names by `href`, or by the `xlink:href` of an older file. */
 const linkOf = (use: Element): string | undefined => {
 	const link = use.getAttribute('href') ?? use.getAttributeNS(XLINK_NAMESPACE, 'href') ?? '';
 	return link.startsWith('#') && link.length > 1 ? link.slice(1) : undefined;
@@ -309,11 +261,6 @@ const scaled = (element: Element, name: string, by: number): void => {
 	element.setAttribute(name, String(tidy(numberOf(element, name) * by)));
 };
 
-/**
- * The picture given its new `href`, and its box grown by as much as its
- * pixels were, in the layer's own units, so the layer keeps as many pixels
- * to a unit as it had and a tool that paints it later finds them all.
- */
 const remadeImage = (image: Element, remade: Remade): Rewrite => ({
 	element: image,
 	write: (element) => {

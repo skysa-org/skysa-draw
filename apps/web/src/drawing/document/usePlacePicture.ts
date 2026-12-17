@@ -7,21 +7,6 @@ import { placePicture } from '../export/place.js';
 import { isTyping } from '../keys.js';
 import type { EditorDocument } from './model.js';
 
-/**
- * A picture placed in the drawing as a new raster layer above the active one
- * (docs/ARCHITECTURE.md §3, "Layers": "a picture placed from a file keeps its
- * bytes and its type"), however it comes: chosen in a file field, pasted, or
- * dropped on the canvas. The reading is asynchronous; the layer is one step
- * to undo, and the active one once it is there. A file that is not a picture
- * the app reads is said so and placed nowhere.
- *
- * A large picture holds the page a while as it is decoded and drawn, so it is
- * placed under the frame's indicator (`components/ui/Applying.tsx`), which
- * shows once that takes a while, and goes once the layer is there. The job is
- * the document's pending work from the moment it is asked for, so a save
- * waits for it even before the indicator has begun it.
- */
-
 const isPicture = (file: File): boolean => file.type.startsWith('image/');
 
 const firstPicture = (files: FileList | null | undefined): File | undefined =>
@@ -61,7 +46,6 @@ export const usePlacePicture = (
 		document.pending(job);
 	};
 
-	// A picture pasted anywhere but into a field, where a paste is the field's.
 	const onPaste = (event: ClipboardEvent) => {
 		if (event.defaultPrevented || isTyping(event.target)) return;
 		const picture = firstPicture(event.clipboardData?.files);

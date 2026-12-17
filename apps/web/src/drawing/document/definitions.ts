@@ -14,26 +14,12 @@ import {
 } from './dom.js';
 import type { Command } from './model.js';
 
-/**
- * What the app keeps in the root's `<defs>` (docs/decisions/0003-layers.md:
- * "a mask, a clip and an adjustment are `mask`, `clip-path` and `filter`
- * referring into the root's `<defs>`"), as commands: an entry made, rebuilt or
- * taken away, and the entries nothing refers to any more let go. Each finds
- * its entry by id on every apply and every revert, as a layer command finds
- * its layer, and puts back the very node it took out, so undo gives the file
- * its own bytes again.
- */
-
 type Kept = Readonly<{
-	/** The entry as it was, out of the document while this command is applied. */
 	old: Element | undefined;
-	/** Where `old` was, and the indentation it had, for putting it back. */
 	parent: Node | null;
 	next: Node | null;
 	space: Text | undefined;
-	/** The `<defs>` this command made, with its indentation, to take away again. */
 	defs: Readonly<{ element: Element; space: Text | undefined }> | undefined;
-	/** The indentation the new entry was given, where it went in as a new child. */
 	madeSpace: Text | undefined;
 	declared: string | undefined;
 	bytes: number;
@@ -44,10 +30,6 @@ type MadeDefs = Readonly<{
 	made: Readonly<{ element: Element; space: Text | undefined }> | undefined;
 }>;
 
-/**
- * The root's first `<defs>`, or one made after the `<title>`, indented as it
- * is, or first among the root's elements where there is no title.
- */
 const defsFor = (root: SVGSVGElement): MadeDefs => {
 	const existing = [...root.children].find((child) => isSvgElement(child, 'defs'));
 	if (existing !== undefined) return { element: existing, made: undefined };
@@ -66,7 +48,6 @@ const defsFor = (root: SVGSVGElement): MadeDefs => {
 	return { element: defs, made: { element: defs, space } };
 };
 
-/** The entry at the end of `defs`, indented as the one before it is. */
 const append = (defs: Element, entry: Element): Text | undefined => {
 	const last = defs.lastElementChild;
 	if (last !== null) return placeAfter(last, entry);
@@ -74,11 +55,6 @@ const append = (defs: Element, entry: Element): Text | undefined => {
 	return undefined;
 };
 
-/**
- * `entry` in `old`'s place, or at the end of the `<defs>` where there is no
- * `old`, or, with no `entry`, `old` taken out with its indentation: what was
- * done, for the revert.
- */
 const put = (
 	root: SVGSVGElement,
 	old: Element | undefined,
@@ -143,7 +119,6 @@ export const setDefinition = (
 				done.madeSpace?.remove();
 			}
 			if (done.old !== undefined && current === undefined && done.parent !== null) {
-				// The entry was taken away: back where it was, with its indentation.
 				const next = done.next?.parentNode === done.parent ? done.next : null;
 				done.parent.insertBefore(done.old, next);
 				if (done.space !== undefined) done.parent.insertBefore(done.space, done.old);

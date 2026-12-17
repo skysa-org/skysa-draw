@@ -2,12 +2,6 @@ import type { BlendMode } from '@skysa/draw-core';
 
 import type { MessageKey } from '../../i18n/t.js';
 
-/**
- * The catalog key for a blend mode's name: `color-dodge` is said by
- * `layers.blendModes.colorDodge`. A table rather than a case change at run
- * time, so the compiler holds it to both lists: every mode of `BLEND_MODES`
- * has a row, and every row names a key the catalog has.
- */
 const BLEND_KEYS = {
 	normal: 'layers.blendModes.normal',
 	darken: 'layers.blendModes.darken',

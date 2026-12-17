@@ -18,24 +18,6 @@ import type { ToolOptions } from '../tools/types.js';
 import { inkOf } from '../tools/vector/svg.js';
 import { blendKey } from './blendKey.js';
 
-/**
- * Fill… (docs/decisions/0004-the-interface.md, "The context menu"), as
- * Photoshop's Edit > Fill asks it: the contents, the fill color, the stroke
- * color, a color of the user's own or the picture around the area made
- * again; then the blending, a mode from the layers' own list, an opacity and
- * Preserve transparency. Each color shows its swatch, the one the fill pours
- * (`fillAreaWith`), so a stroke of none shows the fill color it falls back to.
- * Apply, or Enter, fills the area and closes; Cancel, Escape or a tap beside
- * it leave the layer as it was. The focus starts on the contents chosen. The
- * form is every dialog's (`DialogForm`), whose Enter is not the color
- * field's hex's or its picker's.
- *
- * It starts each time at what was last applied, for the page's life, in any
- * drawing, as Photoshop's does: the memory is this module's (`lastApplied`),
- * written on Apply alone, so a Cancel forgets nothing. In a sheet on compact
- * and a drawer elsewhere, as the frame places it.
- */
-
 const CONTENTS: readonly FillContents[] = ['fill', 'stroke', 'color', 'contentAware'];
 
 const CONTENT_WORDS = {
@@ -49,18 +31,14 @@ const BLEND_OPTIONS: readonly Readonly<{ value: BlendMode; label: string }>[] = 
 	(mode) => ({ value: mode, label: t(blendKey(mode)) })
 );
 
-/** What the dialog asks, as the user last applied it. */
 type FillChoices = Readonly<{
 	contents: FillContents;
-	/** Color…'s own; none until one is picked, and it starts at the fill color. */
 	color: string | undefined;
 	mode: BlendMode;
-	/** 0 to 100, as the field shows it, so a typed 12.5 stays 12.5. */
 	percent: number;
 	preserveTransparency: boolean;
 }>;
 
-/** Photoshop's first Fill: the foreground, in normal, at full opacity. */
 const FIRST_CHOICES: FillChoices = {
 	contents: 'fill',
 	color: undefined,
@@ -69,13 +47,10 @@ const FIRST_CHOICES: FillChoices = {
 	preserveTransparency: false,
 };
 
-/** The choices last applied, for the page's life: where the next Fill… starts. */
 const lastApplied = cell<FillChoices>(FIRST_CHOICES);
 
-/** A value typed or dragged, kept to 0 to 100; a field left empty or unreadable keeps the last. */
 const percentText = (n: number): string => t('editor.units.percent', { n });
 
-/** The spec the choices make, with the color Color… shows. */
 const specOf = (choices: FillChoices, color: string): FillSpec => ({
 	contents: choices.contents,
 	...(choices.contents === 'color' ? { color } : {}),
@@ -84,7 +59,6 @@ const specOf = (choices: FillChoices, color: string): FillSpec => ({
 	preserveTransparency: choices.preserveTransparency,
 });
 
-/** The form, mounted while the dialog is open, so each opening starts from what was last applied. */
 const FillForm = ({
 	options,
 	recent,
@@ -131,7 +105,6 @@ const FillForm = ({
 								checked={choices.contents === contents}
 								onChange={() => set({ contents })}
 							/>
-							{/* Drawn in `currentColor`, as the color field's swatch is. */}
 							<span
 								className={classes(
 									'fill-swatch',
@@ -198,9 +171,7 @@ export const FillDialog = ({
 }: Readonly<{
 	placement: Floating;
 	open: boolean;
-	/** The tool options now, for the fill and the stroke colors' swatches. */
 	options: ToolOptions;
-	/** The colors used lately, offered under Color…. */
 	recent?: readonly string[];
 	onApply: (spec: FillSpec) => void;
 	onClose: () => void;

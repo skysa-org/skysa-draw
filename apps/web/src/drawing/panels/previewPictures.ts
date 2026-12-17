@@ -2,28 +2,6 @@ import { decodePicture, releaseCanvas } from '../pictures/encode.js';
 import { shrinkInWorker } from '../pictures/index.js';
 import { shrunkSize } from '../pictures/protocol.js';
 
-/**
- * Small stand-ins for the pictures in a drawing's own bytes, for the layers
- * panel's previews (`layerPreviews.ts`; docs/ARCHITECTURE.md §7, "The
- * interface"). A raster layer's picture is a `data:` URL of the layer's
- * every pixel, megabytes of it for a photo, and a preview that held it would
- * have the browser parse that much SVG and decode every pixel on the page's
- * thread, for a picture 36 px wide, each time the layer changed and each time
- * a preview of it was shown: half a second on a picture of 4000 by 3000.
- * Each picture is decoded once instead, shrunk to `STAND_IN_MOST` pixels on
- * its longer side, at the browser's best smoothing, and kept as a PNG `data:`
- * URL, which a standalone SVG may hold, where a `blob:` one would not load.
- * That is done in a worker (`../pictures/`), off the page's thread, where the
- * browser has one and the picture is one it can decode there, and on the
- * page's thread where not.
- *
- * A stand-in is known by its picture's `href`, the very string, so it is made
- * again only for a picture that changed. Those no preview shows any more are
- * let go of after each round of previews (`keep`), so a stroke's picture
- * leaves no stand-in behind once the next one is shown. A picture the browser
- * cannot decode stands for itself, as it would have.
- */
-
 /** A stand-in's longer side, in pixels: the preview's box at three device pixels to one, with room to frame part of it. */
 export const STAND_IN_MOST = 256;
 
@@ -34,13 +12,6 @@ export type Shrink = (href: string, most: number) => Promise<string>;
 export const canShrink = (): boolean =>
 	typeof createImageBitmap === 'function' && typeof document !== 'undefined';
 
-/**
- * On the page's thread: the picture decoded as a raster surface decodes it
- * (`decodePicture`), resized by `createImageBitmap`, which costs the page's
- * thread a fraction of a draw of every pixel onto a canvas, and encoded as
- * PNG, which keeps what is transparent. A picture with no size of its own, an
- * SVG without one, stands for itself.
- */
 const shrinkHere: Shrink = async (href, most) => {
 	const img = await decodePicture(href);
 	const { naturalWidth, naturalHeight } = img;

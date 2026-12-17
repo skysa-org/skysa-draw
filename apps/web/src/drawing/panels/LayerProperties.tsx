@@ -11,15 +11,6 @@ import { blendKey } from './blendKey.js';
 import { LiveSlider } from './LiveSlider.js';
 import { usePreview } from './usePreview.js';
 
-/**
- * What can be set on a layer besides its place (docs/ARCHITECTURE.md §3,
- * "Layers"): its name, its opacity, its blend mode and its adjustments, each
- * written by a command, so each is undone as a stroke is. One component,
- * under the list in the layers sheet or drawer, and in the properties panel
- * of the dock. The opacity shows live while it is dragged and is one change
- * when it is let go (`LiveSlider`).
- */
-
 const BLEND_OPTIONS: readonly Readonly<{ value: BlendMode; label: string }>[] = BLEND_MODES.map(
 	(mode) => ({ value: mode, label: t(blendKey(mode)) })
 );
@@ -43,13 +34,9 @@ export const LayerNameField = ({
 	document: EditorDocument;
 	layer: LayerInfo;
 	indexFromBottom: number;
-	/** Focused, with its text selected, as it appears: a rename asked for. */
 	takeFocus?: boolean;
 	onDone?: () => void;
 }>) => {
-	// Whether Enter or Escape has had its say on what was typed, so that the
-	// blur of a field going away with its row does not commit it again, or
-	// commit what Escape threw away (`settle`).
 	const commit = () => {
 		if (!settle()) return;
 		const name = value.trim();
@@ -62,8 +49,6 @@ export const LayerNameField = ({
 		setValue(layer.name ?? '');
 		onDone?.();
 	};
-	// The row around this field reads Delete and the arrows as its own, and
-	// the frame the letters; a key typed into the name is the name's.
 	const { element, value, setValue, onChange, onKeyDown, settle } = useNameField({
 		initial: layer.name ?? '',
 		onCancel: cancel,
@@ -93,14 +78,11 @@ export const LayerProperties = ({
 }: Readonly<{
 	document: EditorDocument;
 	layer: LayerInfo;
-	/** Where the layer is from the bottom, for the name of a layer that has none. */
 	indexFromBottom: number;
 }>) => {
 	const preview = usePreview(document);
 	return (
 		<div className="layer-properties">
-			{/* Keyed by the layer and its name, so the draft is the layer's own and
-			    follows a rename made in the row or undone. */}
 			<LayerNameField
 				key={`${layer.id}/${layer.name ?? ''}`}
 				document={document}
@@ -127,7 +109,6 @@ export const LayerProperties = ({
 				options={BLEND_OPTIONS}
 				onChange={(blend) => document.execute(setLayerBlend(layer.id, blend))}
 			/>
-			{/* Keyed by the layer, so a preview under way stays with the layer it was for. */}
 			<AdjustmentsPanel key={layer.id} document={document} layer={layer} />
 		</div>
 	);

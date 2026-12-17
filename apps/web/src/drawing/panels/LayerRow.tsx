@@ -24,45 +24,6 @@ import { LayerNameField } from './LayerProperties.js';
 import type { Row } from './LayerTree.js';
 import type { PointerHandlers } from './useLayerDrag.js';
 
-/**
- * A row of the layers panel (`LayersPanel`): a list item of three buttons —
- * the eye, the layer itself, the lock — and, where a pointer is coarse, a
- * grip to drag it by (docs/ARCHITECTURE.md §7, "The interface"). A layer
- * shows its preview where its kind would be (`LayerPreview`), a vector
- * layer's with a small mark of its kind in a corner, so it is told from a
- * raster layer's at a glance; a group shows its folder, as Photoshop's does.
- *
- * A group's folder is its disclosure: a button of its own where a layer's
- * preview is, the folder with a caret that turns; an empty group's folder has
- * no caret and is no button. A vector layer of two or more items is
- * expandable just as a group is, a row for each of its items under it
- * (`LayerItemRow`), and its preview is then its disclosure, with a caret over
- * its other corner that turns as the group's does; with one item or none it
- * is the layer itself, as seen, and its preview is in the layer's button. A
- * button cannot be inside the layer's own, so a disclosure sits before it, as
- * wide as a preview, its target the 44 px every control has, reaching over
- * the gaps beside it; the folder and the preview are one width, so every
- * row's name starts at the same place and no row moves over for a caret.
- *
- * A chosen row is tinted, and the active one, the one the tools act on, has
- * the accent's text as well, so among several chosen it is the one marked
- * twice. A screen reader is told the same in words: the active row is
- * `aria-current`, and while more than one is chosen each chosen row says
- * "Selected" after its name, as the clipped mark is said, since a button has
- * no selected state of its own and the row is not a listbox's option.
- *
- * A right-click on the row, a long press where the browser makes a menu of
- * one, or the Menu key on it opens the layer actions menu at it (`onMenu`);
- * the rename field keeps the browser's menu, for its text, and the grip none,
- * since a finger held on it is a drag about to begin.
- *
- * The row carries what a drop is read from on itself, so the drag measures
- * the rows as drawn: for layers (`layerDrop.ts`) its id, depth, parent,
- * whether it is a group and collapsed, and a collapsed group's top layer; for
- * items (`itemDrop.ts`) whether it takes them, a vector `<g>` not held, and
- * how many elements it holds, on top of which they go when dropped on it.
- */
-
 /** A row's button id, for moving the focus to it. */
 export const pickId = (layerId: string): string => `layer-pick-${layerId}`;
 
@@ -155,21 +116,14 @@ export const underButton = (button: Element): MenuPoint => {
 /** A data attribute that is there or not, as the row's CSS reads it. */
 export const flag = (on: boolean): '' | undefined => (on ? '' : undefined);
 
-/** The marks' icons, small, on chips of the panel's own background, so they read over any picture. */
 const MARK_PX = 12;
 
-/** A vector layer's mark, over its preview's end corner. */
 const VectorMark = () => (
 	<span className="layer-preview-chip layer-preview-mark">
 		<VectorIcon size={MARK_PX} />
 	</span>
 );
 
-/**
- * An expandable vector layer's caret, over its preview's start corner: toward
- * the end of the line while its items are hidden, mirrored with the line
- * where it runs right to left, and down while they show, as a group's turns.
- */
 const CaretMark = ({ open }: Readonly<{ open: boolean }>) => {
 	const Caret = open ? ChevronDownIcon : ICONS.chevronRight;
 	return (
@@ -179,7 +133,6 @@ const CaretMark = ({ open }: Readonly<{ open: boolean }>) => {
 	);
 };
 
-/** A layer's preview with its marks: a vector layer's kind, and its caret where it is expandable. */
 const RowPreview = ({
 	document,
 	layer,
@@ -191,18 +144,11 @@ const RowPreview = ({
 	</LayerPreview>
 );
 
-/** What a disclosure is called, open or shut: a group's, or a vector layer's for its items. */
 const disclosureLabel = (kind: LayerInfo['kind'], expanded: boolean): string => {
 	if (kind === 'group') return expanded ? t('layers.collapse') : t('layers.expand');
 	return expanded ? t('layers.collapseItems') : t('layers.expandItems');
 };
 
-/**
- * A group's folder, which opens and shuts it, or an expandable vector layer's
- * preview, which shows and hides its items; an empty group's folder, which
- * has nothing to open, without its caret and not a button; nothing for a
- * layer whose preview is in its button.
- */
 const DisclosureSlot = ({
 	document,
 	layer,
@@ -228,13 +174,11 @@ const DisclosureSlot = ({
 			label={disclosureLabel(layer.kind, disclosure.expanded)}
 			expanded={disclosure.expanded}
 			className="layer-disclosure"
-			// Alt does every group inside it too, as Photoshop's does.
 			onClick={(event) => disclosure.onToggle(event.altKey)}
 		/>
 	);
 };
 
-/** A clipped layer's arrow, before its preview or its folder, as Photoshop draws it. */
 const ClipMark = () => (
 	<span className="layer-clip-mark" aria-hidden="true">
 		↳
@@ -259,11 +203,6 @@ export const DropLine = ({
 	/>
 );
 
-/**
- * What the layer's own button holds: its clip mark and its preview, where
- * they are not before the button with a disclosure; its name; and what is
- * said of it.
- */
 const PickContent = ({
 	document,
 	row,
@@ -316,20 +255,16 @@ export const LayerRow = ({
 	row: Row;
 	isActive: boolean;
 	isChosen: boolean;
-	/** Whether to say "Selected" after the name: while more than one layer is chosen. */
 	sayChosen: boolean;
 	renaming: boolean;
-	/** Among the layers being dragged: dimmed. */
 	dragged: boolean;
 	drop: RowDrop | undefined;
 	disclosure: Disclosure;
-	/** How many elements it holds, where it takes items dropped on it: a vector `<g>` not held; none elsewhere. */
 	elementCount: number | undefined;
 	onPick: (event: MouseEvent<HTMLButtonElement>) => void;
 	onRename: () => void;
 	onRenamed: () => void;
 	onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
-	/** The layer actions menu, opened at this row. */
 	onMenu: (at: MenuPoint) => void;
 	pickDrag: PointerHandlers;
 	gripDrag: PointerHandlers;
@@ -339,12 +274,9 @@ export const LayerRow = ({
 		layer.kind === 'group' && typeof disclosure === 'object' && !disclosure.expanded
 			? disclosure
 			: undefined;
-	// The preview is in the layer's button unless it is the layer's disclosure; a group has its folder.
 	const withPreview = layer.kind !== 'group' && disclosure === 'none';
 	const pick = useRef<HTMLButtonElement>(null);
 	const item = useRef<HTMLLIElement>(null);
-	// Back to the row once the name is in, where the field took the focus
-	// away with it; a rename ended by a press elsewhere leaves the focus there.
 	useRenameEnded(renaming, item, pick);
 	return (
 		<li
@@ -412,7 +344,6 @@ export const LayerRow = ({
 				label={layer.locked ? t('layers.unlock') : t('layers.lock')}
 				onClick={() => document.execute(setLayerLocked(layer.id, !layer.locked))}
 			/>
-			{/* The keyboard moves a layer with Alt and an arrow, so the grip is the pointer's alone. */}
 			<span className="layer-grip" aria-hidden="true" {...gripDrag}>
 				<GripIcon />
 			</span>

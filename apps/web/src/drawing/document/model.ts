@@ -2,14 +2,6 @@ import type { BlendMode, DrawingSize, LayerKind } from '@skysa/draw-core';
 
 import type { LayerAdjustments } from './adjustments.js';
 
-/**
- * The editor's document (docs/ARCHITECTURE.md §7, "The editor"): the drawing's
- * SVG, sanitized and live in the page, and the commands that change it. The
- * text stays the only source of truth; this is the view the tools and the
- * panels work through. The types are here, in a file of their own, so that the
- * tools, the panels and the model are written against one contract.
- */
-
 /** One layer as the panel and the tools see it (docs/ARCHITECTURE.md §3, "Layers"). */
 export interface LayerInfo {
 	/**

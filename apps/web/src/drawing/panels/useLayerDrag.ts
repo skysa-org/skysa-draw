@@ -5,27 +5,6 @@ import { useListener } from '../../hooks/useListener.js';
 import { type Cancel, nextFrame } from '../../lib/timers.js';
 import { scrollStep } from './layerDrop.js';
 
-/**
- * A drag in the layers panel (docs/ARCHITECTURE.md §7, "The interface"), with
- * Pointer Events alone, as everything here is (decision 0004): of layers to
- * another place in the stack, into and out of groups (`dragLayers.ts`), or of
- * a vector layer's items to another place among its elements or another
- * vector layer's (`dragItems.ts`), one engine for both. A mouse or a pen
- * drags a row by its button; a finger, which scrolls the list there, by the
- * row's grip. The press is a click until it moves `DRAG_FROM_PX`, and from
- * then the pointer is captured, so a drag that leaves the list still ends.
- *
- * What a drag moves, and where it would land, are its own (`Dragged`): it is
- * begun as the press becomes a drag, choosing or selecting what it moves
- * where that was not already, and aimed anew from the rows as they are drawn,
- * read from the list each time, so a scroll or a render between two moves is
- * never out of date; a place it cannot go shows nothing and drops nothing.
- * Near the scrolling body's top or bottom the drag scrolls it, a frame at a
- * time while the pointer is held there. Escape, or the browser taking the
- * pointer back, cancels; the click that ends a drag chooses nothing.
- */
-
-/** How far a press moves, in CSS px, before it is a drag rather than a click. */
 const DRAG_FROM_PX = 4;
 
 type Point = Readonly<{ x: number; y: number }>;
@@ -55,13 +34,11 @@ export type PointerHandlers = Readonly<{
 type Press<Shown> = Readonly<{
 	pointerId: number;
 	element: Element;
-	/** The drag this press begins, once it moves far enough to be one. */
 	begin: () => Dragged<Shown>;
 	x: number;
 	y: number;
 }>;
 
-/** Where the browser has it: jsdom has not, and a drag is not worth a throw. */
 const capture = (element: Element, pointerId: number): void => {
 	(element as Partial<Pick<Element, 'setPointerCapture'>>).setPointerCapture?.(pointerId);
 };
@@ -79,9 +56,7 @@ export const useLayerDrag = <Shown>({
 	list,
 	onDrop,
 }: Readonly<{
-	/** The list of rows, inside the panel's body, which is what scrolls (`Panel`). */
 	list: RefObject<HTMLUListElement | null>;
-	/** A drag let go of, with what it showed last: put down where it was aimed, if anywhere. */
 	onDrop: (shown: Shown) => void;
 }>) => {
 	const [drag, setDrag] = useState<Dragged<Shown> | undefined>(undefined);
@@ -89,7 +64,6 @@ export const useLayerDrag = <Shown>({
 	const dragging = useRef<Dragged<Shown> | undefined>(undefined);
 	const point = useRef<Point | undefined>(undefined);
 	const frame = useRef<Cancel | undefined>(undefined);
-	/** Set by a drop, for the click the browser sends after it. */
 	const clickSpent = useRef(false);
 
 	const show = (next: Dragged<Shown> | undefined) => {
@@ -97,7 +71,6 @@ export const useLayerDrag = <Shown>({
 		setDrag(next);
 	};
 
-	/** Where the drag would land now, from the rows as drawn, shown where it changed. */
 	const retarget = () => {
 		const now = dragging.current;
 		const rows = list.current;
@@ -107,7 +80,6 @@ export const useLayerDrag = <Shown>({
 		if (next !== now) show(next);
 	};
 
-	/** A frame of scrolling, while the pointer is held near an edge of the body. */
 	const scrollFrame = () => {
 		const body = list.current?.closest('.panel-body');
 		const at = point.current;
@@ -171,8 +143,6 @@ export const useLayerDrag = <Shown>({
 		const done = dragging.current;
 		end();
 		if (done === undefined) return;
-		// The click this press makes is the drag's, and chooses nothing; one the
-		// browser does not send is forgotten before anything else can click.
 		clickSpent.current = true;
 		setTimer(() => {
 			clickSpent.current = false;
@@ -184,8 +154,6 @@ export const useLayerDrag = <Shown>({
 		if (press.current?.pointerId === event.pointerId) end();
 	};
 
-	// Escape puts the drag down where it began, before the sheet, the frame or
-	// a tool hears the key. Heard only while a drag lasts.
 	const active = drag !== undefined;
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (event.key !== 'Escape') return;
@@ -195,12 +163,10 @@ export const useLayerDrag = <Shown>({
 	};
 	useListener('window', 'keydown', onKeyDown, { capture: true, enabled: active });
 
-	// A panel put away mid-drag lets go of the pointer and the frame.
 	const letGo = useCallback(() => {
 		if (frame.current !== undefined) frame.current();
 	}, []);
 
-	/** The handlers for a row's button or its grip, `from`, for the drag a press there `begins`. */
 	const handlers = (begins: () => Dragged<Shown>, from: DragFrom): PointerHandlers => ({
 		onPointerDown: (event) => onPointerDown(event, begins, from),
 		onPointerMove,
@@ -209,7 +175,6 @@ export const useLayerDrag = <Shown>({
 		onLostPointerCapture: onPointerCancel,
 	});
 
-	/** Whether this click ends a drag, and so chooses nothing. */
 	const spentClick = (): boolean => clickSpent.current;
 
 	return { drag: drag?.shown, handlers, spentClick, letGo };
