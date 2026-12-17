@@ -639,9 +639,9 @@ Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening
 Product code sets no timer and runs no effect of its own.
 Timers go through the kit's `setTimer`, `sleep` and `afterThis`, from `@skysa/client`, and through `lib/timers.ts` for `nextFrame`, `framesDrawn` and `handBack`.
 Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, and a value read later without being stale through the kit's `useLatest`, from `@skysa/client`.
-The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.0, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
+The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.1, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
 The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit").
-What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline of the effect names each file imports, which `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling; another call of a name a file already imports is left to review.
+What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline of each use of an effect, which `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling.
 `skysa/no-comments` stays off until the owner decides how strict it is to be.
 `useLatest` is a getter that reads the value written at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
 
