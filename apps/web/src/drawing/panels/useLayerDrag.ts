@@ -1,7 +1,8 @@
+import { setTimer } from '@skysa/client';
 import { type PointerEvent, type RefObject, useCallback, useRef, useState } from 'react';
 
 import { useListener } from '../../hooks/useListener.js';
-import { type Cancel, nextFrame, setTimer } from '../../lib/timers.js';
+import { type Cancel, nextFrame } from '../../lib/timers.js';
 import { scrollStep } from './layerDrop.js';
 
 /**

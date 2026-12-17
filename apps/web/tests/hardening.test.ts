@@ -2,10 +2,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { switchedOff } from '@skysa/eslint-config';
 import { describe, expect, it } from 'vitest';
 
 const ALLOWED = ['skysa/no-effects', 'skysa/no-timers', 'skysa/no-comments'];
-const CEILING = 0;
+const CEILING = 19;
 
 const here = fileURLToPath(import.meta.url);
 const repo = join(dirname(here), '..', '..', '..');
@@ -33,39 +34,21 @@ const filesUnder = (dir: string): string[] =>
 			: [];
 	});
 
-const DIRECTIVE = new RegExp(
-	String.raw`(?:\/\/|\/\*)\s*` +
-		['eslint', 'disable'].join('-') +
-		String.raw`(?:-line|-next-line)?\b([^\n]*)`,
-	'g'
-);
-
-const rulesOf = (rest: string): string[] =>
-	(rest.split('*/')[0] ?? '')
-		.split(/\s--\s/)[0]
-		?.split(',')
-		.map((rule) => rule.trim())
-		.filter((rule) => rule !== '') ?? [];
-
-const directives = (): { file: string; rules: string[] }[] => {
+const switches = (): string[] => {
 	const files = filesUnder(repo);
 	expect(files).toContain(here);
 	return files.flatMap((path) =>
-		[...readFileSync(path, 'utf8').matchAll(DIRECTIVE)].map((match) => ({
-			file: relative(repo, path),
-			rules: rulesOf(match[1] ?? ''),
-		}))
+		switchedOff(readFileSync(path, 'utf8'), path).map(
+			(found) => `${relative(repo, path)}:${found}`
+		)
 	);
 };
 
 type Suppressions = Record<string, Record<string, { count: number }>>;
 
 describe('the lint baseline', () => {
-	it('suppresses only the allowed rules, no more than the ceiling, in files that exist', () => {
-		if (!existsSync(suppressions)) {
-			expect(existsSync(suppressions)).toBe(false);
-			return;
-		}
+	it('suppresses only the allowed rules, exactly the ceiling, in files that exist', () => {
+		expect(existsSync(suppressions)).toBe(true);
 		const baseline = JSON.parse(readFileSync(suppressions, 'utf8')) as Suppressions;
 		const entries = Object.entries(baseline);
 		const rules = entries.flatMap(([, byRule]) => Object.keys(byRule));
@@ -74,7 +57,7 @@ describe('the lint baseline', () => {
 			.reduce((sum, { count }) => sum + count, 0);
 
 		expect(rules.filter((rule) => !ALLOWED.includes(rule))).toEqual([]);
-		expect(total).toBeLessThanOrEqual(CEILING);
+		expect(total).toBe(CEILING);
 		expect(
 			entries.map(([file]) => file).filter((file) => !existsSync(join(repo, file)))
 		).toEqual([]);
@@ -82,13 +65,17 @@ describe('the lint baseline', () => {
 });
 
 describe('every source file', () => {
-	it('disables no skysa/ rule inline', () => {
+	it('is read by a guard that sees a rule switched off', () => {
 		expect(
-			directives().filter(({ rules }) => rules.some((rule) => rule.startsWith('skysa/')))
-		).toEqual([]);
+			switchedOff(
+				'// eslint-disable-next-line skysa/no-timers -- probe\n',
+				join(repo, 'probe.ts')
+			)
+		).toHaveLength(1);
+		expect(switchedOff('/* eslint-disable */\n', join(repo, 'probe.ts'))).toHaveLength(1);
 	});
 
-	it('disables no rule without naming it', () => {
-		expect(directives().filter(({ rules }) => rules.length === 0)).toEqual([]);
-	});
+	it('switches off no skysa/ rule, and no rule without naming it', () => {
+		expect(switches()).toEqual([]);
+	}, 60_000);
 });

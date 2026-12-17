@@ -1,7 +1,8 @@
+import { setTimer } from '@skysa/client';
 import { searchableText } from '@skysa/draw-core';
 import { cell, contentHash } from '@skysa/storage';
 
-import { type Cancel, setTimer } from '../lib/timers.js';
+import type { Cancel } from '../lib/timers.js';
 import { type DigestAsked, type DigestReply, type DigestRequest, fileOf } from './digestAnswer.js';
 
 /**

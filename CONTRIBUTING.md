@@ -83,7 +83,7 @@ What is expected of a change:
   few loops kept (a byte scan where recursion would go too deep) sit behind a
   disable comment that says why. Each workaround has one helper: a value that
   changes is a `cell()` from the kit's `@skysa/storage`, and the latest prop
-  inside a callback is `useLatest` (`apps/web/src/hooks/useLatest.ts`).
+  inside a callback is the kit's `useLatest`, from `@skysa/client`.
 - **Check the vendor docs** rather than assuming, for anything about a provider
   API — scopes, endpoints, conflict semantics — and put the URL in a comment.
 

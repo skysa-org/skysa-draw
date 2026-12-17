@@ -1,6 +1,5 @@
+import { useLatest } from '@skysa/client';
 import { useEffect } from 'react';
-
-import { useLatest } from './useLatest.js';
 
 /** How a listener is put on: while `enabled`, in the capture phase, passive. */
 type ListenerOptions = Readonly<{ enabled?: boolean; capture?: boolean; passive?: boolean }>;
@@ -60,7 +59,7 @@ export const useListener: UseListener = (
 		if (!enabled) return undefined;
 		const target = targetOf(where);
 		const listener = (event: Event) => {
-			latest.current(event);
+			latest()(event);
 		};
 		target.addEventListener(type, listener, {
 			capture,

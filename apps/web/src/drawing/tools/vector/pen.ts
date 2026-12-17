@@ -1,6 +1,6 @@
+import { afterThis } from '@skysa/client';
 import { cell } from '@skysa/storage';
 
-import { afterThis } from '../../../lib/timers.js';
 import { editLayer } from '../../document/commands.js';
 import { constrainLine, distance, type Point } from '../../geometry.js';
 import { isTyping } from '../../keys.js';

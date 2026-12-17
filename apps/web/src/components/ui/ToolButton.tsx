@@ -1,7 +1,8 @@
+import { setTimer } from '@skysa/client';
 import { type PointerEvent, type ReactNode, useCallback, useRef } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { type Cancel, setTimer } from '../../lib/timers.js';
+import type { Cancel } from '../../lib/timers.js';
 import { classes } from './classes.js';
 
 /** How long a pointer is held before the press is a long one. */

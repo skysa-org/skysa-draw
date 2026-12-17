@@ -1,5 +1,6 @@
 import '../../styles/dialogs.css';
 
+import { afterThis } from '@skysa/client';
 import { type ReactNode, type RefObject, type SyntheticEvent, useEffect, useRef } from 'react';
 
 import { t } from '../../i18n/t.js';
@@ -58,7 +59,7 @@ const useDialogKeys = (form: RefObject<HTMLFormElement | null>): void => {
 			element.requestSubmit();
 		};
 		element.addEventListener('keydown', onKeyDown);
-		queueMicrotask(() => {
+		afterThis(() => {
 			if (!element.isConnected) return;
 			const first = element.querySelector<HTMLElement>(FIRST);
 			first?.focus();

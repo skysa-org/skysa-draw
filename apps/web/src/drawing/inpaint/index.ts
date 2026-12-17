@@ -1,4 +1,5 @@
-import { sleep } from '../../lib/timers.js';
+import { sleep } from '@skysa/client';
+
 import type { InpaintReply, InpaintRequest } from './engine.js';
 import type { Pixels } from './level.js';
 

@@ -1,7 +1,7 @@
+import { useLatest } from '@skysa/client';
 import { isDrawingText } from '@skysa/draw-core';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import { useDb } from '../../store/database.js';
 import {
 	type AskedText,

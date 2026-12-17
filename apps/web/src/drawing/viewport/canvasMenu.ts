@@ -1,7 +1,7 @@
+import { useLatest } from '@skysa/client';
 import { type RefObject, useCallback, useRef, useState } from 'react';
 
 import type { MenuPoint } from '../../components/ui/ContextMenu.js';
-import { useLatest } from '../../hooks/useLatest.js';
 import { useListener } from '../../hooks/useListener.js';
 import type { Point } from '../geometry.js';
 import { isTyping } from '../keys.js';
@@ -163,10 +163,10 @@ export const useCanvasMenu = ({ element, keyboardAt, mayOpen }: CanvasMenuDeps):
 	const attach = useCallback(
 		(target: HTMLElement) => {
 			const onMenu = (event: MouseEvent) => {
-				onContextMenu.current(event);
+				onContextMenu()(event);
 			};
 			const onCanvasKeyDown = (event: KeyboardEvent) => {
-				onCanvasKey.current(event);
+				onCanvasKey()(event);
 			};
 			target.addEventListener('contextmenu', onMenu);
 			target.addEventListener('keydown', onCanvasKeyDown);

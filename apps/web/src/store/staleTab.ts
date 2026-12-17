@@ -1,8 +1,8 @@
-import { createStore } from '@skysa/client';
+import { createStore, setTimer, sleep } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import type Dexie from 'dexie';
 
-import { type Cancel, setTimer, sleep } from '../lib/timers.js';
+import type { Cancel } from '../lib/timers.js';
 import { flushEditors } from './heldEdits.js';
 
 /**

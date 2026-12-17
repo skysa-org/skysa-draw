@@ -1,3 +1,4 @@
+import { setTimer, sleep } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import {
 	createContext,
@@ -10,7 +11,7 @@ import {
 import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
-import { nextFrame, setTimer, sleep } from '../../lib/timers.js';
+import { framesDrawn, nextFrame } from '../../lib/timers.js';
 import { Cover } from './Cover.js';
 
 /**
@@ -76,7 +77,7 @@ const ApplyingContext = createContext<Apply>(plainly);
 /** The next frame, or `FRAME_AT_MOST_MS` from now where none comes sooner. */
 const frameOrAtMost = (): Promise<void> =>
 	new Promise((resolve) => {
-		if (typeof requestAnimationFrame === 'function')
+		if (framesDrawn())
 			nextFrame(() => {
 				resolve();
 			});

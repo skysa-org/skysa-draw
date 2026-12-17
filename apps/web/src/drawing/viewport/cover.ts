@@ -1,6 +1,6 @@
+import { setTimer } from '@skysa/client';
 import { cell } from '@skysa/storage';
 
-import { setTimer } from '../../lib/timers.js';
 import { clipStateOf } from '../document/clip.js';
 import {
 	isLayerElement,

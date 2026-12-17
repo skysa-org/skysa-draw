@@ -2,36 +2,46 @@
 
 *2026-12-16. Cited in the code as §7, "Effects and timers", and by its number. A `§` here means a section of [`ARCHITECTURE.md`](../ARCHITECTURE.md).*
 
-**Product code runs no effect and sets no timer of its own: each goes through one of five allow-listed modules, and the kit's rules hold it there.**
+**Product code runs no effect and sets no timer of its own: each goes through the kit's clock and `useLatest`, from `@skysa/client`, or one of four allow-listed modules of this app's, and the kit's rules hold it there.**
 An effect that reacts to state the component could have reacted to in its handler runs a render late, runs again where nothing changed, and is where most of the focus and timing bugs this repository fixed were.
 A timer set by hand is a timer someone forgets to clear, and a test that replaces the clock cannot find it.
 The kit's `@skysa/eslint-config` 1.2.0 refuses both, `skysa/no-effects` and `skysa/no-timers`, outside the files a repository names, so the work that follows a change goes in the handler that made it, a ref callback, or a store read with `useSyncExternalStore`.
+`eslint.config.js` names this app's modules in the kit's `hardening` option, and each rule's message ends with a hint that names them.
+
+## The kit's clock and `useLatest`
+
+`@skysa/client` exports what the kit's own code calls, and this app imports it rather than keeping copies, which needs no entry in the allow list, since the lint never reads `node_modules`.
+
+- **`setTimer`** (once, `ms` from now, returning its cancel), **`sleep`** (a promise of the same) and **`afterThis`** (after the turn that called it, a microtask later).
+  Each looks its global up as it is called, so fake timers are the ones used (`apps/web/tests/lib/timers.test.ts`).
+- **`useLatest`**, a getter, the same one for the component's life, for the last value committed, read at call time in a handler, a timer or a listener without being stale; it is also the replacement for `useEffectEvent`, which the kit refuses outside the allow-listed files.
+  It writes in an insertion effect (kit#31), so a child's layout effect and a child's ref callback in the commit that brought the value read it.
+  The component's own cleanups and every passive cleanup then read the incoming value, and only a child's layout cleanup reads the one being left, so a cleanup uses the value it closed over and never the getter (`apps/web/tests/hooks/useLatest.test.tsx`, which pins the ref callback the kit's own tests leave out).
+  No call site reads it in a cleanup.
 
 ## The allow-listed modules
 
-- **`apps/web/src/lib/timers.ts`**, every timer: `setTimer` (once, `ms` from now, cancellable), `sleep` (a promise of the same), `nextFrame` (before the next frame is drawn, or a frame's length from now where there are none, as in jsdom), `afterThis` (after the turn that called it, a microtask later), and `handBack` (the thread handed back for a turn between slices of work, by a message, since nested timeouts are held back to 4 ms).
-  Each looks its global up as it is called, so fake timers are the ones used.
-- **`apps/web/src/hooks/useLatest.ts`**, a ref holding the last value rendered, read at call time in a handler, a timer or a listener without being stale; it is also the replacement for `useEffectEvent`, which the kit refuses outside these files.
-  It writes in an insertion effect, as the kit's does (kit#31), so a child's layout effect and a child's ref callback in the commit that brought the value read it.
-  A cleanup, an effect's or a ref callback's, may then already read the incoming value, so a cleanup uses the value it closed over and never a `useLatest` ref (`apps/web/tests/hooks/useLatest.test.tsx`).
+- **`apps/web/src/lib/timers.ts`**, the timers the kit does not have: `nextFrame` (before the next frame is drawn, or a frame's length from now where there are none, as in jsdom), `framesDrawn` (whether there are), and `handBack` (the thread handed back for a turn between slices of work, by a message, since nested timeouts are held back to 4 ms).
 - **`apps/web/src/hooks/useListener.ts`**, a listener on the window, the document or the body, named rather than given, for as long as the component is in the page; an element's own listener goes in React's props or a ref callback.
 - **`apps/web/src/hooks/useFocusOnMount.ts`**, the focus given to an element as it appears, after every layout step of the same commit, a parent's `showPopover` and `Cover`'s blocking of the page, which a child's ref callback runs before; it runs after `useFocusReturn`'s read of where the focus was where that read is in the same component and comes first, or is timed `read-early` or `early`.
 - **`apps/web/src/components/ui/useFocusReturn.ts`**, the focus given back where it came from as a panel, a question, a menu or a cover closes, however it closes.
 
-## Until 1.2.0 is adopted
+## Adopted at 1.2.0
 
-This repository pins `@skysa/eslint-config` 1.1.0, which has neither rule, so nothing yet enforces this record.
-When 1.2.0 is released and taken, its rules run in the one `eslint .` pass, and what is left is written once to `eslint-suppressions.json` at the root, a baseline that only goes down.
+Both rules run in the one `eslint .` pass; `skysa/no-comments` stays off until the owner decides how strict it is to be.
+What they found that this record keeps is counted in `eslint-suppressions.json` at the root, written by `eslint . --suppress-rule skysa/no-effects --suppress-rule skysa/no-timers`, a baseline that only goes down: 19, one for each file below, since the rule counts an effect where it is imported.
+`pnpm lint:prune` (`eslint . --prune-suppressions`) lowers it as a file's last use of an effect goes, and that change lowers the ceiling with it.
 In it go the editor's few after-commit reactions (below), and outside the editor the few sites whose replacement changes behaviour enough to need its own change: the address and the opened place (`routes/-home/useAddress.ts`, `useOpenPlace.ts`), the connect notice's checks and the URL it tidies (`routes/-home/connectNotice.ts`), the library's and the path bar's answers to the search key (`Library.tsx`, `PathBar.tsx`), the folder tree's open ancestors (`FolderTree.tsx`), another source's ask (`components/account/useAsked.ts`), the update prompt's offer and its slow timer (`UpdatePrompt.tsx`), the drop menu's scroll of its focused item (`useDropMenu.ts`) and the dialog form's Enter and first focus (`DialogForm.tsx`).
-`apps/web/tests/hardening.test.ts` holds the baseline to the kit's rules, these two and `skysa/no-comments`, which this repository has not yet turned on, and to a ceiling, and refuses a `skysa/` rule switched off inline, or any rule switched off without being named.
-Its ceiling is 0 while there is no baseline; the change that adopts 1.2.0 writes the baseline and sets the ceiling to its total in the same commit, and from then on the ceiling only goes down.
+No timer is in it: the four the rules found outside the controlled modules moved onto them as 1.2.0 was taken, the dialog form's first focus onto `afterThis`, the update prompt's slow timer onto `setTimer`, `Applying`'s test for frames onto `framesDrawn`, and `failedAt` (`errors/reached.ts`), which turned a throw into its rejection with `Promise.resolve().then`, onto a promise's executor, which does the same without deferring the call.
+`apps/web/tests/hardening.test.ts` holds the baseline to the kit's rules, these two and `skysa/no-comments`, and its total equal to a ceiling; and it runs the kit's `switchedOff` over every `.ts`, `.tsx`, `.js`, `.mjs` and `.cjs` file but the generated ones, refusing a `skysa/` rule switched off inline, or any rule switched off without being named.
+`skysa/no-effects` reports each effect named in an import, not each call, and each `React.useEffect`-style use: another effect name or such a use raises the count, but another call of a name a file already imports does not, and is left to review.
 
 ## The editor
 
-The editor, `apps/web/src/drawing/**`, is migrated through the same five modules, with no new allow-listed file.
+The editor, `apps/web/src/drawing/**`, is migrated through the same modules, with no new allow-listed file.
 Its listeners on the window go through `useListener`, and its work bound to an element's life through ref callbacks that return a cleanup.
 The open drawing's session starts, and watches its row, from its store's `subscribe`, so `useSyncExternalStore` starts and stops it with the component.
-Its timers and its one-microtask deferrals go through `lib/timers.ts`.
+Its timers and its one-microtask deferrals go through the kit's `setTimer`, `sleep` and `afterThis`, and its frames through `nextFrame` in `lib/timers.ts`.
 Two shapes carry this and have limits.
 A store's `subscribe` that starts work (the session, the transform's connection, the scale told to the frame) is kept to the store that is its cause, made for one component instance, and what it tells a caller must be a stable setter.
 A ref callback acts on its own element and is keyed on that element's needs; it never runs work for a value unrelated to the element, which would be an effect under another name, and always returns a cleanup, so React never calls it with `null`.

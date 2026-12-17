@@ -1,6 +1,6 @@
+import { useLatest } from '@skysa/client';
 import { useEffect, useRef } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import type { AccountSlot, SourceAsk } from '../sources/SourcePanel.js';
 import type { Offer } from './storageItems.js';
 
@@ -34,7 +34,7 @@ export const useAsked = (
 		if (asked === undefined || offer === 'not yet' || onAsked === undefined) return;
 		if (answered.current === asked) return;
 		answered.current = asked;
-		if (offer === 'yes') doing.current?.();
+		if (offer === 'yes') doing()?.();
 		onAsked();
 	}, [asked, offer, onAsked, doing]);
 };

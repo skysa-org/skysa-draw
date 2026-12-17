@@ -1,6 +1,7 @@
+import { afterThis, setTimer, sleep } from '@skysa/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { afterThis, nextFrame, setTimer, sleep } from '../../src/lib/timers.js';
+import { nextFrame } from '../../src/lib/timers.js';
 
 afterEach(() => {
 	vi.useRealTimers();

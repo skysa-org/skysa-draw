@@ -1,3 +1,4 @@
+import { useLatest } from '@skysa/client';
 import type { DrawingSize } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 import {
@@ -12,7 +13,6 @@ import {
 } from 'react';
 
 import { ContextMenu } from '../components/ui/ContextMenu.js';
-import { useLatest } from '../hooks/useLatest.js';
 import { useListener } from '../hooks/useListener.js';
 import { t } from '../i18n/t.js';
 import { parseViewBox } from './document/crop.js';
@@ -334,7 +334,7 @@ export const Viewport = ({
 		if (measurable(measure())) fitted.current = { document, box };
 	});
 	useEffect(() => {
-		fitOnce.current();
+		fitOnce()();
 	}, [document, box, fitOnce]);
 
 	// A tool put down leaves nothing behind: not a stroke, not a preview, not
@@ -369,7 +369,7 @@ export const Viewport = ({
 		cancelStroke();
 		overlay.current?.replaceChildren();
 		if (!SELECTION_TOOLS.has(toolId)) selections.set(NO_SELECTION);
-		arrive.current();
+		arrive()();
 	}, [toolId, cancelStroke, selections, arrive]);
 
 	// What is selected is the active layer's and in the drawing, and its box
@@ -398,7 +398,7 @@ export const Viewport = ({
 				if (canvas.height !== nextHeight) canvas.height = nextHeight;
 				// A window grown or shrunk moves its middle: the view is held to the new one.
 				views.set(views.get());
-				fitOnce.current();
+				fitOnce()();
 			};
 			resize();
 			if (typeof ResizeObserver !== 'function') return () => undefined;

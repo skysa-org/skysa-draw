@@ -18,10 +18,18 @@ import globals from 'globals';
 /**
  * What a layer below the sync layer may take from the kit's client, which
  * holds the sync layer now (the scheduler, the API client, the relay): its
- * emitter and store, and what `also` names.
+ * emitter and store, its clock and `useLatest`, and what `also` names.
  */
 const CLIENT_BELOW_SYNC = (also = []) => {
-	const names = ['createEmitter', 'createStore', ...also];
+	const names = [
+		'createEmitter',
+		'createStore',
+		'setTimer',
+		'sleep',
+		'afterThis',
+		'useLatest',
+		...also,
+	];
 	return {
 		name: '@skysa/client',
 		allowImportNames: names,
@@ -95,6 +103,20 @@ export default skysa({
 	],
 	// Handed in rather than detected; keep in sync with apps/web's react dependency.
 	react: { files: ['apps/web/**/*.{ts,tsx}'], version: '19.3.0' },
+	hardening: {
+		effects: {
+			allow: [
+				'apps/web/src/hooks/useListener.ts',
+				'apps/web/src/hooks/useFocusOnMount.ts',
+				'apps/web/src/components/ui/useFocusReturn.ts',
+			],
+			hint: 'Do the work in the handler that caused it, a ref callback that returns its cleanup, or useListener and useFocusOnMount from src/hooks/, and read a value that must stay fresh with useLatest from @skysa/client.',
+		},
+		timers: {
+			allow: ['apps/web/src/lib/timers.ts'],
+			hint: 'Import setTimer, sleep or afterThis from @skysa/client, or nextFrame, handBack or framesDrawn from src/lib/timers.ts.',
+		},
+	},
 	blocks: [
 		// ---- The app's words ------------------------------------------------
 

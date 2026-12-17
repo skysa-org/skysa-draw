@@ -1,3 +1,4 @@
+import { setTimer, sleep } from '@skysa/client';
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 import {
@@ -10,7 +11,6 @@ import {
 	type PDFWorker,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-import { setTimer, sleep } from '../../lib/timers.js';
 import { type ImportInput, ImportRefused, startsWith } from '../formats.js';
 import type { ImportedDrawing, ImportedDrawings, ImportedLayer, ImportLoss } from '../layers.js';
 import { type ContentGroup, type Operators, textFilters } from './marked.js';

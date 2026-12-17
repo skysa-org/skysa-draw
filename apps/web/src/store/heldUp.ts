@@ -1,3 +1,4 @@
+import { setTimer } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import type Dexie from 'dexie';
 import type {
@@ -7,8 +8,6 @@ import type {
 	DBCoreTable,
 	DBCoreTransaction,
 } from 'dexie';
-
-import { setTimer } from '../lib/timers.js';
 
 /**
  * Whether this tab is waiting on another connection to its database: another

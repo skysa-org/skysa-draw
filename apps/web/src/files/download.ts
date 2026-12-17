@@ -1,4 +1,4 @@
-import { setTimer } from '../lib/timers.js';
+import { setTimer } from '@skysa/client';
 
 /**
  * `blob` saved as a file called `name`, the way a page can under this app's
