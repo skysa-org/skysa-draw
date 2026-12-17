@@ -762,10 +762,7 @@ export const Viewport = ({
 				aria-label={t('editor.panes.canvas')}
 				style={{ cursor }}
 				data-tool-cursor={ownCursor ? '' : undefined}
-				// Focusable, so the keys act where the drawing is and a keyboard
-				// user can reach it: to the rule a landmark is nothing the keyboard
-				// stops at, and this one is where it works.
-				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+				// eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the canvas is where the keys act, so a keyboard user must reach it
 				tabIndex={0}
 				onPointerDown={onPointerDown}
 				onPointerMove={onPointerMove}

@@ -52,8 +52,6 @@ export const useOpenPlace = (
 			},
 			() => undefined
 		);
-		// Asked again only as the source, the address's or the folder change:
-		// `named` and `open` are read as they are then.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only as the source, the address's or the folder change; named and open are read as they are then
 	}, [db, showing, source, folderPath]);
 };

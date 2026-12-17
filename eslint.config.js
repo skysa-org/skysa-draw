@@ -112,6 +112,9 @@ export default skysa({
 			],
 			hint: 'Do the work in the handler that caused it, a ref callback that returns its cleanup, or useListener and useFocusOnMount from src/hooks/, and read a value that must stay fresh with useLatest from @skysa/client.',
 		},
+		comments: {
+			hint: 'Say it in a name, a type or a test; a decision goes in docs/ARCHITECTURE.md or docs/decisions/, a vendor behaviour is a comment that is only its URL, and an exported API takes JSDoc.',
+		},
 		timers: {
 			allow: ['apps/web/src/lib/timers.ts'],
 			hint: 'Import setTimer, sleep or afterThis from @skysa/client, or nextFrame, handBack or framesDrawn from src/lib/timers.ts.',

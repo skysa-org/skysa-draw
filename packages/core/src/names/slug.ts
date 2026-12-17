@@ -21,7 +21,7 @@ import { isDrawingName } from './drawings.js';
 const UNSAFE = /[/\\:*?"<>|#%{}^[\]`~$&+=;@!'()]/g;
 
 /** C0 and C1 control characters, which no provider accepts in a name. */
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- these control characters are what the pattern finds
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
 /**

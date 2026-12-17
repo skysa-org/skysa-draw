@@ -103,9 +103,7 @@ export const useAddress = (showing: string | undefined) => {
 			return;
 		}
 		ask(place.source);
-		// Asked again only as either source changes: the rest of the place is
-		// read as it is then.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only as either source changes; the rest of the place is read as it is then
 	}, [db, place.source, showing, go]);
 
 	const settled = place.source === undefined || place.source === showing;
