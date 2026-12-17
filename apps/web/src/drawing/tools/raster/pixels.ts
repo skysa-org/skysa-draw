@@ -1,12 +1,5 @@
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
 
-/**
- * The arithmetic of a raster layer (docs/ARCHITECTURE.md §3, "Layers"; §7,
- * "The editor"), with no canvas in it, so it runs and is tested in Node: the
- * pixel grid a layer's bounds get, where a brush stamps along a stroke, the
- * flood fill, and the colors as the tools read and write them.
- */
-
 export interface Point {
 	readonly x: number;
 	readonly y: number;
@@ -71,7 +64,6 @@ export const stampsAlong = (
 	const dx = to.x - from.x;
 	const dy = to.y - from.y;
 	const length = Math.hypot(dx, dy);
-	// A spacing of nothing would stamp forever; one point is what it means.
 	if (!(spacing > 0)) return { stamps: [to], carry: 0 };
 	const first = spacing - carry;
 	if (length < first) return { stamps: [], carry: carry + length };
@@ -83,7 +75,6 @@ export const stampsAlong = (
 	return { stamps, carry: length - (first + (count - 1) * spacing) };
 };
 
-/** Nine places, past which a sine of a right angle is noise. */
 const clean = (value: number): number => Math.round(value * 1e9) / 1e9 || 0;
 
 /**
@@ -99,7 +90,6 @@ export const heldMove = (dx: number, dy: number): Point => {
 	return { x: clean(along * ux), y: clean(along * uy) };
 };
 
-/** The furthest two colors can be: opaque white from transparent black. */
 const FURTHEST = Math.hypot(255, 255, 255, 255);
 
 /** How far apart two colors are, over all four channels, 0 for the same to 1 for the furthest. */
@@ -108,7 +98,6 @@ export const colorDistance = (a: Rgba, b: Rgba): number =>
 
 const channel = (data: Uint8ClampedArray, offset: number): number => data[offset] ?? 0;
 
-/** The distance of the pixel at `index` from `seed`, read in place: a fill tests millions of these. */
 const distanceAt = (data: Uint8ClampedArray, index: number, seed: Rgba): number => {
 	const offset = index * 4;
 	return (
@@ -121,11 +110,6 @@ const distanceAt = (data: Uint8ClampedArray, index: number, seed: Rgba): number 
 	);
 };
 
-/**
- * How much a dab lays down at `distance` from its center, 0 to 1: all of it
- * inside the hard core, `hardness` of the radius, and fading to nothing at
- * the edge.
- */
 const dabFalloff = (distance: number, radius: number, hardness: number): number => {
 	if (distance >= radius) return 0;
 	const core = radius * Math.min(1, Math.max(0, hardness));
@@ -133,7 +117,6 @@ const dabFalloff = (distance: number, radius: number, hardness: number): number 
 	return (radius - distance) / (radius - core);
 };
 
-/** The new value of one channel, premultiplied by its alpha, mixed by `weight` and divided out again. */
 const mixed = (
 	under: number,
 	underAlpha: number,
@@ -147,12 +130,6 @@ const mixed = (
 	return Math.min(255, Math.max(0, Math.round(premultiplied / alpha)));
 };
 
-/**
- * A color laid over the pixel at `offset` by `weight`, 0 to 1: the color
- * itself at 1, as a fill replaces what it covers, and in between the two
- * mixed premultiplied, so a fill fades out over a feathered edge rather than
- * darkening at it.
- */
 const laidOver = (data: Uint8ClampedArray, offset: number, rgba: Rgba, weight: number): Rgba => {
 	if (weight >= 1) return rgba;
 	const underAlpha = channel(data, offset + 3) / 255;
@@ -164,16 +141,6 @@ const laidOver = (data: Uint8ClampedArray, offset: number, rgba: Rgba, weight: n
 };
 
 /* eslint-disable functional/immutable-data -- pixels are written in place; a copy per pixel would be the whole picture */
-/**
- * The 4-connected region around pixel `seedIndex` whose colors are within
- * `tolerance` of the seed's, recolored `rgba` as far as `cover` says;
- * how many pixels that changed. A breadth-first walk over a queue the size
- * of the picture: every pixel is tested once, so the queue never outgrows it,
- * and the walk is one pass over the queue rather than a recursion as deep as
- * the region is long. A pixel is tested before it is written and written
- * once, so laying a color over part of one never changes what its
- * neighbors are tested against.
- */
 const fillRegion = (
 	data: Uint8ClampedArray,
 	width: number,
@@ -192,7 +159,6 @@ const fillRegion = (
 	];
 	const tested = new Uint8Array(count);
 	const queue = new Uint32Array(count);
-	// [the queue's length, the pixels changed]
 	const tally = new Uint32Array(2);
 	const consider = (index: number): void => {
 		if (tested[index] === 1) return;
@@ -220,18 +186,13 @@ const fillRegion = (
 	return tally[1] ?? 0;
 };
 
-/** One dab of the smudge, in pixels: the region it covers and how it lays down what it carries. */
 interface Dab {
-	/** The region `picked` and `under` both cover. */
 	readonly width: number;
 	readonly height: number;
-	/** The dab's center, from the region's corner. */
 	readonly cx: number;
 	readonly cy: number;
 	readonly radius: number;
-	/** 0 soft to 1 hard. */
 	readonly hardness: number;
-	/** How much of what it carries one dab lays down at its center, 0 to 1 (`dabStrength`). */
 	readonly strength: number;
 }
 
@@ -249,7 +210,6 @@ export const smudgeDab = (
 	dab: Dab,
 	coverage?: Uint8ClampedArray
 ): boolean => {
-	// [the pixels changed]
 	const tally = new Uint32Array(1);
 	new Uint8Array(dab.width * dab.height).forEach((_, index) => {
 		const x = (index % dab.width) + 0.5;
@@ -318,7 +278,6 @@ export const floodFrom = (
 	const reached = new Uint8Array(count);
 	const tested = new Uint8Array(count);
 	const queue = new Uint32Array(count);
-	// [the queue's length]
 	const tally = new Uint32Array(1);
 	const consider = (index: number): void => {
 		if (tested[index] === 1) return;
@@ -374,21 +333,14 @@ export const floodFill = (
 
 const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-/**
- * `rgb(…)` or `rgba(…)`, the channels separated by commas or spaces, the alpha
- * after a comma or a slash; a channel out of range, negative among them, is
- * clamped, as CSS does.
- */
 const RGB =
 	/^rgba?\(\s*(-?[\d.]+%?)\s*[,\s]\s*(-?[\d.]+%?)\s*[,\s]\s*(-?[\d.]+%?)\s*(?:[,/]\s*(-?[\d.]+%?)\s*)?\)$/i;
 
 const clamp255 = (value: number): number => Math.min(255, Math.max(0, Math.round(value)));
 
-/** A color channel as `rgb()` writes it: a number to 255, or a percentage. */
 const channelOf = (text: string): number =>
 	text.endsWith('%') ? clamp255((Number(text.slice(0, -1)) * 255) / 100) : clamp255(Number(text));
 
-/** An alpha as `rgba()` writes it: 0 to 1, or a percentage, as a channel. */
 const alphaOf = (text: string | undefined): number => {
 	if (text === undefined) return 255;
 	return text.endsWith('%')
@@ -396,7 +348,6 @@ const alphaOf = (text: string | undefined): number => {
 		: clamp255(Number(text) * 255);
 };
 
-/** `#rgb` and `#rgba` doubled to eight digits, `#rrggbb` given its alpha. */
 const eightDigits = (hex: string): string => {
 	if (hex.length === 6) return `${hex}ff`;
 	if (hex.length === 8) return hex;
@@ -432,7 +383,6 @@ type Size = Readonly<{ width: number; height: number }>;
 
 const ALIGN = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
 
-/** How far into the spare room an edge sits: at its start, its middle or its end. */
 const offset = (room: number, where: string | undefined): number => {
 	if (where === 'Min') return 0;
 	return where === 'Max' ? room : room / 2;
@@ -457,7 +407,6 @@ export const placePicture = (
 	const words = (preserveAspectRatio ?? '').trim().split(/\s+/);
 	const [first = '', second = ''] = words[0] === 'defer' ? words.slice(1) : words;
 	if (first === 'none' || !(natural.width > 0) || !(natural.height > 0)) return whole;
-	// An align that is not one is the default, meet and all.
 	const align = ALIGN.exec(first);
 	const fits = [box.width / natural.width, box.height / natural.height];
 	const scale = align !== null && second === 'slice' ? Math.max(...fits) : Math.min(...fits);

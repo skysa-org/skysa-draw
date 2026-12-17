@@ -16,18 +16,10 @@ import {
 	updateAnchor,
 } from './model.js';
 
-/**
- * What the node tool and the pen do to a path's points
- * (docs/decisions/0004-the-interface.md), each a new path with the change and
- * the rest as it was.
- */
-
 const EPSILON = 1e-9;
 
-/** How far from a straight line the two handles of a smooth point may lean: about two degrees. */
 const SMOOTH_SINE = 0.035;
 
-/** How much the two handles of a symmetric point may differ in length, as a fraction of the longer. */
 const SYMMETRY = 0.01;
 
 const plus = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });

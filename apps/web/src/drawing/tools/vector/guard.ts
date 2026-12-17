@@ -61,7 +61,6 @@ export const activeLayerElement = (context: ToolContext): SVGGraphicsElement | u
  */
 export type LayerSpace = Readonly<{ into: Mat; outOf: Mat }>;
 
-/** Where an element's children are drawn: its own `transform` after every ancestor's, up to the root. */
 const placementOf = (element: Element | null): Mat =>
 	element === null || element.localName === 'svg'
 		? IDENTITY
@@ -83,10 +82,8 @@ export const layerSpace = (layer: Element | undefined): LayerSpace => {
 	return { into: invert(outOf), outOf };
 };
 
-/** Below this, a number of a matrix is the identity's: a ninth place, as a layer's `transform` is written. */
 const SLACK = 1e-9;
 
-/** Whether a matrix only moves what it places: no turn, flip, scale or skew. */
 const onlyMoves = (m: Mat): boolean =>
 	Math.abs(m[0] - 1) < SLACK &&
 	Math.abs(m[1]) < SLACK &&

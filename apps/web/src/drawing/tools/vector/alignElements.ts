@@ -60,8 +60,6 @@ export const arrangeElements = (
 		return dx === 0 && dy === 0 ? [] : [{ position, dx, dy }];
 	});
 	if (moving.length === 0) return false;
-	// Found again, and their space read again, after the wrapping of a loose
-	// layer, which may have moved them and their `transform`.
 	const layer = targetLayer(context);
 	if (layer === undefined) return false;
 	const space = layerSpace(layer);

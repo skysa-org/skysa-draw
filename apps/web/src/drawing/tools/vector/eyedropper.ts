@@ -6,7 +6,6 @@ import type { Measure } from './measure.js';
 
 const nothing = (): undefined => undefined;
 
-/** What SVG paints with where nothing says: a black fill, and no stroke. */
 const DEFAULTS = { fill: '#000000', stroke: 'none' } as const;
 
 /**

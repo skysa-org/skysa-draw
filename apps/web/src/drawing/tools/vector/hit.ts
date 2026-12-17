@@ -14,15 +14,6 @@ import {
 import type { Measure } from './measure.js';
 
 /**
- * Finding what is under the pointer on a vector layer, by boxes: an element's
- * measured box, placed by its own `transform`, in the layer's user units, or,
- * given the layer's placement (`layerSpace(layer).outOf`), by that too, in
- * the drawing's, where the pointer is. A box is coarser than the shape
- * itself, which is what a user of a select tool expects of a click near a
- * thin line, and what the eraser and the fill need.
- */
-
-/**
  * The elements a layer holds, in paint order: the graphics children of a
  * `<g>`, and a loose layer, which is one graphics element at the root, itself.
  */

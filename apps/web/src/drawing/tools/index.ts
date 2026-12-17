@@ -11,21 +11,6 @@ import type { Tool, ToolBehavior, ToolId, ToolOptionKey } from './types.js';
 import { vectorBehaviors } from './vector/index.js';
 import { measureOf } from './vector/measure.js';
 
-/**
- * The tools the bar shows, in its order (docs/decisions/0004-the-interface.md;
- * docs/ARCHITECTURE.md §7, "Tools"). One tool is one tool: its name, its key
- * and its options are the same on every kind of layer, and here its vector and
- * raster behaviors are put under one id. The hand and the zoom need no layer
- * and so have one behavior for any. The select tool, which is the move tool,
- * picks the layer a press acts on where Auto-Select is on (`Tool.pick`), and
- * moves a group whole (`common/layersMove.ts`), as Photoshop's moves one.
- */
-
-/**
- * A tool's behaviors by kind, with a key only where there is a behavior, so
- * that a kind the tool names is a kind it works on for whoever reads the
- * keys; `behaviorFor` falls through to `any` past an absent one either way.
- */
 const behaviorsOf = (id: ToolId, any?: ToolBehavior): Tool['behaviors'] => {
 	const vector = vectorBehaviors[id];
 	const raster = rasterBehaviors[id];
@@ -51,13 +36,11 @@ export const TOOLS: readonly Tool[] = [
 		behaviors: { ...behaviorsOf('select'), group: layersMove },
 		pick: autoSelect(measureOf),
 	},
-	// The selection tools' mode first, as Photoshop's options bar has it.
 	tool('marquee', ['areaMode', 'constrain'], CROSSHAIR),
 	tool('lasso', ['areaMode'], CROSSHAIR),
 	tool('wand', ['areaMode', 'tolerance', 'contiguous'], CROSSHAIR),
 	tool('crop', ['constrain'], CROSSHAIR, cropBehavior()),
 	tool('eyedropper', [], CROSSHAIR),
-	// Photoshop's healing group, J: a stroke painted over what goes, and a click on a red pupil.
 	tool('remove', ['size'], CROSSHAIR),
 	tool('redEye', ['pupilSize', 'darken'], CROSSHAIR),
 	tool('smudge', ['size', 'strength', 'hardness'], CROSSHAIR),

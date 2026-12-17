@@ -34,36 +34,6 @@ import {
 import { type Bounds, pixelGrid, placePicture } from './pixels.js';
 import { toLocal } from './space.js';
 
-/**
- * The pixel surface of one raster layer while it is edited (docs/ARCHITECTURE.md
- * §3, "Layers"; §7, "The editor"). The layer's `<image>` is decoded onto a
- * canvas the size of the layer's pixel grid once; a stroke is painted on a
- * second canvas, as large or larger, and composited onto the first when it
- * ends, and the first is then encoded as PNG and written into the `<image>`
- * by a command. The encoding is asynchronous on purpose: the stroke stays on
- * screen until the new `href` lands, and a save waits for it through
- * `EditorDocument.pending`.
- *
- * The pixels grow to hold what is written past them, as a layer in
- * Photoshop has no edge of its own (`grow.ts`): a stroke, a shape, a fill or
- * a move that lands outside the grid grows it, in whole pixels at the same
- * pixels per unit, and the `<image>`'s `x`, `y`, `width` and `height` with
- * it, in the same command as the pixels, so nothing already there moves and
- * an undo gives back the file's bytes. Painting grows them only on the
- * drawing's canvas, as Photoshop paints only there; a move keeps its pixels
- * wherever they go. What is written past the grid is read back before the
- * file is: the grid grows only as far as some pixel there was left with any
- * alpha, so a stroke that lands nothing past it does not grow it, and it
- * never shrinks. A tool that holds pixel places
- * across a write holds them in the grid the surface was made with, its
- * frame, which a grid grown left or up starts before (`origin`).
- *
- * One surface per layer per document, cached, and rebuilt when the `href` or
- * the geometry under it is no longer the one it was built from or last
- * wrote: an undo or a redo put other pixels in the file, and the file is the
- * only source of truth.
- */
-
 /** The layer's picture would not decode, so painting on it would replace it with nothing. */
 export class UnreadablePictureError extends Error {
 	override readonly name = 'UnreadablePictureError';
@@ -77,11 +47,6 @@ export type CompositeMode = 'source-over' | 'destination-out';
  */
 export type Room = Readonly<{ holds: (x: number, y: number) => boolean; everywhere: boolean }>;
 
-/**
- * What a painter did: nothing, which writes nothing; something; or something
- * inside this box of the canvas's pixels as they were when it ran, which is
- * all that is read back to know how far it reached.
- */
 type Painted = boolean | Box;
 
 /** A painter of the layer's pixels, given the context of them and where a write may land. */
@@ -238,13 +203,11 @@ export const imageOf = (layer: Element): Element | undefined =>
 export const hrefOf = (image: Element | undefined): string | undefined =>
 	image?.getAttribute('href') ?? image?.getAttributeNS(XLINK_NAMESPACE, 'href') ?? undefined;
 
-/** A length in user units, with or without `px`; 0 for anything else. */
 const numberAt = (element: Element, name: string): number => {
 	const value = Number((element.getAttribute(name) ?? '').trim().replace(/px$/, ''));
 	return Number.isFinite(value) ? value : 0;
 };
 
-/** The image's geometry, where it has a size; a placed image without one is given the canvas's. */
 const boundsOf = (image: Element): Bounds | undefined => {
 	const width = numberAt(image, 'width');
 	const height = numberAt(image, 'height');
@@ -252,7 +215,6 @@ const boundsOf = (image: Element): Bounds | undefined => {
 	return { x: numberAt(image, 'x'), y: numberAt(image, 'y'), width, height };
 };
 
-/** What an empty raster layer covers: the drawing's canvas, from the `viewBox`'s origin. */
 const canvasBounds = (editor: EditorDocument): Bounds => {
 	const [minX = 0, minY = 0] = (editor.root.getAttribute('viewBox') ?? '')
 		.trim()
@@ -282,7 +244,6 @@ export const clearCanvas = (canvas: HTMLCanvasElement): void => {
 	canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
 };
 
-/** The canvas's pixels on a new one covering `next`, where it covers `was`, both in one frame. */
 const relaid = (
 	canvas: HTMLCanvasElement,
 	was: Box,
@@ -295,15 +256,6 @@ const relaid = (
 	return made;
 };
 
-/**
- * The canvas as a `data:` URL of a PNG, of its pixels as they are when this
- * is called: in the pictures worker (`../../pictures/`), from a snapshot
- * taken now and transferred to it, which leaves the page's thread neither
- * the read back nor the reading of the PNG as a `data:` URL; and here
- * (`canvasToPng`) where there is no worker, or from the snapshot where the
- * worker failed. Either way the PNG decodes to the same bytes, a pixel that
- * is partly transparent among them.
- */
 const encodePng = (canvas: HTMLCanvasElement): Promise<string> =>
 	encodeInWorker(canvas, canvasToPng) ?? canvasToPng(canvas);
 
@@ -317,7 +269,6 @@ const cacheFor = (editor: EditorDocument): Map<string, RasterSurface> => {
 	return made;
 };
 
-/** Below this a matrix's turn is none: the layer is upright, its pixels' rows the canvas's. */
 const UPRIGHT = 1e-9;
 
 const insideBox = (box: Box, x: number, y: number): boolean =>
@@ -334,25 +285,16 @@ const createSurface = (
 	const grid = pixelGrid(first);
 	const limit = mostPixels(first, grid);
 	const whole: Box = { x: 0, y: 0, width: grid.width, height: grid.height };
-	// In the frame: the grid as it was made, from its first pixel. `extent` is
-	// what `canvas` covers, `kept` what of it is the layer's own, which is all
-	// of it but while a tool paints on the pixels past it (`extend`).
 	const extent = cell<Box>(whole);
 	const kept = cell<Box>(whole);
 	const strokeExtent = cell<Box>(whole);
 	const canvas = cell(blankCanvas(grid.width, grid.height));
 	const stroke = cell(blankCanvas(grid.width, grid.height));
-	// What past `kept` a write may have left alpha on since the last was read back.
 	const dirty = cell<Box | undefined>(undefined);
-	// Without a 2D context (jsdom, or a browser with canvas turned off) the
-	// surface is inert: strokes paint nothing and commit nothing.
 	const inert = canvas.current.getContext('2d') === null;
 	const source = cell(href);
 	const sourceBounds = cell<Bounds>(first);
 	const failure = cell<UnreadablePictureError | undefined>(undefined);
-	// The last write begun, so the next lands after it: two encodings under
-	// way at once may finish in either order, and the later stroke's pixels
-	// hold the earlier's, so the later must be the one the file keeps.
 	const queue = cell<Promise<void>>(Promise.resolve());
 	const asked = cell(0);
 	const settled = cell(href === undefined || inert);
@@ -361,7 +303,6 @@ const createSurface = (
 
 	const origin = (): readonly [number, number] => [0 - extent.current.x, 0 - extent.current.y];
 
-	/** The root's user units to the frame's pixels. */
 	const toFrame = (x: number, y: number): readonly [number, number] => {
 		const live = editor.layer(layerId) ?? layer;
 		const [lx, ly] = toLocal(live, editor.root, x, y);
@@ -380,14 +321,12 @@ const createSurface = (
 
 	const drawingCanvas = (): Box => canvasBoxOf(editor.root, editor.size);
 
-	/** The drawing's canvas in the frame, in the whole pixels it touches. */
 	const canvasFrame = (): Box => wholePixels(transformBox(affineOf(toFrame), drawingCanvas()));
 
 	const toCanvas = (box: Box): Box => shiftBox(box, -extent.current.x, -extent.current.y);
 
 	const toFrameBox = (box: Box): Box => shiftBox(box, extent.current.x, extent.current.y);
 
-	/** In the frame: what a write reaching `reach` may grow the pixels to. */
 	const roomIn = (reach: Box, offCanvas: boolean): Box => {
 		const on = offCanvas ? reach : intersectBoxes(reach, canvasFrame());
 		return on === undefined ? extent.current : heldTo(extent.current, on, limit);
@@ -398,12 +337,10 @@ const createSurface = (
 		strokeExtent.current = next;
 	};
 
-	/** The stroke canvas as large as the pixels again, once what was on it is composited. */
 	const resetStroke = (): void => {
 		if (!sameBox(strokeExtent.current, extent.current)) relayStroke(extent.current, false);
 	};
 
-	/** The pixels on a canvas covering `next`, in the frame; the stroke's grown to cover it too. */
 	const relayout = (next: Box): void => {
 		canvas.current = relaid(canvas.current, extent.current, next, true);
 		extent.current = next;
@@ -412,7 +349,6 @@ const createSurface = (
 		}
 	};
 
-	/** The pixels grown to hold `reach`, in the frame, as far as `roomIn` allows and the grid reads back. */
 	const growTo = (reach: Box, offCanvas: boolean): void => {
 		const next = roomIn(reach, offCanvas);
 		if (sameBox(next, extent.current) || !keepsGrid(first, grid, next)) return;
@@ -423,12 +359,6 @@ const createSurface = (
 		dirty.current = dirty.current === undefined ? box : joinBoxes(dirty.current, box);
 	};
 
-	/**
-	 * Pixels past the layer's own that are off the drawing's canvas taken
-	 * away, as painting lands only on the canvas: a mask of the layer's own
-	 * and the canvas, the canvas's edge to the whole pixel it touches, so a
-	 * pixel the edge crosses keeps all it was given.
-	 */
 	const keepToCanvas = (target: HTMLCanvasElement): void => {
 		const matrix = multiply(translate(-extent.current.x, -extent.current.y), affineOf(toFrame));
 		const upright = Math.abs(matrix[1]) < UPRIGHT && Math.abs(matrix[2]) < UPRIGHT;
@@ -446,7 +376,6 @@ const createSurface = (
 		} else {
 			const [a, b, c, d, e, f] = matrix;
 			const box = drawingCanvas();
-			// A pixel's width more on every side, so a pixel the edge crosses is whole.
 			const pad = 1 / Math.max(Math.hypot(a, b), Math.hypot(c, d), 1e-9);
 			ctx.setTransform(a, b, c, d, e, f);
 			ctx.fillRect(box.x - pad, box.y - pad, box.width + 2 * pad, box.height + 2 * pad);
@@ -455,12 +384,6 @@ const createSurface = (
 		releaseCanvas(mask);
 	};
 
-	/**
-	 * What was written past the layer's own pixels read back: kept to the
-	 * drawing's canvas unless it may be off it, and the pixels then held to
-	 * their own and as far as any alpha was left past them, so a write that
-	 * left none there grows nothing.
-	 */
 	const settle = (offCanvas: boolean): void => {
 		const region =
 			dirty.current === undefined ? undefined : intersectBoxes(dirty.current, extent.current);
@@ -478,7 +401,6 @@ const createSurface = (
 		if (!sameBox(next, extent.current)) relayout(next);
 	};
 
-	/** Where a painter may write: the layer's own pixels, and the drawing's canvas unless it may be off it too. */
 	const roomFor = (offCanvas: boolean): Room => {
 		if (offCanvas || sameBox(kept.current, extent.current)) {
 			return { holds: () => true, everywhere: true };
@@ -523,8 +445,7 @@ const createSurface = (
 						const at = placePicture(preserve, grid, natural);
 						const [ox, oy] = origin();
 						ctx.drawImage(img, ox + at.x, oy + at.y, at.width, at.height);
-						// A picture from another origin draws but leaves the canvas
-						// unreadable: better said before a stroke than after it.
+						// https://html.spec.whatwg.org/multipage/canvas.html#security-with-canvas-elements
 						ctx.getImageData(0, 0, 1, 1);
 					})
 					.catch(() => {
@@ -536,12 +457,6 @@ const createSurface = (
 						settled.current = true;
 					});
 
-	/**
-	 * Encodings landed in turn: `land` is given their `href`s once every write
-	 * this surface began before has landed, and what it gives back is the
-	 * turn's. Each encoding starts when it is asked for, so what is written is
-	 * what the canvas held then, whatever a later stroke does to it meanwhile.
-	 */
 	const inTurn = <T>(
 		encodings: readonly Promise<string>[],
 		land: (hrefs: readonly string[]) => T
@@ -554,27 +469,18 @@ const createSurface = (
 		return turn;
 	};
 
-	/** Whether the file's picture is still the one the pixels came from, or last went to. */
 	const unmoved = (live: Element): boolean => hrefOf(imageOf(live)) === source.current;
 
 	const boundsNow = (): Bounds => boundsAt(first, grid, extent.current);
 
-	/**
-	 * The pixels as they are now, encoded, and written in turn with the
-	 * geometry they cover now; with `strict`, only where the file's picture did
-	 * not move under them meanwhile. Whether they were written.
-	 */
 	const write = (label: string, strict = false): Promise<boolean> => {
 		const bounds = boundsNow();
 		return inTurn([encodePng(canvas.current)], ([encodedHref]) => {
 			const live = editor.layer(layerId);
-			// The layer went while its pixels were encoded: nothing to write into.
 			if (encodedHref === undefined || live === undefined) return false;
 			if (strict && !unmoved(live)) {
 				throw new Error(`the picture on ${layerId} changed while it was encoded`);
 			}
-			// Before the command runs: a tool asking for the surface while it
-			// runs must find the href it is about to see, not rebuild from the old one.
 			source.current = encodedHref;
 			sourceBounds.current = bounds;
 			editor.execute(replaceRasterImage(layerId, label, { href: encodedHref, ...bounds }));
@@ -582,11 +488,6 @@ const createSurface = (
 		});
 	};
 
-	/**
-	 * What the stroke composites onto kept to the area: a clip for a plain
-	 * area, the stroke itself masked by the area's coverage for any other.
-	 * Where the browser has no `Path2D`, neither, and the stroke is not kept.
-	 */
 	const keepToArea = (target: CanvasRenderingContext2D, area: Area): void => {
 		if (isPlain(area)) {
 			clipToArea(target, area, toPixel);
@@ -598,11 +499,6 @@ const createSurface = (
 		releaseCanvas(mask);
 	};
 
-	/**
-	 * Where on the stroke canvas, in the frame, a stroke painted that may land:
-	 * on the pixels, and for paint on the canvas too; none where it lands
-	 * nowhere. A pixel more each way than `written`, for a stamp's soft edge.
-	 */
 	const landing = (mode: CompositeMode, written: Box | undefined): Box | undefined => {
 		const box = intersectBoxes(
 			written === undefined
@@ -656,10 +552,6 @@ const createSurface = (
 		await write(label);
 	};
 
-	/**
-	 * A painter run on the pixels, grown first where it may write past them,
-	 * and what it wrote past them read back; whether it changed any.
-	 */
 	const run = (painter: Painter, grow: Grow | undefined): boolean => {
 		const offCanvas = grow?.offCanvas === true;
 		const reach = grow?.reach();

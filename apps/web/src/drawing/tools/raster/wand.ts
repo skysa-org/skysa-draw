@@ -12,32 +12,6 @@ import { surfaceFor } from './surface.js';
 import { outlinePath, type PixelMask, traceMask } from './trace.js';
 
 /**
- * The magic wand on a raster layer (docs/decisions/0004-the-interface.md:
- * "Select pixels of a color"), as Photoshop's: a click selects the pixels
- * whose color is within `tolerance` of the one clicked, by the fill's own
- * distance (`colorDistance`, alpha with the rest), so a click on a
- * transparent pixel selects the transparent pixels there. With `contiguous`
- * on, only those joined to it by their sides, as the fill floods; off, every
- * such pixel of the layer. The pixels are the active layer's alone.
- *
- * What is selected becomes the area selection, as the marquee makes it: its
- * outline traced along the pixels' edges (`trace.ts`) and taken into the
- * drawing's user units through the inverse of the layer's own map
- * (`RasterSurface.toPixel`, its `transform` included), so the ants sit on the
- * pixels' edges wherever the layer is. It meets the area there in the
- * click's mode as the marquee's outline does (`selectArea`): a new plain
- * area, or added to, subtracted from or intersected with the one there, by
- * the option or by Shift, Alt or both held as the press began
- * (`areaModeOf`). A click outside the layer's pixels selects nothing, which
- * deselects in a new selection, as in Photoshop, and leaves the area in the
- * other modes. The edge is hard, a pixel in or out: there is no anti-alias.
- *
- * It only reads, so a locked layer may be selected from; a hidden one may not,
- * as the fill and the eyedropper read none, since what would be selected
- * cannot be seen. Selection is not part of the history: no command is written.
- */
-
-/**
  * Past this many corners an outline is refused rather than made: a path of
  * some twelve megabytes, which every stroke inside the area reads again, and
  * the ants draw. A click on a photograph of two thousand pixels a side makes
@@ -112,12 +86,6 @@ export const onRelease = (
 	};
 };
 
-/**
- * The area the wand makes from a click: once the layer's picture is
- * decoded, its pixels read, the mask made and traced, and the area met with
- * it in the click's mode. A picture that would not decode says so, and so
- * does an outline past `WAND_MAX_CORNERS`; neither changes the area.
- */
 const selectFrom = (context: ToolContext, sample: PointerSample): void => {
 	if (guardedLayer(context, 'read') === undefined) return;
 	const surface = surfaceFor(context);
@@ -127,7 +95,6 @@ const selectFrom = (context: ToolContext, sample: PointerSample): void => {
 	surface.ready
 		.then(() => {
 			const ctx = surface.canvas.getContext('2d');
-			// Without a 2D context (jsdom) there are no pixels to read.
 			if (ctx === null) return;
 			if (!surface.readable()) {
 				context.notify(t('tools.wandUnreadable'));

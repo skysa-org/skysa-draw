@@ -28,38 +28,6 @@ import {
 	UnreadablePictureError,
 } from './surface.js';
 
-/**
- * Fill… (docs/decisions/0004-the-interface.md, "The context menu"; docs/ARCHITECTURE.md
- * §7, "Tools"), Photoshop's Edit > Fill for the area selection on a raster
- * layer: the area filled with the fill color, the stroke color, a color of
- * the user's own, or the picture around it made again (content-aware), laid
- * over the layer's pixels in a blend mode at an opacity, by as much as the
- * area covers each, so a feather fades and an inverse fills outside the
- * outline. One command, `regions.fill`, whichever it is, undone to the bytes;
- * a fill that changed no pixel writes nothing.
- *
- * The mode is the canvas's `globalCompositeOperation`, which names CSS's
- * blend modes as CSS does, `normal` being its `source-over`. A color is laid
- * over the pixels; the picture made again replaces them in `normal`, its
- * transparency with it, so an object on a transparent layer goes when what is
- * around it is nothing, and is blended over them in any other mode. Preserve
- * transparency keeps each pixel's alpha: the fill is laid over a copy of the
- * pixels and the copy drawn back `source-atop`, which keeps the destination's
- * alpha.
- *
- * Making pixels again is the engine's (`inpaint`), and the work around it is
- * here once, for Fill…'s Content-Aware and for the Remove tool alike
- * (`makeAgainUnder`): the engine given the layer and a hole of every pixel a
- * coverage reaches, a status over the canvas with its Stop while it works,
- * Escape aborting it, its result dropped where the layer changed meanwhile,
- * and what it made laid over the layer by the coverage in one command.
- *
- * An area, or a stroke, that reaches past the layer's pixels on the
- * drawing's canvas fills there too: the canvas past them is transparent
- * pixels of the layer, as the fill tool takes it, and the pixels grow to
- * hold what lands there with any alpha (`RasterSurface`), in the same command.
- */
-
 export type FillContents = 'fill' | 'stroke' | 'color' | 'contentAware';
 
 /** What the area is filled with, and how it is laid over the layer's pixels. */
@@ -74,7 +42,6 @@ export type FillSpec = Readonly<{
 	preserveTransparency: boolean;
 }>;
 
-/** How the fill is laid over the pixels, read once from the spec. */
 type Way = Readonly<{
 	composite: GlobalCompositeOperation;
 	opacity: number;
@@ -83,10 +50,8 @@ type Way = Readonly<{
 
 const BLACK: Rgba = [0, 0, 0, 255];
 
-/** A color as a canvas takes it, its alpha kept. */
 const cssOf = (rgba: Rgba): string => `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${rgba[3] / 255})`;
 
-/** The mask's coverage in a color: the color drawn over it `source-in`, the whole canvas, in place. */
 const tinted = (mask: HTMLCanvasElement, color: string): HTMLCanvasElement => {
 	const ctx = mask.getContext('2d');
 	if (ctx === null) return mask;
@@ -97,32 +62,18 @@ const tinted = (mask: HTMLCanvasElement, color: string): HTMLCanvasElement => {
 	return mask;
 };
 
-/**
- * A blend mode as the 2D canvas composites it: CSS's own names, `normal`
- * being `source-over` and `plus-lighter` the canvas's `lighter`, which is the
- * same sum. The compiler holds every other mode the app has to being one
- * `globalCompositeOperation` takes.
- */
 const compositeOf = (mode: BlendMode): GlobalCompositeOperation =>
 	mode === 'normal' ? 'source-over' : mode === 'plus-lighter' ? 'lighter' : mode;
 
-/** An opacity kept to 0 to 1; one that is not a number is full. */
 const opacityOf = (opacity: number): number =>
 	Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1;
 
-/**
- * The color a spec pours: the fill tool's for the fill color, the stroke
- * color for the stroke, each falling back to the other where it is none, as
- * `inkOf` does; the user's own for `color`, or the fill color where it is
- * none or cannot be read.
- */
 const inkFor = (spec: FillSpec, context: ToolContext): string => {
 	const own = spec.contents === 'color' ? spec.color : undefined;
 	if (own !== undefined && parseColor(own) !== undefined) return own;
 	return inkOf(context.options, spec.contents === 'stroke' ? 'stroke' : 'fill');
 };
 
-/** A canvas of `like`'s size, holding `like`'s pixels where it is given a canvas to copy. */
 const canvasLike = (
 	like: Readonly<{ width: number; height: number }>,
 	copy?: HTMLCanvasElement
@@ -136,12 +87,10 @@ const canvasLike = (
 	return [canvas, ctx];
 };
 
-/** Where a picture is drawn on the layer's pixels: at their corner, or at a box's of them. */
 type Spot = readonly [number, number];
 
 const CORNER: Spot = [0, 0];
 
-/** `image` drawn over the target at `at`, in `composite` at `alpha`. */
 const drawWhole = (
 	ctx: CanvasRenderingContext2D,
 	image: HTMLCanvasElement,
@@ -157,14 +106,6 @@ const drawWhole = (
 	ctx.restore();
 };
 
-/**
- * `source`, already kept to the area's coverage, laid over `ctx`'s pixels:
- * in the mode, at the opacity. With `replacing`, the coverage, it takes the
- * pixels' place instead, in proportion: what is there is taken away by as
- * much as the coverage at the opacity says (`destination-out`) and `source`
- * added at the same opacity (`lighter`), which is the two mixed, alpha and
- * all.
- */
 const layOver = (
 	ctx: CanvasRenderingContext2D,
 	source: HTMLCanvasElement,
@@ -180,12 +121,6 @@ const layOver = (
 	drawWhole(ctx, source, 'lighter', way.opacity, at);
 };
 
-/**
- * `source` laid over the pixels on `ctx` at `at` as `way` says. Preserving
- * transparency, it is laid over a copy, and the copy drawn back over the
- * pixels `source-atop`, which keeps each pixel's alpha and takes the copy's
- * color by as much as the copy has, so a transparent pixel stays so.
- */
 const compose = (
 	ctx: CanvasRenderingContext2D,
 	source: HTMLCanvasElement,
@@ -205,7 +140,6 @@ const compose = (
 	releaseCanvas(copy);
 };
 
-/** Whether any pixel in `box` on `ctx` is other than it was. */
 const changedSince = (
 	ctx: CanvasRenderingContext2D,
 	box: Readonly<{ x: number; y: number; width: number; height: number }>,
@@ -215,11 +149,6 @@ const changedSince = (
 		.getImageData(box.x, box.y, box.width, box.height)
 		.data.some((value, index) => value !== before[index]);
 
-/**
- * The area filled with a color, as `surface.paint` asks, on the pixels grown
- * to hold the area first (`areaReach`): the box of the pixels it changed,
- * or that it changed none.
- */
 const colorPainter =
 	(surface: RasterSurface, area: Area, color: string, way: Way): Painter =>
 	(ctx) => {
@@ -232,11 +161,6 @@ const colorPainter =
 		return changedSince(ctx, box, before) ? box : false;
 	};
 
-/**
- * Where a fill of the area may land past the layer's pixels, in them: the
- * whole pixels the area's box touches, which the surface keeps to the
- * drawing's canvas.
- */
 const areaReach =
 	(surface: RasterSurface, area: Area): Grow['reach'] =>
 	() =>
@@ -244,11 +168,6 @@ const areaReach =
 			? undefined
 			: wholePixels(transformBox(affineOf(surface.toPixel), area.bounds));
 
-/**
- * The hole the engine fills: every pixel the coverage reaches at all, so a
- * feather's fading edge is made again too, and then mixed with what was
- * there by the coverage.
- */
 const holeOf = (cover: HTMLCanvasElement): Uint8Array | undefined => {
 	const data = cover.getContext('2d')?.getImageData(0, 0, cover.width, cover.height).data;
 	if (data === undefined) return undefined;
@@ -257,7 +176,6 @@ const holeOf = (cover: HTMLCanvasElement): Uint8Array | undefined => {
 	);
 };
 
-/** The engine's pixels on a canvas of their own; none for pixels that are not the picture's size. */
 const pictureOf = (
 	data: Uint8ClampedArray,
 	like: Readonly<{ width: number; height: number }>
@@ -270,10 +188,8 @@ const pictureOf = (
 	return canvas;
 };
 
-/** Why making pixels again stopped before what was made was written. */
 type Stop = 'stopped' | 'changed' | 'failed';
 
-/** A key of the catalog whose message takes no placeholder and does not count. */
 type PlainKey = {
 	[K in MessageKey]: Args<At<English, K>> extends [] ? K : never;
 }[MessageKey];
@@ -285,7 +201,6 @@ type PlainKey = {
  */
 export type MakeAgainWords = Readonly<Record<'working' | 'stop' | Stop, PlainKey>>;
 
-/** Fill…'s words for its Content-Aware. */
 const FILL_WORDS = {
 	working: 'selection.fill.working',
 	stop: 'selection.fill.stop',
@@ -294,15 +209,8 @@ const FILL_WORDS = {
 	failed: 'selection.fill.failed',
 } as const satisfies MakeAgainWords;
 
-/** The events the progress stops, so a press on it starts no stroke and opens no menu. */
 const KEPT_FROM_CANVAS = ['pointerdown', 'pointerup', 'contextmenu'] as const;
 
-/**
- * What shows while the engine works: a line over the canvas, in the
- * viewport's own element, with a bar that does not say how far, since the
- * engine does not, and Stop, for a screen with no Escape. A status, so a
- * screen reader says it once.
- */
 const showProgress = (
 	host: HTMLElement,
 	words: MakeAgainWords,
@@ -328,21 +236,12 @@ const showProgress = (
 	return { remove: () => box.remove() };
 };
 
-/** The engine at work: why it stopped, if it did, whether its pixels went stale, and its end. */
 type Watch = Readonly<{
 	stopped: () => Stop | undefined;
 	stale: () => boolean;
 	end: () => void;
 }>;
 
-/**
- * Watching the engine while it works, which may be long: Escape anywhere,
- * or Stop, aborts it, and so does any change to the layer's pixels meanwhile
- * (an undo or a redo moved the file's picture, or another write was asked of
- * the surface), since what the engine made is of the pixels as they were.
- * Escape is taken in the capture phase and its default prevented, so the
- * viewport does not also drop the area.
- */
 const watchEngine = (
 	context: ToolContext,
 	surface: RasterSurface,
@@ -382,7 +281,6 @@ const watchEngine = (
 	};
 };
 
-/** A box of a layer's pixels, in whole pixels. */
 type PixelBox = Readonly<{ x: number; y: number; width: number; height: number }>;
 
 /**
@@ -409,7 +307,6 @@ export type MakeAgain = Readonly<{
 	coverage: () => Coverage | undefined;
 }>;
 
-/** What the engine is given: the layer's pixels in the frame, once decoded, the coverage and the hole it makes. */
 type Read = Readonly<{
 	image: ImageData;
 	cover: HTMLCanvasElement;
@@ -418,12 +315,6 @@ type Read = Readonly<{
 	frame: PixelBox;
 }>;
 
-/**
- * The layer's pixels and the coverage of them, once they are decoded; none
- * for a surface with no 2D context, which is inert, or a coverage that
- * reaches none of them, for which the engine is not asked. A picture that
- * would not decode rejects, as a stroke on it does.
- */
 const readForEngine = async (
 	surface: RasterSurface,
 	coverage: MakeAgain['coverage']
@@ -442,19 +333,11 @@ const readForEngine = async (
 		releaseCanvas(cover);
 		return undefined;
 	}
-	// Outside the canvas `getImageData` reads transparent pixels, which is what
-	// the layer is past its own.
 	const [ox, oy] = surface.origin();
 	const image = ctx.getImageData(frame.x + ox, frame.y + oy, frame.width, frame.height);
 	return { image, cover, hole, box, frame };
 };
 
-/**
- * What the engine made laid over the layer, as `surface.rewrite` asks, where
- * its frame is on the pixels now, grown to hold it: kept to the coverage,
- * and in `normal` taking the pixels' place in proportion rather than laid
- * over them. The box of the pixels it may have changed, or that it changed none.
- */
 const madePainter =
 	(
 		context: ToolContext,
@@ -481,10 +364,8 @@ const madePainter =
 		return changedSince(ctx, box, before) ? box : false;
 	};
 
-/** What the engine made of what it was given; no pixels where it failed or was aborted. */
 type Made = Readonly<{ read: Read; pixels: Uint8ClampedArray | undefined }>;
 
-/** The layer read and the covered pixels made again from the rest; none where there was nothing to read. */
 const makeAgain = async (
 	surface: RasterSurface,
 	coverage: MakeAgain['coverage'],
@@ -497,23 +378,11 @@ const makeAgain = async (
 	return { read, pixels };
 };
 
-/**
- * How many makings again are under way, on any layer: begun, and neither
- * written nor stopped yet.
- */
 const underWay = cell(0);
 
 /** Whether the engine is making pixels again for any layer, for a tool that would begin another. */
 export const makingAgain = (): boolean => underWay.current > 0;
 
-/**
- * The pixels the coverage reaches made again from the rest of the layer
- * (`inpaint`), and laid over it by the coverage as `way` says. An undo, a
- * redo or another write while the engine works stops it, as Escape and Stop
- * do, and the user is told why; what was made is written by `rewrite`, so an
- * undo that lands while it is encoded rejects it, as layer via copy's
- * `derive` does, and the caller says so.
- */
 const makeAgainWith = async (
 	context: ToolContext,
 	surface: RasterSurface,
@@ -541,7 +410,6 @@ const makeAgainWith = async (
 		.finally(() => releaseCanvas(read.cover));
 };
 
-/** One making again counted while it is under way (`makingAgain`). */
 const counted = (work: () => Promise<void>): Promise<void> => {
 	underWay.current += 1;
 	return work().finally(() => {
@@ -549,7 +417,6 @@ const counted = (work: () => Promise<void>): Promise<void> => {
 	});
 };
 
-/** What the engine made taking the pixels' place by the coverage, at full opacity: Remove's way. */
 const REPLACING: Way = { composite: 'source-over', opacity: 1, preserve: false };
 
 /**
@@ -582,11 +449,6 @@ export const frameGrid = (surface: RasterSurface, frame: PixelBox): Grid => {
 	};
 };
 
-/**
- * The area's coverage of the layer's pixels, for the engine to make again,
- * in a frame of them that reaches as far past them as the area does on the
- * drawing's canvas, as far as the layer may grow (`RasterSurface.room`).
- */
 const areaCoverage =
 	(surface: RasterSurface, area: Area): MakeAgain['coverage'] =>
 	() => {
@@ -629,7 +491,6 @@ export const fillAreaWith = (context: ToolContext, spec: FillSpec): boolean => {
 		opacity: opacityOf(spec.opacity),
 		preserve: spec.preserveTransparency,
 	};
-	// Nothing to lay over at no opacity, and no reason to make the picture again for it.
 	if (way.opacity === 0) return true;
 	const work =
 		spec.contents === 'contentAware'

@@ -29,47 +29,6 @@ import { type Hole, NO_HOLE, showHole } from './hole.js';
 import { heldMove, type Point } from './pixels.js';
 import { type RasterSurface, surfaceFor } from './surface.js';
 
-/**
- * The move tool over an area on a raster layer (docs/ARCHITECTURE.md §7,
- * "Tools"), as Photoshop's: wherever the drag begins, it moves the area's
- * pixels, each by as much as the area covers it, so a feathered edge takes
- * its share and leaves the rest, and the place they came from is left
- * transparent; Alt held as it begins moves a copy and leaves them; Shift
- * holds the move to a multiple of 45°. The move is in the layer's whole
- * pixels, so nothing is resampled, and the marching ants go with it, the
- * outline's numbers moved by as much in user units (`translatePath`): an
- * inverse moves everything outside its outline, and stays an inverse, so the
- * strip the move leaves at the canvas's edge is selected, and empty.
- *
- * One command a drag (`regions.move`), written through the surface as any
- * pixel edit is, and refused where the file's picture moved while it was
- * encoded (`RasterSurface.rewrite`), since an undo meanwhile put other pixels
- * there. The pixels go wherever the drag takes them, past the layer's pixels
- * and off the drawing's canvas too, which grow to hold them in the same
- * command (`RasterSurface`), so a later drag brings them back whole. The
- * pixels float, as in Photoshop and GIMP: the tool keeps, in
- * memory, what lay beneath them and the pixels themselves, and every drag
- * after the first is drawn from those at the whole way moved, so moving them
- * on gives back what they covered. The file holds the result after every
- * drag; the float is only a memory of what is under it, and it lasts while
- * nothing else has changed the layer or the area. It ends, and the next drag
- * takes up the layer's pixels as they are, when the area is not the one this
- * tool last left (`Region` is replaced, never changed, so a marquee, a
- * feather, a deselect each make another); when the layer's surface is not
- * the one the float was written through, which it is not after an undo or a
- * redo moved the picture under it (`surfaceFor`), or another write was asked
- * of it since (`RasterSurface.writes`), a stroke or a fill; when another
- * layer is active, or the layer's `transform` changed.
- *
- * While the drag lasts, the screen canvas shows the pixels where they are
- * going, and, for a float, what lay beneath where they were; the layer shows
- * the hole they leave through a mask beside the drawing (`hole.ts`), never in
- * it. The layers over the one moved are lifted over the screen canvas while
- * it shows the pixels (`viewport/cover.ts`), as over a brush stroke, so the
- * pixels pass under them, as they will be once they land.
- */
-
-/** A move in the layer's whole pixels. */
 type Offset = readonly [number, number];
 
 const NONE: Offset = [0, 0];
@@ -82,70 +41,45 @@ const sameOffset = (a: Offset, b: Offset): boolean => a[0] === b[0] && a[1] === 
 
 const shifted = (box: Box, by: Offset): Box => ({ ...box, x: box.x + by[0], y: box.y + by[1] });
 
-/**
- * The pixels a move took up, and what they leave, placed in the frame of the
- * layer's pixels (`RasterSurface.origin`), which pixels grown left or up do
- * not move.
- */
 interface Lift {
-	/** Where they were. */
 	readonly box: Box;
-	/** The area's pixels, by its coverage, the size of `box`. */
 	readonly pixels: HTMLCanvasElement;
-	/** The area's coverage, the size of `box`. */
 	readonly cover: HTMLCanvasElement;
-	/** The layer's pixels under them, the whole layer: the rest of each, or, for a copy, all of it. */
 	readonly beneath: HTMLCanvasElement;
-	/** Where `beneath` is. */
 	readonly beneathAt: Box;
 	readonly copy: boolean;
 }
 
-/** Pixels afloat: what the last drag wrote, and what it was drawn from. */
 interface Float {
 	readonly surface: RasterSurface;
 	readonly layerId: string;
 	readonly transform: string | null;
-	/** The area as this tool left it: the same object, or the float is over. */
 	readonly region: Region;
-	/** The surface's writes once this float's was asked: another since, and the float is over. */
 	readonly writes: number;
-	/** The outline where the pixels were lifted. */
 	readonly outline: string;
 	readonly lift: Lift;
-	/** How far the pixels are from where they were lifted. */
 	readonly offset: Offset;
 }
 
 interface Drag {
-	/** Which stroke this is on the screen canvas; none for a nudge, which shows nothing until it lands. */
 	readonly serial: number | undefined;
 	readonly surface: RasterSurface;
 	readonly layerId: string;
 	readonly transform: string | null;
 	readonly start: Point;
-	/** The area as the drag found it, to put back. */
 	readonly region: Region;
-	/** What a lift not yet made takes up. */
 	readonly area: Area;
 	readonly copy: boolean;
-	/** The outline where the pixels were lifted, and how far they were from it as the drag began. */
 	readonly outline: string;
 	readonly from: Offset;
-	/** The pixels; none until the layer's picture is decoded. */
 	readonly lift: Lift | undefined;
-	/** Whether `lift` is the float's, which outlives the drag. */
 	readonly floating: boolean;
-	/** This drag's own move so far. */
 	readonly by: Offset;
-	/** For a float, what lay beneath where its pixels were, as far as they cover it. */
 	readonly under: HTMLCanvasElement | undefined;
 	readonly hole: Hole;
-	/** What the screen canvas showed last, in its pixels, to clear. */
 	readonly shown: Box | undefined;
 }
 
-/** A canvas of `box`'s size holding `source`'s pixels there; none where `box` leaves it. */
 const cropOf = (source: HTMLCanvasElement, box: Box): HTMLCanvasElement => {
 	const canvas = document.createElement('canvas');
 	canvas.width = box.width;
@@ -162,11 +96,6 @@ const releaseLift = (lift: Lift): void => {
 	releaseCanvas(lift.beneath);
 };
 
-/**
- * The area's pixels taken up from the layer's, by its coverage, and the rest
- * of each pixel left beneath, or all of it for a copy; none where the area
- * holds no color, or the browser cannot draw its mask.
- */
 const liftOf = (surface: RasterSurface, area: Area, copy: boolean): Lift | undefined => {
 	const box = areaPixelBox(surface, area);
 	const mask = box === undefined ? undefined : areaMask(surface, area);
@@ -198,21 +127,11 @@ const liftOf = (surface: RasterSurface, area: Area, copy: boolean): Lift | undef
 	return undefined;
 };
 
-/** What a move by `offset` writes, in the frame: what lies beneath, and where the pixels go. */
 const movedBox = (lift: Lift, offset: Offset): Box =>
 	unionBox([lift.beneathAt, shifted(lift.box, offset)]) ?? lift.beneathAt;
 
-/** A box in the frame, in the pixels of the surface's canvas as it is now. */
 const onCanvas = (surface: RasterSurface, box: Box): Box => shifted(box, surface.origin());
 
-/**
- * The layer's pixels as the move leaves them, drawn onto `ctx` whole, whose
- * canvas has the frame's first pixel at `origin`: what lies beneath, and the
- * pixels over it at `offset`. Back where they were lifted, a move's pixels
- * and the rest of each it left add up to the pixels as they were
- * (`lighter`), so a feathered edge taken away and put back is whole again;
- * and a copy put back on itself is no copy.
- */
 const composite = (
 	ctx: CanvasRenderingContext2D,
 	lift: Lift,
@@ -235,10 +154,6 @@ const composite = (
 	ctx.restore();
 };
 
-/**
- * The drag so far as a move in the layer's whole pixels, through the layer's
- * place in the root; Shift holds it to a multiple of 45°.
- */
 const stepOf = (surface: RasterSurface, start: Point, sample: PointerSample): Offset => {
 	const [dx, dy] = [sample.x - start.x, sample.y - start.y];
 	const along = sample.shiftKey ? heldMove(dx, dy) : { x: dx, y: dy };
@@ -246,7 +161,6 @@ const stepOf = (surface: RasterSurface, start: Point, sample: PointerSample): Of
 	return [Math.round(a * along.x + c * along.y) || 0, Math.round(b * along.x + d * along.y) || 0];
 };
 
-/** The outline where the pixels are at `offset` from where they were lifted. */
 const outlineAt = (drag: Pick<Drag, 'surface' | 'outline'>, offset: Offset): string => {
 	if (isNone(offset)) return drag.outline;
 	const [a, b, c, d] = affineOf(drag.surface.toPixel);
@@ -254,12 +168,10 @@ const outlineAt = (drag: Pick<Drag, 'surface' | 'outline'>, offset: Offset): str
 	return translatePath(drag.outline, units.x, units.y);
 };
 
-/** The marching ants on `path`, where they are not already. */
 const placeOutline = (context: ToolContext, path: string): void => {
 	if (context.region.path !== path) context.region.update({ path });
 };
 
-/** A box in a canvas's pixels after `matrix`, in whole pixels and one more each way for the edge. */
 const screenBox = (matrix: Mat, box: Box): Box => {
 	const placed = transformBox(matrix, box);
 	const x = Math.floor(placed.x) - 1;
@@ -272,14 +184,6 @@ const screenBox = (matrix: Mat, box: Box): Box => {
 	};
 };
 
-/**
- * The pixels on the screen canvas where the drag has them, through the
- * layer's place in the view, kept to what the layer's pixels can grow to
- * hold, as the write keeps them (`RasterSurface.room`), off the drawing's
- * canvas too; for a float, over what lay beneath where they were. What the
- * last showing covered is cleared, and nothing more, so a stroke still
- * landing keeps its own.
- */
 const show = (context: ToolContext, drag: Drag): Drag => {
 	const { lift, surface, under } = drag;
 	const ctx = context.screen.canvas.getContext('2d');
@@ -305,17 +209,12 @@ const show = (context: ToolContext, drag: Drag): Drag => {
 	return { ...drag, shown: screenBox(matrix, covers) };
 };
 
-/**
- * What lay beneath a float's pixels at `at`, in the frame, as far as they
- * cover it, for the screen while they move.
- */
 const underOf = (lift: Lift, at: Box): HTMLCanvasElement => {
 	const canvas = cropOf(lift.beneath, shifted(at, [0 - lift.beneathAt.x, 0 - lift.beneathAt.y]));
 	keepCovered(canvas, lift.cover);
 	return canvas;
 };
 
-/** The live preview carries the layer's opacity, as the pixels will once they land. */
 const fadeScreen = (context: ToolContext): void => {
 	const opacity = context.layer?.opacity ?? 1;
 	if (opacity >= 1) context.screen.canvas.style.removeProperty('opacity');
@@ -330,23 +229,16 @@ export type AreaMove = Readonly<{
 	cancel: (context: ToolContext) => void;
 }>;
 
-// One move tool, so one drag under way and one float, which its drags and
-// the arrow keys' nudges share.
 const active = cell<Drag | undefined>(undefined);
 const floating = cell<Float | undefined>(undefined);
-// What the last drag left on the screen canvas while its pixels land: the
-// next drag clears it as it first shows its own, since the screen is
-// cleared whole only when the stroke begun last lands.
 const trail = cell<Box | undefined>(undefined);
 
-/** The float replaced, its pixels let go of unless the next one keeps them. */
 const setFloat = (next: Float | undefined): void => {
 	const old = floating.current;
 	floating.current = next;
 	if (old !== undefined && old.lift !== next?.lift) releaseLift(old.lift);
 };
 
-/** The float there is, where it is still the layer's; any other is over. */
 const floatFor = (
 	context: ToolContext,
 	surface: RasterSurface,
@@ -365,10 +257,6 @@ const floatFor = (
 	return undefined;
 };
 
-/**
- * After a drag that wrote nothing: a float's pixels stay afloat, under the
- * area as it now is, and a drag's own are let go of.
- */
 const keepOrRelease = (context: ToolContext, drag: Drag): void => {
 	if (drag.lift === undefined) return;
 	const float = floating.current;
@@ -380,7 +268,6 @@ const keepOrRelease = (context: ToolContext, drag: Drag): void => {
 	releaseLift(drag.lift);
 };
 
-/** The preview taken away, and the ants put back where the drag found them. */
 const withdraw = (context: ToolContext, drag: Drag): void => {
 	if (drag.serial !== undefined) releaseScreen(context.screen, drag.serial);
 	drag.hole.remove();
@@ -388,7 +275,6 @@ const withdraw = (context: ToolContext, drag: Drag): void => {
 	placeOutline(context, drag.region.path);
 };
 
-/** The pixels taken up once they can be read; said to the user where there are none. */
 const lifted = (context: ToolContext, drag: Drag): void => {
 	if (!drag.surface.readable()) {
 		active.current = undefined;
@@ -415,21 +301,12 @@ const lifted = (context: ToolContext, drag: Drag): void => {
 	active.current = show(context, { ...drag, lift, hole });
 };
 
-/**
- * The move written: the pixels drawn from what lay beneath them and
- * themselves at the whole way moved, by one command, in the surface's turn;
- * the ants where the pixels are now, and the float kept for the next move.
- * Where it was not written the float is over and the ants go back, unless
- * something moved them since. A drag's preview stays until the pixels land.
- */
 const finish = (context: ToolContext, drag: Drag, by: Offset): void => {
 	const last = drag.serial === undefined ? { ...drag, by } : show(context, { ...drag, by });
 	const total = plus(drag.from, by);
 	placeOutline(context, outlineAt(last, total));
 	const region = context.region.region;
 	const { surface } = drag;
-	// Lifted in the surface's turn where the picture was still decoding when
-	// the move was made, before the pixels grow to hold where they go.
 	const lifting = cell<Lift | undefined>(last.lift);
 	const reach = (): Box | undefined => {
 		lifting.current = last.lift ?? liftOf(surface, drag.area, drag.copy);
@@ -488,7 +365,6 @@ const finish = (context: ToolContext, drag: Drag, by: Offset): void => {
 	);
 };
 
-/** What a move over the area works on: the layer, its surface and the area; none where it is not the area's. */
 type Target = Readonly<{
 	layerId: string;
 	region: Region;
@@ -498,13 +374,6 @@ type Target = Readonly<{
 	float: Float | undefined;
 }>;
 
-/**
- * The active raster layer, the area and the float, where a move is the
- * area's: an area that reaches the layer's pixels, or pixels still afloat
- * (`copy` takes up the pixels as they are, so it needs the area to reach).
- * A layer moved whole needs none of its pixels, so with no area no surface
- * is made.
- */
 const targetOf = (context: ToolContext, copy: boolean): Target | undefined => {
 	const { layer } = context;
 	const region = context.region.region;
@@ -528,7 +397,6 @@ const targetOf = (context: ToolContext, copy: boolean): Target | undefined => {
 	return { layerId: layer.id, region, area, surface, transform, float };
 };
 
-/** A move that has not begun to move, from the float where there is one and it is kept. */
 const dragOf = (target: Target, rest: Pick<Drag, 'serial' | 'start' | 'copy' | 'shown'>): Drag => {
 	const { float } = target;
 	const kept = float !== undefined && !rest.copy;
@@ -570,14 +438,12 @@ const begin: AreaMove['begin'] = (context, sample) => {
 		active.current = show(context, { ...drag, under: underOf(drag.lift, at), hole });
 		return true;
 	}
-	// A copy takes up the pixels as they are, the float's among them.
 	setFloat(undefined);
 	if (target.surface.decoded()) {
 		lifted(context, drag);
 		return true;
 	}
 	active.current = drag;
-	// Never rejects: a picture that would not decode is said once it is known.
 	void target.surface.ready.then(() => {
 		const now = active.current;
 		if (now?.serial === serial) lifted(context, now);
@@ -600,7 +466,6 @@ const end: AreaMove['end'] = (context, sample) => {
 	if (drag === undefined) return;
 	active.current = undefined;
 	const by = stepOf(drag.surface, drag.start, sample);
-	// A click, or a drag back to where it began, moved nothing.
 	if (isNone(by)) {
 		withdraw(context, drag);
 		keepOrRelease(context, drag);
@@ -621,11 +486,6 @@ const cancel: AreaMove['cancel'] = (context) => {
 /** The move tool over an area; every one made shares the drag under way and the float. */
 export const createAreaMove = (): AreaMove => ({ begin, move, end, cancel });
 
-/**
- * A nudge's move in the layer's whole pixels: `dx` and `dy` are pixels of the
- * layer, whatever the zoom, in the direction they name in the root, so an
- * arrow moves by one of the layer's pixels however large it is drawn.
- */
 const nudgeStep = (surface: RasterSurface, dx: number, dy: number): Offset => {
 	const [a, b, c, d] = affineOf(surface.toPixel);
 	const [px, py] = [a * dx + c * dy, b * dx + d * dy];
