@@ -1,9 +1,9 @@
+import { setTimer } from '@skysa/client';
 import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
 import { t } from '../../i18n/t.js';
-import { setTimer } from '../../lib/timers.js';
 import { settleEditors } from '../../store/heldEdits.js';
 import { letLeave } from '../../store/leaving.js';
 import { Cover } from '../ui/Cover.js';

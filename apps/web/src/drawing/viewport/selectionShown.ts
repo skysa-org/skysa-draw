@@ -1,6 +1,6 @@
+import { useLatest } from '@skysa/client';
 import { type RefObject, useEffect, useSyncExternalStore } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import { SELECTION_TOOLS } from '../selectionActions.js';
 import type { ToolContext, ToolId } from '../tools/types.js';
 import { hideSelection, showSelection } from '../tools/vector/region.js';
@@ -56,6 +56,6 @@ export const useSelectionShown = (
 		showSelection(shown, elements, toolId === 'select' && !together);
 	});
 	useEffect(() => {
-		show.current();
+		show()();
 	}, [elements, toolId, together, version, show]);
 };

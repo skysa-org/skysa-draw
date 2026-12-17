@@ -1,7 +1,7 @@
+import { useLatest } from '@skysa/client';
 import { ROOT } from '@skysa/storage';
 import { useEffect, useRef } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import { useDb } from '../../store/database.js';
 import { folderPaths } from '../../store/folders.js';
 import { useShowing } from '../../store/hooks.js';
@@ -47,7 +47,7 @@ export const useOpenPlace = (
 		void Promise.all([getLastFolder(db, showing), folderPaths(db, showing)]).then(
 			([folder, there]) => {
 				const place = folder !== undefined && there.includes(folder) ? folder : ROOT;
-				if (latest.current !== asked || placed.current !== showing) return;
+				if (latest() !== asked || placed.current !== showing) return;
 				open(place);
 			},
 			() => undefined

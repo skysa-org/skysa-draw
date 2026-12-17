@@ -1,4 +1,4 @@
-import { setTimer } from '../lib/timers.js';
+import { setTimer } from '@skysa/client';
 
 /**
  * The edits the editors are holding, which the store cannot see.

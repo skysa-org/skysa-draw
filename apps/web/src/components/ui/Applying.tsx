@@ -1,3 +1,4 @@
+import { setTimer, sleep } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import {
 	createContext,
@@ -10,7 +11,7 @@ import {
 import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
-import { nextFrame, setTimer, sleep } from '../../lib/timers.js';
+import { nextFrame } from '../../lib/timers.js';
 import { Cover } from './Cover.js';
 
 /**

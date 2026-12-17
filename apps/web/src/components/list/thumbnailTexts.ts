@@ -1,6 +1,5 @@
 import { type EmbeddedPicture, embeddedPictures, withPictureHrefs } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
-import type { RefObject } from 'react';
 
 import { browserShrink, canShrink, type Shrink } from '../../drawing/panels/previewPictures.js';
 import type { DrawDatabase } from '../../store/db.js';
@@ -231,19 +230,15 @@ export type AskedText = Readonly<{
 }>;
 
 /**
- * One row's ask of `texts` for the text of `hash`, made from what `text`
- * holds as it is subscribed, and its listener told once the answer is there;
+ * One row's ask of `texts` for the text of `hash`, made from what `text` gives
+ * as it is subscribed, and its listener told once the answer is there;
  * an answer that comes after it lets go tells nothing.
  */
-export const askText = (
-	texts: ThumbnailTexts,
-	hash: string,
-	text: Readonly<RefObject<string>>
-): AskedText => {
+export const askText = (texts: ThumbnailTexts, hash: string, text: () => string): AskedText => {
 	const answer = cell<string | undefined>(undefined);
 	return {
 		subscribe: (listener) => {
-			const asked = texts.textOf(text.current, hash);
+			const asked = texts.textOf(text(), hash);
 			if (typeof asked === 'string') {
 				answer.current = asked;
 				listener();

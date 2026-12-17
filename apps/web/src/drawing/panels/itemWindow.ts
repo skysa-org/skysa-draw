@@ -1,3 +1,4 @@
+import { useLatest } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import {
 	type RefObject,
@@ -7,7 +8,6 @@ import {
 	useSyncExternalStore,
 } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import { type Cancel, nextFrame } from '../../lib/timers.js';
 import { observable } from '../viewport/observable.js';
 
@@ -154,7 +154,7 @@ export const useItemWindow = (
 				if (frame.current !== undefined) return;
 				frame.current = nextFrame(() => {
 					frame.current = undefined;
-					latestMeasure.current();
+					latestMeasure()();
 				});
 			};
 			const resized =

@@ -1,27 +1,7 @@
+import { setTimer } from '@skysa/client';
+
 /** Stops what was set going, if it has not happened yet. */
 export type Cancel = () => void;
-
-/**
- * `run` once, `ms` from now, unless cancelled first. Every global is looked
- * up as it is called, never kept from when this module loaded, so fake timers
- * and a test that replaces one are the ones used.
- */
-export const setTimer = (run: () => void, ms: number): Cancel => {
-	const timer = setTimeout(run, ms);
-	return () => {
-		clearTimeout(timer);
-	};
-};
-
-/** Settles `ms` from now, a task later at the soonest. */
-export const sleep = (ms: number): Promise<void> =>
-	new Promise((resolve) => {
-		setTimer(resolve, ms);
-	});
-
-export const afterThis = (run: () => void): void => {
-	queueMicrotask(run);
-};
 
 /** How long a frame is taken to be where the page has none to wait for. */
 const FRAME_MS = 16;

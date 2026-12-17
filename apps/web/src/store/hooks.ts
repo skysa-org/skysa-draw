@@ -1,8 +1,9 @@
+import { setTimer } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useDeferredValue, useMemo, useSyncExternalStore } from 'react';
 
-import { type Cancel, setTimer } from '../lib/timers.js';
+import type { Cancel } from '../lib/timers.js';
 import { type ConnectedSource, connectedSources } from './connection.js';
 import { useDb } from './database.js';
 import {

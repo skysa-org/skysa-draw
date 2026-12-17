@@ -1,3 +1,4 @@
+import { setTimer, useLatest } from '@skysa/client';
 import {
 	type Dispatch,
 	type ReactNode,
@@ -22,9 +23,7 @@ import {
 	useSizeClass,
 } from '../components/ui/sizeClass.js';
 import { ToolBar } from '../components/ui/ToolBar.js';
-import { useLatest } from '../hooks/useLatest.js';
 import { t } from '../i18n/t.js';
-import { setTimer } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
 import type { DrawingRecord } from '../store/db.js';
 import { getDrawing, renameDrawing } from '../store/drawings.js';
@@ -605,7 +604,7 @@ const EditorScreen = (props: EditorProps) => {
 			type: 'notify',
 			message: t('editor.keptDeleted', { title: replacement.title }),
 		});
-		moveTo.current(replacement.id);
+		moveTo()(replacement.id);
 	}, [replacement, moveTo]);
 
 	// Another source shows now: the drawing is not in the library beside it,
@@ -616,7 +615,7 @@ const EditorScreen = (props: EditorProps) => {
 		else onElsewhere(id);
 	});
 	useEffect(() => {
-		if (elsewhere) leave.current();
+		if (elsewhere) leave()();
 	}, [elsewhere, leave]);
 
 	const title = row?.title ?? '';

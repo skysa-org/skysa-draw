@@ -1,6 +1,6 @@
+import { useLatest } from '@skysa/client';
 import { useEffect, useRef } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import type { Handover, ToolBehavior, ToolContext, ToolId, ToolOptions } from '../tools/types.js';
 
 /**
@@ -62,7 +62,7 @@ export const useToolHandover = ({ toolId, options, onTool, inHand, keep }: Deps)
 	useEffect(() => {
 		if (told.current === options) return;
 		told.current = options;
-		tell.current();
+		tell()();
 	}, [options, tell]);
 
 	return {

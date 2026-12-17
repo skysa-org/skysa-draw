@@ -270,7 +270,7 @@ describe('a row’s ask for its thumbnail’s text', () => {
 		const db = freshDatabase();
 		const { shrink } = fakeShrink();
 		const texts = createThumbnailTexts({ store: db, shrink });
-		const asked = askText(texts, 'h1', { current: svg(image(PHOTO)) });
+		const asked = askText(texts, 'h1', () => svg(image(PHOTO)));
 		const told = vi.fn();
 
 		expect(asked.peek()).toBeUndefined();
@@ -287,7 +287,7 @@ describe('a row’s ask for its thumbnail’s text', () => {
 		const { shrink } = fakeShrink();
 		const texts = createThumbnailTexts({ store: db, shrink });
 		const text = svg('<rect width="5" height="5"/>');
-		const asked = askText(texts, 'h1', { current: text });
+		const asked = askText(texts, 'h1', () => text);
 		const told = vi.fn();
 
 		asked.subscribe(told);
@@ -300,7 +300,7 @@ describe('a row’s ask for its thumbnail’s text', () => {
 		const { shrink } = fakeShrink();
 		const texts = createThumbnailTexts({ store: db, shrink });
 		const text = svg(image(PHOTO));
-		const stale = askText(texts, 'h1', { current: text });
+		const stale = askText(texts, 'h1', () => text);
 		const told = vi.fn();
 
 		const unsubscribe = stale.subscribe(told);

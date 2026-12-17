@@ -18,10 +18,18 @@ import globals from 'globals';
 /**
  * What a layer below the sync layer may take from the kit's client, which
  * holds the sync layer now (the scheduler, the API client, the relay): its
- * emitter and store, and what `also` names.
+ * emitter and store, its clock and `useLatest`, and what `also` names.
  */
 const CLIENT_BELOW_SYNC = (also = []) => {
-	const names = ['createEmitter', 'createStore', ...also];
+	const names = [
+		'createEmitter',
+		'createStore',
+		'setTimer',
+		'sleep',
+		'afterThis',
+		'useLatest',
+		...also,
+	];
 	return {
 		name: '@skysa/client',
 		allowImportNames: names,

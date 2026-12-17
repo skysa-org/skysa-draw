@@ -1,7 +1,7 @@
+import { setTimer } from '@skysa/client';
 import { useCallback, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { setTimer } from '../../lib/timers.js';
 import { IconButton } from '../ui/IconButton.js';
 import { CloseIcon } from '../ui/icons.js';
 

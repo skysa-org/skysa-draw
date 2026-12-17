@@ -1,7 +1,7 @@
+import { sleep } from '@skysa/client';
 import { useCallback, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { sleep } from '../../lib/timers.js';
 import { useDb } from '../../store/database.js';
 import type { DrawDatabase } from '../../store/db.js';
 import { holdsTextFor } from '../../store/detached.js';

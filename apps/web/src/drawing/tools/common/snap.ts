@@ -1,6 +1,6 @@
+import { afterThis } from '@skysa/client';
 import { cell } from '@skysa/storage';
 
-import { afterThis } from '../../../lib/timers.js';
 import { canvasBoxOf } from '../../document/crop.js';
 import type { EditorDocument, LayerInfo } from '../../document/model.js';
 import { type Box, unionBox } from '../../geometry.js';

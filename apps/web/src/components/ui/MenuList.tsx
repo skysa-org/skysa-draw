@@ -1,3 +1,4 @@
+import { setTimer } from '@skysa/client';
 import {
 	type CSSProperties,
 	Fragment,
@@ -13,7 +14,7 @@ import {
 } from 'react';
 
 import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
-import { type Cancel, setTimer } from '../../lib/timers.js';
+import type { Cancel } from '../../lib/timers.js';
 import { classes } from './classes.js';
 import { ICONS } from './icons.js';
 

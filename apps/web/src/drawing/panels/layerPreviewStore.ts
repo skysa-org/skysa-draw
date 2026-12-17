@@ -1,6 +1,7 @@
+import { setTimer } from '@skysa/client';
 import { type Cell, cell } from '@skysa/storage';
 
-import { type Cancel, setTimer } from '../../lib/timers.js';
+import type { Cancel } from '../../lib/timers.js';
 import { isLayerElement } from '../document/layers.js';
 import type { EditorDocument } from '../document/model.js';
 import {

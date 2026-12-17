@@ -1,10 +1,11 @@
+import { setTimer } from '@skysa/client';
 import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
 import { basename, type Cell, cell, conflictStamp, parentPath } from '@skysa/storage';
 import { liveQuery } from 'dexie';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import { t } from '../i18n/t.js';
-import { type Cancel, setTimer } from '../lib/timers.js';
+import type { Cancel } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
 import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
 import {

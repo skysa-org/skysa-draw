@@ -5,16 +5,17 @@ import {
 	heldConnectCode,
 	heldConnectCodeShown,
 	holdAcceptedCode,
+	setTimer,
+	useLatest,
 	watchConnectCode,
 } from '@skysa/client';
 import { type ConnectGate, MAX_CONNECT_CODE } from '@skysa/protocol';
 import { cell } from '@skysa/storage';
 import { type RefObject, useCallback, useId, useSyncExternalStore } from 'react';
 
-import { useLatest } from '../../../hooks/useLatest.js';
 import { rich } from '../../../i18n/rich.js';
 import { t } from '../../../i18n/t.js';
-import { type Cancel, setTimer } from '../../../lib/timers.js';
+import type { Cancel } from '../../../lib/timers.js';
 
 /**
  * Asks the operator's policy about a code, and holds it — or what the policy
@@ -92,7 +93,7 @@ export const useHeldCode = (onLapse: (code: string) => void): HeldCode | undefin
 						: setTimer(
 								() => {
 									changed();
-									if (Date.now() >= held.until) lapse.current(held.code);
+									if (Date.now() >= held.until) lapse()(held.code);
 									arm();
 								},
 								Math.min(

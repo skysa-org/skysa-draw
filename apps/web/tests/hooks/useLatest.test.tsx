@@ -1,8 +1,7 @@
+import { useLatest } from '@skysa/client';
 import { render } from '@testing-library/react';
-import { type RefObject, useLayoutEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { describe, expect, it } from 'vitest';
-
-import { useLatest } from '../../src/hooks/useLatest.js';
 
 type Seen = {
 	layout: string[][];
@@ -15,12 +14,12 @@ const Child = ({
 	value,
 	latest,
 	seen,
-}: Readonly<{ value: string; latest: Readonly<RefObject<string>>; seen: Seen }>) => {
+}: Readonly<{ value: string; latest: () => string; seen: Seen }>) => {
 	useLayoutEffect(() => {
-		seen.layout.push([value, latest.current]);
+		seen.layout.push([value, latest()]);
 	}, [value, latest, seen]);
 	const attach = (_element: HTMLDivElement) => {
-		seen.attached.push([value, latest.current]);
+		seen.attached.push([value, latest()]);
 		return () => undefined;
 	};
 	return <div ref={attach} />;
@@ -31,7 +30,7 @@ const Parent = ({ value, seen }: Readonly<{ value: string; seen: Seen }>) => {
 	useLayoutEffect(
 		() => () => {
 			seen.cleanedUp.push(value);
-			seen.cleanedUpLatest.push(latest.current);
+			seen.cleanedUpLatest.push(latest());
 		},
 		[value, latest, seen]
 	);

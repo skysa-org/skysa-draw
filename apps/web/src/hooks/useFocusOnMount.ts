@@ -1,6 +1,5 @@
+import { useLatest } from '@skysa/client';
 import { type RefObject, useEffect } from 'react';
-
-import { useLatest } from './useLatest.js';
 
 /** What can be focused here. */
 type Focusable = HTMLElement | SVGElement;
@@ -38,7 +37,8 @@ export const useFocusOnMount = (
 		const root = target.current;
 		if (!enabled || root === null) return;
 		if (unlessInside && root.contains(document.activeElement)) return;
-		const element = picked.current === undefined ? root : picked.current(root);
+		const choose = picked();
+		const element = choose === undefined ? root : choose(root);
 		if (element === null || element === undefined) return;
 		element.focus();
 		if (
