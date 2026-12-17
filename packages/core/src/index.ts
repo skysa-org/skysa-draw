@@ -1,14 +1,3 @@
-/**
- * What the apps may use of core, by name. A name is here because something in
- * `apps/` imports it, in its source or its tests, or, for the entitlement and
- * rate-limit types, because an operator's policy is written against them. One
- * nothing outside core needs stays in its module, so the surface is chosen
- * rather than whatever a module happens to export. `tests/exports.test.ts`
- * lists the values and the types, so a change to this list is a change a
- * reviewer sees. The test doubles are the kit's (`@skysa/storage/testing`,
- * `@skysa/sync/testing`, `@skysa/client/testing`).
- */
-
 export { APP_FOLDER_NAME, DRAW_FOLDER, DRAWING_EXTENSION, syncsHidden } from './config.js';
 export {
 	cleanDrawingTitle,
@@ -60,11 +49,12 @@ export {
 	UNTITLED_SLUG,
 } from './names/slug.js';
 export { conflictPath, isDrawingName } from './names/drawings.js';
-// The kit's protocol (`@skysa/protocol`, skysa-notes' record 0018),
-// as this barrel offered it before the kit: the app imports it from there, but
-// an operator's code outside this repo imports it from here, the types its
-// policy is written against among it (CLAUDE.md, the `EntitlementProvider`
-// and `RateLimiter` seams).
+/**
+ * The kit's protocol (`@skysa/protocol`), as this entry offered it before the
+ * kit: the app imports it from there, and an operator's code outside this
+ * repository from here, the `EntitlementProvider` and `RateLimiter` types its
+ * policy is written against among it.
+ */
 export {
 	alwaysAllowed,
 	API_ERROR_CODES,

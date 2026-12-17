@@ -1,17 +1,5 @@
 import { cell } from '@skysa/storage';
 
-/**
- * What a picture's own bytes say about it, read from its header without
- * decoding it, and which copy of it a view is shown (#276).
- *
- * The app makes smaller copies of large pictures on each device, so that a
- * phone does not decode a 48 MP photo, about 190 MB of pixels, to show it 390
- * px wide. Whether a copy is worth making, and which, is decided from the
- * header: the picture's size as drawn, after the turn a camera wrote into it;
- * whether it moves, which a still copy would stop; and whether it has pixels
- * that are not opaque, which a copy has to keep.
- */
-
 type PictureFormat = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp';
 
 export interface PictureInfo {
@@ -27,26 +15,16 @@ export interface PictureInfo {
 	readonly orientation: number;
 }
 
-/** Ends a walk with what it was looking for, or goes on at `next`; nothing ends it empty-handed. */
 type Step<T> = Readonly<{ found: T }> | Readonly<{ next: number }> | undefined;
 
-/**
- * Walks a file's blocks one after another from `from`, as `step` reads each,
- * until one is what was looked for or there is nothing more to read. A loop
- * where this package would recurse: a GIF's first frame alone can be thousands
- * of blocks, and a walk that recursed for each would run out of stack on a
- * large one. The kit's storage has one for the same reason (`chain` in its
- * `providers/idTree.ts`).
- */
 const walk = <T>(from: number, step: (at: number) => Step<T>): T | undefined => {
-	// eslint-disable-next-line functional/no-let -- see above: recursion here would run out of stack
+	// eslint-disable-next-line functional/no-let -- a loop, since a GIF's thousands of blocks would run a recursion out of stack
 	let at = from;
-	// eslint-disable-next-line functional/no-loop-statements -- see above
+	// eslint-disable-next-line functional/no-loop-statements -- a loop, since a GIF's thousands of blocks would run a recursion out of stack
 	for (;;) {
 		const next = step(at);
 		if (next === undefined) return undefined;
 		if ('found' in next) return next.found;
-		// A block that names no length of its own would hold the walk where it is.
 		if (next.next <= at) return undefined;
 		at = next.next;
 	}
@@ -70,7 +48,6 @@ const u32 = (view: DataView, at: number, little = false): number | undefined =>
 const i32 = (view: DataView, at: number, little = false): number | undefined =>
 	fits(view, at, 4) ? view.getInt32(at, little) : undefined;
 
-/** `length` bytes from `at` as Latin-1 text: a chunk's name, a signature. */
 const text = (view: DataView, at: number, length: number): string | undefined =>
 	fits(view, at, length)
 		? String.fromCharCode(...Array.from({ length }, (_, index) => view.getUint8(at + index)))
@@ -80,13 +57,10 @@ const sized = (width: number | undefined, height: number | undefined): boolean =
 	width !== undefined && height !== undefined && width > 0 && height > 0;
 
 const PNG_SIGNATURE = '\x89PNG\r\n\x1a\n';
+const PNG_CHUNK_LENGTH_NAME_AND_CRC = 12;
+const PNG_GRAY_WITH_ALPHA = 4;
+const PNG_RGBA = 6;
 
-/**
- * A PNG: its size and color type from IHDR, always the first chunk, and the
- * chunks before its first IDAT, where an APNG's `acTL` and a see-through
- * color's `tRNS` have to be. One that ends before its first IDAT is not
- * read: the chunks it is missing might have said either.
- */
 const png = (view: DataView): PictureInfo | undefined => {
 	if (text(view, 12, 4) !== 'IHDR') return undefined;
 	const width = u32(view, 16);
@@ -100,8 +74,7 @@ const png = (view: DataView): PictureInfo | undefined => {
 		if (length === undefined || type === undefined || type === 'IEND') return undefined;
 		if (type === 'IDAT') return { found: true };
 		chunks.set(type, at + 8);
-		// Its length, name and CRC around what it holds.
-		return { next: at + 12 + length };
+		return { next: at + PNG_CHUNK_LENGTH_NAME_AND_CRC + length };
 	});
 	if (reached === undefined) return undefined;
 	const control = chunks.get('acTL');
@@ -111,17 +84,11 @@ const png = (view: DataView): PictureInfo | undefined => {
 		width: width ?? 0,
 		height: height ?? 0,
 		animated: frames !== undefined && frames > 1,
-		// Gray with alpha, or RGBA; or any other type with a color named see-through.
-		alpha: colorType === 4 || colorType === 6 || chunks.has('tRNS'),
+		alpha: colorType === PNG_GRAY_WITH_ALPHA || colorType === PNG_RGBA || chunks.has('tRNS'),
 		orientation: 1,
 	};
 };
 
-/**
- * The orientation in a JPEG's EXIF: a TIFF header at `tiff`, and in its first
- * directory the entry tagged 0x0112, within the segment that ends at `end`.
- * `undefined` where there is none to read.
- */
 const exifOrientation = (view: DataView, tiff: number, end: number): number | undefined => {
 	const order = text(view, tiff, 2);
 	const little = order === 'II' ? true : order === 'MM' ? false : undefined;
@@ -130,9 +97,6 @@ const exifOrientation = (view: DataView, tiff: number, end: number): number | un
 	const count = directory === undefined ? undefined : u16(view, tiff + directory, little);
 	if (directory === undefined || count === undefined) return undefined;
 	const first = tiff + directory + 2;
-	// Only the entries of 12 bytes the segment has room for: a count may say
-	// up to 65,535 whatever the segment holds, and a file of small segments
-	// each saying so would take minutes to read.
 	const room = Math.floor((Math.min(end, view.byteLength) - first) / 12);
 	const entry = Array.from(
 		{ length: Math.max(0, Math.min(count, room)) },
@@ -142,24 +106,18 @@ const exifOrientation = (view: DataView, tiff: number, end: number): number | un
 	return value !== undefined && value >= 1 && value <= 8 ? value : undefined;
 };
 
-/** The markers that start a frame, whose header gives the size: C0 to CF, but for three that are tables. */
 const startsFrame = (marker: number): boolean =>
 	marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 
-/** The markers that stand alone, with no length after them: TEM, the restarts, and the start. */
 const standsAlone = (marker: number): boolean =>
 	marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8);
 
-/**
- * A JPEG: its segments from the start, as far as its data, among them the
- * first frame's header, which gives its size, and the orientation its camera
- * wrote into EXIF. A browser reads both from anywhere before the data, and
- * the orientation from the first EXIF alone, so this does too. One that ends
- * before its data is not read: an EXIF it is missing might have turned it.
- */
+const JPEG_MARKER = 0xff;
+const JPEG_START_OF_SCAN = 0xda;
+const JPEG_END_OF_IMAGE = 0xd9;
+const JPEG_APP1 = 0xe1;
+
 const jpeg = (view: DataView): PictureInfo | undefined => {
-	// Where its EXIF starts, the orientation that gives, and the first frame's
-	// size: each found once, from the first segment that says it.
 	const exif = cell<number | undefined>(undefined);
 	const turn = cell<number | undefined>(undefined);
 	const frameSize = cell<{ width: number; height: number } | undefined>(undefined);
@@ -167,18 +125,19 @@ const jpeg = (view: DataView): PictureInfo | undefined => {
 		const lead = u8(view, at);
 		const marker = u8(view, at + 1);
 		if (lead === undefined || marker === undefined) return undefined;
-		// Something other than a segment: what was read before it stands.
-		if (lead !== 0xff) return { found: true };
-		// Fill before a marker.
-		if (marker === 0xff) return { next: at + 1 };
+		if (lead !== JPEG_MARKER) return { found: true };
+		const isFill = marker === JPEG_MARKER;
+		if (isFill) return { next: at + 1 };
 		if (standsAlone(marker)) return { next: at + 2 };
-		// The picture's data, after which nothing more is read of it; or its end.
-		if (marker === 0xda || marker === 0xd9) return { found: true };
+		if (marker === JPEG_START_OF_SCAN || marker === JPEG_END_OF_IMAGE) return { found: true };
 		const length = u16(view, at + 2);
 		if (length === undefined || length < 2) return undefined;
 		const end = at + 2 + length;
-		// `Exif` and a nul, and any byte after it, as Chrome takes it.
-		if (marker === 0xe1 && exif.current === undefined && text(view, at + 4, 5) === 'Exif\0') {
+		if (
+			marker === JPEG_APP1 &&
+			exif.current === undefined &&
+			text(view, at + 4, 5) === 'Exif\0'
+		) {
 			exif.current = at;
 			const orientation = exifOrientation(view, at + 10, end);
 			if (orientation !== undefined) turn.current = orientation;
@@ -194,22 +153,19 @@ const jpeg = (view: DataView): PictureInfo | undefined => {
 	const frame = frameSize.current;
 	if (reached === undefined || frame === undefined) return undefined;
 	const orientation = turn.current ?? 1;
-	// 5 to 8 are a quarter turn, each with or without a mirror.
-	const turned = orientation >= 5;
+	const quarterTurned = orientation >= 5;
 	return {
 		format: 'jpeg',
-		width: turned ? frame.height : frame.width,
-		height: turned ? frame.width : frame.height,
+		width: quarterTurned ? frame.height : frame.width,
+		height: quarterTurned ? frame.width : frame.height,
 		animated: false,
 		alpha: false,
 		orientation,
 	};
 };
 
-/** The bytes of the color table a GIF's flags say follows them, or none. */
 const colorTable = (flags: number): number => (flags & 0x80 ? 3 * 2 ** ((flags & 0x07) + 1) : 0);
 
-/** Past a run of a GIF's sub-blocks from `from`: each its size and that many bytes, until a size of 0. */
 const pastBlocks = (view: DataView, from: number): number | undefined =>
 	walk(from, (at) => {
 		const size = u8(view, at);
@@ -217,20 +173,14 @@ const pastBlocks = (view: DataView, from: number): number | undefined =>
 		return size === 0 ? { found: at + 1 } : { next: at + 1 + size };
 	});
 
-/**
- * A GIF: its size from the screen it describes, grown to its first frame
- * where that is larger, as browsers draw it; and its blocks walked as far as
- * a second frame, which makes it one that moves. A transparent color in a
- * frame's control block before then, or a first frame that leaves some of
- * the screen uncovered, makes it one that is see-through. One that ends
- * before a second frame or its end is not read: it might have moved.
- */
+const GIF_EXTENSION = 0x21;
+const GIF_GRAPHIC_CONTROL = 0xf9;
+const GIF_IMAGE_DESCRIPTOR = 0x2c;
+
 const gif = (view: DataView): PictureInfo | undefined => {
 	const screen = { width: u16(view, 6, true), height: u16(view, 8, true) };
 	const flags = u8(view, 10);
 	if (!sized(screen.width, screen.height) || flags === undefined) return undefined;
-	// How many frames it has begun, whether a color is see-through, and the
-	// first frame's edges.
 	const frameCount = cell(0);
 	const alpha = cell(false);
 	const edges = cell<{ left: number; top: number; right: number; bottom: number } | undefined>(
@@ -239,15 +189,15 @@ const gif = (view: DataView): PictureInfo | undefined => {
 	const reached = walk(13 + colorTable(flags), (at): Step<true> => {
 		const introducer = u8(view, at);
 		if (introducer === undefined) return undefined;
-		if (introducer === 0x21) {
-			// A graphic control block, with its transparent color flag set.
-			if (u8(view, at + 1) === 0xf9 && ((u8(view, at + 3) ?? 0) & 0x01) === 1) {
+		if (introducer === GIF_EXTENSION) {
+			const transparentColorFlag = (u8(view, at + 3) ?? 0) & 0x01;
+			if (u8(view, at + 1) === GIF_GRAPHIC_CONTROL && transparentColorFlag === 1) {
 				alpha.current = true;
 			}
 			const next = pastBlocks(view, at + 2);
 			return next === undefined ? undefined : { next };
 		}
-		if (introducer === 0x2c) {
+		if (introducer === GIF_IMAGE_DESCRIPTOR) {
 			const frames = frameCount.current + 1;
 			frameCount.current = frames;
 			if (frames > 1) return { found: true };
@@ -266,11 +216,9 @@ const gif = (view: DataView): PictureInfo | undefined => {
 				return undefined;
 			}
 			edges.current = { left, top, right: left + across, bottom: top + down };
-			// The descriptor, its own color table, and the code size before the data.
 			const next = pastBlocks(view, at + 10 + colorTable(local) + 1);
 			return next === undefined ? undefined : { next };
 		}
-		// Its end, or nothing a GIF holds, where a browser stops too.
 		return { found: true };
 	});
 	const frame = edges.current;
@@ -289,11 +237,6 @@ const gif = (view: DataView): PictureInfo | undefined => {
 	};
 };
 
-/**
- * A WebP, by its first chunk: VP8X, the extended form, which has flags for
- * animation and alpha and the canvas's size; or a lone VP8, lossy and opaque,
- * or VP8L, lossless, with a bit for whether its alpha is used.
- */
 const webp = (view: DataView): PictureInfo | undefined => {
 	const chunk = text(view, 12, 4);
 	const still = { format: 'webp', animated: false, orientation: 1 } as const;
@@ -332,14 +275,8 @@ const webp = (view: DataView): PictureInfo | undefined => {
 	return undefined;
 };
 
-/** The bits a BMP's pixel may have: anything else is not one. */
 const BMP_BITS: ReadonlySet<number> = new Set([1, 4, 8, 16, 24, 32]);
 
-/**
- * A BMP, by the header after its file header: the old 12-byte one, or one of
- * 40 bytes or more, whose height is negative for rows stored top down. One of
- * 32 bits a pixel may carry alpha, and is taken to.
- */
 const bmp = (view: DataView): PictureInfo | undefined => {
 	const header = u32(view, 14, true);
 	if (header === undefined) return undefined;
@@ -416,8 +353,7 @@ const BY_WIDTH = {
 	2560: 'w2560',
 } as const satisfies Record<(typeof PICTURE_WIDTHS)[number], PictureVariant>;
 
-/** A copy with this much of the original's pixels or more saves too little to keep beside it. */
-const WORTH_KEEPING = 0.8;
+const TOO_CLOSE_TO_ORIGINAL = 0.8;
 
 export interface PictureVariantSize {
 	readonly variant: PictureVariant;
@@ -436,7 +372,6 @@ export const pictureVariant = (
 	want: 'thumb' | Readonly<{ width: number }>
 ): PictureVariantSize | undefined => {
 	const { width, height } = picture;
-	// A size kept from somewhere else, which `imageInfo` would not have given.
 	if (picture.animated || !(width > 0 && height > 0 && Number.isFinite(width * height))) {
 		return undefined;
 	}
@@ -453,6 +388,6 @@ export const pictureVariant = (
 		width: Math.max(1, Math.round(width * scale)),
 		height: Math.max(1, Math.round(height * scale)),
 	};
-	if (copy.width * copy.height >= WORTH_KEEPING * width * height) return undefined;
+	if (copy.width * copy.height >= TOO_CLOSE_TO_ORIGINAL * width * height) return undefined;
 	return { variant: step === undefined ? 'thumb' : BY_WIDTH[step], ...copy };
 };

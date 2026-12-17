@@ -1,30 +1,3 @@
-/**
- * The words in a drawing that a search may find them by
- * (docs/decisions/0008-search.md): the text of its `<title>`, `<desc>`,
- * `<text>`, `<tspan>` and `<textPath>` elements, and the names its layers were
- * given (`draw:name`, `layers.ts`), in the order the file has them.
- *
- * Read with a scanner, as `document.ts` reads the root, never `DOMParser`:
- * core runs where there is none, and a search wants the words, not the tree.
- * Unlike `document.ts`, this reads the whole file, and is not exact about it:
- * a file another tool left malformed gives some of its words, or none, and
- * nothing here writes anything back. What it is exact about is cost. A drawing
- * with a photo in it is many megabytes of base64 in one attribute, and a
- * search reads every drawing on the device, so the scan is linear in the text
- * however it is written: it moves from `<` to `<` with `indexOf`, in the
- * loop `document.ts` scans in (`skipped`), passes over
- * a quoted value with `indexOf` of its closing quote, without copying it, and
- * reads names with sticky patterns of one character class, which have
- * nothing to backtrack over. What it gives back is at most
- * `MAX_SEARCHABLE_TEXT` characters, and once it has that many it stops.
- *
- * What is not words is passed over: comments, processing instructions, a
- * doctype, every attribute but a layer's name (so a `data:` picture's bytes
- * are never read as text), and whatever is inside `<style>`, `<script>` and
- * `<image>`. Elements are matched by their local name, whatever their prefix,
- * so `svg:text` is a text, and so is an Inkscape metadata `dc:title`.
- */
-
 import { cell } from '@skysa/storage';
 
 import { decodeReferences, DRAWING_NAMESPACE, skipped } from './document.js';
@@ -38,16 +11,10 @@ import { doctypeEnd, localName, matchedTo, NAME, pastClose, startTag, type Tag }
  */
 export const MAX_SEARCHABLE_TEXT = 8_000;
 
-/** The elements whose text is the drawing's words. */
 const WORDS: ReadonlySet<string> = new Set(['title', 'desc', 'text', 'tspan', 'textPath']);
 
-/** The elements whose content is never words: code, and a picture's. */
 const PASSED_OVER: ReadonlySet<string> = new Set(['style', 'script', 'image']);
 
-/**
- * The names a layer's name may be written under in this file: `name` under
- * each prefix the root binds to this app's namespace (`document.ts`).
- */
 const layerNamesOf = (root: Tag, text: string): ReadonlySet<string> =>
 	new Set(
 		root.kept
@@ -59,24 +26,21 @@ const layerNamesOf = (root: Tag, text: string): ReadonlySet<string> =>
 			.map((attribute) => `${attribute.name.slice('xmlns:'.length)}:${LAYER_ATTRIBUTES.name}`)
 	);
 
-/** A run of whitespace, which the words are joined and cut by. */
 const WHITESPACE = /\s+/g;
 
-/** Half of a surrogate pair, which a cut is not allowed to leave alone at the end. */
 const HIGH_SURROGATE = /[\ud800-\udbff]$/;
 
 /**
- * A drawing's words, for a search to index (see above): one line, its
+ * A drawing's words, for a search to index: the text of its `<title>`,
+ * `<desc>`, `<text>`, `<tspan>` and `<textPath>` elements under any prefix,
+ * and its layers' names, in the order the file has them. One line, its
  * whitespace collapsed, at most `MAX_SEARCHABLE_TEXT` characters. `''` for a
  * file with none, or that is no drawing.
  */
 export const searchableText = (svg: string): string => {
 	const pieces: string[] = [];
-	// How much has been taken, so the scan stops once it is enough.
 	const taken = cell(0);
-	// How many word elements the scan is inside: their text is the words.
 	const inWords = cell(0);
-	// The names a layer's name is written under; unknown until the root is read.
 	const layerNames = cell<ReadonlySet<string> | undefined>(undefined);
 
 	const take = (piece: string): void => {
@@ -84,24 +48,17 @@ export const searchableText = (svg: string): string => {
 		pieces.push(piece, ' ');
 		taken.current += piece.length + 1;
 	};
-	/**
-	 * The text from `from` to `to`, references decoded where `decode`, cut a
-	 * little past what is still wanted, so a megabyte of text costs no more
-	 * than what is left of the budget. The slack keeps a reference whole.
-	 */
 	const takeText = (from: number, to: number, decode: boolean): void => {
 		const raw = svg.slice(from, Math.min(to, from + MAX_SEARCHABLE_TEXT - taken.current + 16));
 		take(decode ? decodeReferences(raw) : raw);
 	};
 
-	/** Just past a CDATA section at `open`, its text taken inside a word element. */
 	const cdataEnd = (open: number): number => {
 		const end = svg.indexOf(']]>', open + 9);
 		if (inWords.current > 0) takeText(open + 9, end === -1 ? svg.length : end, false);
 		return end === -1 ? svg.length : end + 3;
 	};
 
-	/** Just past an end tag at `open`, which may close a word element. */
 	const endTagEnd = (open: number): number => {
 		const nameEnd = matchedTo(NAME, svg, open + 2);
 		if (inWords.current > 0 && WORDS.has(localName(svg.slice(open + 2, nameEnd)))) {
@@ -111,12 +68,6 @@ export const searchableText = (svg: string): string => {
 		return pastClose(svg, '>', nameEnd);
 	};
 
-	/**
-	 * Just past a start tag at `open`, and past its content where that is
-	 * never words; the root's tells which names are a layer's, and every
-	 * other's are taken. A `<` that starts no name is text, as a lenient
-	 * reader takes it.
-	 */
 	const startTagEnd = (open: number): number => {
 		const nameEnd = matchedTo(NAME, svg, open + 1);
 		if (nameEnd === open + 1) {
@@ -144,7 +95,6 @@ export const searchableText = (svg: string): string => {
 		return tag.end;
 	};
 
-	/** Just past the markup at `open`, a `<`. */
 	const markupEnd = (open: number): number => {
 		if (svg.startsWith('<!--', open)) return pastClose(svg, '-->', open + 4);
 		if (svg.startsWith('<![CDATA[', open)) return cdataEnd(open);
