@@ -338,6 +338,7 @@ The editor's commands change elements in place.
 The text is serialized back (`XMLSerializer`, behind the file's own prolog, `readDrawingProlog`) only after a command ran: a drawing opened and closed is the same bytes, and `saveDrawing` ignores a save of the same text.
 A serializer that writes the root as `<svg:svg>`, as the DOM Parsing spec does for a root that also binds `xmlns:svg` (every Inkscape file), is answered by writing `<svg>` (`document/serialize.ts`).
 What the sanitizer removed is therefore gone from a file the user edits, and that is on purpose; a file the user only looks at is untouched.
+The namespaces are a module of their own (`document/namespaces.ts`), so the layers and the commands name them without loading the sanitizer, which builds its DOMPurify instance as it loads.
 
 **Commands and history.**
 Every change is a command with an inverse, executed through the document, which tells the React tree (`useSyncExternalStore`); a command that changed nothing is not recorded (`document/commands.ts`).
@@ -369,6 +370,7 @@ The encoding is done off the page's thread, in a worker of the app's own (`drawi
 On a layer 4000 px across the page's own `toBlob`, which encodes in idle slices of the page's thread, landed a stroke some 7 s after it ended; the worker lands it in under half a second.
 Where there is no worker, or it fails, or it has not answered in 10 s and a second more for each megapixel, the page encodes the snapshot itself, as it did before, so a stroke is never lost and the writes after it are never held behind it.
 Adjustments are a stack of SVG filter primitives on the layer, each previewed live while its slider moves and made one command when it is let go, as opacity is.
+What each adjustment is, and the primitive it writes, are apart from the DOM and the commands (`document/adjustmentKinds.ts`), so the importer writes the same filter as text without taking the editor's commands into its chunk.
 Crop is the canvas's `viewBox`, and `width` and `height` where the file has them, scaled in their own unit; nothing is resampled, and the viewport refits to the new box.
 The Image menu's operations are Crop's kin (`document/canvasOps.ts`, each one command): Canvas size sets the box about its anchor in whole units and moves nothing drawn, and Trim and Reveal all set it to what is painted, measured as alignment measures it (`layerExtentIn`), or, for Trim by a corner's color, by a render of the drawing as an export makes it.
 A turn, a flip and Image size put one matrix in front of the `transform` of every child of the root that draws (`document/canvasTransform.ts`), so nothing is resampled, a quarter turn or a flip stays in whole numbers, and a turn keeps the canvas's top left corner where it was; Arbitrary turns about the canvas's middle and grows the box to hold the turned one.
