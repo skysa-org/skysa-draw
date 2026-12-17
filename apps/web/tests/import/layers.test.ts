@@ -7,13 +7,6 @@ import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { EXPORT_MAX_SIDE } from '../../src/drawing/export/render.js';
 import { drawingText, type ImportedLayer } from '../../src/import/layers.js';
 
-/**
- * The drawing an importer hands over, written as the app's own file
- * (`decisions/0003-layers.md`): each layer a `<g>` with its kind, numbered as
- * the app numbers layers, its look said SVG's way and its name and lock the
- * app's.
- */
-
 const IMAGE = { href: 'data:image/png;base64,AAAA', x: 0, y: 0, width: 20, height: 10 };
 
 describe('drawingText', () => {
@@ -23,9 +16,7 @@ describe('drawingText', () => {
 		expect(isDrawingText(text)).toBe(true);
 		expect(readDrawingSize(text)).toEqual({ width: 20, height: 10 });
 		expect(readDrawingTitle(text)).toBe('Harbor');
-		// No layer given: one empty vector layer, as a new drawing has.
 		expect(text).toContain('<g id="layer-1" draw:kind="vector"/>');
-		// No id: `createDrawing` gives the drawing its own.
 		expect(text).not.toContain('draw:id');
 	});
 
@@ -128,7 +119,6 @@ describe('drawingText', () => {
 			expect(text).toContain(
 				'<g id="layer-2" draw:kind="raster" draw:name="Over" mask="url(#clip-layer-2)"><image href="data:image/png;base64,AAAA" x="0" y="0" width="20" height="10" preserveAspectRatio="none" mask="url(#mask-layer-2)"/></g>'
 			);
-			// A run of clipped layers is clipped to the layer under the run, as in Photoshop.
 			expect(text).toContain(
 				'<mask id="clip-layer-3" style="mask-type:alpha"><use href="#layer-1"/></mask>'
 			);
@@ -144,9 +134,6 @@ describe('drawingText', () => {
 			expect(text).toContain(
 				'<clipPath id="vector-mask-layer-4"><path d="M0 0 L10 0 L5 8Z" clip-rule="evenodd"/></clipPath>'
 			);
-			// The filter's region is the layer's box and its margin as a share of the
-			// picture's width across and height down, so it follows the box as it grows;
-			// its group's the reach of its layers' filters too.
 			expect(text).toContain(
 				'<filter id="style-layer-5" x="-0.2" y="-0.4" width="1.4" height="1.8" color-interpolation-filters="sRGB"><feOffset dx="2" dy="2"/></filter>'
 			);
@@ -179,7 +166,6 @@ describe('drawingText', () => {
 			expect(clipStateOf(root, over)).toBe('clipped');
 			expect(clipStateOf(root, group)).toBe('foreign');
 			expect(adjustmentsOf(root, group)).toEqual({ own: false });
-			// The sanitizer leaves every one of them, and every attribute they need, as it was.
 			expect(root.querySelector('mask#mask-layer-2 image')?.getAttribute('href')).toBe(
 				IMAGE.href
 			);
@@ -210,17 +196,11 @@ describe('drawingText', () => {
 				Number(mask?.querySelector('rect')?.getAttribute(name))
 			);
 
-			// Not percentages, which are of the viewport's size from the user space's origin:
-			// a crop to `viewBox="800 0 200 200"` would leave them short of the layer.
 			expect(mask?.getAttribute('maskUnits')).toBe('userSpaceOnUse');
-			// Nor the canvas's box grown by its side: Canvas Size grows the canvas to
-			// 4000 across, and the picture with the strokes painted there, past it.
-			// A region past the widest picture the app exports, on every side, holds them.
 			expect(x).toBeLessThanOrEqual(-EXPORT_MAX_SIDE);
 			expect(y).toBeLessThanOrEqual(-EXPORT_MAX_SIDE);
 			expect(x + width).toBeGreaterThanOrEqual(EXPORT_MAX_SIDE);
 			expect(y + height).toBeGreaterThanOrEqual(EXPORT_MAX_SIDE);
-			// What the mask's picture does not cover is the grey outside it, all of the region.
 			expect(rect).toEqual(region);
 		});
 
@@ -248,8 +228,6 @@ describe('drawingText', () => {
 			const across = -Number(filter?.getAttribute('x'));
 			const down = -Number(filter?.getAttribute('y'));
 
-			// Deleting the big layer leaves the group's box the small one's, 60 wide:
-			// a share of the box imported, 1000 wide, would leave 6 units of the 52.
 			expect(across * small.width).toBeGreaterThanOrEqual(52);
 			expect(down * small.height).toBeGreaterThanOrEqual(52);
 			expect(Number(filter?.getAttribute('width'))).toBeCloseTo(1 + 2 * across, 4);
@@ -268,17 +246,14 @@ describe('drawingText', () => {
 				{ kind: 'raster', image: dot },
 			]);
 
-			// The rule is narrow only down: across the share is of the narrowest width.
 			expect(divided?.getAttribute('x')).toBe('-0.0542');
 			expect(divided?.getAttribute('y')).toBe('-1');
 			expect(divided?.getAttribute('height')).toBe('3');
-			// Never past the box's own size, where a 1-unit picture would make it 52.
 			expect(dotted?.getAttribute('width')).toBe('3');
 			expect(dotted?.getAttribute('height')).toBe('3');
 		});
 
 		it('gives a layer smaller than its styles’ reach a region its styles reach past as imported', () => {
-			// A thin rule with a shadow reaching 52 past it: 100 across, 10 down.
 			const filter = groupFilter([
 				{ kind: 'raster', image: { ...IMAGE, width: 100, height: 10 } },
 			]);
@@ -304,18 +279,15 @@ describe('drawingText', () => {
 			const shown = { kind: 'raster', image: { ...IMAGE, width: 10, height: 10 } } as const;
 			const over = { ...IMAGE, x: 15, width: 10, height: 10 };
 
-			// The group's box is the shown picture's, 10 across: the shadow's 30 is a share of 3.
 			expect(
 				shadowed([shown, { kind: 'raster', hidden: true, image: over }])?.getAttribute('x')
 			).toBe('-3');
-			// Inside a hidden group, too.
 			expect(
 				shadowed([
 					shown,
 					{ kind: 'group', hidden: true, children: [{ kind: 'raster', image: over }] },
 				])?.getAttribute('x')
 			).toBe('-3');
-			// Where none is shown, the box is all of them, as it is drawn once one is.
 			expect(
 				shadowed([
 					{ ...shown, hidden: true },

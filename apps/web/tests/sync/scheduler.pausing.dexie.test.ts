@@ -9,20 +9,11 @@ import { svgOf } from '../support/drawingRows.js';
 import { holding, otherTab } from '../support/otherTab.js';
 import { bound, type Harness, started } from '../support/scheduler.js';
 
-// Pausing and waiting over this app's database and with its own scheduler: the
-// suite the kit runs over the ports in memory (`scheduler.pausing.test.ts`).
 describePausing('over the app’s database', dexieDevice);
 
 afterEach(stopSchedulers);
 
-/**
- * A run held up on another tab (2026-10-10): reported on a phone, behind reads
- * a frozen tab of the app had left open, saying "Syncing…" for minutes. Held
- * up here by another connection's transaction, going until it is let go: what
- * only IndexedDB itself can show, of which transactions hold up which.
- */
 describe('a run held up on another tab, in this app', () => {
-	/** Held up, and the scheduler told: the same wait a moment later, and timed. */
 	const waitedOn = async (h: Harness) => {
 		const held = heldUpOf(h.db);
 		await vi.waitFor(async () => {
@@ -35,9 +26,6 @@ describe('a run held up on another tab, in this app', () => {
 	};
 
 	it('says so behind the reads a frozen tab starts as the pull commits, as on the phone', async () => {
-		// The frozen tab hears of the pull's write and starts reads it cannot
-		// finish. Reads hold up no read here, only the next write: after an
-		// empty pull, the one that ends a first import (`finishImport`).
 		const db = await bound();
 		const h = started(db);
 		await reaches(h.scheduler, 'idle');
@@ -65,8 +53,6 @@ describe('a run held up on another tab, in this app', () => {
 	});
 
 	it('stops saying so while the run gets further, though the tab is still held up', async () => {
-		// Held up on a table the run's drawings do not need: a count going up
-		// under "Waiting for another tab" would be saying two things at once.
 		const db = await bound();
 		const h = started(db);
 		await reaches(h.scheduler, 'idle');
@@ -93,9 +79,6 @@ describe('a run held up on another tab, in this app', () => {
 
 		h.remote.gate.delete('read');
 		gate.open();
-		// Said at most every `progressMs` (150 by default), on a clock that
-		// moves here only when it is told to: the round's reports while it read
-		// its pages left the next one waiting on it.
 		await vi.waitFor(() => {
 			h.env.advance(150);
 			expect(h.scheduler.status().progress?.done).toBeGreaterThan(0);
@@ -109,8 +92,6 @@ describe('a run held up on another tab, in this app', () => {
 	});
 
 	it('does not take a wait behind this tab’s own long write for another tab', async () => {
-		// An import of a big library is one transaction, and a run started
-		// meanwhile waits for it.
 		const db = await bound();
 		const h = started(db);
 		await reaches(h.scheduler, 'idle');

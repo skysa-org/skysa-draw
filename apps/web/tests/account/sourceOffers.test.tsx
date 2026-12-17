@@ -13,11 +13,6 @@ import { useAsked } from '../../src/components/account/useAsked.js';
 import type { AccountSlot, SourceAsk } from '../../src/components/sources/SourcePanel.js';
 import type { SyncStateRecord } from '../../src/store/db.js';
 
-/**
- * What a source's panel offers, which its `⋯` shows and an ask from another
- * source's `⋯` is carried out by (#455): the one rule for both.
- */
-
 const dropbox: SyncStateRecord = { connectionId: 'c1', clientId: 'client', provider: 'dropbox' };
 const importing: SyncStateRecord = {
 	...dropbox,

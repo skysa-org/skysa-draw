@@ -19,19 +19,16 @@ import {
 import { freshDatabase } from '../support/db.js';
 import { folderTree, svgOf, updateDrawing } from '../support/drawingRows.js';
 
-/** The queue as `[op, path, targetPath?]`, in order. */
 const queued = async (db: DrawDatabase) =>
 	(await db.opQueue.orderBy('seq').toArray()).map((op) =>
 		op.targetPath === undefined ? [op.op, op.path] : [op.op, op.path, op.targetPath]
 	);
 
-/** A drawing as if it had been pushed: bound to a remote file, and clean. */
 const pushed = async (db: DrawDatabase, id: string, remoteId = `r-${id}`) => {
 	await updateDrawing(db, id, { remoteId, dirty: 0 });
 	await db.opQueue.clear();
 };
 
-/** A folder as if the remote had it. */
 const bound = async (db: DrawDatabase, path: string) => {
 	const [row] = await db.folders.where('path').equals(path).toArray();
 	if (row !== undefined) await db.folders.put({ ...row, remoteId: `dir-${path}` });
@@ -67,7 +64,6 @@ describe('moveFolder', () => {
 			['mkdir', 'Archive/Work'],
 			['mkdir', 'Archive/Work/Meetings'],
 		]);
-		// The drawings in the order the rows come, which is by id.
 		expect(ops.slice(3, 5)).toEqual(
 			expect.arrayContaining([
 				['move', 'Work/Meetings/standup.svg', 'Archive/Work/Meetings/standup.svg'],
@@ -78,7 +74,6 @@ describe('moveFolder', () => {
 			['rmdir', 'Work'],
 			['rmdir', 'Work/Meetings'],
 		]);
-		// Without the id the remote's folder has at the old path, until the moves land.
 		expect((await db.folders.toArray()).every((folder) => folder.remoteId === undefined)).toBe(
 			true
 		);
@@ -203,7 +198,6 @@ describe('renameFolder', () => {
 });
 
 describe("the provider's case rule for the folders' ops", () => {
-	/** A source on `provider`, showing, as a connect leaves one. */
 	const onProvider = async (provider: 'gdrive' | 'dropbox' | 'onedrive') => {
 		const db = freshDatabase();
 		await db.syncState.put({ connectionId: 'c1', provider, clientId: 'this-browser' });
@@ -348,8 +342,6 @@ describe('deleteFolder', () => {
 		const deleted = await deleteFolder(db, 'Work');
 
 		expect(deleted.drawings).toEqual([]);
-		// The drawing's own delete, as it was; no mkdir, and no rmdir for a
-		// folder the remote never had.
 		expect(await queued(db)).toEqual([['delete', 'Work/gone.svg']]);
 	});
 

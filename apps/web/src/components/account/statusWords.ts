@@ -102,7 +102,6 @@ export const syncCount = (
 	};
 };
 
-/** The few words of a count, after the source's row has said which it is. */
 const lineCount = (count: RunCount): string => {
 	switch (count.kind) {
 		case 'looking':
@@ -116,7 +115,6 @@ const lineCount = (count: RunCount): string => {
 	}
 };
 
-/** How far a run has got, in a sentence that names the source. */
 const runSentence = (progress: SyncProgress, label: string): string => {
 	const count = runCount(progress);
 	switch (count.kind) {
@@ -139,13 +137,6 @@ const runSentence = (progress: SyncProgress, label: string): string => {
 	}
 };
 
-/**
- * What a run is looking through, before it has found enough to count
- * (`PROGRESS_FROM`): the pages of what has changed, or of a re-scan. Said from
- * the first, since that can be long — another device's folders moved was
- * minutes of "Syncing…" on a phone (2026-10-13) — but with no bar, which on
- * every quiet sync would flash under the line.
- */
 const listingWords = (
 	progress: SyncProgress | undefined,
 	label: string
@@ -199,17 +190,9 @@ export const statusMessage = (
 	}
 };
 
-/** What went wrong, as the provider or the browser said it, for the end of a sentence. */
 const errorOf = ({ error }: { error?: string | undefined }): string =>
 	error ?? t('account.status.unknownError');
 
-/**
- * Why the server will not sync the account, by the kind of refusal its
- * operator's policy gave (`ENTITLEMENT_CODES`), as a sentence of its own. With
- * none, what it always said: a refusal is still a refusal from a policy that
- * does not say which. The connect toast says the same reasons in its own
- * sentences (`refusedText` in `routes/-home/connectNotice.ts`).
- */
 const refusedSentence = (code: EntitlementCode | undefined): string => {
 	switch (code) {
 		case 'not_allowed':
@@ -228,7 +211,6 @@ const attentionMessage = (
 	label: string,
 	syncable: boolean
 ): string | null => {
-	// Said as what to do, with the link, instead.
 	if (needsReconnect(status)) return null;
 	if (!syncable) return t('account.status.cannotSync', { provider: label });
 	if (status.refusal === 'not_entitled') return refusedSentence(status.denial?.code);
@@ -255,7 +237,6 @@ export const lineStatus = (
 		case 'local':
 			return { text: label, title: null };
 		case 'syncing':
-			// Said over a count: how far it had got is not what is happening.
 			if (status.waiting === true) {
 				return {
 					text: t('account.line.waiting'),
@@ -291,10 +272,6 @@ export const lineStatus = (
 	}
 };
 
-/**
- * A run, in the status line: how far it has got where it is long enough to
- * count, with the sentence and the file it is on in the tooltip.
- */
 const syncingLine = (
 	progress: SyncProgress | undefined,
 	label: string
@@ -312,19 +289,6 @@ const syncingLine = (
 	};
 };
 
-/**
- * What a stuck op was trying to do, in the user's terms. `mkdir` and `rmdir`
- * are about a folder, and a file's three about a file beside a drawing:
- * none of them has a drawing to open.
- *
- * `rmdir` cannot actually be stuck — the engine gives up on one rather than
- * holding the queue up (skysa-notes' docs/ARCHITECTURE.md §7, "A dead `rmdir` is given up on") — but it is a
- * queued operation like any other and a label that said nothing would be worse
- * than one that is never read.
- *
- * A whole sentence for each, since what the op was decides how the rest of it
- * reads.
- */
 const STUCK_MESSAGES = {
 	write: 'account.stuck.write',
 	move: 'account.stuck.move',
@@ -337,14 +301,6 @@ const STUCK_MESSAGES = {
 	malformed: 'account.stuck.malformed',
 } as const satisfies Record<StuckOp['op'], MessageKey>;
 
-/**
- * Which op is stuck, by name and path, because "some changes could not be sent"
- * leaves the user with nothing to act on — and the queue is ordered, so this
- * one op is also why everything after it is waiting.
- *
- * A `move`'s target, not its source: the name the user gave it is the one they
- * are looking for.
- */
 const stuckMessage = (stuck: StuckOp, label: string): string =>
 	t(STUCK_MESSAGES[stuck.op], {
 		count: stuck.attempts,

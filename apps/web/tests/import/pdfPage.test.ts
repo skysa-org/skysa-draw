@@ -10,8 +10,6 @@ import {
 } from '../../src/import/pdf/page.js';
 import { pathData } from '../../src/import/pdf/svg.js';
 
-/** A page's operators written by hand, as pdf.js answers them, walked into layers of SVG. */
-
 const FLIP: Matrix = [1, 0, 0, -1, 0, 100];
 const SIZE = { width: 100, height: 100 };
 
@@ -27,7 +25,6 @@ const list = (...operations: ReadonlyArray<readonly [number, ...unknown[]]>): Op
 	argsArray: operations.map(([, ...args]) => (args.length === 0 ? null : args)),
 });
 
-/** A path of pdf.js's codes: 0 moves, 1 draws a line, 4 closes. */
 const square = (side: number) =>
 	new Float32Array([0, 0, 0, 1, side, 0, 1, side, side, 1, 0, side, 4]);
 
@@ -121,7 +118,6 @@ describe('a PDF page as SVG', () => {
 				[OPS.showText, []],
 				[OPS.endText],
 				[OPS.endMarkedContent],
-				// An empty group is no layer.
 				[OPS.beginMarkedContentProps, 'OC', { type: 'OCG', id: '5R' }],
 				[OPS.endMarkedContent]
 			),
@@ -239,7 +235,6 @@ describe('a PDF page as SVG', () => {
 				shadings: new Map([['axial', shading]]),
 			}
 		);
-		// The one square drawn, unclipped: the clip that was not a path clips nothing.
 		expect(content.runs.map((run) => run.body)).toEqual([
 			'<path d="M 0 0 L 10 0 L 10 10 L 0 10 Z" transform="matrix(1 0 0 -1 0 100)"/>',
 		]);
@@ -302,13 +297,12 @@ describe('a PDF page as SVG', () => {
 			list(...ids.slice(0, count).map((id) => [OPS.paintImageXObject, id] as const));
 		expect(refused(painting(3), pictures)).toBe('walked');
 		expect(refused(painting(5), pictures)).toBe('too-large');
-		// One picture painted again and again is written once.
 		expect(
 			refused(list(...many(50, [OPS.paintImageXObject, 'img_1'] as const)), pictures)
 		).toBe('walked');
 	});
 
-	it('paints a run’s text alone: its own words, the state, the clips, and no shapes', () => {
+	it('paints a run’s text alone, the run found by its marked content where pdf.js merges the paths it paints: its own words, the state, the clips, and no shapes', () => {
 		const groups = new Map([
 			['1R', { name: 'A', visible: true }],
 			['2R', { name: 'B', visible: true }],
@@ -319,8 +313,6 @@ describe('a PDF page as SVG', () => {
 			...inside,
 			[OPS.endMarkedContent] as const,
 		];
-		// Shapes and a word in A, a word in B: as the walk reads them, and as
-		// pdf.js paints them, where five `q cm path Q` are each one path.
 		const shapes = Array.from(
 			{ length: 5 },
 			() =>
@@ -354,7 +346,6 @@ describe('a PDF page as SVG', () => {
 		const kept = (ordinal: number) =>
 			painted.fnArray.flatMap((fn, index) => (textOf(ordinal)(index, painted) ? [fn] : []));
 		const [a, b] = runs;
-		// A's word and none of its shapes; its clip, which paints nothing.
 		expect(kept(a?.ordinal ?? -1).filter((fn) => fn === OPS.showText)).toHaveLength(1);
 		expect(kept(a?.ordinal ?? -1).filter((fn) => fn === OPS.constructPath)).toHaveLength(1);
 		const shown = (ordinal: number) =>
@@ -400,7 +391,6 @@ describe('a PDF page as SVG', () => {
 			path(OPS.fill),
 		] as const;
 		const whole = list(...Array.from({ length: 400 }, () => layer).flat());
-		// The list as pdf.js hands it over, a chunk at a time, every read of an operator counted.
 		const reads = { count: 0 };
 		const fnArray: number[] = [];
 		const counted = new Proxy(fnArray, {
@@ -412,7 +402,6 @@ describe('a PDF page as SVG', () => {
 		const growing = { fnArray: counted, argsArray: [] as unknown[] };
 		const one = textFilters(groups);
 		const chunked = textFilters(groups);
-		// The k-th layer's word is its third operator, and the layer is run 2k + 1.
 		const runOf = (index: number) => ((index - 2) / layer.length) * 2 + 1;
 		const shown = whole.fnArray.flatMap((fn, index) => (fn === OPS.showText ? [index] : []));
 		const answers = Array.from({ length: 20 }, (_, chunk) => {
@@ -425,13 +414,11 @@ describe('a PDF page as SVG', () => {
 		}).flat();
 		expect(answers.every(Boolean)).toBe(true);
 		expect(shown.map((index) => one(runOf(index))(index, whole))).toEqual(answers);
-		// Each operator read about once to find its run, and once more where it is asked about.
 		expect(reads.count).toBeLessThan(whole.fnArray.length * 2);
 	});
 });
 
 describe('a tiling pattern', () => {
-	/** A pattern as pdf.js's `scn` lists it: its cell's operators, its matrix, box and steps, coloured or not. */
 	const tiling = (
 		cell: Operators,
 		{
@@ -480,7 +467,6 @@ describe('a tiling pattern', () => {
 				path(OPS.fill)
 			)
 		);
-		// The shape's space is twice the page's: the pattern is back to the page's, then moved.
 		expect(body).toContain('patternTransform="matrix(0.5 0 0 0.5 1.5 2)"');
 	});
 
@@ -533,7 +519,6 @@ describe('a tiling pattern', () => {
 			...NOTHING,
 			images: new Map([['inline:c1:2', 'data:image/png;base64,AA==']]),
 		});
-		// The inner cell is defined in the outer's own scope, and used there.
 		expect(body).toMatch(/<g id="pdf-cell-0-c\d+-0" clip-path=/);
 		expect(body).toMatch(/<use href="#pdf-cell-0-c\d+-0"\/>/);
 		expect(body).toContain('<image href="data:image/png;base64,AA=="');
@@ -597,7 +582,6 @@ describe('a mesh or function shading', () => {
 			),
 			shaded
 		);
-		// The shape, 40 square at the origin, is from -5 to 35 in the pattern's space, the picture from 0 to 20.
 		expect(body).toBe(
 			`<defs><image id="pdf-mesh-pattern_1-0" href="${MESH}" width="20" height="10" preserveAspectRatio="none"/></defs>` +
 				'<pattern id="pdf-paint-1" patternUnits="userSpaceOnUse" x="-5" y="-5" width="40" height="40" patternTransform="matrix(1 0 0 1 5 5)"><use href="#pdf-mesh-pattern_1-0" transform="matrix(1 0 0 1 5 5)"/></pattern>' +
@@ -662,7 +646,6 @@ describe('one large cell in many layers', () => {
 		1,
 		false,
 	];
-	/** A page of `count` layers, each filling a square with a pattern of `cell`. */
 	const layered = (cell: Operators, count: number) => {
 		const layers = Array.from({ length: count }, (_, at) => `${String(at)}R`);
 		const groups = new Map(layers.map((id) => [id, { name: id, visible: true }]));
@@ -706,7 +689,6 @@ describe('one large cell in many layers', () => {
 	});
 
 	it('charges each walk by its arguments: one long path is many numbers, not two operators', () => {
-		// One path of 400,000 lines, two operators and some 1.2 million numbers, in sixty layers.
 		const segments = 400_000;
 		const data = new Float32Array([
 			0,
@@ -776,7 +758,6 @@ describe('cells that differ only in the patterns nested in them', () => {
 				path(OPS.fill)
 			)
 		);
-		// Three cells, each with its own pattern of the one nested cell.
 		expect(body.match(/<g id="pdf-cell-\d+-0" /g)).toHaveLength(3);
 		expect(body).toContain('color="#0000ff"');
 		expect(body).toMatch(/<pattern [^>]*width="8" height="8"/);

@@ -9,12 +9,6 @@ import {
 	upgradeLegacyAddress,
 } from '../../src/routes/-home/place.js';
 
-/**
- * Where the user is, in the URL's hash (docs/ARCHITECTURE.md §7, "Where the
- * user is, in the URL"): the source, the folder and the drawing, and a link
- * from before the hash, `?f=&d=`, read once into it.
- */
-
 describe('the place in the hash', () => {
 	it('writes the source, the folder between slashes, and the drawing last', () => {
 		expect(placeHash({ source: 'c1', folder: 'Work/Projects' })).toBe('c1/Work/Projects/');
@@ -108,7 +102,6 @@ describe('a link from before the hash', () => {
 		);
 		expect(window.history.length).toBe(1);
 
-		// Done: the address it gave has neither key, so the next read leaves it.
 		expect(upgradeLegacyAddress()).toBe(false);
 		expect(replace).toHaveBeenCalledTimes(1);
 		replace.mockRestore();

@@ -7,11 +7,6 @@ import { Question, QuestionActions } from '../../src/components/account/Question
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { Select } from '../../src/components/ui/Select.js';
 
-/**
- * A question asked in place (`components/account/Question.tsx`): Escape is
- * its Cancel, unless something inside it took the key first.
- */
-
 const FORMATS = [
 	{ value: 'png', label: 'PNG' },
 	{ value: 'jpeg', label: 'JPEG' },
@@ -19,7 +14,6 @@ const FORMATS = [
 
 type Format = (typeof FORMATS)[number]['value'];
 
-/** A question holding a select, open until it is put away, as its callers keep it. */
 const Asked = ({ busy = false }: Readonly<{ busy?: boolean }>) => {
 	const [open, setOpen] = useState(true);
 	const [format, setFormat] = useState<Format>('png');

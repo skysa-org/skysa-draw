@@ -6,12 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Panel } from '../../src/components/ui/Panel.js';
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
 
-/**
- * A panel, and where the frame puts it (docs/ARCHITECTURE.md §7, "The
- * interface"): a sheet on compact, a drawer on medium, the dock on expanded.
- */
-
-// jsdom has no pointer capture; the sheet's handle asks for it on every drag.
 const capture = vi.fn();
 
 beforeEach(() => {
@@ -23,7 +17,6 @@ afterEach(() => {
 	Reflect.deleteProperty(Element.prototype, 'setPointerCapture');
 });
 
-/** A host the test opens with a button and that closes itself, as the frame's do. */
 const Opened = ({
 	placement,
 	side,

@@ -14,18 +14,8 @@ import { drawingKey } from '../../src/store/db.js';
 import { createDrawing } from '../../src/store/drawings.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * The drawing list's pictures (docs/decisions/0010-the-address-and-thumbnails.md):
- * each drawing's stored text through an `<img>` of a `blob:` URL, made only
- * once its row comes near the screen, kept by the text's hash, revoked once
- * nothing shows it, a plain box for a file that is no drawing, and never a
- * write to the drawing. jsdom has neither blob URLs nor an
- * `IntersectionObserver`, so both are stood in for here.
- */
-
 const SVG = `<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>`;
 
-/** Object URLs made and revoked, with the blob each was made of. */
 const factory = () => {
 	const made: { url: string; blob: Blob }[] = [];
 	const revoked: string[] = [];
@@ -42,7 +32,6 @@ const factory = () => {
 	return { made, revoked, urls };
 };
 
-/** An `IntersectionObserver` that sees only what a test says has come into view. */
 const observers: IntersectionObserverCallback[] = [];
 const comeIntoView = (element: Element) => {
 	act(() => {
@@ -87,14 +76,12 @@ describe('the object URLs', () => {
 		second.release();
 		vi.advanceTimersByTime(999);
 		expect(revoked).toEqual([]);
-		// Asked for again inside the grace: the same URL, nothing made.
 		const again = cache.acquire('h1', blob);
 		expect(again.url).toBe(first.url);
 		again.release();
 		vi.advanceTimersByTime(1000);
 		expect(revoked).toEqual([first.url]);
 
-		// Asked for after: made again.
 		expect(cache.acquire('h1', blob).url).not.toBe(first.url);
 		expect(made).toHaveLength(2);
 	});
@@ -142,7 +129,6 @@ describe('a thumbnail', () => {
 		const box = container.querySelector('.drawing-thumb');
 		if (box === null) throw new Error('the box is drawn');
 
-		// Not yet in view: nothing made.
 		expect(made).toHaveLength(0);
 		expect(box.querySelector('img')).toBeNull();
 
@@ -152,7 +138,6 @@ describe('a thumbnail', () => {
 		expect(img?.getAttribute('alt')).toBe('');
 		expect(made[0]?.blob.type).toBe('image/svg+xml');
 		expect(await made[0]?.blob.text()).toBe(SVG);
-		// Not a node of the drawing's in the page: only the picture of it.
 		expect(box.querySelector('svg, rect')).toBeNull();
 
 		unmount();
@@ -256,11 +241,9 @@ describe('the list’s thumbnails', () => {
 		);
 
 		const row = await screen.findByRole('button', { name: /^Plan/ });
-		// No `IntersectionObserver` in jsdom: made at once, as an old browser would.
 		await waitFor(() => {
 			expect(row.querySelector('.drawing-thumb img')?.getAttribute('src')).toMatch(/^blob:/);
 		});
-		// Decorative: the row is still named by the drawing's title.
 		expect(row.querySelector('.drawing-thumb')?.getAttribute('aria-hidden')).toBe('true');
 
 		const after = await db.drawings.get(drawingKey(made));

@@ -10,30 +10,14 @@ export const focusBack = (to: Element | null | undefined): void => {
 	if (to instanceof HTMLElement || to instanceof SVGElement) to.focus();
 };
 
-/** What had the focus, and what it was in, as it opened. */
 type Had = Readonly<{ to: Element | null | undefined; inside: Element | null }>;
 
 type FocusReturn = Readonly<{
-	/** Whether it is open; nothing is read nor given back while it is not. */
 	enabled?: boolean;
-	/** What it is open on: a change is a close and another open. */
 	on?: unknown;
-	/** Where the focus goes back to: by default, what had it as it opened. */
 	from?: () => Element | null | undefined;
-	/**
-	 * Only where the focus was lost as it closed, to nothing or the body, or
-	 * is still in `within` as it was when it opened: not where the user, or
-	 * what closed it, put it somewhere since.
-	 */
 	onlyIfLost?: boolean;
 	within?: RefObject<Element | null>;
-	/**
-	 * When the focus it goes back to is read, and when it is given back, as
-	 * each caller has it: `effect`, both in its effect, after what is inside
-	 * has run its own; `read-early`, read as it is laid out, before anything
-	 * inside can take the focus, and given back in its effect; `early`, both
-	 * as it is laid out and taken down, before the page has moved on.
-	 */
 	timing?: 'effect' | 'read-early' | 'early';
 }>;
 

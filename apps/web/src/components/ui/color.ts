@@ -1,26 +1,12 @@
-/**
- * The color field's small, pure converter (docs/ARCHITECTURE.md §7, "The
- * interface"): a CSS color as a drawing writes it — `#rgb`, `#rrggbb`,
- * `rgb()` as a browser's computed style has it, or one of the named colors —
- * to the `#rrggbb` a native color picker takes. Anything else, including a
- * color that is not opaque, has no such form and is `undefined`.
- */
-
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-/** `rgb()` or `rgba()`, commas or spaces, with the alpha, if any, caught to be checked. */
 const RGB =
 	/^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/;
 
-/** An alpha that leaves the color opaque, so that dropping it loses nothing. */
 const isOpaque = (alpha: string | undefined): boolean =>
 	alpha === undefined || (alpha.endsWith('%') ? parseFloat(alpha) >= 100 : Number(alpha) >= 1);
 
-/**
- * The CSS named colors (https://www.w3.org/TR/css-color-4/#named-colors), as
- * `name:rrggbb`, so the table is read in one glance rather than down a page.
- * The `grey` names are CSS's own, beside the `gray` ones, and stay as spelled.
- */
+// https://www.w3.org/TR/css-color-4/#named-colors
 const NAMED_TABLE = `
 aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc
 bisque:ffe4c4 black:000000 blanchedalmond:ffebcd blue:0000ff blueviolet:8a2be2 brown:a52a2a

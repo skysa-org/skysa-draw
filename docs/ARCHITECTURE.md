@@ -196,6 +196,7 @@ Nothing aggregates connections under a person, and there is no sign-in.
 
 **Per-connection credentials.**
 The device generates 32 random bytes (`sk1_…`), keeps them in IndexedDB, and sends only their SHA-256 ([kit §6](https://github.com/skysa-org/skysa-kit/blob/main/docs/ARCHITECTURE.md#per-connection-credentials)).
+The connect button writes the credential to IndexedDB, and waits for it, before it posts the hash, and leaves for the provider only once the post is answered (`ConnectButton`): a consent given with nothing written here would be a connection this device can neither reach nor revoke.
 
 **Seams.**
 `createApp` takes an `EntitlementProvider`, a `RateLimiter` and a relay; the defaults allow everything and limit nothing.
@@ -224,6 +225,8 @@ thumbnails   hash, madeAt
 
 - A `DrawingRecord` holds the SVG text whole, its title, its path, its `contentHash`, the `syncedHash` it last agreed on with the provider, the provider's `remoteId` and `remoteVersion`, and `dirty` as 0/1 (IndexedDB cannot index a boolean).
 - Each connected account is its own silo, keyed by connection and `draw:id`; `local` is the device's own pile, written in while nothing is connected, and the source showing is the pref `sync.activeConnection`.
+  `activeConnectionId` reads it and the source's row by key, and `syncState` whole only where neither will do, so a sync run writing its cursor does not re-run every live query over the drawings.
+- `[connectionId+path]` is not unique: a tombstone keeps its path until its delete is pushed, and a pull batch passes through states where two drawings share one, so the writers keep live drawings apart (`freePath` in `store/naming.ts`).
 - `syncState` holds one row per connection; `credentials` holds the `sk1_…` credential, whose SHA-256 alone reaches the server (§6); `files` and `fileBytes` hold the files beside a drawing and the bytes cached of them.
 - `thumbnails` holds the texts the library's pictures are drawn from, by the `contentHash` of the drawing's text each was made from (§7, "The interface"): derived, made again whenever it is not there, never a drawing's row, never synced or queued, the oldest let go of past 300, and swept once a source has gone (`store/thumbnails.ts`).
 - The database's name is data identity and not brand: a deployment that renames the app keeps it (§8).
@@ -251,6 +254,16 @@ thumbnails   hash, madeAt
   Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
 
+A store helper awaited behind a `Dexie.waitFor` in a writer's transaction, as most of `store/queue.ts`'s are, returns Dexie's own promise rather than being `async`: Dexie follows its own promises through a transaction, and native ones only for a few hops, and two `async` helpers awaited one after another behind `applyEdit`'s digest lost the transaction to a `PrematureCommitError`.
+
+### Sources on the device
+
+Rows change connection as a whole in two cases only, each in one transaction (`store/connection.ts`): the device's own pile is copied into the first source bound, each drawing owed a write and each folder a `mkdir`, and a detached source's rows resume under the connection its account comes back under, keeping their files, versions and queued ops.
+The user's move of what a source never sent into another (`moveUnsyncedTo`) carries only the rows they were shown.
+Letting a source go moves nothing: what the remote has leaves the device, and what it was never sent stays under the source, marked `detached`, until the user connects it again, downloads it or discards it.
+Where a move meets a row already there, the target's stands: a drawing of the same id takes a fresh one, and a kept drawing with text of its own over the same file becomes a conflict copy beside it, an open editor pointed at it (`store/movedRows.ts`).
+A resumed source whose rows still name files is checked against its remote before its first sync (`verifyResume`), and cut loose from them where none is found there; until then it counts everything in it as unsent, and refuses to move any of it into another source.
+
 ### Kept on this device
 
 `prefs` also keeps, per source and never synced, how this device shows the source's library (`decisions/0007-folders.md`, "Kept on this device"): the folders open in the tree (`store/openFolders.ts`), the folders pinned to the top or the bottom of their level and the drawings pinned to the top of their group (`store/pins.ts`), and the folder open last (`store/lastOpen.ts`), each a row keyed `<name>:<connectionId>` (`store/prefs.ts`).
@@ -266,6 +279,9 @@ This app hands them what is its own:
 - **The format**, `DRAW_FORMAT` (`packages/core/src/drawing/format.ts`), the one thing the engine knows of what a drawing's file holds: the id a file claims (`readDrawingId`), a conflict copy's contents (`conflictContent`: the local text with a new `draw:id`, by `withDrawingId`), and whether a `.svg` is a drawing at all (`isDrawingText`), so one that is not an SVG document is `UnreadableError`, as §3 says.
 - **The folder**, `DRAW_FOLDER` (§3), which the provider factory hands the adapters.
 - **The store.** The Dexie `SyncStore` is `apps/web/src/sync/store.ts`, speaking the kit's words at its edge (`SyncNote`, `noteId`) and this app's rows inside (`drawingId`), held to the kit's contract (`describeSyncStoreContract` from `@skysa/sync/testing`) in `apps/web/tests/sync/syncStore.test.ts`.
+  It writes only for a connection still bound, live and checked since it resumed, asked in the transaction that writes, and reports a tombstone clean, so a remote change meets the queued delete and never a conflict whose copy would bring the deleted text back.
+  Where a remote folder goes, a drawing with a rename of its own queued is spared, asked of the queue in the transaction that applies the batch (`renamedOutOf`), so one the user moves between the batch being decided and applied is not deleted with its file left on the remote.
+  An upload that lands in a directory already let go sends that directory's `rmdir` again behind it (`rmdirsBehind`), since the first, run while the file was on its way, found it there and left the folder to come back on every device.
   The scheduler's own store is `clientStoreOf` in `sync/dexiePorts.ts`, over the same database, held to the kit's client suites in the `*.dexie.test.ts` files.
 - **The lock**, `skysa-draw:sync:<connectionId>` (`sync/lock.ts`), the Web Lock one tab syncs a connection under, named as the tabs of every earlier build name it.
 
@@ -274,6 +290,8 @@ A file another tool made keeps its bytes when it is pulled: the engine gives it 
 The engine's conflict copy keeps the drawing's `<title>` and takes a new `draw:id` only, where the editor's own copy (below, "Conflict rule") is retitled `<title> (conflict <stamp>)` in the catalog's words; making the two agree is a known gap (§10).
 No hidden path syncs (`syncsHidden` in `config.ts` answers no to every one), unlike skysa-notes' scratchpad and vault.
 The rest of the web sync layer is this app's: the account and its source names, held edits, and the tabs that stand against each other.
+The account (`sync/account.ts`) lets a source go only on a definite answer about its own connection, `credential_revoked` or `not_found`, and always by `detachConnection`, so what the remote never had stays, detached and in sight; offline, a 5xx or another refusal changes nothing.
+A file beside a drawing is read for showing from this device, or else through the session syncing its source, two downloads at a time and one per file, and kept in the cache after (`sync/fileReads.ts`).
 The connect flow's screens sit at the top of the library at every size (`components/sources/`, `components/account/`), drawn on this app's own components, with the app's own marks for the providers and no vendor's logo.
 
 ### Conflict rule (concrete)
@@ -503,6 +521,7 @@ The first artboard is read within the deadline or the file is refused; those aft
 The drawings of a file of several are made in turn, and none after one the store cannot make: those made are kept and the first opened, and the rest are said to be left out (`drawingsNotMade`); a file none of whose drawings can be made is refused.
 Its text is written as shapes, each glyph's outline as pdf.js reads it from the font the file embeds (`disableFontFace`), once a layer in its `<defs>` and a `<use>` of it where it is shown, a line of text a group titled with its words, and the user is told the text is shapes now (`textOutlined`); text in a font with no outlines to give, a Type 3 font or one the file does not embed, text that clips, or text painted with what the walk cannot write, a mesh, is painted as a raster layer above the shapes, as before, and said to be (`textRasterized`).
 Whether text is shapes or a picture is one decision, `writesOutlines`, which the walk and the picture's filter both ask, so no text is written twice or lost.
+The picture's filter finds a run's operators by counting marked content, empty runs too, since pdf.js paints from a list of its own that merges some operators of the list the walk read, but never its marked content (`import/pdf/marked.ts`).
 With `disableFontFace`, which gives the outlines, pdf.js loads no font into the page, so text in a font the file does not embed is painted in a CSS generic family, serif, sans-serif or monospace, rather than the system font pdf.js would have chosen.
 An opacity mask, a PDF soft mask, is a `<mask>` its group is walked into, luminosity or alpha (`mask-type`), over its backdrop, around each element painted while it is set, written again in each layer it masks with what it defines named for that layer; a picture used as a stencil is a `<mask>` of its bits over a square in the fill (`import/pdf/masks.ts`).
 A soft mask's transfer function is a filter in the mask, as pdf.js's canvas has it: the luminosity, over the backdrop, black where there is none, made alpha by pdf.js's weights, and each value mapped by the function's table (`feComponentTransfer`).
@@ -579,6 +598,9 @@ drawer     ┌ path: source › folder › drawing ······ search ─┐   
 ```
 
 The tabs (`components/sources/SourceTabs.tsx`) show a source by `showConnection`, as the list's rows do; the showing tab ends in the account panel's `⋯`, and the account panel is at the head of the folders' column.
+The account panel is keyed by the source it shows, so nothing it holds, a question half asked or a list of devices, is drawn or acted on under another source's name.
+What a source never sent goes only by the user's answer to a question asked before anything happens, and a discard or a move is held to the list the user was shown (`releaseConnection`'s `seen`), never the live one.
+A move of it into another account names that account in both of its steps, and says that a drawing sent once stays there in its older version and that an unsent rename or delete is not carried.
 The path bar (`components/shell/PathBar.tsx`) is the source › the folder › the drawing open; the source's step opens the sources as a list (`SourcePanel`) with the account panel, the folder's the tree (`Sidebar`), each put away by its step, by Escape, by Back, or once a source is shown or a folder opened, each a step in the history, as the editor's library drawer is (§7, "Where the user is, in the URL").
 `Mod+Shift+F` (`useSearchKey`) puts the cursor in the search: the library's field on its own screen, and from the editor the drawer's, opened for it, or on compact the library's, going back to it.
 A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
@@ -652,6 +674,8 @@ What could not move without changing behaviour stays an effect, listed in the re
 Carried over from skysa-notes.
 Every word the user reads is in the English catalog, `apps/web/src/i18n/en/`, as whole sentences with `{placeholders}` and `{ one, other }` for a count, looked up by `t('…')`; `rich()` renders a message with `<tags>` around words.
 `tests/i18n.test.tsx` holds every message to what a translation has to keep.
+The locale is settled once, as the page loads, so another language is a reload and nothing tells React the words moved.
+Where Photoshop or Illustrator names a command, a tool or an option, the English is that name, and a translation takes the one that locale's Photoshop uses.
 The catalog, the code and the docs are US English; British English, if it is wanted, is a catalog of its own (`en-GB`), not a change to this one.
 
 ### Search
@@ -693,6 +717,7 @@ What follows is this app's own.
   A window whose own upgrade an older one holds up says it is waiting.
 - The browser is asked to keep the store (`navigator.storage.persist()`, `store/keeping.ts`) when the first drawing is made in the device's own library, once per device, since Firefox answers with a prompt, and again when the app is installed, which Chromium weighs.
   The storage panel says, while the device's own library holds anything and the browser has not agreed, that the drawings may be cleared.
+  It does not advise installing the app: in Safari a Home Screen app keeps its storage apart from Safari's, so it would open empty.
 
 **Brand.**
 What the app is called and how it looks come from a `brand.json` at build time: the default brand in `apps/web/brand/` ("Draw", in gray, the pen-stroke icons drawn by `brand/icons.mjs`), or a deployment's own, pointed at with `DRAW_BRAND`.
@@ -705,7 +730,7 @@ The brand is never data identity: the app folder, the marker, the database and t
 
 Carried over; the SVG-specific lines are new.
 
-- `script-src 'self'`, nothing inline, no `eval`, no `new Function` (`public/_headers`, `tests/csp.test.ts`); zod's JIT is turned off before any schema is built (`src/jitless.ts`).
+- `script-src 'self'`, nothing inline, no `eval`, no `new Function` (`public/_headers`, `tests/csp.test.ts`); zod's JIT is turned off before any schema is built (`src/jitless.ts`), since the browser reports its probe for `new Function` as a violation even though zod catches the refusal.
   Load-bearing: the per-connection credential lives in IndexedDB.
 - **SVG is script's way in.**
   An SVG in the DOM runs its `<script>`, its `on*` handlers and its `javascript:` hrefs, and can reach the page.

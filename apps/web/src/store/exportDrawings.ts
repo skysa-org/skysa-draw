@@ -22,39 +22,6 @@ import { rowsOf } from './rows.js';
 import { isLive } from './rowStates.js';
 import type { Unsynced } from './unsynced.js';
 
-/**
- * Drawings out of the app as files, with no provider involved.
- *
- * For the positions sync cannot help with. Text that exists only on this
- * device, in a source that is being let go or can no longer be reached, where
- * the choice would otherwise be between losing it and never leaving
- * (docs/ARCHITECTURE.md §6). And a library that has never had a provider at
- * all: a device with nothing connected keeps its drawings in this browser alone,
- * with no provider client to zip the folder for it and no other copy if the
- * browser clears its storage (docs/ARCHITECTURE.md §14). Each drawing is written
- * as the file a push would have sent, at the path it would have had, so what
- * comes out can be dropped into the folder of any account and be the same
- * drawings.
- *
- * A ZIP written by hand, stored and not compressed. Drawings are small, DEFLATE is
- * a dependency or a few hundred lines, and a stored archive is a header, the
- * bytes, and a table of contents — little enough to get exactly right and to
- * check field by field (`tests/store/exportDrawings.test.ts`). The files beside the
- * drawings (skysa-notes #187) go in as the bytes this device holds of them: pictures and
- * documents are compressed already, and would gain nothing. Nothing here touches the
- * network, and a blob handed to `<a download>` is not a script or a fetch, so
- * the content security policy has nothing to say about it.
- *
- * The format, as far as it is used:
- * https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT (§4.3.7 local
- * header, §4.3.12 central directory, §4.3.16 end record, §4.4.4 flag bit 11).
- */
-
-/**
- * Bytes over a buffer of their own, which is what `new Uint8Array(n)` makes and
- * what a `Blob` will take: the plain `Uint8Array` type allows a shared buffer,
- * and a blob cannot be made of memory another thread may still be writing.
- */
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export interface ZipFile {
@@ -104,41 +71,21 @@ export class ArchiveLimitError extends RangeError {
 	}
 }
 
+// https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
 const LOCAL_HEADER = 0x04034b50;
 const CENTRAL_HEADER = 0x02014b50;
 const END_RECORD = 0x06054b50;
-/** 2.0, the lowest anything asks for. Made by the same, on no system in particular. */
 const VERSION = 20;
-/** Bit 11: the name is UTF-8. Without it a reader is entitled to assume code page 437. */
 const UTF8_NAMES = 0x0800;
 const STORED = 0;
-/**
- * The MS-DOS directory attribute, in the low byte of the external attributes,
- * which is where a writer "made by" host 0 puts them (APPNOTE §4.4.15). The
- * trailing slash is what most readers go by; this is for the ones that go by
- * the attribute instead.
- */
 const DIRECTORY = 0x10;
-/**
- * What a 16-bit count and a 32-bit size cannot say. The all-ones value of each
- * field is not a number in it: it is how ZIP64 says "look in the extra record"
- * (APPNOTE §4.4.1.4), so an archive of exactly 0xFFFF entries is one a reader
- * goes looking for a record this writer never makes. Both are refused from
- * there up.
- */
 const ZIP64_ENTRIES = 0xffff;
 const ZIP64_BYTES = 0xffffffff;
-/** The name's length is a plain 16-bit count, with no such meaning at the top. */
 const MAX_NAME_BYTES = 0xffff;
 
 const u16 = (value: number): number[] => [value & 0xff, (value >>> 8) & 0xff];
 const u32 = (value: number): number[] => [...u16(value & 0xffff), ...u16(value >>> 16)];
 
-/**
- * MS-DOS time and date, which is local time in two-second steps from 1980 to
- * 2107 — the format has no zone, and every reader shows it as the wall clock.
- * Anything earlier is 1980-01-01, which is also what "no date" reads as.
- */
 const dosStamp = (modifiedAt: number | undefined): { time: number; date: number } => {
 	const at = new Date(modifiedAt ?? 0);
 	const year = at.getFullYear();
@@ -151,7 +98,6 @@ const dosStamp = (modifiedAt: number | undefined): { time: number; date: number 
 	};
 };
 
-/** What a file is called when nothing is left of the name it came with. */
 const unnamed = (): string => `${t('connection.download.unnamedFile')}${DRAWING_EXTENSION}`;
 
 /**
@@ -178,10 +124,8 @@ export const entryName = (path: string): string => {
 	return name === '' ? unnamed() : name;
 };
 
-/** `entryName` without the stand-in: a folder named nothing is the root, and is no entry. */
 const safeName = (path: string): string => normalizePath(path.replace(/\\/g, '_'));
 
-/** `name (2).svg`, `name (3).svg`: the extension kept, so the file still opens as what it is. */
 const numbered = (path: string, n: number): string => {
 	const name = basename(path);
 	const dot = extensionAt(name);
@@ -190,32 +134,6 @@ const numbered = (path: string, n: number): string => {
 	return `${folder === '' ? '' : `${folder}/`}${stem} (${String(n)})${extension}`;
 };
 
-/**
- * Every file under a name of its own, in the order given: the first at a name
- * keeps it and each later one is numbered. The store allows two rows at one
- * path (`createDatabase` in `store/db.ts` says why); an archive that held both
- * under one name would unpack as one file, and which one is up to the tool.
- *
- * Compared folded, as everywhere else: `Plan.svg` and `plan.svg` are two names in
- * the archive and one file on the disk most people will unpack it onto.
- *
- * **A folder is a name too.** `a/b.svg` makes `a` a directory wherever this is
- * unpacked, and a file called `a` beside it is then the one the tool cannot
- * write — or the one it writes first, and then cannot make the directory. So
- * every folder any file implies is taken before any file is placed, which is
- * why it cannot matter which of the two came first, and it is the file that
- * gives way: renaming the folder would move every drawing inside it.
- *
- * An empty folder is a folder with no file to imply it (`ZipFolder`), so it
- * is written as an entry of its own and takes its name, and every name above
- * it, in the same way and just as early.
- *
- * The two collections below are written to as it goes, and nothing outside
- * this function ever sees them. Built the immutable way — a new set and a new
- * array per file — this was quadratic, and an export is asked for at the one
- * moment the user most needs it to finish: ten thousand drawings took four
- * seconds of a frozen tab, twenty thousand took seventeen.
- */
 const apart = (
 	files: readonly ZipFile[],
 	folders: readonly ZipFolder[]
@@ -228,8 +146,6 @@ const apart = (
 			...empty.flatMap((folder) => [...ancestorPaths(folder.path), folder.path]),
 		].map(foldPath)
 	);
-	// Where the numbering of each contested name has got to, so the thousandth
-	// file at one path starts looking at 1001 and not at 2.
 	const reached = new Map<string, number>();
 
 	const placed = named.map((file) => {
@@ -249,14 +165,6 @@ const apart = (
 	return { files: placed, folders: empty };
 };
 
-/**
- * The folders that need an entry of their own: each one given that no file is
- * in, once under any spelling. Named by the rule a file's path is, so the check
- * and the writer agree; the root is not a folder anything unpacks into, and so
- * is not one.
- *
- * `seen` is written to as it goes, for the reason `apart` gives.
- */
 const emptyFolders = (folders: readonly ZipFolder[], files: readonly ZipFile[]): ZipFolder[] => {
 	const filled = new Set(files.flatMap((file) => ancestorPaths(file.path).map(foldPath)));
 	const seen = new Set<string>();
@@ -270,32 +178,20 @@ const emptyFolders = (folders: readonly ZipFolder[], files: readonly ZipFile[]):
 		});
 };
 
-/**
- * An entry's two records, each as the parts it is made of. Kept apart rather
- * than joined, so a file's bytes are never copied: a 25 MB picture goes into
- * the blob as the buffer it was read into (`zipParts`).
- */
 interface Entry {
 	local: Bytes[];
-	/** How many bytes `local` comes to, which is where the next entry begins. */
 	size: number;
 	central: Bytes[];
 }
 
-/** `attributes` is the external attributes field: `DIRECTORY` for a folder, nothing for a file. */
 const entryFor = (file: ZipFile, offset: number, attributes = 0): Entry => {
 	const name = new TextEncoder().encode(file.path);
-	// Written into sixteen bits. One byte over, and the field wraps: the header
-	// says the name is short, and everything after it is read from the wrong
-	// place — by a reader that reports a corrupt archive, if the user is lucky.
 	if (name.length > MAX_NAME_BYTES) {
 		throw new ArchiveLimitError('name', "A drawing's path is too long to archive");
 	}
 	const data =
 		typeof file.content === 'string' ? new TextEncoder().encode(file.content) : file.content;
 	const { time, date } = dosStamp(file.modifiedAt);
-	// The part the two headers share, in the order both have it. Stored, so the
-	// compressed size is the size.
 	const described = [
 		...u16(UTF8_NAMES),
 		...u16(STORED),
@@ -305,7 +201,6 @@ const entryFor = (file: ZipFile, offset: number, attributes = 0): Entry => {
 		...u32(data.length),
 		...u32(data.length),
 		...u16(name.length),
-		// No extra field.
 		...u16(0),
 	];
 	const header = Uint8Array.from([...u32(LOCAL_HEADER), ...u16(VERSION), ...described]);
@@ -318,7 +213,6 @@ const entryFor = (file: ZipFile, offset: number, attributes = 0): Entry => {
 				...u16(VERSION),
 				...u16(VERSION),
 				...described,
-				// No comment, disk 0, no internal attributes.
 				...u16(0),
 				...u16(0),
 				...u16(0),
@@ -350,8 +244,6 @@ export const zipParts = (
 	files: readonly ZipFile[],
 	folders: readonly ZipFolder[] = []
 ): Bytes[] => {
-	// Before any work, where the files alone are already too many; the folders
-	// can only add to them.
 	if (files.length >= ZIP64_ENTRIES) {
 		throw new ArchiveLimitError('entries', 'Too many drawings for one archive');
 	}
@@ -360,8 +252,6 @@ export const zipParts = (
 		throw new ArchiveLimitError('entries', 'Too many drawings for one archive');
 	}
 
-	// Where the next local header goes: each entry's offset is the sum of those
-	// before it, kept as it goes rather than added up again for every file.
 	const size = cell(0);
 	const next = (file: ZipFile, attributes?: number): Entry => {
 		const entry = entryFor(file, size.current, attributes);
@@ -375,8 +265,6 @@ export const zipParts = (
 		...placed.files.map((file) => next(file)),
 	];
 	const directory = concatBytes(entries.flatMap((entry) => entry.central));
-	// Every 32-bit field in the archive — each offset, each size, the
-	// directory's own — is smaller than this sum, so one check covers them all.
 	if (size.current + directory.length >= ZIP64_BYTES) {
 		throw new ArchiveLimitError('bytes', 'Too much for one archive');
 	}
@@ -386,14 +274,12 @@ export const zipParts = (
 		directory,
 		Uint8Array.from([
 			...u32(END_RECORD),
-			// One disk, and this is it.
 			...u16(0),
 			...u16(0),
 			...u16(entries.length),
 			...u16(entries.length),
 			...u32(directory.length),
 			...u32(size.current),
-			// No comment.
 			...u16(0),
 		]),
 	];
@@ -423,24 +309,11 @@ export const DOWNLOAD_GRACE_MS = 60_000;
 
 const two = (value: number): string => String(value).padStart(2, '0');
 
-/**
- * The day on the user's clock, which is the day they will look for the file
- * under — and the clock the entries inside are stamped by. `toISOString` is
- * UTC: for anyone east of Greenwich, an export made before breakfast would be
- * named for yesterday.
- */
 const today = (): string => {
 	const now = new Date();
 	return `${String(now.getFullYear())}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
-/**
- * Hand an archive to the user's disk (`download`).
- *
- * Handed the archive's parts, not drawings, so every caller writes the archive
- * before it gets here: `zipParts` can throw, and nothing is to be made that
- * would need letting go until it has not.
- */
 const save = (parts: readonly Bytes[], filename: string): void => {
 	download(new Blob([...parts], { type: 'application/zip' }), filename, DOWNLOAD_GRACE_MS);
 };
@@ -459,14 +332,6 @@ export interface Library {
 	missing: number;
 }
 
-/**
- * The files of `rows` this device holds the bytes of, and how many it does
- * not. Which bytes count is `accepts`, and by default only the file as it is
- * now: bytes of a version the remote has moved on from are not the file, and
- * are not written under its name. Stamped `at`, the export: a file row carries
- * no date of its own, and the earliest date the format has would put every
- * picture in 1980.
- */
 const heldFiles = async (
 	db: Pick<DrawDatabase, 'fileBytes'>,
 	rows: readonly FileRecord[],
@@ -486,15 +351,6 @@ const heldFiles = async (
 	return { files, missing: sorted.length - files.length };
 };
 
-/**
- * Refuse an archive too big to write before a byte of it is read: `zipParts`
- * would refuse it too, but only once every file was in memory, and four
- * gigabytes of pictures is a tab the browser kills first. Counted from the
- * rows, for the files whose bytes are held. A stale copy is counted at the
- * size the remote has now, not its own, and will not be written at all, so
- * this can refuse an archive within a few stale files of the limit that would
- * just have fitted; `zipParts` still has the last word on one that passes.
- */
 const refuseOversize = (rows: readonly FileRecord[], held: ReadonlySet<string>): void => {
 	const size = rows.reduce((total, file) => (held.has(file.id) ? total + file.size : total), 0);
 	if (size >= ZIP64_BYTES) throw new ArchiveLimitError('bytes', 'Too much for one archive');
@@ -515,7 +371,6 @@ export const libraryOf = (db: DrawDatabase, connectionId: string): Promise<Libra
 			rowsOf(db.drawings, connectionId).filter(isLive).toArray(),
 			rowsOf(db.folders, connectionId).sortBy('path'),
 			rowsOf(db.files, connectionId).toArray(),
-			// Keys alone, which is all `refuseOversize` needs.
 			rowsOf(db.fileBytes, connectionId).primaryKeys(),
 		]);
 		refuseOversize(rows, new Set(held.map(([, id]) => id)));
@@ -571,7 +426,6 @@ export const holdsAnything = async (db: DrawDatabase, connectionId: string): Pro
 	(await rowsOf(db.drawings, connectionId).filter(isLive).first()) !== undefined ||
 	(await holdsFile(db, connectionId));
 
-/** Whether some file of one source has its current bytes here (`holdsAnything`). */
 const holdsFile = (db: DrawDatabase, connectionId: string): Promise<boolean> =>
 	db.transaction('r', db.files, db.fileBytes, async () => {
 		const rows = new Map(

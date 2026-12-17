@@ -10,12 +10,6 @@ import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
 import { fileOf } from './fixtures.js';
 
-/**
- * An Illustrator file of several artboards imported from the library
- * (docs/ARCHITECTURE.md §7, "Import"), its converter, which needs pdf.js's
- * worker and a canvas, stood in for.
- */
-
 vi.mock('../../src/import/formats/ai.js', () => {
 	const board = (number: number) => ({
 		size: { width: 10, height: 10 },

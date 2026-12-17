@@ -21,12 +21,6 @@ import type { PdfFont, TextState } from './text.js';
 import { type Cells, copiesOf, MAX_CELL_DEPTH } from './tiling.js';
 
 /**
- * The walk of a PDF page's operators (`page.ts`): its state, the graphics
- * state as pdf.js's canvas keeps it, and how it writes what is painted as
- * SVG, inside the clip and the soft mask it is painted in.
- */
-
-/**
  * The most a page may hold before it is refused as too large rather than
  * written: limits on what a file asks of the walk, each well past anything
  * Illustrator writes, so that a file made to be costly ends in a refusal and
@@ -100,18 +94,13 @@ type Clip = Readonly<{
 	transform: Matrix;
 	rule: FillRule;
 	parent: Clip | undefined;
-	/** How many clips this one is inside, itself included. */
 	depth: number;
 }>;
 
-/** A soft mask: what its group painted, which masks what is painted while it is set. */
 type SoftMask = Readonly<{
 	serial: number;
-	/** Masks by the content's alpha, not its luminosity. */
 	alpha: boolean;
-	/** The markup its group was walked into. */
 	content: string;
-	/** Its transfer function: the value each of 256 maps to, from 0 to 255. */
 	transfer?: readonly number[];
 }>;
 
@@ -180,7 +169,6 @@ export type Walk = Readonly<{
 	cellScope?: string;
 }>;
 
-/** A pattern's cell being walked: its number among the page's cells, how deep it is, and whether it paints in its own colours. */
 type InCell = Readonly<{ number: number; depth: number; uncoloured: boolean }>;
 
 /** A cell walked and defined in the scope: its id, what defines it, and the walk past it; no id where the page's operators ran out before it. */
@@ -211,8 +199,6 @@ export type Handler = (
 	index: number,
 	context: Context
 ) => Walk;
-
-// ---- Writing ---------------------------------------------------------------
 
 export const BLENDS: ReadonlySet<string> = new Set([
 	'multiply',
@@ -246,11 +232,6 @@ export const written = (walk: Walk, markup: string): Walk => {
 export const capturing = (walk: Walk): Capture | undefined =>
 	walk.groups.findLast((group): group is Capture => group !== undefined);
 
-/**
- * Where a soft mask's markup names the scope it is written in: its content is
- * written again in each run that uses it, and what it defines named for that
- * run (`emit`). Not a character XML allows, so not one a page's markup has.
- */
 const WRITTEN_IN = '\u0001';
 
 /**
@@ -270,13 +251,6 @@ export const paintId = (walk: Walk): Readonly<{ id: string; walk: Walk }> => ({
 	walk: { ...walk, serial: walk.serial + 1 },
 });
 
-/**
- * A soft mask's definition. One with a transfer function masks by the alpha
- * its filter maps its content's to, as pdf.js's canvas does: a luminosity
- * mask's luminosity (its content over its backdrop, which is opaque) made its
- * alpha first, by pdf.js's weights, then each value mapped by the function's
- * table.
- */
 const maskMarkup = (softMask: SoftMask, id: string, content: string, context: Context): string => {
 	const { x, y, width, height } = context.area;
 	const area = `x="${num(x)}" y="${num(y)}" width="${num(width)}" height="${num(height)}"`;
@@ -320,7 +294,6 @@ export const emit = (
 	const masked = softMask === undefined ? markup : `<g mask="url(#${maskId})">${markup}</g>`;
 	if (clip === undefined) return written(walk, `${maskDefs}${defs}${masked}`);
 	const clipId = (each: Clip): string => `pdf-clip-${each.serial}-${scope}`;
-	// The chain from the outermost clip in: each refers to the one outside it.
 	const define = (each: Clip): string => {
 		const key = `${scope}:${each.serial}`;
 		if (context.defined.has(key)) return '';
@@ -338,12 +311,6 @@ export const emit = (
 
 type Painted = Readonly<{ value: string; defs: string; walk: Walk }>;
 
-/**
- * A tiling pattern as an SVG `<pattern>`, a tile its steps wide and high in
- * the pattern's space (`space`), drawing its cell, defined once in the scope,
- * where the cell's box reaches it; an uncoloured one in its colour, which
- * the cell paints in as `currentColor`.
- */
 const tilingPaint = (
 	walk: Walk,
 	pattern: Tiling,
@@ -372,7 +339,6 @@ const tilingPaint = (
 	};
 };
 
-/** The box of `box` taken through `m`. */
 const boxThrough = (m: Matrix, [x0, y0, x1, y1]: Box): Box => {
 	const corners = [apply(m, x0, y0), apply(m, x1, y0), apply(m, x0, y1), apply(m, x1, y1)];
 	const xs = corners.map(([x]) => x);
@@ -404,12 +370,6 @@ export const meshUse = (
 	return { use: `<use href="#${id}" transform="${matrixText(at)}"${attributes}/>`, defs };
 };
 
-/**
- * A mesh as a pattern of its picture, which fills the shape painted with it,
- * the shape still a shape: one tile over the picture and the shape both
- * (`extent`, in the element's space), so the picture repeats nowhere the
- * shape is.
- */
 const meshPaint = (
 	walk: Walk,
 	key: string,
@@ -433,7 +393,6 @@ const meshPaint = (
 	const [x0, y0, x1, y1] = tile;
 	if (!(x1 > x0 && y1 > y0)) return undefined;
 	const named = paintId(walk);
-	// The tile's content starts at its corner.
 	const { use, defs } = meshUse(named.walk, key, mesh, [1, 0, 0, 1, -x0, -y0], context);
 	return {
 		value: `url(#${named.id})`,
@@ -447,9 +406,7 @@ export const paintOf = (
 	walk: Walk,
 	paint: Paint,
 	context: Context,
-	/** The space of the element painted: user space, unless it is in one of its own. */
 	element: Matrix = walk.graphics.ctm,
-	/** The box of what is painted, in the element's space, where it is known: a mesh's pattern covers it. */
 	extent?: Box
 ): Painted | undefined => {
 	if (paint.kind === 'color') {
@@ -500,8 +457,6 @@ export const strokeAttributes = (graphics: Graphics, value: string): string => {
 	const dashed = dash.some((length) => length > 0);
 	return [
 		` stroke="${escape(value)}"`,
-		// A width of nothing is the thinnest line the device can draw: one
-		// pixel, whatever the transform.
 		lineWidth === 0 ? ' stroke-width="1" vector-effect="non-scaling-stroke"' : '',
 		lineWidth === 0 || lineWidth === 1 ? '' : ` stroke-width="${num(lineWidth)}"`,
 		lineCap === 0 ? '' : ` stroke-linecap="${LINE_CAPS[lineCap] ?? 'butt'}"`,
@@ -513,12 +468,6 @@ export const strokeAttributes = (graphics: Graphics, value: string): string => {
 	].join('');
 };
 
-/**
- * Whether a paint is one the walk can draw: not a pattern pdf.js could not
- * read, a tiling pattern nested past `MAX_CELL_DEPTH` or reaching past its
- * copies' limit, or a shading that is neither a gradient nor a mesh painted
- * as a picture.
- */
 const isDrawable = (paint: Paint, context: Context): boolean => {
 	if (paint.kind === 'unsupported') return false;
 	if (paint.kind === 'tiling') {
@@ -547,11 +496,6 @@ export const paintsUnsupported = (
 	(fill !== undefined && !isDrawable(graphics.fill, context)) ||
 	(stroke && !isDrawable(graphics.stroke, context));
 
-/**
- * The box of a path's points, its control points with them, in its own
- * space: every number of its data, in pairs. Folded rather than spread into
- * `Math.min`, whose arguments a long path's numbers would overflow.
- */
 const extentOf = (d: string): Box | undefined => {
 	const numbers = (d.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? []).map(Number);
 	return numbers.length < 2
@@ -585,7 +529,6 @@ export const paintPath = (
 			? undefined
 			: paintOf(dropped, graphics.fill, context, graphics.ctm, extent);
 	const afterFill = filled?.walk ?? dropped;
-	// A stroke reaches past the path by half its width, and further at a mitred corner.
 	const reach = (graphics.lineWidth * Math.max(1, graphics.miterLimit)) / 2;
 	const stroked = stroke
 		? paintOf(
@@ -638,8 +581,6 @@ export const idPart = (name: string): string =>
 			/\w/.test(character) ? character : `-${character.codePointAt(0)?.toString(16) ?? ''}-`
 		)
 		.join('');
-
-// ---- The state -------------------------------------------------------------
 
 export const withGraphics = (walk: Walk, change: Partial<Graphics>): Walk => ({
 	...walk,

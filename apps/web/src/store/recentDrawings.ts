@@ -6,22 +6,6 @@ import { readJson } from './prefs.js';
 import { isLive } from './rowStates.js';
 import type { FoundDrawing } from './words.js';
 
-/**
- * The drawings opened lately on this device, newest first: what the search
- * field offers before anything is typed in it (`SearchField`), so going back
- * to a drawing worked on a minute ago is a press on the field and one on its
- * name (docs/decisions/0008-search.md).
- *
- * Ported from skysa-notes' `store/recentNotes.ts` (at 2e8d6a3). One list for
- * every source, as search is one question across all of them, a drawing in it
- * named by its source and its id together. In `prefs`, so it never leaves the
- * device and is not synced; ids only — no title, no path — so a drawing
- * renamed or moved keeps its place in it, and nothing of what it says is
- * copied. A drawing moved to another source, or given another id there,
- * keeps its place (`carryRecent`), and a source let go of takes its drawings
- * out of the list (`forgetRecentOf`).
- */
-
 /** How many the field lists. */
 export const RECENT_SHOWN = 8;
 
@@ -35,10 +19,6 @@ const KEY = 'recentDrawings';
 
 const stored = z.array(z.tuple([z.string(), z.string()]));
 
-/**
- * The list a row holds, whatever is in it: one written by a later version, or
- * hand-edited, is a list the app cannot use, and so the same as none.
- */
 const read = (value: string | undefined): DrawingKey[] => readJson(value, stored) ?? [];
 
 /** The drawings opened lately, as keys, newest first. */
@@ -69,12 +49,6 @@ export const rememberRecent = async (
 	});
 };
 
-/**
- * Rewrite the list, and not at all where nothing changes, inside the caller's
- * transaction, which is the one moving or forgetting a source's rows: as
- * skysa-notes' `rewrite`, a promise of Dexie's own rather than an `async`
- * function's, which a transaction does not follow and commits early under.
- */
 const rewrite = (
 	db: Pick<DrawDatabase, 'prefs'>,
 	change: (keys: readonly DrawingKey[]) => DrawingKey[]

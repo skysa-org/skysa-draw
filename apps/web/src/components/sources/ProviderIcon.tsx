@@ -4,18 +4,6 @@ import type { ReactNode } from 'react';
 import type { ConnectedSource } from '../../store/connection.js';
 import { LOCAL_CONNECTION_ID } from '../../store/db.js';
 
-/**
- * Which kind of place a source is, in front of its name: on its row, and on
- * each provider the `+` offers. This app's own marks, drawn in the line style
- * of the rest of its icons (`components/ui/icons.tsx`): a device for this
- * device's drawings, and a cloud for an account at a provider, whichever it
- * is. The provider's name is always beside the mark, or in the control that
- * holds it, and says which; no vendor's logo is copied in (skysa-notes ships
- * the vendors' own, which are their trademarks and outside its license).
- *
- * Decorative everywhere: the name is beside it, or the button it is in says it.
- */
-
 /** What a source's mark is chosen by: its provider, or this device. */
 export type SourceKind = ProviderKind | 'local' | undefined;
 
@@ -49,7 +37,6 @@ export const DeviceIcon = ({ size }: Readonly<{ size?: number }>) => (
 	</Mark>
 );
 
-/** Storage at a provider: a cloud, whichever provider it is. */
 const CloudIcon = () => (
 	<Mark>
 		<path d="M7 18.5h10a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7 9.5a4.5 4.5 0 0 0 0 9z" />

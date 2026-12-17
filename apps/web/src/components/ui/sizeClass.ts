@@ -30,18 +30,11 @@ export const sizeClassFor = (width: number): SizeClass => {
 	return 'expanded';
 };
 
-/** `matchMedia`, where the window has one: jsdom does not, and a test runs there. */
 const mediaQuery = (query: string): MediaQueryList | undefined =>
 	typeof window.matchMedia === 'function' ? window.matchMedia(query) : undefined;
 
 const unsubscribed = () => undefined;
 
-/**
- * Whether `query` matches, kept current through the list's `change` event.
- * One list per query while the component is mounted, so the list subscribed
- * to is the list read. Where there is no `matchMedia` the answer is
- * `fallback`, and nothing is subscribed to.
- */
 const useMediaQuery = (query: string, fallback: boolean): boolean => {
 	const media = useMemo(() => mediaQuery(query), [query]);
 	const subscribe = useCallback(

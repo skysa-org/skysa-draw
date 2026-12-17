@@ -60,10 +60,6 @@ export const offersDisconnect = (open: boolean, blocked: boolean): Offer => {
 	return blocked ? 'not yet' : 'yes';
 };
 
-/**
- * Whether the scheduler syncs the source now: not before it has begun, nor
- * while a first import holds it. What a sync is needed for waits on it.
- */
 const syncsHere = (bound: SyncStateRecord, phase: SchedulerStatus['phase']): boolean =>
 	!importingHere(bound) && phase !== 'local';
 
@@ -91,10 +87,8 @@ export const storageItems = ({
 	rescanning: boolean;
 	onRescan: () => void;
 	download: readonly MenuItem[];
-	/** What the provider keeps from the app (`unseenItem`). */
 	about: readonly MenuItem[];
 	stranded: boolean;
-	/** Whether the disconnect question is open. */
 	open: boolean;
 	disconnectBlocked: boolean;
 	syncNow: () => void;
@@ -129,8 +123,6 @@ export const storageItems = ({
 					{
 						id: 'stop-here',
 						label: t('account.menu.stopHere'),
-						// The same question again, and nothing asked of the server:
-						// it has already refused, and nothing on it is touched.
 						onSelect: () => {
 							ask(false);
 						},

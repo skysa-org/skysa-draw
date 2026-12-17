@@ -7,12 +7,6 @@ import {
 	shownSourceName,
 } from '../../src/store/renaming.js';
 
-/**
- * A folder or source being renamed, for everything else on screen that names
- * it (`store/renaming.ts`): what they show while it is typed, and when they let
- * go of it.
- */
-
 const folder = (key: string, text: string): Renaming => ({ kind: 'folder', key, text });
 
 describe('a folder’s path, while the folder is being renamed', () => {
@@ -54,9 +48,7 @@ describe('a source’s name, while it is being renamed', () => {
 			text: 'Work',
 			given: { was: 'Dropbox' },
 		};
-		// The store has not caught up yet.
 		expect(shownSourceName('c1', 'Dropbox', renaming)).toBe('Work');
-		// It has, and what it says wins.
 		expect(shownSourceName('c1', 'Work, again', renaming)).toBe('Work, again');
 	});
 });
@@ -78,7 +70,6 @@ describe('the store', () => {
 	it('marks it given over what it was called, and lets go only of the one it holds', () => {
 		const renamings = createRenamings();
 		renamings.typed('source', 'c1', 'Work');
-		// Another rename's answers do nothing to this one.
 		renamings.give('source', 'c2', 'OneDrive');
 		renamings.clear('folder', 'c1');
 		expect(renamings.get()?.given).toBeUndefined();

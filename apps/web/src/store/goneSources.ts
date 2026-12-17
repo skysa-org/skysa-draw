@@ -27,7 +27,6 @@ export type SourceIdentity = Pick<
 const gone = new Map<string, SourceIdentity>();
 
 export const goneSources = {
-	/** The source's row as it was, the moment it went. */
 	remember: (state: SyncStateRecord): void => {
 		const { provider, accountId, displayName, clientId } = state;
 		gone.set(state.connectionId, {
@@ -38,11 +37,9 @@ export const goneSources = {
 		});
 	},
 	recall: (connectionId: string): SourceIdentity | undefined => gone.get(connectionId),
-	/** Bound again under the same id: no longer gone, and its row says whose it is. */
 	forget: (connectionId: string): void => {
 		gone.delete(connectionId);
 	},
-	/** Nothing remembered, as a new page life starts. For tests, where a file is one page life. */
 	clear: (): void => {
 		gone.clear();
 	},

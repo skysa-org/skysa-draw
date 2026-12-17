@@ -3,12 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolButton } from '../../src/components/ui/ToolButton.js';
 
-/**
- * A tool in the tool bar (docs/ARCHITECTURE.md §7, "The interface"): named,
- * pressed when it is the tool in hand, its key in its tooltip, and a long
- * press — which is how a phone asks for a tool's options — instead of a click.
- */
-
 beforeEach(() => {
 	vi.useFakeTimers();
 });
@@ -37,7 +31,6 @@ const renderTool = (props: Partial<Parameters<typeof ToolButton>[0]> = {}) => {
 	};
 };
 
-/** A press held for `ms`, then let go over the button, and the click the browser sends after. */
 const press = (button: HTMLElement, ms: number) => {
 	fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
 	act(() => {
@@ -97,7 +90,6 @@ describe('ToolButton', () => {
 		fireEvent.click(button);
 		expect(onClick).not.toHaveBeenCalled();
 
-		// The next press is an ordinary one again.
 		press(button, 100);
 		expect(onClick).toHaveBeenCalledTimes(1);
 		expect(onMenu).toHaveBeenCalledTimes(1);
@@ -143,7 +135,6 @@ describe('ToolButton', () => {
 		fireEvent.contextMenu(button);
 		expect(onMenu).toHaveBeenCalledTimes(1);
 		expect(onMenu).toHaveBeenLastCalledWith(button);
-		// The menu key: a context menu with no press before it.
 		fireEvent.contextMenu(button);
 		expect(onMenu).toHaveBeenCalledTimes(2);
 		expect(onClick).not.toHaveBeenCalled();
@@ -152,7 +143,6 @@ describe('ToolButton', () => {
 	it('opens one menu for a long press, not a second for the touch menu after it', () => {
 		const { button, onMenu } = renderTool();
 		fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
-		// A touch screen's own menu, arriving before the long press is up.
 		fireEvent.contextMenu(button);
 		expect(onMenu).not.toHaveBeenCalled();
 		act(() => {

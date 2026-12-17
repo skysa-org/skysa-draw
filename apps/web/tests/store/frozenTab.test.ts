@@ -7,17 +7,6 @@ import { beforeClosing } from '../../src/store/heldEdits.js';
 import { tabState } from '../../src/store/staleTab.js';
 import { deleteAfterTest, watchedDatabase } from '../support/db.js';
 
-/**
- * A tab the browser freezes (`store/frozenTab.ts`). What cannot be shown here
- * is the freeze itself: fake-indexeddb answers on timers the page never stops.
- * What can is that the tab holds no connection while frozen, so that anything
- * asked of it then has to open the database first — the step that holds no
- * table — and that it carries on as before once it is resumed.
- *
- * One file, in one order: out of date is for good, so the test that needs it
- * comes last.
- */
-
 afterEach(() => {
 	vi.restoreAllMocks();
 });
@@ -32,11 +21,8 @@ const freeze = () => {
 	document.dispatchEvent(new Event('freeze'));
 };
 
-// In the order written, even when the run is shuffled: see above.
 describe('a tab the browser freezes', { shuffle: false }, () => {
 	it('is watched for only on the database the tab is watched through', () => {
-		// A database made for a test, or beside the app's own for a moment, must
-		// not leave a listener on `document` behind it (skysa-notes #445).
 		const added = vi.spyOn(document, 'addEventListener');
 		const removed = vi.spyOn(document, 'removeEventListener');
 		const freezes = (spy: typeof added) =>
@@ -75,9 +61,6 @@ describe('a tab the browser freezes', { shuffle: false }, () => {
 	});
 
 	it('is let alone while it is opening, and lets go once it is open', async () => {
-		// Frozen while an upgrade runs: a slow migration over a big library, on a
-		// phone. Closed then, the open would finish with no connection, and
-		// nothing would ask for one again.
 		const db = watchedDatabase();
 		db.on('populate', () => {
 			freeze();
@@ -103,8 +86,6 @@ describe('a tab the browser freezes', { shuffle: false }, () => {
 		});
 
 		freeze();
-		// Another tab, as far as Dexie can tell: its own connection, and its
-		// write reaches this one's live queries the way a broadcast would.
 		const other = createDatabase(db.name);
 		deleteAfterTest(other);
 		await other.prefs.put({ key: 'shared', value: 'from the other tab' });
@@ -119,10 +100,6 @@ describe('a tab the browser freezes', { shuffle: false }, () => {
 	});
 
 	it('is let alone while it is out of date and finishing its writes', async () => {
-		// Out of date is closed for good, but not at once: the newer build's
-		// upgrade waits while what the editors hold is written. A close that
-		// left auto-open on, then, would let the upgrade through and the write
-		// open the newer database.
 		const db = await thisTab();
 		const held: { release: () => void } = { release: () => undefined };
 		const release = beforeClosing(

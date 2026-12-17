@@ -6,38 +6,9 @@ import { OPEN_KEPT } from './openFolders.js';
 import { PINS_KEPT } from './pins.js';
 import { PREF_KEYS, readJson, sourceKey, type SourcePref } from './prefs.js';
 
-/**
- * What this device remembers of a source, kept with the source's drawings
- * wherever they go (docs/decisions/0007-folders.md, "Kept on this device"):
- * the prefs kept by source (`PREF_KEYS`). Carried over from skysa-notes'
- * `store/sourcePrefs.ts` at `2e8d6a3528b203d7825576c53fbf1d581af22325`.
- *
- * - **Held for the account** when the source leaves the device
- *   (`holdSourcePrefs`), under a key no connection takes (`heldFor`), and
- *   given back when the account is connected again, under whatever id it has
- *   then. A source whose account nobody named has nothing to be given back
- *   to, and is forgotten.
- * - **Carried** with rows that go into another source for good: a detached
- *   source of the account resumed under a new id, and the device's own
- *   drawings going into a source (`carrySourcePrefs`). Not with drawings moved
- *   into another account's source (`moveUnsyncedTo`): its pins name folders of
- *   its own, which the other account's of the same name are not.
- *
- * Merged, where they meet what that source remembers already (`MERGES`).
- * Every write here is Dexie's own promise, not an `async` function's: they run
- * inside a transaction a layer or two down, and each native layer between it
- * and a write is one more than Dexie follows it through.
- */
-
 /** Where an account's prefs wait while none of its sources is on the device. */
 export const heldFor = (account: string): string => `account:${account}`;
 
-/**
- * How prefs carried meet the one that comes first (`mergeInto`), which is the
- * newest: a list of paths or ids is both, the first's last, as the newest in
- * the order its limit drops from; the place open last is the first's
- * (`mergeLastOpen`). Named for every pref, so a new one has to say.
- */
 type Merge = (own: string | undefined, carried: readonly string[]) => string | undefined;
 
 const list = z.array(z.string());
@@ -61,11 +32,6 @@ const MERGES: Readonly<Record<SourcePref, Merge>> = {
 
 type Ends = Readonly<Record<'pinnedFolders' | 'bottomPinnedFolders', string | undefined>>;
 
-/**
- * A folder is pinned to one end, as `setFolderPin` keeps it. One pinned to the
- * top under one id and to the bottom under another goes to the end the first
- * of them has it at, in `mergeInto`'s order; the other list lets it go.
- */
 const oneEnd = (
 	merged: Ends,
 	ids: readonly string[],
@@ -77,7 +43,6 @@ const oneEnd = (
 			(path) => [path, 'bottom'] as const
 		),
 	]);
-	// Reversed, so the first to place a folder is the one the map keeps.
 	const end = new Map([...placed].reverse());
 	const at = (raw: string | undefined, wanted: 'top' | 'bottom') => {
 		const paths = readJson(raw, list);
@@ -91,12 +56,6 @@ const oneEnd = (
 	};
 };
 
-/**
- * Merge the prefs of `from` into `connectionId`'s: read in one go and written
- * in one. `connectionId`'s own come first, unless `theirsFirst`, where what is
- * carried is the newer. `from`'s rows go, and nothing is written where
- * nothing changes.
- */
 const mergeInto = (
 	db: Pick<DrawDatabase, 'prefs'>,
 	from: readonly string[],

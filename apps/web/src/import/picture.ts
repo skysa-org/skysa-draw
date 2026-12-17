@@ -8,15 +8,6 @@ import {
 } from '@skysa/draw-core';
 import { extensionAt, extensionOf, mediaOf } from '@skysa/storage';
 
-/**
- * A picture's bytes as the app takes them in, whether placed in a drawing
- * (`drawing/export/place.ts`) or opened as one (`import/`): what they are,
- * read from the bytes rather than from what the file says it is (`imageInfo`
- * reads a header without decoding), and the bytes themselves as a `data:` URL,
- * neither decoded nor re-encoded.
- */
-
-/** The pictures taken as they are, by what their bytes say they are. BMP is read, and not taken. */
 const TAKEN: Readonly<Partial<Record<PictureInfo['format'], string>>> = {
 	png: 'image/png',
 	jpeg: 'image/jpeg',
@@ -66,7 +57,6 @@ export const pictureOf = (bytes: Uint8Array, declared: string): Picture | undefi
 	return { type: SVG_TYPE, size: readDrawingSize(text) ?? DEFAULT_DRAWING_SIZE };
 };
 
-/** Bytes as `btoa` takes them, a run at a time: one call over a large file would pass too many arguments. */
 const CHUNK = 0x8000;
 
 const base64Of = (bytes: Uint8Array): string =>

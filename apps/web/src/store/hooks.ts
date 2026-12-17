@@ -24,13 +24,6 @@ import type { DrawingHit, DrawingSearch } from './search.js';
 import { buildFolderTree, type FolderNode, keptTree, withPins } from './tree.js';
 import { type FoundDrawing, type SearchRow, searchRows } from './words.js';
 
-/**
- * The store as the screens read it: live queries, re-run when the rows they
- * read change, in this tab or another. `undefined` until the first answer.
- * Each reads the source the app is showing (`activeConnectionId`), so a
- * switch of source, from this tab or another, re-runs them.
- */
-
 export const useFolders = (): FolderRecord[] | undefined => {
 	const db = useDb();
 	return useLiveQuery(() => foldersOf(db), [db]);
@@ -42,7 +35,6 @@ export const useDrawings = (folderPath: string): DrawingRecord[] | undefined => 
 	return useLiveQuery(() => drawingsUnder(db, folderPath), [db, folderPath]);
 };
 
-/** The last tree each database's query answered, for the next to keep what has not changed. */
 const lastTrees = new WeakMap<DrawDatabase, readonly FolderNode[]>();
 
 /**
@@ -131,7 +123,6 @@ export const useDrawing = (
 	return foundOf(answer.row);
 };
 
-/** Search's module, MiniSearch with it, fetched the first time a search opens. */
 const searchModule = (): Promise<typeof Search> => import('./search.js');
 
 const errorOf = (error: unknown): Error =>
@@ -282,7 +273,6 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 	const open = focused || searching;
 	const loaded = useSyncExternalStore(open ? watchLoad : watchNothing, loadNow);
 	const { module } = loaded;
-	// One index for each search, so the last one's goes with it.
 	const build = useMemo(
 		() => (open && module !== undefined ? buildOf(module.createDrawingSearch()) : undefined),
 		[open, module]
@@ -292,18 +282,10 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 		async () => (search === undefined ? undefined : { search, rows: await searchRows(db) }),
 		[search, db]
 	);
-	// `useLiveQuery` keeps its last value across a change of dependencies, so
-	// without this a search opened again would be answered from the read of the
-	// one before it.
 	const held = read?.search === search ? read : undefined;
 
-	// Refreshed for the read React holds, not whichever finished last, and
-	// answering once every drawing is indexed, by name at least; asked again
-	// as the big drawings' words come in after (`onWords`), a new object so
-	// the answers are worked out again.
 	const watch = useMemo(() => build?.watch(held?.rows) ?? watchNothing, [build, held]);
 	const state = useSyncExternalStore(watch, build?.now ?? nothingBuilt);
-	// As a transition, so the answers are drawn where a key can cut in.
 	const deferred = useDeferredValue(state.built);
 	const built = deferred?.search === search ? deferred : undefined;
 
@@ -311,8 +293,6 @@ export const useDrawingSearch = (query: string, focused = false): DrawingHit[] |
 		if (!searching) return [];
 		return built?.search.find(query);
 	}, [built, query, searching]);
-	// A build that failed is thrown where the answers are drawn, not left
-	// saying "Searching…" for ever.
 	const failed = loaded.failed ?? state.failed;
 	if (failed !== undefined) throw failed;
 	return answers;

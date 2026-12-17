@@ -4,21 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-/**
- * The kit is one version (skysa-notes' record 0018): its packages are released
- * together, and a version can carry a migration the Worker runs, so every
- * manifest here names the same one, exactly. A range would let an install move
- * one package and not the others, with no changeset to say so: the server on a
- * protocol the app's client does not read, say, since the Worker takes the
- * protocol through `@skysa/server` and the app through `@skysa/client`. This
- * app's own packages, `workspace:*`, are not the kit's.
- *
- * In `apps/web` for `node:fs`, as `noControlBytes.test.ts` is.
- */
-
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** The root and every workspace package, as `pnpm-workspace.yaml` finds them. */
 const manifests = [
 	'.',
 	...['apps', 'packages'].flatMap((folder) =>
@@ -33,7 +20,6 @@ const read = (folder: string): Manifest =>
 
 const ours = new Set(manifests.map((folder) => read(folder).name));
 
-/** Each of the kit's packages a manifest names, where, and at what. */
 const named = manifests.flatMap((folder) =>
 	['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].flatMap(
 		(field) =>

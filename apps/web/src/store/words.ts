@@ -5,20 +5,6 @@ import type { DrawDatabase, DrawingRecord } from './db.js';
 import { offThread, readWords } from './digest.js';
 import { isLive } from './rowStates.js';
 
-/**
- * A drawing's words as search reads them (`searchableText` in core,
- * docs/decisions/0008-search.md), kept on this page by the hash of the text
- * they were read from, so that a drawing is read once, not each time the
- * search field takes the cursor, and a search opened again over a library
- * nobody has changed reads no drawing's text at all.
- *
- * By hash, not by drawing: the hash is what says the text is the same, and
- * two drawings that are one file, copied from one source to another, are read
- * once. Kept in memory and nowhere else — words are a copy of what the
- * drawings say, and the drawings are already on the device — and held to
- * `KEPT_CHARACTERS`, the oldest let go first.
- */
-
 /** A drawing as search holds it: everything the row says but its text. */
 export type FoundDrawing = Omit<DrawingRecord, 'text'>;
 
@@ -36,11 +22,6 @@ export interface SearchRow {
 	readonly words?: string;
 }
 
-/**
- * The most characters of words kept, across every drawing: a few hundred
- * drawings' worth at core's most for one (`MAX_SEARCHABLE_TEXT`), and most
- * drawings have a title and a few layer names.
- */
 const KEPT_CHARACTERS = 2_000_000;
 
 const known = new Map<string, string>();
@@ -55,7 +36,6 @@ export const rememberWords = (hash: string, words: string): void => {
 	known.set(hash, words);
 	keptCharacters.current += words.length + hash.length;
 	if (keptCharacters.current <= KEPT_CHARACTERS) return;
-	// The newest, just kept, is never let go, however long it is.
 	[...known.keys()]
 		.filter((_, at) => at < known.size - 1)
 		.some((oldest) => {
@@ -93,7 +73,6 @@ export const wordsLater = async (row: SearchRow): Promise<string> => {
 	return wordsRead(row.drawing.contentHash, await readWords(row.text));
 };
 
-/** Words just read, kept, and handed on. */
 const wordsRead = (hash: string, words: string): string => {
 	rememberWords(hash, words);
 	return words;

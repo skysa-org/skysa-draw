@@ -12,13 +12,6 @@ import { useEscape } from '../../src/components/ui/useEscape.js';
 import { useFocusReturn } from '../../src/components/ui/useFocusReturn.js';
 import { usePressAway } from '../../src/components/ui/usePressAway.js';
 
-/**
- * What every popover shares (`usePressAway`, `useEscape`, `useFocusReturn`),
- * and the order Escape goes in where one is inside another: the nearest to
- * the focus takes the key, and what holds it stays open for the next one.
- */
-
-/** A drawer the test can see close, as the frame's does. */
 const Drawer = ({ children }: { children: ReactNode }) => {
 	const [open, setOpen] = useState(true);
 	return (
@@ -30,7 +23,6 @@ const Drawer = ({ children }: { children: ReactNode }) => {
 
 const drawer = () => screen.queryByRole('dialog', { name: 'Library' });
 
-/** A field that takes Escape when it has something to undo, as a rename does. */
 const Undoing = ({ label }: { label: string }) => (
 	<input
 		aria-label={label}
@@ -78,7 +70,6 @@ describe('Escape, one thing at a time', () => {
 				<Asked />
 			</Drawer>
 		);
-		// The question's answer has the focus as it opens.
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
 		await user.keyboard('{Escape}');
 		expect(screen.queryByRole('group', { name: 'Delete?' })).toBeNull();
@@ -127,12 +118,10 @@ describe('Escape, one thing at a time', () => {
 		const field = screen.getByRole('textbox', { name: 'Folder name' });
 		await user.click(field);
 
-		// The field takes it: the panel and the drawer stay.
 		await user.keyboard('{Escape}');
 		expect(screen.queryByRole('textbox', { name: 'Folder name' })).not.toBeNull();
 		expect(drawer()).not.toBeNull();
 
-		// From elsewhere in the panel, the panel goes, the focus back on its step.
 		fireEvent.keyDown(field.parentElement ?? field, { key: 'Escape' });
 		expect(screen.queryByRole('textbox', { name: 'Folder name' })).toBeNull();
 		expect(document.activeElement).toBe(step);
@@ -295,7 +284,6 @@ describe('useFocusReturn', () => {
 		expect(document.activeElement).toBe(open);
 
 		await user.click(open);
-		// Closed from elsewhere, with the focus put there first: it stays there.
 		const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
 		elsewhere.focus();
 		fireEvent.click(screen.getByRole('button', { name: 'Close' }));

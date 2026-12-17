@@ -13,14 +13,6 @@ import {
 	useShowing,
 } from '../../src/store/hooks.js';
 
-/**
- * The store as the screens read it, over the app's own database. Ported from
- * skysa-notes' `tests/hooks.test.tsx` for the three hooks the app has; the
- * rest of that file is about the sidebar, the scratchpad and search, which
- * this app does not have.
- */
-
-/** What `useDrawing` answered, by id where it is a row. */
 const answered = (found: ReturnType<typeof useDrawing>) =>
 	typeof found === 'string' ? found : found.id;
 
@@ -35,12 +27,6 @@ describe('useDrawing', () => {
 		});
 	});
 
-	/**
-	 * `db.drawings.get` returns a tombstone like any other row. The list has
-	 * already dropped it, so returning it here left the drawing fully editable
-	 * after the rest of the app moved on — and anything drawn went into a row
-	 * that is purged once the delete is pushed.
-	 */
 	it('lets go of a drawing once it is tombstoned', async () => {
 		const drawing = await createDrawing(db, { title: 'Open' });
 		const { result } = renderHook(() => answered(useDrawing(drawing.id)));

@@ -3,7 +3,6 @@ import { setTimer } from '@skysa/client';
 /** Stops what was set going, if it has not happened yet. */
 export type Cancel = () => void;
 
-/** How long a frame is taken to be where the page has none to wait for. */
 const FRAME_MS = 16;
 
 /** Whether the page draws frames to wait for; jsdom draws none. */

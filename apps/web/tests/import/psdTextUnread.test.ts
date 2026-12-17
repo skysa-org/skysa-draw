@@ -10,7 +10,6 @@ vi.mock('../../src/import/formats/psdText.js', async (original) => ({
 	textBodyOf: () => 'unread',
 }));
 
-/** A Photoshop text layer whose text the importer could not read, as a hostile file's or a bug's would be. */
 const textLayer: Layer = {
 	name: 'Title',
 	left: 0,

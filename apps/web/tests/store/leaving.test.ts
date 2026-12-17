@@ -76,7 +76,6 @@ describe('the leave prompt', () => {
 		expect(asks()).toBe(false);
 		expect(removing).toHaveBeenCalledWith('beforeunload', expect.any(Function));
 
-		// Forgotten, not only unheard: a hold after it is the only one.
 		const next = Symbol('a drawing opened since');
 		holdLeaving(next, LOSING);
 		releaseLeaving(next);

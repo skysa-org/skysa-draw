@@ -5,12 +5,6 @@ import { Workbox } from 'workbox-window';
 
 type Heard = (event: WorkboxLifecycleEvent) => unknown;
 
-/**
- * A new build found and then in control, as the registration hears it from
- * workbox-window's `Workbox`; and whether the page reloaded, which jsdom
- * cannot, so a stand-in for its `location` keeps count while the take-over is
- * heard.
- */
 const takeOver = async (options: { onNeedReload?: () => void }): Promise<boolean> => {
 	const heard = new Map<string, Heard[]>();
 	Object.defineProperty(navigator, 'serviceWorker', {
@@ -52,12 +46,8 @@ const takeOver = async (options: { onNeedReload?: () => void }): Promise<boolean
 	return reload.mock.calls.length > 0;
 };
 
-// `UpdatePrompt` writes what the open drawing holds before the page reloads at
-// a take-over, which it can do only while the registration leaves the reload
-// to it: a version of the plugin that reloaded as well would lose the strokes
-// again, with every other test still passing.
 describe("vite-plugin-pwa's registration, as the new build's bar leans on it", () => {
-	it('leaves the reload at the take-over to onNeedReload', async () => {
+	it('leaves the reload at the take-over to onNeedReload, which writes the open drawing first', async () => {
 		const onNeedReload = vi.fn();
 
 		expect(await takeOver({ onNeedReload })).toBe(false);

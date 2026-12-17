@@ -5,9 +5,6 @@ import { createSyncEngine } from '@skysa/sync';
 import { describeSyncStoreContract } from '@skysa/sync/testing';
 import { describe, expect, it } from 'vitest';
 
-// The suite lives beside the port it checks, in the kit's `@skysa/sync`, and is
-// not a `*.test.ts` there so that it runs only where a store registers it. The
-// kit cannot import this app, so this store registers here instead.
 import type { DrawDatabase, OpQueueRecord } from '../../src/store/db.js';
 import {
 	createDrawing,
@@ -36,23 +33,14 @@ import {
 
 const CONNECTION = 'dropbox-1';
 
-/**
- * A store for a connection the device is bound to — the only kind the app
- * makes, and the only kind that writes.
- */
 const boundStore = async (db: DrawDatabase, options: DexieSyncStoreOptions) => {
 	await db.syncState.put({ connectionId: options.connectionId, clientId: 'this-browser' });
 	return createDexieSyncStore(db, options);
 };
 
-/** A connection's drawings, tombstones and all. */
 const drawingsOf = (db: DrawDatabase, connectionId: string) =>
 	rowsOf(db.drawings, connectionId).toArray();
 
-/**
- * A deleted drawing the user's again, as an undo of the delete would make it:
- * live and owed a write, its delete withdrawn (`queueRestore`).
- */
 const restored = (db: DrawDatabase, id: string) =>
 	db.transaction('rw', db.drawings, db.opQueue, async () => {
 		const row = await drawingById(db, id);
@@ -126,8 +114,6 @@ describeSyncStoreContract('Dexie', DRAW_FORMAT, async () => {
 			await db.fileBytes.delete([CONNECTION, id]);
 		},
 		seedOp: async (op) => {
-			// In the app a queued delete always comes with its tombstone:
-			// `deleteDrawing` makes the one and the push queue the other.
 			if (op.op === 'delete') {
 				await updateDrawing(db, op.noteId, { deletedLocally: 1, dirty: 1 });
 			}
@@ -144,10 +130,6 @@ describeSyncStoreContract('Dexie', DRAW_FORMAT, async () => {
 
 describe('the Dexie sync store, beyond the contract', () => {
 	it('reads only the drawings beneath a folder, and none whose path only starts like it', async () => {
-		// The engine asks once or more for every drawing a round names, and a read
-		// of the whole table each time cost a round the drawings it moved times the
-		// drawings held. `Work 2` and `Work.svg` sort just before `Work/`, and
-		// `Workshop` just after where it ends.
 		const db = freshDatabase();
 		const read = { drawings: 0 };
 		db.use({
@@ -195,7 +177,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 
 		read.drawings = 0;
 		const under = await store.notesUnder('Work');
-		// In id order, as the whole-table read gave them; the tombstone too.
 		expect(under.map((drawing) => drawing.id)).toEqual(['n1', 'n2', 'n3']);
 		expect(read.drawings).toBe(3);
 
@@ -219,9 +200,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('lists the files it could not read on the connection’s own row, and leaves the rest of the row alone', async () => {
-		// The storage panel reads the row, so that is where the list has to be;
-		// and the row is also the token, the root and the account's name, which a
-		// careless `put` here would take with it.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await db.syncState.update(CONNECTION, { rootId: 'root', displayName: 'ada@example.com' });
@@ -242,14 +220,10 @@ describe('the Dexie sync store, beyond the contract', () => {
 
 		await store.applyChanges({ changes: [{ kind: 'forget-unreadable', remoteId: 'r1' }] });
 
-		// Absent, not empty: the row as it was before it ever listed one.
 		expect(await db.syncState.get(CONNECTION)).toEqual({ ...before, cursor: 'c1' });
 	});
 
 	it('hands the engine a pulled file byte for byte, not re-serialized', async () => {
-		// A file another tool wrote spells its markup its own way. Re-serializing
-		// it would give the engine bytes the remote never had — a change nobody
-		// made.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		const file =
@@ -276,8 +250,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('hands the engine what an edit here serialized to, not what was pulled', async () => {
-		// The other half of the same field. A push that sent the pulled bytes
-		// after the user edited would put the old drawing back on the remote.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await store.applyChanges({
@@ -310,13 +282,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('finds the live drawing at a path a tombstone still holds', async () => {
-		// The app lets a new drawing take a name a deleted one has not given up yet.
-		// A file arriving at that path written into the tombstone is purged with
-		// it by the queued delete — taking the file on the remote too.
-		//
-		// Both orders, because IndexedDB hands the two rows back in the order of
-		// their ids, and a store that took the first one would pass with the
-		// tombstone sorting second.
 		for (const [goneId, liveId] of [
 			['a-gone', 'b-live'],
 			['b-gone', 'a-live'],
@@ -342,7 +307,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('lets a drawing created here take the name of one deleted but not yet pushed', async () => {
-		// Which is how the app comes to hold two rows at one path at all.
 		const db = freshDatabase();
 		const gone = await createDrawing(db, { connectionId: CONNECTION, title: 'Plans' });
 		await deleteDrawing(db, gone.id, { connectionId: CONNECTION });
@@ -352,9 +316,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('keeps what a pull cannot know about a drawing it rewrites', async () => {
-		// When it was first seen here, and above all
-		// that the user deleted it: §7 has the delete win, and the op behind it
-		// purges the row the pull wrote back.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await store.applyChanges({
@@ -391,15 +352,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('leaves a drawing the user deleted to its delete, when a rescan asks for a reupload', async () => {
-		// A tombstone is reported clean — `isDirty` says so, because reported
-		// dirty it would meet a remote change as a conflict and come back in the
-		// sidebar holding text the user deleted. So the engine names it for
-		// reupload rather than `detach-drawing`, and forgetting the remote here
-		// would take the `remoteId` its queued delete is addressed by: the
-		// delete would purge the row with nothing removed, and the file would
-		// come back on the next pull. It owes the remote its delete and nothing
-		// else. There is no tombstone in the memory store, so this cannot live
-		// in the shared contract.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await store.applyChanges({
@@ -422,14 +374,11 @@ describe('the Dexie sync store, beyond the contract', () => {
 		const row = await drawingById(db, 'n1');
 		expect(row?.deletedLocally).toBe(1);
 		expect(row?.remoteId).toBe('r1');
-		// And no write behind the delete: the ops are the ones the delete left.
 		expect(await store.pendingOps()).toEqual(queued);
 	});
 
 	it('keeps a folder’s remote id when an ensure-folder does not carry one', async () => {
 		const db = freshDatabase();
-		// A clock that moves on every call, so a row written twice cannot keep its
-		// first time by landing in the same millisecond.
 		const clock = { at: 0 };
 		const store = await boundStore(db, {
 			connectionId: CONNECTION,
@@ -451,8 +400,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('makes no row for the app folder itself', async () => {
-		// A row for the root is reconciled away after the next cursor reset as a
-		// folder the scan did not mention — and every path is within the root.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await store.applyChanges({
@@ -463,8 +410,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('does nothing for a folder deletion where it holds no folder', async () => {
-		// The contract's promise, and the one a store that cascaded anyway would
-		// break: the drawings here are not under a folder this store knows about.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await db.drawings.put({
@@ -489,8 +434,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 
 	it('refuses a conflict copy whose id is already a drawing, and changes nothing', async () => {
-		// The engine promises a fresh id. Writing the copy over a drawing that holds
-		// it would be losing one drawing to save another.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await store.applyChanges({
@@ -579,7 +522,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 		expect(await mine.pendingOps()).toEqual([]);
 		await expect(mine.failOp(other, 'nope')).rejects.toThrow();
 
-		// And a change about a drawing it does not own leaves that drawing alone.
 		await mine.applyChanges({
 			changes: [
 				{ kind: 'delete-note', id: 'n1' },
@@ -589,7 +531,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 		expect(await theirs.noteById('n1')).toBeDefined();
 		expect(await theirs.folderByPath('Work')).toBeDefined();
 
-		// Nor does a folder move of its own reach the other account's queue.
 		await mine.applyChanges({
 			changes: [{ kind: 'move-folder', from: 'Work', to: 'Archive' }],
 		});
@@ -617,7 +558,6 @@ describe('the Dexie sync store, beyond the contract', () => {
 	});
 });
 
-/** A store with one clean drawing pulled into it, as the engine would leave it. */
 const pulled = async (content = 'x\n') => {
 	const db = freshDatabase();
 	const store = await boundStore(db, { connectionId: CONNECTION });
@@ -638,8 +578,6 @@ const pulled = async (content = 'x\n') => {
 };
 
 describe('a pull that lands after the user has typed', () => {
-	// The engine reads the drawing clean, goes to the network, and hands the batch
-	// over afterward. An autosave can land in that window.
 	it('is refused rather than overwriting the edit and calling the drawing clean', async () => {
 		const { db, store } = await pulled();
 		await saveDrawing(db, 'n1', svgOf('typed meanwhile'), { connectionId: CONNECTION });
@@ -700,18 +638,12 @@ describe('a pull that lands after the user has typed', () => {
 
 		const copy = await drawingById(db, 'c1');
 		expect(copy?.text).toBe(conflictContent(svgOf('typed meanwhile', 'n1'), 'c1'));
-		// Hashed inside the transaction, since it was not known up front.
 		expect(copy?.contentHash).toBe(await contentHash(copy?.text ?? ''));
 	});
 });
 
 describe('another connection’s drawing under the same id', () => {
 	it('is another row: a drawing written here under that id leaves it as it was', async () => {
-		// Ids live in the file, so a folder reconnected under a new
-		// connection while the old rows are still here names every one of them.
-		// Keyed by id alone, this write either took the other drawing over, unpushed
-		// edits and all, or had to be refused — and a refused batch is retried
-		// for ever.
 		const db = freshDatabase();
 		const theirs = await createDrawing(db, { connectionId: 'other', text: svgOf('unpushed') });
 		const store = await boundStore(db, { connectionId: CONNECTION });
@@ -785,7 +717,6 @@ describe('another connection’s drawing under the same id', () => {
 		expect((await theirs.folderByPath('Work'))?.remoteId).toBe('f1');
 		expect(await theirs.folderByPath('Archive')).toBeUndefined();
 
-		// Even an op of this connection's own that names the other's drawing.
 		const own = await db.opQueue.add({
 			connectionId: CONNECTION,
 			op: 'delete',
@@ -803,9 +734,6 @@ describe('another connection’s drawing under the same id', () => {
 });
 
 describe('two connected sources holding one drawing id', () => {
-	// Reached with no mistake on the user's part: connect X, disconnect, connect
-	// Y answering "copy" — the rows keep their ids, so Y's files carry them —
-	// and connect X again as a second source. Or one folder in two clouds.
 	const twoSources = async () => {
 		const db = freshDatabase();
 		const theirs = await createDrawing(db, {
@@ -838,7 +766,6 @@ describe('two connected sources holding one drawing id', () => {
 		expect(theirs.dirty).toBe(1);
 		const mine = await drawingsOf(db, 'c-x');
 		expect(mine).toHaveLength(1);
-		// The same id, as the file says: two sources, two drawings, one name each.
 		expect(mine[0]?.id).toBe(theirs.id);
 		expect(mine[0]?.remoteId).toBe(entry.remoteId);
 		expect(mine[0]?.text).toBe(file);
@@ -877,9 +804,6 @@ describe('two connected sources holding one drawing id', () => {
 
 describe('a drawing deleted here', () => {
 	it('stays deleted when the remote changed it meanwhile, end to end', async () => {
-		// `deleteDrawing` marks the row dirty. Handed to the engine that way, a
-		// remote change is a conflict, and its copy is a new live drawing holding
-		// the text the user deleted — back in the sidebar and on the remote.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		const provider = createFakeProvider();
@@ -910,7 +834,6 @@ describe('a drawing deleted here', () => {
 	it('is kept, cut loose from its file, when restored before its delete landed', async () => {
 		const { db, store } = await pulled();
 		await deleteDrawing(db, 'n1');
-		// Read by the engine, and at the network, when the user restores it.
 		const [remove] = await store.pendingOps();
 		await restored(db, 'n1');
 
@@ -920,14 +843,10 @@ describe('a drawing deleted here', () => {
 		expect(row?.deletedLocally).toBe(0);
 		expect(row?.remoteId).toBeUndefined();
 		expect(row?.dirty).toBe(1);
-		// The file is gone, so the drawing is owed one: exactly one.
 		expect(await store.pendingOps()).toMatchObject([{ op: 'write', noteId: 'n1' }]);
 	});
 
 	it('goes when the remote deletes it too', async () => {
-		// Marked dirty by `deleteDrawing`, clean to the engine — so the engine
-		// decides a plain delete, and a store that checked the raw flag would
-		// refuse that batch on every pull, for ever.
 		const { db, store } = await pulled();
 		await deleteDrawing(db, 'n1');
 
@@ -938,20 +857,10 @@ describe('a drawing deleted here', () => {
 	});
 
 	it('makes no conflict copy when a write queued before the delete meets a remote change', async () => {
-		// The push side of the delete winning. The write reaches the provider
-		// first, finds the file changed, and the conflict lands on a drawing that
-		// has been deleted since. A copy would be a live drawing holding the text
-		// the user deleted, queued to be written back to the remote.
-		//
-		// The delete also withdraws every write queued for the drawing, this one
-		// included — it is at the network, so only its queue row goes. So the
-		// resolution arrives for an op that is no longer queued, which is the
-		// other half of what this pins.
 		const { db, store } = await pulled();
 		await saveDrawing(db, 'n1', svgOf('edited then deleted'), { connectionId: CONNECTION });
 		const [write] = await store.pendingOps();
 		const read = (await store.noteById('n1'))?.content ?? '';
-		// A second write, owed to an edit made while the first was in flight.
 		await db.opQueue.add({
 			connectionId: CONNECTION,
 			op: 'write',
@@ -981,9 +890,6 @@ describe('a drawing deleted here', () => {
 	});
 
 	it('goes with its folder when the folder is deleted remotely', async () => {
-		// Clean to the engine, so clean to the cascade too. Kept as though it
-		// held unpushed writing, it would be detached and left behind — a live
-		// row for a drawing the user deleted, with nothing left to purge it.
 		const db = freshDatabase();
 		const store = await boundStore(db, { connectionId: CONNECTION });
 		await store.applyChanges({
@@ -1090,7 +996,6 @@ describe('where a change puts a drawing', () => {
 			'Moved',
 			'Remote',
 		]);
-		// The remote takes the path it claims.
 		expect((await store.noteById('n3'))?.path).toBe('Remote/c.svg');
 	});
 
@@ -1192,7 +1097,6 @@ describe('where a change puts a drawing', () => {
 				},
 			],
 		});
-		// What a scan of an emptied app folder would say, before `verifyResume`.
 		await db.syncState.update(CONNECTION, { resumeUnverified: true });
 
 		await expect(
@@ -1205,7 +1109,6 @@ describe('where a change puts a drawing', () => {
 });
 
 describe('a queued op read back (skysa-notes #447)', () => {
-	/** A row as the queue stores it, written straight to the table. */
 	const queued = async (db: DrawDatabase, row: Record<string, unknown>): Promise<number> =>
 		db.opQueue.add({
 			connectionId: CONNECTION,
@@ -1233,7 +1136,6 @@ describe('a queued op read back (skysa-notes #447)', () => {
 
 		const ops = await store.pendingOps();
 
-		// Under the port's names: a row's `drawingId` is the op's `noteId` (`QueuedOp`).
 		expect(ops).toEqual(
 			rows.map(({ drawingId, ...row }: Record<string, unknown>, at) => ({
 				...row,
@@ -1271,7 +1173,6 @@ describe('a queued op read back (skysa-notes #447)', () => {
 			{ op: 'write', seq: later + 1, noteId: 'n1', path: 'a.svg', attempts: 0 },
 		]);
 		expect(await store.opBySeq(lost)).toMatchObject({ op: 'malformed' });
-		// Kept, for the engine to fail and the user to be told of.
 		expect(await db.opQueue.count()).toBe(3);
 	});
 
@@ -1291,10 +1192,6 @@ describe('a queued op read back (skysa-notes #447)', () => {
 });
 
 describe('a folder spelled again in another case, on Google Drive, end to end', () => {
-	// The kit's fake compares paths exactly, as Drive does its names: `Work`
-	// and `work` are two directories in it. Listing everything, so that an
-	// `rmdir` removes the directory, where Drive's own is a `leaveFolder`
-	// the fake only logs; the case rule is the store's, and the same.
 	const onDrive = async () => {
 		const db = freshDatabase();
 		const connectionId = 'gdrive-1';
@@ -1310,7 +1207,6 @@ describe('a folder spelled again in another case, on Google Drive, end to end', 
 			store,
 			now: () => new Date('2026-12-16T09:00:00Z'),
 		});
-		/** Everything again from the start, as a device with no cursor pulls it. */
 		const pullAll = async () => {
 			await db.syncState.update(connectionId, { cursor: undefined });
 			expect((await engine.pull()).status).toBe('ok');

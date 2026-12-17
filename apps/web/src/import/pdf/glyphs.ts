@@ -24,25 +24,17 @@ import {
 	withGraphics,
 } from './walk.js';
 
-/**
- * A PDF page's text written as its glyphs' outlines (`page.ts`, `text.ts`).
- */
-
-/** For text, which may hold any character: XML's five, and what XML 1.0 has no place for. */
 const escapeText = (value: string): string =>
 	escape(value.replace(/[^\t\n\r -\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, ''));
 
 type Outlined = PlacedGlyph & Readonly<{ outline: ArrayLike<number> }>;
 
-/** The line's width, in the space the text is stroked in, as pdf.js's canvas has it: the group's, or each glyph's. */
 const textLineWidth = (lineWidth: number, state: TextState, inGroup: boolean): number => {
 	const textScale = Math.hypot(state.matrix[0], state.matrix[1]);
-	// A size below zero is the text turned about, not a line's width below zero.
 	const width = Math.abs(lineWidth / textScale / (inGroup ? 1 : state.size));
 	return Number.isFinite(width) ? width : 0;
 };
 
-/** The paints a `showText` is painted with, in the group's space, and the group's attributes. */
 const textLook = (
 	walk: Walk,
 	state: TextState,
@@ -67,11 +59,7 @@ const textLook = (
 		return { walk: afterFill, defs: '', inGroup: false, hairline: false };
 	}
 	const defs = `${filled?.defs ?? ''}${stroked?.defs ?? ''}`;
-	// The thinnest line there is, which SVG says on each element it strokes:
-	// `vector-effect` is not inherited, and not passed on by a `<use>`.
 	const hairline = stroked !== undefined && graphics.lineWidth === 0;
-	// A gradient is in the group's space, so the glyphs are too; and so is a
-	// hairline's glyph, which says it is one.
 	const inGroup = defs !== '' || hairline;
 	const width = textLineWidth(graphics.lineWidth, state, inGroup);
 	const look = [
@@ -84,7 +72,6 @@ const textLook = (
 	return { walk: stroked?.walk ?? afterFill, look, defs, inGroup, hairline };
 };
 
-/** The glyphs' outlines, each once in the scope's `<defs>`; nothing where they are written into the group. */
 const glyphDefinitions = (
 	glyphs: readonly Outlined[],
 	glyphId: (fontChar: string) => string,
@@ -101,14 +88,6 @@ const glyphDefinitions = (
 	return definitions === '' ? '' : `<defs>${definitions}</defs>`;
 };
 
-/**
- * A `showText` written as outlines (`writesOutlines`): a group in the text
- * matrix's space, painted as the text is, its words its title, and in it
- * each glyph a `<use>` of its outline, written once in the scope's `<defs>`.
- * Where it is painted with a gradient, whose space is the group's, or
- * stroked with a hairline, each glyph's outline is written into that space
- * instead. A glyph placed where no number reaches is not written.
- */
 const writeText = (
 	walk: Walk,
 	state: TextState,
@@ -124,10 +103,8 @@ const writeText = (
 			: [{ ...glyph, outline }];
 	});
 	const space = times(walk.graphics.ctm, state.matrix);
-	// Text at no size paints nothing, as pdf.js's canvas has it.
 	if (glyphs.length === 0 || state.size === 0 || !isFiniteMatrix(space)) return walk;
 	const painted = textLook(walk, state, space, context);
-	// Text that paints nothing, invisible or in no colour, is not written.
 	if (painted.look === undefined) return painted.walk;
 	const scope = scopeOf(painted.walk);
 	const glyphId = (fontChar: string): string =>

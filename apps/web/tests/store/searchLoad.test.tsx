@@ -4,12 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { useDrawingSearch } from '../../src/store/hooks.js';
 import type * as Search from '../../src/store/search.js';
 
-/**
- * Search's module, fetched the first time a search opens (`useDrawingSearch`):
- * not before, and a fetch that failed is thrown where the answers are drawn,
- * and tried again by the next search to open.
- */
-
 const load = vi.hoisted(() => ({ count: 0, fail: true }));
 
 vi.mock('../../src/store/search.js', async (importOriginal) => {
@@ -18,7 +12,6 @@ vi.mock('../../src/store/search.js', async (importOriginal) => {
 	return importOriginal<typeof Search>();
 });
 
-/** The answers, or what was thrown where they are drawn. */
 const searching = (initialProps: { query: string; focused: boolean }) =>
 	renderHook(
 		({ query, focused }) => {

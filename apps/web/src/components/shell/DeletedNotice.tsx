@@ -31,7 +31,6 @@ export const DeletedNotice = ({
 	keep = false,
 }: Readonly<{
 	message: string;
-	/** What went wrong with the last undo, if it did. */
 	error?: string | undefined;
 	onUndo: () => void;
 	onDismiss: () => void;

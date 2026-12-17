@@ -1,13 +1,5 @@
 import { ancestorPaths, basename, parentPath, ROOT } from '@skysa/storage';
 
-/**
- * Flat folder paths in, a nested tree out, and a folder's list of drawings
- * from it: kept pure and apart from the components, so the shape of the
- * sidebar and of the list is testable without drawing anything. skysa-notes'
- * `store/tree.ts`, at 2e8d6a3528b203d7825576c53fbf1d581af22325, its notebooks
- * this app's folders (docs/decisions/0007-folders.md).
- */
-
 /** Which end of the folders beside it a folder is pinned to (`store/pins.ts`). */
 export type FolderPin = 'top' | 'bottom';
 
@@ -28,20 +20,12 @@ export interface BuildFolderTreeInput {
 	readonly drawingPaths?: readonly string[];
 }
 
-/** How many of `paths` each folder holds directly: one pass, as skysa-notes counts. */
 const countsByFolder = (paths: readonly string[]): ReadonlyMap<string, number> =>
 	paths.reduce(
 		(counts, path) => counts.set(parentPath(path), (counts.get(parentPath(path)) ?? 0) + 1),
 		new Map<string, number>()
 	);
 
-/**
- * `items` by the folder each is in, in one pass: the folders in the order their
- * first item came, and each one's items in the order they came. Added to in
- * place, as skysa-notes' `byParent` is: a copy of a folder's list for each item
- * added to it is half a million copies for a folder of a thousand, on every
- * save and every sync run.
- */
 const byParent = <T>(items: readonly T[], pathOf: (item: T) => string): Map<string, T[]> =>
 	items.reduce((groups, item) => {
 		const folder = parentPath(pathOf(item));
@@ -77,7 +61,6 @@ export const buildFolderTree = (input: BuildFolderTreeInput): FolderNode[] => {
 	return childrenOf(ROOT);
 };
 
-/** Two nodes that say the same of their folder, their own fields compared. */
 const sameNode = (a: FolderNode, b: FolderNode): boolean =>
 	a.path === b.path &&
 	a.name === b.name &&
@@ -108,11 +91,6 @@ export const keptTree = (
 		: kept;
 };
 
-/**
- * Those pinned to the top first, then the rest, then those pinned to the
- * bottom, each in the order it came in: a pin moves a row among the rows
- * beside it without changing how they are otherwise sorted.
- */
 const pinnedToEnds = <T>(items: readonly T[], pinOf: (item: T) => FolderPin | undefined): T[] => [
 	...items.filter((item) => pinOf(item) === 'top'),
 	...items.filter((item) => pinOf(item) === undefined),
@@ -151,7 +129,6 @@ export const findFolder = (tree: readonly FolderNode[], path: string): FolderNod
 export const drawingsUnderNode = (node: FolderNode): number =>
 	node.children.reduce((total, child) => total + drawingsUnderNode(child), node.drawingCount);
 
-/** A folder and every folder inside it, at any depth, as the sidebar lists them. */
 const inSidebarOrder = (node: FolderNode): string[] => [
 	node.path,
 	...node.children.flatMap(inSidebarOrder),

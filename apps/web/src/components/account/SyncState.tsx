@@ -18,25 +18,13 @@ import { Question, QuestionActions } from './Question.js';
 import { conflictMessage, statusMessage } from './statusWords.js';
 import { UnreadableNotice } from './SyncNotices.js';
 
-/**
- * The drawing a stuck op is about, when it is still here, as a link that opens
- * it where the URL says a drawing is (docs/ARCHITECTURE.md §7, "Where the
- * user is, in the URL"). A stuck `delete` is about a drawing the user has
- * already deleted — its row is a tombstone — and offering to open that would
- * be offering nothing.
- */
 const StuckDrawing = ({ drawingId }: Readonly<{ drawingId: string }>) => {
 	const database = useDb();
-	// Wrapped, so "not read yet" and "no such drawing" are not the same answer.
 	const found = useLiveQuery(
-		// The source being synced is the one showing, and so is this.
 		async () => ({ drawing: await getDrawing(database, drawingId) }),
 		[database, drawingId]
 	);
 	const drawing = found?.drawing;
-	// The paragraph is part of the answer: rendered outside, it would be an
-	// empty line under the message while the query is out, and for good after
-	// it for a drawing that is gone.
 	if (drawing === undefined || isTombstone(drawing)) return null;
 	const folder = parentPath(drawing.path);
 	return (
@@ -48,19 +36,12 @@ const StuckDrawing = ({ drawingId }: Readonly<{ drawingId: string }>) => {
 	);
 };
 
-/**
- * Under "this account cannot sync on this server": the operator's own words
- * for why, as the server passed them on with its refusal, and the one thing
- * their gate offers to do about it. Nothing when there is neither — the line
- * above is then the whole of what is known.
- */
 const Denied = ({
 	status,
 	syncable,
 	config,
 }: Readonly<{
 	status: SchedulerStatus;
-	/** Said only where the line above it is (`attentionMessage`). */
 	syncable: boolean;
 	config: Asked<InstanceConfig>;
 }>) => {
@@ -73,7 +54,6 @@ const Denied = ({
 			{reason}
 			{reason !== undefined && gate !== undefined && ' '}
 			{gate !== undefined && (
-				// In this window, as the `+` menu's is (`GateLink`).
 				<a href={gate.action.url} rel="noreferrer">
 					{gate.action.label}
 				</a>
@@ -116,13 +96,10 @@ export const SyncState = ({
 	sync: Sync;
 	bound: SyncStateRecord;
 	label: string;
-	/** This server lets the user connect storage from here. */
 	reconnectable: boolean;
-	/** What this server offers, which includes what its operator says to an account it will not sync. */
 	config: Asked<InstanceConfig>;
 	returnTo: string;
 	navigate?: (url: string) => void;
-	/** Whether the re-scan is being asked about, which the panel holds. */
 	rescanning: boolean;
 	onRescanning: (asking: boolean) => void;
 }>) => {
@@ -135,10 +112,6 @@ export const SyncState = ({
 
 	return (
 		<>
-			{/*
-			 * Said even where there is no button to offer: sync has stopped. In
-			 * the color of an error, as the mark on the source's row is.
-			 */}
 			{reconnect && (
 				<p className="account-problem">
 					{cannotReach
@@ -146,12 +119,6 @@ export const SyncState = ({
 						: t('account.reconnect.needed', { provider: label })}
 				</p>
 			)}
-			{/*
-			 * A button of the panel's, under what it answers, rather than a word
-			 * in the sentence: what it renders besides — its own error, the
-			 * question about the device's drawings — is not something a
-			 * paragraph may hold.
-			 */}
 			{reconnect && reconnectable && bound.provider !== undefined && (
 				<ConnectButton
 					client={client}
@@ -164,12 +131,6 @@ export const SyncState = ({
 			)}
 			{message !== null && status.phase === 'attention' && <p className="muted">{message}</p>}
 			<Denied status={status} syncable={syncable} config={config} />
-			{/*
-			 * Beside the message that names the op, and only there: `stuck`
-			 * outlives the run that found it, and an offer to open a drawing
-			 * under "Syncing…" or "Synced" is about a problem the user is not
-			 * being told about.
-			 */}
 			{status.phase === 'attention' && status.stuck?.noteId !== undefined && (
 				<StuckDrawing drawingId={status.stuck.noteId} />
 			)}
@@ -177,12 +138,6 @@ export const SyncState = ({
 				<p className="muted">{conflictMessage(status.conflicts.length)}</p>
 			)}
 			<UnreadableNotice files={bound.unreadable} label={label} />
-			{/*
-			 * The way out of a cursor the provider has lost track of, or a
-			 * store that disagrees with the remote about what is there. It is
-			 * not a repair of nothing: the question says what it costs. Asked
-			 * for from the source's `⋯`.
-			 */}
 			{status.phase !== 'local' && syncable && rescanning && (
 				<Question
 					className="account-confirm"

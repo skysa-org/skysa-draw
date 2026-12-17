@@ -4,14 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Menu, type MenuItem } from '../../src/components/ui/Menu.js';
 
-/**
- * A menu under an icon button (docs/ARCHITECTURE.md §7, "The interface"),
- * after the WAI-ARIA menu button pattern: the trigger says it has a menu and
- * whether it is open; the arrows move among the items, passing over a disabled
- * one; Enter and Space choose; Escape closes and gives the focus back; a press
- * anywhere else closes it.
- */
-
 afterEach(() => {
 	vi.restoreAllMocks();
 });
@@ -172,7 +164,6 @@ describe('Menu', () => {
 		await user.click(trigger);
 		await user.tab();
 		expect(screen.queryByRole('menu')).toBeNull();
-		// On from the trigger, to what comes after the menu.
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Elsewhere' }));
 
 		await user.click(trigger);

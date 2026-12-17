@@ -27,11 +27,7 @@ export const useOpenPlace = (
 ): void => {
 	const db = useDb();
 	const showing = useShowing();
-	// The source whose place has been put back, and the folder open as each
-	// effect ran: a place read back after the user has moved is not put over
-	// where they went.
 	const placed = useRef<string | undefined>(undefined);
-	// Best effort: a place not remembered, with the tab closing, costs nothing.
 	const remember = (connectionId: string, folder: string) =>
 		void rememberFolder(db, connectionId, folder).catch(() => undefined);
 	const latest = useLatest(folderPath);

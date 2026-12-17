@@ -9,13 +9,6 @@ import { fadedBy, mapPsdAdjustment } from '../../src/import/formats/psdAdjustmen
 import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
 import { drawingText, type ImportedDrawing, type ImportedLayer } from '../../src/import/layers.js';
 
-/**
- * Photoshop's adjustment layers as the editor's own adjustments (§7,
- * "Import"; decisions/0006-import.md), each file written here by `ag-psd`
- * rather than kept as bytes in the repository.
- */
-
-/** A layer of one colour at `left`, `top`. */
 const pixelLayer = (
 	name: string,
 	left: number,
@@ -58,11 +51,6 @@ const drawingOf = (children: readonly Layer[]): ImportedDrawing =>
 		'Harbor'
 	);
 
-/**
- * What the editor's adjustments do to a tone, 0 to 1, as SVG draws them
- * (`drawing/document/adjustmentKinds.ts`): the kinds that change the three
- * channels alike.
- */
 const toneAfter = (list: readonly Adjustment[], tone: number): number =>
 	list.reduce((value, adjustment) => {
 		const amount = (adjustment.values.amount ?? 0) / 100;
@@ -79,7 +67,6 @@ const toneAfter = (list: readonly Adjustment[], tone: number): number =>
 		}
 	}, tone);
 
-/** Photoshop's levels on the composite channel at a gamma of 1, a tone 0 to 255. */
 const levels = (
 	tone: number,
 	inBlack: number,
@@ -314,10 +301,8 @@ describe('a Photoshop adjustment as the editor’s', () => {
 		const faded = fadedBy(raised, 0.5);
 		expect(raised.near).toBe(false);
 		expect(faded.near).toBe(true);
-		// At 0.9, Photoshop mixes 0.9 with white half and half; the lower slope is past white.
 		expect(0.5 * 0.9 + 0.5 * Math.min(1, (0.9 * 255) / 200)).toBeCloseTo(0.95, 6);
 		expect(toneAfter(faded.list, 0.9)).toBe(1);
-		// What lowers never reaches white, so the lower slope is Photoshop's mix.
 		const fadedLower = fadedBy(lowered, 0.5);
 		expect(fadedLower.near).toBe(false);
 		TONES.forEach((tone) =>
@@ -381,7 +366,6 @@ describe('a Photoshop adjustment as the editor’s', () => {
 
 const INVERT: AdjustmentLayer = { type: 'invert' };
 
-/** The layers' names and kinds, as a tree. */
 const shapeOf = (layers: readonly ImportedLayer[]): readonly unknown[] =>
 	layers.map((layer) =>
 		layer.kind === 'group'
@@ -428,7 +412,6 @@ describe('a Photoshop file’s adjustment layers', () => {
 			filterId: 'adjust-layer-1',
 			list: [{ kind: 'invert', values: { amount: 100 } }],
 		});
-		// The editor's view of it is the file, and the file given its id twice is the same bytes.
 		expect(document.text()).toBe(text);
 		const once = withDrawingId(text, 'harbor-id');
 		expect(withDrawingId(once, 'harbor-id')).toBe(once);
@@ -519,7 +502,6 @@ describe('a Photoshop file’s adjustment layers', () => {
 			blend: 'normal',
 		});
 		const text = drawingText(drawing, 'Harbor');
-		// The group is layer-2, Island layer-3 and Sand layer-4 inside it, Tree layer-5.
 		expect(text).toContain(
 			'<mask id="clip-layer-4" style="mask-type:alpha"><use href="#layer-3"/></mask>'
 		);
@@ -554,7 +536,6 @@ describe('a Photoshop file’s adjustment layers', () => {
 		const text = drawingText(drawing, 'Harbor');
 		expect(text).toContain('filter="url(#adjust-layer-1)"');
 		expect(text).toContain('filter="url(#style-layer-2)"');
-		// The adjustment is drawn over the shadow too, where Photoshop leaves it: near.
 		expect(drawing.lost).toEqual(['adjustmentsNear']);
 	});
 
@@ -591,7 +572,6 @@ describe('a Photoshop file’s adjustment layers', () => {
 			/<filter id="adjust-layer-1" color-interpolation-filters="sRGB" x="-([\d.]+)" y="-([\d.]+)" width="([\d.]+)" height="([\d.]+)">/u.exec(
 				grouped
 			);
-		// The shadow is 2 past a box 2 wide: the region reaches past it by at least as much.
 		expect(Number(region?.[1])).toBeGreaterThanOrEqual(1);
 		expect(Number(region?.[2])).toBeGreaterThanOrEqual(1);
 		expect(Number(region?.[3])).toBeGreaterThanOrEqual(3);

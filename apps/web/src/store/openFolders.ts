@@ -1,15 +1,6 @@
 import type { DrawDatabase } from './db.js';
 import { folderPaths } from './folderPaths.js';
 
-/**
- * Which folders are open in the sidebar, per source, on this device: the ones
- * whose folders inside them are listed. Every other folder is shut, so a
- * library of hundreds of folders nested deep opens as the short list of its
- * top level (skysa-notes' record 0004). Open rather than shut is what is kept,
- * so a folder nobody has opened is shut wherever it came from. Kept by path,
- * and so moved with the folder and let go of with it (`folderPaths`).
- */
-
 /** How many folders a source keeps open, oldest opened first out. */
 export const OPEN_KEPT = 500;
 

@@ -14,12 +14,6 @@ import { holdCredential } from './support/connection.js';
 import { freshDatabase } from './support/db.js';
 import { openIn } from './support/place.js';
 
-/**
- * The app at `/`, over a database of the test's own: the library, and a
- * drawing opened in the editor, with the library in a drawer from its top bar
- * (docs/ARCHITECTURE.md §7, "The interface"). jsdom has no `matchMedia`, so
- * the window is expanded.
- */
 const renderApp = (path = '/', db: DrawDatabase = freshDatabase()) => {
 	const router = createRouter({
 		routeTree,
@@ -33,23 +27,14 @@ const renderApp = (path = '/', db: DrawDatabase = freshDatabase()) => {
 	return { db, router };
 };
 
-/** The drawings not deleted: a delete keeps a tombstone until the source hears of it. */
 const liveDrawings = async (db: DrawDatabase): Promise<number> =>
 	(await db.drawings.toArray()).filter((row) => !isTombstone(row)).length;
 
-/**
- * The drawing called `title`, open, with its tools. While it loads the frame
- * is a still one with a top bar of its own, which gives way to the open
- * frame's, and a menu, a drawer or a field opened on it goes with it: on a
- * slow runner a test that pressed the bar as soon as the title showed pressed
- * the still one.
- */
 const opened = async (title: string) => {
 	await screen.findByRole('toolbar', { name: 'Tool options' });
 	return screen.getByRole('heading', { name: title });
 };
 
-/** The top bar's More menu, open, and the item named, once the drawing is open. */
 const more = async (user: ReturnType<typeof userEvent.setup>, item: string) => {
 	await screen.findByRole('toolbar', { name: 'Tool options' });
 	await user.click(screen.getByRole('button', { name: 'More' }));
@@ -68,10 +53,8 @@ describe('the app', () => {
 		expect(await db.drawings.count()).toBe(1);
 		const [made] = await db.drawings.toArray();
 		expect(openIn(router)).toEqual({ folder: '', drawing: made?.id });
-		// Found, not got: under a loaded run the editor's frame may come a moment after the title.
 		expect(await screen.findByRole('toolbar', { name: 'Tools' })).toBeDefined();
 
-		// The library is a drawer from the top bar, with the drawing current in it.
 		await user.click(screen.getByRole('button', { name: 'Drawings' }));
 		const library = await screen.findByRole('dialog', { name: 'Drawings' });
 		expect(
@@ -124,7 +107,6 @@ describe('the app', () => {
 		expect(within(q3).getByRole('button', { name: /^Deep/ })).toBeDefined();
 		const work = within(list).getByRole('region', { name: 'Work' });
 		expect(within(work).getByRole('button', { name: /^Own/ })).toBeDefined();
-		// The loose one first, under no heading, then each folder in the sidebar's order.
 		expect(
 			within(list)
 				.getAllByRole('button', { name: /^(Deep|Own|Loose)/ })
@@ -153,7 +135,6 @@ describe('the app', () => {
 		await user.click(await screen.findByRole('button', { name: 'Drawings' }));
 		const library = await screen.findByRole('dialog', { name: 'Drawings' });
 		const bar = within(library).getByRole('navigation', { name: 'Where you are' });
-		// The drawing's name comes from a live query: waited for, not assumed there.
 		expect(await within(bar).findByText('Plan')).toBeDefined();
 		await user.click(await within(bar).findByRole('button', { name: 'Source: This device' }));
 		expect(within(library).getByRole('region', { name: 'Sources' })).toBeDefined();
@@ -164,11 +145,9 @@ describe('the app', () => {
 		const { router } = renderApp('/?connect=ok#/Work/');
 
 		const said = await screen.findByText('Storage connected. Your drawings will sync with it.');
-		// Out of the address at once, so a reload does not say it again.
 		await waitFor(() => {
 			expect(router.state.location.search).toEqual({});
 		});
-		// Where the user is stays where it was.
 		expect(openIn(router)).toEqual({ folder: 'Work' });
 		expect(said.closest('[role="status"]')).not.toBeNull();
 
@@ -238,11 +217,9 @@ describe('the app', () => {
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' })
 		);
 		expect(await screen.findByText('Choose a drawing, or make a new one.')).toBeDefined();
-		// Kept as a tombstone, for the delete to reach the source's storage.
 		expect(await liveDrawings(db)).toBe(0);
 		expect(openIn(router)).toEqual({ folder: '' });
 
-		// And offered back, for a few seconds: Undo brings it back, open.
 		const notice = await screen.findByText('“After” deleted.');
 		await user.click(
 			within(notice.closest('.deleted-notice') as HTMLElement).getByRole('button', {
@@ -259,7 +236,6 @@ describe('the app', () => {
 });
 
 describe('asking the browser to keep the drawings', () => {
-	/** `navigator.storage` as a browser that has not agreed, and says no when asked. */
 	const standIn = () => {
 		const keeper = {
 			persisted: vi.fn(() => Promise.resolve(false)),
@@ -273,7 +249,6 @@ describe('asking the browser to keep the drawings', () => {
 		Reflect.deleteProperty(navigator, 'storage');
 	});
 
-	/** Long enough for a request made after a write to have been made. */
 	const settled = () =>
 		act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
@@ -283,7 +258,6 @@ describe('asking the browser to keep the drawings', () => {
 		const user = userEvent.setup();
 		const keeper = standIn();
 		const { db } = renderApp();
-		// Not on load: in Firefox the request is a prompt, and nothing is stored yet.
 		await screen.findByText('No drawings here yet.');
 		await settled();
 		expect(keeper.persist).not.toHaveBeenCalled();
@@ -311,8 +285,6 @@ describe('asking the browser to keep the drawings', () => {
 		const db = freshDatabase();
 		await bindConnection(db, { connectionId: 'c1', provider: 'dropbox', accountId: 'dbid:1' });
 		await finishImport(db, 'c1');
-		// Held, or the account's check lets the source go for having none, and a
-		// slow run makes the drawing in the device's own pile.
 		await holdCredential(db, 'c1');
 		renderApp('/', db);
 

@@ -117,7 +117,6 @@ describe('saveDrawing', () => {
 		const made = await createDrawing(db, { title: 'A' });
 		const theirs = emptyDrawing({ id: made.id, title: 'Theirs' });
 		const mine = emptyDrawing({ id: made.id, title: 'Mine' });
-		// Another tab, or a pull, changed the row since the editor loaded it.
 		expect(await saveDrawing(db, made.id, theirs)).toBe('saved');
 		const before = await getDrawing(db, made.id);
 		const queued = await db.opQueue.toArray();
@@ -142,10 +141,8 @@ describe('saveDrawing', () => {
 		expect(await saveDrawing(db, made.id, second, { expected: saved?.contentHash })).toBe(
 			'saved'
 		);
-		// A save of the editor's own still on its way when the next was made.
 		expect(await saveDrawing(db, made.id, third, { expected: [first, second] })).toBe('saved');
 		expect((await getDrawing(db, made.id))?.text).toBe(third);
-		// The same text is no change, whatever it was expected against.
 		expect(await saveDrawing(db, made.id, third, { expected: 'nothing like it' })).toBe(
 			'unchanged'
 		);
@@ -165,7 +162,6 @@ describe('renameDrawing', () => {
 		const db = freshDatabase();
 		const made = await createDrawing(db, { title: 'Old' });
 		await createDrawing(db, { title: 'New' });
-		// As the provider has it, so a move is owed to it.
 		await db.drawings.update([LOCAL_CONNECTION_ID, made.id], { remoteId: 'r1', dirty: 0 });
 		await db.opQueue.clear();
 
@@ -206,8 +202,6 @@ describe('renameDrawing', () => {
 		const renamed = await renameDrawing(db, made.id, 'New\u0001');
 		expect([renamed?.title, readDrawingTitle(renamed?.text ?? '')]).toEqual(['New', 'New']);
 
-		// Made with nothing XML holds, its title is blank, as one made with a
-		// blank title is, which the list shows as untitled in its own words.
 		for (const title of ['\u0007', '']) {
 			const untitled = await createDrawing(db, { title });
 			expect([untitled.title, readDrawingTitle(untitled.text)]).toEqual(['', undefined]);
@@ -221,7 +215,6 @@ describe('deleteDrawing', () => {
 		const made = await createDrawing(db, { title: 'Gone' });
 		await deleteDrawing(db, made.id);
 		expect(await getDrawing(db, made.id)).toMatchObject({ deletedLocally: 1, dirty: 1 });
-		// One the provider never had is purged by that push, with nothing sent.
 		expect(await db.opQueue.toArray()).toMatchObject([{ op: 'delete', drawingId: made.id }]);
 	});
 

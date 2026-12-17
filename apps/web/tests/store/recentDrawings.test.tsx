@@ -23,13 +23,6 @@ import {
 import { freshDatabase } from '../support/db.js';
 import { svgOf } from '../support/drawingRows.js';
 
-/**
- * The drawings opened lately on this device (`store/recentDrawings.ts`,
- * docs/decisions/0008-search.md): newest first, each once, kept in prefs,
- * and listed for the empty search field less what is gone and what is on
- * screen.
- */
-
 describe('the drawings opened lately', () => {
 	it('puts the one opened at the head, each once', async () => {
 		await rememberRecent(db, 'a', '1');
@@ -89,7 +82,6 @@ describe('the drawings opened lately', () => {
 			{ length: RECENT_SHOWN + 3 },
 			(_, n) => `D${String(n)}`
 		).reduce(async (before, title) => {
-			// One after another, so the order they are opened in is the order made.
 			const earlier = await before;
 			const drawing = await createDrawing(db, { title });
 			await rememberRecent(db, LOCAL_CONNECTION_ID, drawing.id);
@@ -179,7 +171,6 @@ describe('the drawings opened lately, as sources come and go', () => {
 			moved: new Map([['2', '9']]),
 			kept: true,
 		});
-		// Held under both while the rows are in both; named twice, the newer place kept.
 		expect(await getRecentKeys(fresh)).toEqual([
 			['a', '2'],
 			['c', '9'],
