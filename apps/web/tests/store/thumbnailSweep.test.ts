@@ -12,13 +12,6 @@ import { sweepThumbnails, watchThumbnailSweeps } from '../../src/store/thumbnail
 import { freshDatabase } from '../support/db.js';
 import { importedFile } from '../support/drawingRows.js';
 
-/**
- * The library's pictures' texts let go of with their source
- * (`store/thumbnails.ts`, docs/decisions/0010-the-address-and-thumbnails.md):
- * once a source has left the device, no text made of its drawings stays in
- * the `thumbnails` table or in the page's memory, and another source's do.
- */
-
 const ADA = { connectionId: 'c-ada', provider: 'dropbox', accountId: 'dbid:ada' } as const;
 const BOB = { connectionId: 'c-bob', provider: 'dropbox', accountId: 'dbid:bob' } as const;
 
@@ -27,7 +20,6 @@ const photoDrawing = (fill: string) =>
 
 const shrink: Shrink = () => Promise.resolve('data:image/png;base64,small');
 
-/** A drawing with a photo in it, as a pull leaves it in `connectionId`. */
 const pulled = (db: DrawDatabase, connectionId: string, fill: string): Promise<DrawingRecord> =>
 	importedFile(db, {
 		connectionId,
@@ -65,7 +57,6 @@ describe('the thumbnails of a source let go of', () => {
 		await bindConnection(db, ADA);
 		await bindConnection(db, BOB);
 		const adas = await pulled(db, ADA.connectionId, 'A');
-		// The same file, copied into Bob's account, is the same text, id and all.
 		const bobs = await importedFile(db, {
 			connectionId: BOB.connectionId,
 			path: 'copy.svg',
@@ -83,9 +74,6 @@ describe('the thumbnails of a source let go of', () => {
 	});
 
 	it('is not stored by a stand-in that finishes while a sweep runs', async () => {
-		// The drawing has gone: no row has its hash. The sweep, which finds
-		// nothing yet to take, and the stand-in's store race; however they land,
-		// nothing of the drawing may be left.
 		const db = freshDatabase();
 		const held: { done?: (small: string) => void } = {};
 		const waiting: Shrink = () =>

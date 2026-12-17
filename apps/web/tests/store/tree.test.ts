@@ -115,16 +115,11 @@ describe('groupedUnder', () => {
 });
 
 describe('a big library', () => {
-	// What every save and every sync run asks again: a thousand folders, ten
-	// thousand drawings. Quadratic, it took about two seconds each.
 	const folders = Array.from({ length: 1000 }, (_, at) => `F${String(at % 50)}/G${String(at)}`);
 	const drawings = Array.from({ length: 10_000 }, (_, at) => ({
 		path: `${folders[at % folders.length] ?? ''}/d${String(at)}.svg`,
 	}));
 
-	// Linear, it takes tens of milliseconds, more under the coverage run's
-	// instrumentation on a shared runner; the bound sits well clear of that
-	// and well under the two seconds the quadratic version took.
 	it('builds the tree and groups the list in well under half a second', () => {
 		const started = performance.now();
 		const tree = withPins(

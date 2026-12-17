@@ -30,18 +30,10 @@ import {
 	svgOf,
 } from '../support/drawingRows.js';
 
-/**
- * Letting a source go. The remote is the source of truth, so what it has leaves
- * the device; what it was never sent stays, under the source it was written in,
- * detached and in sight; and nothing a disconnect does fills the device's own
- * pile or reaches another account (docs/ARCHITECTURE.md §6, §10).
- */
-
 const ADA = { connectionId: 'c-ada', provider: 'dropbox', accountId: 'dbid:ada' } as const;
 const BOB = { connectionId: 'c-bob', provider: 'dropbox', accountId: 'dbid:bob' } as const;
 const ada = { connectionId: ADA.connectionId };
 
-/** Ada's source, live: bound, holding a credential, a cursor, a root and a token. */
 const connected = async () => {
 	const db = freshDatabase();
 	await bindConnection(db, { ...ADA, displayName: 'ada@example.com' });
@@ -56,11 +48,9 @@ const connected = async () => {
 	return db;
 };
 
-/** A drawing as a pull leaves it, in Ada's source unless `connectionId` says. */
 const pushed = (db: DrawDatabase, path: string, connectionId: string = ADA.connectionId) =>
 	pushedTo(db, path, connectionId);
 
-/** What the user was shown of a source: everything it holds, as it stands now. */
 const shownNow = async (db: DrawDatabase, connectionId: string = ADA.connectionId): Promise<Seen> =>
 	seenIn(await unsyncedIn(db, connectionId));
 
@@ -76,8 +66,6 @@ describe('letting a source go', () => {
 		const db = await connected();
 		await pushed(db, 'Work/plan.svg');
 		await pushed(db, 'loose.svg');
-		// A tombstone that never had a file owes nothing, and a stuck op left over
-		// for a row long purged stands for nothing the user made.
 		const never = await createDrawing(db, { ...ada, title: 'Never' });
 		await deleteDrawing(db, never.id, ada);
 		await db.opQueue.add({
@@ -121,10 +109,8 @@ describe('letting a source go', () => {
 		});
 		expect(state?.detached?.at).toBeGreaterThanOrEqual(started);
 		expect(await credentialFor(db, ADA.connectionId)).toBeUndefined();
-		// The user is looking at what they have to decide about.
 		expect(await activeConnectionId(db)).toBe(ADA.connectionId);
 
-		// Let go again — another tab reconciling — it is what it was, time included.
 		await detachConnection(db, { connectionId: ADA.connectionId, reason: 'interrupted' });
 		expect(await db.syncState.get(ADA.connectionId)).toEqual(state);
 		expect(await pathsUnder(db, ADA.connectionId)).toEqual(['unsent.svg']);
@@ -138,10 +124,8 @@ describe('letting a source go', () => {
 
 		await detachConnection(db, { connectionId: ADA.connectionId });
 
-		// Clean and linked as they look, nobody has found their files: a memory.
 		expect(await pathsUnder(db, ADA.connectionId)).toEqual(['Work/plan.svg', 'loose.svg']);
 		expect(await foldersUnder(db, ADA.connectionId)).toEqual(['Work']);
-		// And still said to be, so that nothing later counts them as safely sent.
 		expect(await db.syncState.get(ADA.connectionId)).toMatchObject({
 			resumeUnverified: true,
 			detached: { reason: 'revoked' },
@@ -155,7 +139,6 @@ describe('letting a source go', () => {
 		await holdCredential(db, BOB.connectionId);
 		await pushed(db, 'Work/his.svg', BOB.connectionId);
 		const hisUnsent = await createDrawing(db, { connectionId: BOB.connectionId, title: 'His' });
-		// The same id in both, as a folder copied between two accounts has.
 		await db.drawings.add({ ...hisUnsent, connectionId: ADA.connectionId, path: 'hers.svg' });
 		await pushed(db, 'Work/hers-sent.svg');
 		const bobBefore = {
@@ -165,7 +148,6 @@ describe('letting a source go', () => {
 			state: await db.syncState.get(BOB.connectionId),
 		};
 
-		// In turn, which is what used to fill one pile with two accounts' drawings.
 		await detachConnection(db, { connectionId: ADA.connectionId });
 
 		expect(await db.drawings.where('connectionId').equals(BOB.connectionId).toArray()).toEqual(
@@ -179,12 +161,10 @@ describe('letting a source go', () => {
 		);
 		expect(await db.syncState.get(BOB.connectionId)).toEqual(bobBefore.state);
 		expect(await credentialFor(db, BOB.connectionId)).toBeDefined();
-		// Bob's is the source showing, and stays so.
 		expect(await activeConnectionId(db)).toBe(BOB.connectionId);
 
 		await detachConnection(db, { connectionId: BOB.connectionId });
 
-		// Each kept its own, under its own name.
 		expect(await pathsUnder(db, ADA.connectionId)).toEqual(['hers.svg']);
 		expect(await pathsUnder(db, BOB.connectionId)).toEqual(['his.svg']);
 		expect(await pathsUnder(db, LOCAL_CONNECTION_ID)).toEqual([]);
@@ -210,8 +190,6 @@ describe('letting a source go', () => {
 		await detachConnection(db, { connectionId: ADA.connectionId });
 		const store = createDexieSyncStore(db, ada);
 
-		// A run that was at the network when the source was let go, landing now:
-		// it would bring back what was just removed, and put a cursor on the row.
 		await expect(
 			store.applyChanges({
 				changes: [
@@ -260,14 +238,10 @@ describe('letting a source go', () => {
 				connectionId: BOB.connectionId,
 				provider: 'dropbox',
 				accountId: 'dbid:bob',
-				// A live source says when it was bound, which is what puts the
-				// tabs in the order the user made them. Ada's went with her
-				// binding, which is why she has none here.
 				boundAt: expect.any(Number) as number,
 				active: true,
 			},
 		]);
-		// The two drawings. The folder goes up with the drawing inside it.
 		expect(countOf(await unsyncedIn(db, ADA.connectionId))).toBe(2);
 	});
 
@@ -330,11 +304,8 @@ describe('discarding what a detached source holds', () => {
 	it('never reaches text the user was not shown: it is kept, and the source stays', async () => {
 		const { db, drawings } = await detachedWith(['One', 'Two']);
 		const seen = await shownNow(db);
-		// Another tab, after the list was put in front of the user.
 		await createFolder(db, 'Late', ada);
 		const late = await createDrawing(db, { ...ada, folderPath: 'Late', title: 'Typed since' });
-		// And into a drawing that *was* on the list — the same drawing, by name, but
-		// not as it was shown: a chapter the user never saw go on the list.
 		await saveDrawing(db, drawings[0]!.id, svgOf('# One\n\nan hour of work\n'), ada);
 
 		const outcome = await releaseConnection(db, {
@@ -378,7 +349,6 @@ describe('discarding what a detached source holds', () => {
 	it('refuses a source that has been connected again meanwhile', async () => {
 		const { db, drawings } = await detachedWith(['One']);
 		const seen = await shownNow(db);
-		// Another tab, while the question was open.
 		await holdCredential(db, ADA.connectionId);
 		await bindConnection(db, ADA);
 		const state = await db.syncState.get(ADA.connectionId);
@@ -389,8 +359,6 @@ describe('discarding what a detached source holds', () => {
 			seen,
 		});
 
-		// Live, and left alone: its rows are the remote's now, and taking them
-		// with the credential would strand the connection on the server.
 		expect(outcome).toBe('reconnected');
 		expect(await db.drawings.get([ADA.connectionId, drawings[0]!.id])).toEqual(drawings[0]);
 		expect(await db.syncState.get(ADA.connectionId)).toEqual(state);
@@ -401,7 +369,6 @@ describe('discarding what a detached source holds', () => {
 		const { db, drawings } = await detachedWith(['One']);
 		await bindConnection(db, BOB);
 		const his = await createDrawing(db, { connectionId: BOB.connectionId, title: 'His' });
-		// Same id, other source: a `seen` that named it by id alone would reach it.
 		await db.drawings.add({
 			...drawings[0]!,
 			connectionId: BOB.connectionId,
@@ -421,7 +388,6 @@ describe('discarding what a detached source holds', () => {
 });
 
 describe('connecting again after a source was detached', () => {
-	/** Ada's source detached, holding one edited drawing that was pushed and one that never was. */
 	const detached = async () => {
 		const db = await connected();
 		await pushed(db, 'sent.svg');
@@ -441,7 +407,6 @@ describe('connecting again after a source was detached', () => {
 
 		const state = await db.syncState.get(ADA.connectionId);
 		expect(state?.detached).toBeUndefined();
-		// A kept row still names a file, so the remote is looked at before any scan.
 		expect(state?.resumeUnverified).toBe(true);
 		expect(state?.cursor).toBeUndefined();
 		expect(state).toMatchObject({ displayName: 'ada@example.com', clientId });
@@ -451,7 +416,6 @@ describe('connecting again after a source was detached', () => {
 			dirty: 1,
 		});
 		expect(await db.drawings.get([ADA.connectionId, fresh.id])).toBeDefined();
-		// What was queued is still queued, once: nothing is owed twice.
 		expect(await opsUnder(db, ADA.connectionId)).toEqual(ops);
 		expect(await activeConnectionId(db)).toBe(ADA.connectionId);
 	});
@@ -459,7 +423,6 @@ describe('connecting again after a source was detached', () => {
 	it('under the same id with nothing linked: nothing to verify', async () => {
 		const db = await connected();
 		const fresh = await createDrawing(db, { ...ada, title: 'Fresh' });
-		// From before writers queued anything: kept, and owed a write all the same.
 		await db.opQueue.clear();
 		await detachConnection(db, { connectionId: ADA.connectionId });
 
@@ -511,12 +474,8 @@ describe('connecting again after a source was detached', () => {
 		const doomed = await pushed(db, 'doomed.svg');
 		await deleteDrawing(db, doomed.id, ada);
 		await detachConnection(db, { connectionId: ADA.connectionId });
-		// The same account, connected again under a new id in another tab, which
-		// has since pulled the same three files; this tab's bind lands after.
 		const AGAIN = { ...ADA, connectionId: 'c-ada-2' };
 		await db.syncState.put({ ...AGAIN, clientId: 'client', cursor: 'cursor-2' });
-		// The same drawings, as the pull under the new id left them: same id, same
-		// file, a newer version.
 		const later = async (drawing: DrawingRecord, path: string): Promise<DrawingRecord> => {
 			const row: DrawingRecord = {
 				...drawing,
@@ -538,12 +497,9 @@ describe('connecting again after a source was detached', () => {
 
 		await bindConnection(db, AGAIN);
 
-		// One row per file. The pulled row is the file's, untouched.
 		expect(await db.drawings.get([AGAIN.connectionId, edited.id])).toEqual(theirs.edited);
 		expect(await db.drawings.get([AGAIN.connectionId, renamed.id])).toEqual(theirs.renamed);
 		expect(await db.drawings.get([AGAIN.connectionId, doomed.id])).toEqual(theirs.doomed);
-		// The edit survives beside it, as a conflict copy: fresh id, no file,
-		// owed a write; and an editor still open on it is pointed at the copy.
 		const rows = await db.drawings.where('connectionId').equals(AGAIN.connectionId).toArray();
 		const copy = rows.find((drawing) => drawing.text.includes('# edited\n\nmine, here\n'));
 		expect(copy).toMatchObject({ dirty: 1, deletedLocally: 0 });
@@ -551,8 +507,6 @@ describe('connecting again after a source was detached', () => {
 		expect(copy?.remoteId).toBeUndefined();
 		expect(copy?.path).toMatch(/^edited \(conflict .*\)\.svg$/);
 		expect(movedRows.whereNow(edited)).toEqual([AGAIN.connectionId, copy?.id]);
-		// The rename and the delete held no text, and are dropped in favor of
-		// the file as it is; an editor on either lands on the pulled row.
 		expect(rows).toHaveLength(4);
 		expect(await opsUnder(db, AGAIN.connectionId)).toEqual([`write ${copy?.path ?? ''}`]);
 		expect(movedRows.whereNow(renamed)).toEqual([AGAIN.connectionId, renamed.id]);
@@ -578,11 +532,9 @@ describe('connecting again after a source was detached', () => {
 		);
 		expect(await db.syncState.get(ADA.connectionId)).toEqual(before.state);
 		expect(await opsUnder(db, ADA.connectionId)).toEqual(ops);
-		// Bob's source is new and empty, and nothing is owed to it.
 		expect(await pathsUnder(db, BOB.connectionId)).toEqual([]);
 		expect(await opsUnder(db, BOB.connectionId)).toEqual([]);
 		expect((await db.syncState.get(BOB.connectionId))?.resumeUnverified).toBeUndefined();
-		// Connecting is choosing: Bob's is in front, Ada's still listed behind it.
 		expect(await activeConnectionId(db)).toBe(BOB.connectionId);
 		expect((await connectedSources(db)).map((source) => source.connectionId)).toEqual([
 			ADA.connectionId,

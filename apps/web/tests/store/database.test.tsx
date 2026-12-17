@@ -8,11 +8,6 @@ import { createDrawing } from '../../src/store/drawings.js';
 import { useDrawing } from '../../src/store/hooks.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * The database a component reads (skysa-notes #455): the one the provider above it names,
- * and the app's own where none does.
- */
-
 describe('the database a component is drawn over', () => {
 	it('is the app’s own outside a provider', () => {
 		const { result } = renderHook(useDb);

@@ -27,17 +27,10 @@ import { createDexieSyncStore } from '../../src/sync/store.js';
 import { freshDatabase } from '../support/db.js';
 import { fileAdded, folderOf, importedFile, svgOf } from '../support/drawingRows.js';
 
-/**
- * What a source holds that its remote has not been sent. Made with the app's
- * own writers wherever there is one, so that what is asserted is the state the
- * app really leaves behind and not one a test imagined.
- */
-
 const CONNECTION = 'dropbox-1';
 const OTHER = 'gdrive-2';
 const scope = { connectionId: CONNECTION };
 
-/** A drawing as a pull leaves it: clean, with a file on the remote, and nothing queued. */
 const pushedDrawing = (
 	db: DrawDatabase,
 	path: string,
@@ -52,7 +45,6 @@ const pushedDrawing = (
 		remoteVersion: 'v1',
 	});
 
-/** Every category by the paths in it, which is what a person would check by. */
 const summary = (unsynced: Unsynced) => ({
 	drawings: unsynced.drawings.map((drawing) => drawing.path).sort(),
 	renames: unsynced.renames.map((drawing) => drawing.path).sort(),
@@ -77,7 +69,6 @@ const NOTHING = {
 	blocked: false,
 };
 
-/** A remote, and an engine for `connectionId` against it: the app's own push, not a stand-in. */
 const remoteFor = async (db: DrawDatabase, connectionId: string) => {
 	const fake = createFakeProvider();
 	await fake.ensureRoot();
@@ -152,9 +143,6 @@ describe('what a source holds that its remote has not been sent', () => {
 	it('counts a clean, pushed drawing with only a move queued as a rename', async () => {
 		const db = freshDatabase();
 		const drawing = await pushedDrawing(db, 'a.svg');
-		// Straight onto the queue and the row: `renameDrawing` also writes the title
-		// into the file, which is an edit, and the case here is a move alone — a
-		// drawing carried along by a folder's rename.
 		await db.drawings.update([CONNECTION, drawing.id], { path: 'work/a.svg' });
 		await db.opQueue.add({
 			...scope,
@@ -170,7 +158,6 @@ describe('what a source holds that its remote has not been sent', () => {
 
 		expect(summary(unsynced)).toEqual({ ...NOTHING, renames: ['work/a.svg'] });
 		expect(isEmpty(unsynced)).toBe(false);
-		// Nothing of it can go to another source: the file is in this one.
 		expect(movable(unsynced)).toBe(0);
 	});
 
@@ -203,7 +190,6 @@ describe('what a source holds that its remote has not been sent', () => {
 
 		const unsynced = await unsyncedIn(db, CONNECTION);
 
-		// The tombstone is still there, and so is its queued delete.
 		expect(await db.drawings.where('connectionId').equals(CONNECTION).count()).toBe(1);
 		expect(summary(unsynced)).toEqual(NOTHING);
 		expect(isEmpty(unsynced)).toBe(true);
@@ -224,8 +210,6 @@ describe('what a source holds that its remote has not been sent', () => {
 	it('counts a conflict copy', async () => {
 		const db = freshDatabase();
 		await pushedDrawing(db, 'a.svg');
-		// As `resolveConflict` in `sync/store.ts` writes one: a new row from the
-		// local text, dirty, with no file of its own yet and a write queued.
 		const path = 'a (conflict 2026-09-19 10.00.00).svg';
 		await db.drawings.add({
 			...drawingRecordFromFile({
@@ -264,9 +248,6 @@ describe('what a source holds that its remote has not been sent', () => {
 	});
 
 	describe('a folder that came into being around a drawing', () => {
-		// `createDrawing`, and in skysa-notes a move and a restore, make the
-		// folder row and queue no `mkdir`: the engine makes the directory when
-		// the drawing's op finds no parent, and reports no id for it.
 		const movedIntoNewFolder = async () => {
 			const db = freshDatabase();
 			await db.syncState.put({ connectionId: CONNECTION, clientId: 'this-browser' });
@@ -295,7 +276,6 @@ describe('what a source holds that its remote has not been sent', () => {
 
 			await remote.sync();
 
-			// The premise: the directory is on the remote, and the row does not say so.
 			expect(remote.fake.contentAt('Projects/2026/plan.svg')).toContain('one');
 			expect(await db.opQueue.count()).toBe(0);
 			expect((await db.folders.get([CONNECTION, 'Projects/2026']))?.remoteId).toBeUndefined();
@@ -316,7 +296,6 @@ describe('what a source holds that its remote has not been sent', () => {
 			await remote.sync();
 			expect(summary(await unsyncedIn(db, CONNECTION))).toEqual(NOTHING);
 
-			// `Projects` still has `other.svg` to show for itself; `2026` has nothing.
 			await saveDrawing(db, drawing.id, svgOf('two\n'), scope);
 			expect(summary(await unsyncedIn(db, CONNECTION))).toEqual({
 				...NOTHING,
@@ -413,8 +392,6 @@ describe('what a source holds that its remote has not been sent', () => {
 
 		it('counts a copy owed from the remote, and says no other account can be sent it', async () => {
 			const db = freshDatabase();
-			// A drawing's move copied a file this device never downloaded: the
-			// upload is to read it from the remote (`copyOf`).
 			const copy = { ...scope, id: 'c', path: 'Play/a.png', size: 1 };
 			await db.files.put(copy);
 			await queueUpload(db, copy, 'rf');
@@ -558,15 +535,6 @@ describe('what a source holds that its remote has not been sent', () => {
 	describe('a connection resumed and not yet verified', () => {
 		const ACCOUNT = { provider: 'dropbox', accountId: 'dbid:1' } as const;
 
-		/**
-		 * Synced with an account, and then marked as a resume nobody has checked.
-		 *
-		 * Set on the row rather than arrived at, because the road there is long: a
-		 * source is only resumed with rows still naming files when it was detached
-		 * holding some, and clean ones among them only when it was detached while
-		 * already unverified (`detach.test.ts` has that road). What is asked here
-		 * is what the flag means to `unsyncedIn`, whichever way it came to be set.
-		 */
 		const resumed = async () => {
 			const db = freshDatabase();
 			await bindConnection(db, { connectionId: 'dropbox-1', ...ACCOUNT });
@@ -576,7 +544,6 @@ describe('what a source holds that its remote has not been sent', () => {
 			await createDrawing(db, { title: 'Loose', text: svgOf('# Loose\n') });
 			await remote.sync();
 			await remote.sync();
-			// Everything sent, by every rule above.
 			expect({ ...(await unsyncedIn(db, 'dropbox-1')), unverified: undefined }).toEqual({
 				...NOTHING,
 				unverified: undefined,
@@ -587,7 +554,6 @@ describe('what a source holds that its remote has not been sent', () => {
 
 		it('counts every drawing and folder, clean and linked as they look, and says why', async () => {
 			const { db } = await resumed();
-			// The rows really do look sent: that is the danger.
 			const rows = await db.drawings.where('connectionId').equals('dropbox-1').toArray();
 			expect(rows.map((drawing) => [drawing.dirty, drawing.remoteId !== undefined])).toEqual([
 				[0, true],
@@ -605,9 +571,6 @@ describe('what a source holds that its remote has not been sent', () => {
 			});
 			expect(unsynced.unverified).toBe(true);
 			expect(isEmpty(unsynced)).toBe(false);
-			// Both drawings, and not the folder: one of the drawings is inside it, so
-			// it goes wherever that drawing goes and is not a second thing to count
-			// (`countedFolders`). Every number the user is shown uses this rule.
 			expect(movable(unsynced)).toBe(2);
 		});
 
