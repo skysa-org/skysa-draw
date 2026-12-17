@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe('the Worker entry', () => {
-	it('warns of settings that do nothing once, and does not offer webdav', async () => {
+	it('warns of settings that do nothing once, and does not offer webdav, alone in its file since the entry builds its app once per isolate', async () => {
 		const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const config = () =>
 			worker.fetch(new Request('https://draw.example.com/api/config'), env, ctx);

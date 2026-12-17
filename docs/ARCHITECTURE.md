@@ -75,6 +75,7 @@ What the app writes on "new drawing" (`emptyDrawing`): the root with its namespa
   Where a file binds it under two, the id is the one under the first.
 - `<title>`, the first child of the root, is the drawing's title, which other tools show.
   It is SVG's `title`, under whatever prefix binds SVG's namespace, after any whitespace, comments or processing instructions; a `title` in no namespace, as 0.1.0 wrote under an `svg:svg` root, is read too, and a rename makes it SVG's.
+  Where SVG is the root's default namespace, a title under a prefix is written back as a bare `title`, since the editor's sanitizer takes prefixed elements away and would lose it at the first edit.
   A title that could end in two places, as one whose first `</title>` a comment in it holds, is not read: a rename puts a new title ahead of it and takes nothing away.
   One that could is read nonetheless, up to its first `</title>`: one in which an element is left open before it, as `<title>a<b></title>c</b></title>`, which an HTML parser ends at the second and no XML parser reads at all; a rename leaves `c</b></title>` after the new title.
   The filename is the title's slug (`drawingFilename`), kept unique in its folder (`uniqueFilename`); where a file has no title, its name is its filename's stem (`titleFromFilename`).
@@ -696,7 +697,7 @@ What follows is this app's own.
 **Brand.**
 What the app is called and how it looks come from a `brand.json` at build time: the default brand in `apps/web/brand/` ("Draw", in gray, the pen-stroke icons drawn by `brand/icons.mjs`), or a deployment's own, pointed at with `DRAW_BRAND`.
 The default is the app's, handed to the build (`DEFAULT_BRAND` in `pwaApp.ts`), and `tests/brand.app.test.ts` holds it to what is said here.
-Its favicons are a rounded tile with a transparent corner, and every other icon a full square, which the platforms round or crop themselves; the maskable one keeps the stroke inside the central 80 %.
+Its favicons are a rounded tile with a transparent corner, and every other icon a full square, which the platforms round or crop themselves; the maskable one keeps the stroke inside the central 80%.
 Name, short name, description, colors for both themes, six icons, optional fonts; the kit reads and checks it, stopping a build with a brand that would install without its icon, and its JSON Schema is the kit's (`@skysa/pwa/brand.schema.json`).
 The brand is never data identity: the app folder, the marker, the database and the cookie names stay whatever it says.
 
@@ -788,6 +789,7 @@ Below the sync layer, the kit's client (`@skysa/client`, which holds the schedul
 The test doubles are the kit's (`@skysa/storage/testing`, `@skysa/sync/testing`, `@skysa/client/testing`), and nothing the app ships may import them.
 Core's entry, `packages/core/src/index.ts`, names only what something in `apps/` imports and what an operator's policy is written against, and `tests/exports.test.ts` lists each value and type, so a name added or taken away shows in review.
 The lint's shared rules, the compiler's settings and Prettier's are the kit's, `@skysa/eslint-config`; `eslint.config.js` hands its `skysa()` this app's own blocks: the layers above, core's bans on Node, on `apps/*` and on the browser's globals, the Worker entry's rules (no Node, no `cloudflare:*`, `process` and `console` in `worker.ts` alone; §6), the app's words (§7) and the canvas's carve-out; `tsconfig.base.json` and `.prettierrc.json` name the kit's.
+A later block's `no-restricted-imports` or `no-restricted-syntax` replaces, and does not add to, an earlier block's list for the files both match, which is how ESLint's flat config merges a rule; so a block that sets one repeats the lists it must keep, as the `.tsx` block and `apps/api/src`'s repeat the shared syntax bans, and `apps/api/src`'s sets no `no-restricted-imports`, so that the Worker's bans on `node:*` and `cloudflare:*` hold.
 
 ## 12. Carried over from skysa-notes
 
