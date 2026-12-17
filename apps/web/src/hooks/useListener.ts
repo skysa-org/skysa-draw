@@ -1,10 +1,8 @@
 import { useLatest } from '@skysa/client';
 import { useEffect } from 'react';
 
-/** How a listener is put on: while `enabled`, in the capture phase, passive. */
 type ListenerOptions = Readonly<{ enabled?: boolean; capture?: boolean; passive?: boolean }>;
 
-/** The targets a listener can be put on by name: the page's own, which no element carries. */
 type Where = 'window' | 'document' | 'body';
 
 const targetOf = (where: Where): EventTarget => {

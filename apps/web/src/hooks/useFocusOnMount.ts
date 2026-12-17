@@ -1,7 +1,6 @@
 import { useLatest } from '@skysa/client';
 import { type RefObject, useEffect } from 'react';
 
-/** What can be focused here. */
 type Focusable = HTMLElement | SVGElement;
 
 /**
