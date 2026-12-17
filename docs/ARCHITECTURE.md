@@ -254,11 +254,12 @@ thumbnails   hash, madeAt
   Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
 
-Every store helper that runs inside a writer's transaction returns Dexie's own promise rather than being `async`: Dexie follows its own promises through a transaction, and native ones only for a few hops, past which it commits early (`PrematureCommitError`).
+A store helper awaited behind a `Dexie.waitFor` in a writer's transaction, as most of `store/queue.ts`'s are, returns Dexie's own promise rather than being `async`: Dexie follows its own promises through a transaction, and native ones only for a few hops, and two `async` helpers awaited one after another behind `applyEdit`'s digest lost the transaction to a `PrematureCommitError`.
 
 ### Sources on the device
 
-Rows change connection in two cases only, each in one transaction (`store/connection.ts`): the device's own pile is copied into the first source bound, each drawing owed a write and each folder a `mkdir`, and a detached source's rows resume under the connection its account comes back under, keeping their files, versions and queued ops.
+Rows change connection as a whole in two cases only, each in one transaction (`store/connection.ts`): the device's own pile is copied into the first source bound, each drawing owed a write and each folder a `mkdir`, and a detached source's rows resume under the connection its account comes back under, keeping their files, versions and queued ops.
+The user's move of what a source never sent into another (`moveUnsyncedTo`) carries only the rows they were shown.
 Letting a source go moves nothing: what the remote has leaves the device, and what it was never sent stays under the source, marked `detached`, until the user connects it again, downloads it or discards it.
 Where a move meets a row already there, the target's stands: a drawing of the same id takes a fresh one, and a kept drawing with text of its own over the same file becomes a conflict copy beside it, an open editor pointed at it (`store/movedRows.ts`).
 A resumed source whose rows still name files is checked against its remote before its first sync (`verifyResume`), and cut loose from them where none is found there; until then it counts everything in it as unsent, and refuses to move any of it into another source.
@@ -279,6 +280,8 @@ This app hands them what is its own:
 - **The folder**, `DRAW_FOLDER` (§3), which the provider factory hands the adapters.
 - **The store.** The Dexie `SyncStore` is `apps/web/src/sync/store.ts`, speaking the kit's words at its edge (`SyncNote`, `noteId`) and this app's rows inside (`drawingId`), held to the kit's contract (`describeSyncStoreContract` from `@skysa/sync/testing`) in `apps/web/tests/sync/syncStore.test.ts`.
   It writes only for a connection still bound, live and checked since it resumed, asked in the transaction that writes, and reports a tombstone clean, so a remote change meets the queued delete and never a conflict whose copy would bring the deleted text back.
+  Where a remote folder goes, a drawing with a rename of its own queued is spared, asked of the queue in the transaction that applies the batch (`renamedOutOf`), so one the user moves between the batch being decided and applied is not deleted with its file left on the remote.
+  An upload that lands in a directory already let go sends that directory's `rmdir` again behind it (`rmdirsBehind`), since the first, run while the file was on its way, found it there and left the folder to come back on every device.
   The scheduler's own store is `clientStoreOf` in `sync/dexiePorts.ts`, over the same database, held to the kit's client suites in the `*.dexie.test.ts` files.
 - **The lock**, `skysa-draw:sync:<connectionId>` (`sync/lock.ts`), the Web Lock one tab syncs a connection under, named as the tabs of every earlier build name it.
 
@@ -714,6 +717,7 @@ What follows is this app's own.
   A window whose own upgrade an older one holds up says it is waiting.
 - The browser is asked to keep the store (`navigator.storage.persist()`, `store/keeping.ts`) when the first drawing is made in the device's own library, once per device, since Firefox answers with a prompt, and again when the app is installed, which Chromium weighs.
   The storage panel says, while the device's own library holds anything and the browser has not agreed, that the drawings may be cleared.
+  It does not advise installing the app: in Safari a Home Screen app keeps its storage apart from Safari's, so it would open empty.
 
 **Brand.**
 What the app is called and how it looks come from a `brand.json` at build time: the default brand in `apps/web/brand/` ("Draw", in gray, the pen-stroke icons drawn by `brand/icons.mjs`), or a deployment's own, pointed at with `DRAW_BRAND`.
