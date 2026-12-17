@@ -266,6 +266,7 @@ This app hands them what is its own:
 - **The format**, `DRAW_FORMAT` (`packages/core/src/drawing/format.ts`), the one thing the engine knows of what a drawing's file holds: the id a file claims (`readDrawingId`), a conflict copy's contents (`conflictContent`: the local text with a new `draw:id`, by `withDrawingId`), and whether a `.svg` is a drawing at all (`isDrawingText`), so one that is not an SVG document is `UnreadableError`, as §3 says.
 - **The folder**, `DRAW_FOLDER` (§3), which the provider factory hands the adapters.
 - **The store.** The Dexie `SyncStore` is `apps/web/src/sync/store.ts`, speaking the kit's words at its edge (`SyncNote`, `noteId`) and this app's rows inside (`drawingId`), held to the kit's contract (`describeSyncStoreContract` from `@skysa/sync/testing`) in `apps/web/tests/sync/syncStore.test.ts`.
+  It writes only for a connection still bound, live and checked since it resumed, asked in the transaction that writes, and reports a tombstone clean, so a remote change meets the queued delete and never a conflict whose copy would bring the deleted text back.
   The scheduler's own store is `clientStoreOf` in `sync/dexiePorts.ts`, over the same database, held to the kit's client suites in the `*.dexie.test.ts` files.
 - **The lock**, `skysa-draw:sync:<connectionId>` (`sync/lock.ts`), the Web Lock one tab syncs a connection under, named as the tabs of every earlier build name it.
 
@@ -274,6 +275,8 @@ A file another tool made keeps its bytes when it is pulled: the engine gives it 
 The engine's conflict copy keeps the drawing's `<title>` and takes a new `draw:id` only, where the editor's own copy (below, "Conflict rule") is retitled `<title> (conflict <stamp>)` in the catalog's words; making the two agree is a known gap (§10).
 No hidden path syncs (`syncsHidden` in `config.ts` answers no to every one), unlike skysa-notes' scratchpad and vault.
 The rest of the web sync layer is this app's: the account and its source names, held edits, and the tabs that stand against each other.
+The account (`sync/account.ts`) lets a source go only on a definite answer about its own connection, `credential_revoked` or `not_found`, and always by `detachConnection`, so what the remote never had stays, detached and in sight; offline, a 5xx or another refusal changes nothing.
+A file beside a drawing is read for showing from this device, or else through the session syncing its source, two downloads at a time and one per file, and kept in the cache after (`sync/fileReads.ts`).
 The connect flow's screens sit at the top of the library at every size (`components/sources/`, `components/account/`), drawn on this app's own components, with the app's own marks for the providers and no vendor's logo.
 
 ### Conflict rule (concrete)
@@ -652,6 +655,8 @@ What could not move without changing behaviour stays an effect, listed in the re
 Carried over from skysa-notes.
 Every word the user reads is in the English catalog, `apps/web/src/i18n/en/`, as whole sentences with `{placeholders}` and `{ one, other }` for a count, looked up by `t('…')`; `rich()` renders a message with `<tags>` around words.
 `tests/i18n.test.tsx` holds every message to what a translation has to keep.
+The locale is settled once, as the page loads, so another language is a reload and nothing tells React the words moved.
+Where Photoshop or Illustrator names a command, a tool or an option, the English is that name, and a translation takes the one that locale's Photoshop uses.
 The catalog, the code and the docs are US English; British English, if it is wanted, is a catalog of its own (`en-GB`), not a change to this one.
 
 ### Search
@@ -705,7 +710,7 @@ The brand is never data identity: the app folder, the marker, the database and t
 
 Carried over; the SVG-specific lines are new.
 
-- `script-src 'self'`, nothing inline, no `eval`, no `new Function` (`public/_headers`, `tests/csp.test.ts`); zod's JIT is turned off before any schema is built (`src/jitless.ts`).
+- `script-src 'self'`, nothing inline, no `eval`, no `new Function` (`public/_headers`, `tests/csp.test.ts`); zod's JIT is turned off before any schema is built (`src/jitless.ts`), since the browser reports its probe for `new Function` as a violation even though zod catches the refusal.
   Load-bearing: the per-connection credential lives in IndexedDB.
 - **SVG is script's way in.**
   An SVG in the DOM runs its `<script>`, its `on*` handlers and its `javascript:` hrefs, and can reach the page.
