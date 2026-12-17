@@ -7,7 +7,6 @@ import { bound, started } from '../support/scheduler.js';
 afterEach(stopSchedulers);
 
 describe('files beside drawings, read for showing (skysa-notes #187)', () => {
-	/** A file on the remote, mirrored as a row by a sync. */
 	const mirrored = async () => {
 		const db = await bound();
 		const h = started(db);

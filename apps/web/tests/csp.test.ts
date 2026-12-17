@@ -10,18 +10,9 @@ import type { FetchLike } from '@skysa/storage';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-/**
- * The Content-Security-Policy in `public/_headers` (docs/ARCHITECTURE.md §9).
- *
- * The browser enforces it silently: a provider host missing from `connect-src`
- * shows up only as a sync that never reaches the network, and a loosened
- * `script-src` shows up as nothing at all. These are the rules it must keep.
- */
-
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file: string): string => readFileSync(join(root, file), 'utf8');
 
-/** The headers `_headers` sets for one path pattern, by lower-cased name. */
 const headersFor = (text: string, pattern: string): ReadonlyMap<string, string> => {
 	const lines = text.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('#'));
 	const start = lines.indexOf(pattern);
@@ -48,10 +39,6 @@ const policy = (): ReadonlyMap<string, readonly string[]> => {
 	);
 };
 
-/**
- * Whether a CSP host source (`https://host`, `https://*.host`) allows a URL.
- * With no port in the source, only the scheme's default port is allowed.
- */
 const allows = (source: string, url: URL): boolean => {
 	const match = /^(https?):\/\/(\*\.)?([^/:]+)$/.exec(source);
 	if (match === null) return false;
@@ -61,28 +48,26 @@ const allows = (source: string, url: URL): boolean => {
 };
 
 describe('Content-Security-Policy', () => {
-	it('is set once for every path, as one header', () => {
+	it('is set once for every path, as one header, on no line longer than Cloudflare reads', () => {
 		const text = read('public/_headers');
 		expect(text.match(/^\s*Content-Security-Policy:/gim)).toHaveLength(1);
-		// Cloudflare ignores a line of `_headers` over 2,000 characters.
-		expect(Math.max(...text.split('\n').map((line) => line.length))).toBeLessThanOrEqual(2000);
+		// https://developers.cloudflare.com/pages/configuration/headers/
+		const CLOUDFLARE_LONGEST_HEADERS_LINE = 2000;
+		expect(Math.max(...text.split('\n').map((line) => line.length))).toBeLessThanOrEqual(
+			CLOUDFLARE_LONGEST_HEADERS_LINE
+		);
 	});
 
-	it('runs only this origin’s scripts, which is now load-bearing', () => {
+	it('runs only this origin’s scripts, and nothing may be added: any script that runs can read the per-connection credential out of IndexedDB', () => {
 		const directives = policy();
 		expect(directives.get('default-src')).toEqual(["'self'"]);
-		// Not a good default any more: a hard requirement. This shell holds a
-		// long-lived per-connection credential in IndexedDB (docs/ARCHITECTURE.md §6),
-		// which `httpOnly` used to protect and no longer can. Script that this
-		// policy lets run can read it, post it anywhere, and use it until someone
-		// revokes the device. Nothing may be added to this list.
 		expect(directives.get('script-src')).toEqual(["'self'"]);
 		expect(directives.get('worker-src')).toEqual(["'self'"]);
 		expect(directives.get('object-src')).toEqual(["'none'"]);
 		expect(directives.get('base-uri')).toEqual(["'self'"]);
 	});
 
-	it('refuses to be reached over plain http again', () => {
+	it('refuses plain http for at least two years, on this host alone, leaving includeSubDomains and preload to whoever self-hosts', () => {
 		const value = headersFor(read('public/_headers'), '/*').get('strict-transport-security');
 		const directives = new Map(
 			(value ?? '').split(';').map((part) => {
@@ -91,13 +76,8 @@ describe('Content-Security-Policy', () => {
 			})
 		);
 
-		// An origin an attacker can answer for once is an origin they can read
-		// the device's credentials out of. Two years is the usual floor for a
-		// policy meant to be relied on.
-		expect(Number(directives.get('max-age'))).toBeGreaterThanOrEqual(63072000);
-		// Both are commitments on behalf of whoever self-hosts this — from an
-		// apex domain the first takes in every subdomain they own — and they are
-		// theirs to make, not this repo's (docs/self-hosting.md).
+		const TWO_YEARS_IN_SECONDS = 63072000;
+		expect(Number(directives.get('max-age'))).toBeGreaterThanOrEqual(TWO_YEARS_IN_SECONDS);
 		expect(directives.has('includesubdomains')).toBe(false);
 		expect(directives.has('preload')).toBe(false);
 	});
@@ -138,7 +118,6 @@ describe('Content-Security-Policy', () => {
 			clientId: 'install-1',
 			getAccessToken: () => Promise.resolve('token'),
 		});
-		// Metadata and file bytes go to different hosts.
 		await provider?.list('').catch(() => undefined);
 		await provider?.read({ remoteId: 'id:a', path: '/a.svg' }).catch(() => undefined);
 
@@ -206,7 +185,6 @@ describe('Content-Security-Policy', () => {
 		const fetch: FetchLike = (url) => {
 			urls.add(url);
 			if (url.includes('alt=media')) return Promise.resolve(new Response('body\n'));
-			// A search — for the app folder, then for the drawing in it.
 			if (url.includes('q=')) return Promise.resolve(Response.json({ files: [drawing] }));
 			return Promise.resolve(Response.json(drawing));
 		};
