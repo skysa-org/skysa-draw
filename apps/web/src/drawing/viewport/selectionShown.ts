@@ -34,13 +34,9 @@ import type { Observable } from './observable.js';
 export const useSelectionShown = (
 	selection: Observable<readonly Element[]>,
 	toolId: ToolId,
-	/** Whether the move tool is in hand with several layers chosen, which it moves whole. */
 	together: boolean,
-	/** The stroke under way, if one is. */
 	stroke: RefObject<unknown>,
-	/** The tools' context, as a press would have it; none before the viewport is laid out. */
 	context: () => ToolContext | undefined,
-	/** The drawing's version, new with every change to it (`DocumentSnapshot.version`). */
 	version: number
 ): void => {
 	const elements = useSyncExternalStore(selection.subscribe, selection.get);

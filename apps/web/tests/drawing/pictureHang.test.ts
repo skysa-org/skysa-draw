@@ -9,26 +9,12 @@ import { surfaceFor } from '../../src/drawing/tools/raster/surface.js';
 import type { ToolContext } from '../../src/drawing/tools/types.js';
 import { fakeOf, installFakeCanvas, pictureAt, uninstallFakeCanvas } from './fakeCanvas.js';
 
-/**
- * A raster layer's writes when the pictures worker stops answering
- * (`src/drawing/pictures/index.ts`, `src/drawing/tools/raster/surface.ts`):
- * the writes land in turn, so the encodings it holds must not hold every
- * stroke after them. Once they have waited past their patience, the worker
- * is dropped and they are encoded on the page's thread, in the order they
- * were asked for; a reply after that is not heard, and the next write goes
- * to a worker started afresh. Against a real document and its commands, the
- * compositing fake canvas (`fakeCanvas.ts`), and a fake worker: the first
- * one started says it listens and never answers, as one stuck would; any
- * after it answers each request at once.
- */
-
 const FROM_WORKER = `data:image/png;base64,${btoa('from the worker')}`;
 
 type Started = { posted: PictureRequest[]; terminated: number; target: EventTarget };
 
 const started: Started[] = [];
 
-/** `Worker`: says it listens; the first never answers, those after answer at once. */
 class FakeWorker {
 	constructor() {
 		const target = new EventTarget();
@@ -42,7 +28,6 @@ class FakeWorker {
 		return Object.assign(target, {
 			postMessage: (message: PictureRequest, transfer: readonly Transferable[]) => {
 				worker.posted.push(message);
-				// Transferred, as a real worker's are: the page's copy is left empty.
 				transfer.forEach((bitmap) => {
 					Object.assign(bitmap, { width: 0, height: 0 });
 				});
@@ -55,7 +40,6 @@ class FakeWorker {
 	}
 }
 
-/** `createImageBitmap` of a canvas: a copy of its pixels as they are now, on a canvas of its own. */
 const snapshot = (source: HTMLCanvasElement): Promise<HTMLCanvasElement> => {
 	const copy = document.createElement('canvas');
 	copy.width = source.width;
@@ -71,7 +55,6 @@ const snapshot = (source: HTMLCanvasElement): Promise<HTMLCanvasElement> => {
 	);
 };
 
-/** The canvas is 40 × 30; `layer-2` is an empty raster layer. */
 const DRAWING = [
 	'<?xml version="1.0" encoding="UTF-8"?>',
 	`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="0f8fad5b-d9cb-469f-a165-70867728950e" viewBox="0 0 40 30" width="40" height="30">`,
@@ -105,7 +88,6 @@ const open = () => {
 	return { context, labels, href };
 };
 
-/** A painter of a 2 × 2 square of `color` at `x`, 0. */
 const square =
 	(color: string, x: number) =>
 	(ctx: CanvasRenderingContext2D): boolean => {
@@ -140,11 +122,9 @@ describe('a raster layer’s writes, when the pictures worker stops answering', 
 		expect(stuck?.posted.map((request) => request.kind)).toEqual(['encode', 'encode']);
 		await vi.advanceTimersByTimeAsync(encodePatience(40 * 30) - 1);
 		expect(labels).toEqual([]);
-		// The encodings here wait on `toBlob`'s timer and a `FileReader`: let both run.
 		await vi.waitFor(() => expect(labels).toEqual(['one', 'two']));
 		await Promise.all([one, two]);
 		expect(stuck?.terminated).toBe(1);
-		// Encoded here, from the canvas as it is now: the snapshots went with the worker.
 		expect(pictureAt(href(), 0, 0)).toEqual([255, 0, 0, 255]);
 		expect(pictureAt(href(), 4, 0)).toEqual([0, 0, 255, 255]);
 		const written = href();

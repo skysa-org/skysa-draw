@@ -35,12 +35,6 @@ import {
 	unionBox,
 } from '../../src/drawing/geometry.js';
 
-/**
- * The vector tools' geometry (docs/ARCHITECTURE.md §7, "The editor"): what a
- * freehand stroke becomes, how a brush stroke is outlined, what Shift holds a
- * shape to, and the matrix behind every `transform`. Pure arithmetic, so no DOM.
- */
-
 const commandsOf = (d: string): string[] => d.match(/[MLCAZ]/g) ?? [];
 
 const near = (a: number, b: number, within = 1e-6): boolean => Math.abs(a - b) <= within;
@@ -54,7 +48,6 @@ const expectMatrix = (actual: Mat, expected: Mat, within = 1e-6): void => {
 	});
 };
 
-/** A wavy line: enough points, none of them collinear, for simplification to bite. */
 const wave = (count: number): Point[] =>
 	Array.from({ length: count }, (_, i) => ({
 		x: i * 4,
@@ -170,7 +163,6 @@ describe('strokeOutline', () => {
 			{ x: 0, y: 0, w: 4 },
 			{ x: 10, y: 0, w: 4 },
 		]);
-		// Left of a stroke going right is above it; right is below.
 		expect(d.startsWith('M 0 -2 L 10 -2')).toBe(true);
 		expect(d).toContain('L 10 2 L 0 2');
 	});

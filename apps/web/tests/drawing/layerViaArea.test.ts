@@ -25,23 +25,11 @@ import {
 	VECTOR_LAYER,
 } from './support/tools.js';
 
-/**
- * Layer via copy and layer via cut on a raster layer
- * (docs/decisions/0004-the-interface.md, "The context menu"): the area's
- * pixels made a new layer just above, in one command, against a real
- * document and its real commands, so that the new layer's place and undo to
- * the bytes are the document's own; the canvas is the compositing fake
- * (`fakeCanvas.ts`), so the pixels each layer ends with are read back from
- * its `href`. The vector side is `layerVia.test.ts`.
- */
-
 const RED = [255, 0, 0, 255];
 const CLEAR = [0, 0, 0, 0];
 
-/** A square from (10, 5) to (30, 25), as the marquee writes it. */
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
 
-/** `layer-2` holds a picture over the whole 40 × 30 canvas, and is moved, named and faded. */
 const drawing = (layerAttributes: string, picture: string, wrap = false): string => {
 	const layer = rasterLayer({
 		attributes: ` draw:name="Sky" transform="translate(3 4)" opacity="0.5"${layerAttributes}`,
@@ -61,7 +49,6 @@ type Fake = Readonly<{
 	document: EditorDocument;
 	labels: string[];
 	notices: string[];
-	/** The markup of the whole drawing now, as the DOM has it. */
 	markup: () => string;
 	hrefOf: (id: string) => string | null | undefined;
 }>;
@@ -69,9 +56,7 @@ type Fake = Readonly<{
 type Setup = Readonly<{
 	layerAttributes?: string;
 	region?: Region;
-	/** A picture of the canvas's size for `layer-2`; red all over by default. */
 	picture?: string;
-	/** `layer-2` inside a group. */
 	wrap?: boolean;
 }>;
 
@@ -97,7 +82,6 @@ const createFake = (setup: Setup = {}): Fake => {
 	};
 };
 
-/** The layer's attributes but its id, and its `<image>`'s but the `href`. */
 const placeOf = (fake: Fake, id: string) => {
 	const layer = fake.document.layer(id);
 	const image = Array.from(layer?.children ?? []).find((child) => child.localName === 'image');
@@ -137,7 +121,6 @@ describe('layer via copy', () => {
 
 	it('undoes to the bytes, and redoes to the same', async () => {
 		const fake = createFake();
-		// A step first, so the undo is not only the history back at its origin.
 		fake.document.execute(renameLayer('layer-1', 'Ink'));
 		const before = fake.markup();
 		await layerViaArea(fake.context, 'copy');
@@ -245,8 +228,6 @@ describe('what layer via copy and cut do not do', () => {
 		const fake = createFake();
 		fake.document.execute(renameLayer('layer-1', 'Ink'));
 		const work = layerViaArea(fake.context, 'cut');
-		// The cut is under way; the picture the surface read is put back by
-		// hand, as an undo of a stroke would.
 		fake.document
 			.layer('layer-2')
 			?.querySelector('image')

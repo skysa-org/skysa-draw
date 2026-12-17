@@ -8,12 +8,6 @@ import {
 	stepSelection,
 } from '../../src/drawing/layerSelection.js';
 
-/**
- * The layers chosen in the panel, with the keys users know from Photoshop and
- * every file manager (docs/ARCHITECTURE.md §7, "The interface"). The rows are
- * five layers, top first.
- */
-
 const ORDER = ['e', 'd', 'c', 'b', 'a'];
 
 const PLAIN = { toggle: false, range: false };
@@ -71,7 +65,6 @@ describe('clickSelection', () => {
 	it('chooses the range from the anchor to the layer clicked, either way, and keeps the anchor', () => {
 		const down = clickSelection(one('d'), ORDER, 'b', RANGE);
 		expect(down).toEqual({ active: 'b', selected: ['d', 'c', 'b'], anchor: 'd' });
-		// A second Shift-click ranges from the same anchor, so the range shrinks or flips.
 		expect(clickSelection(down, ORDER, 'e', RANGE)).toEqual({
 			active: 'e',
 			selected: ['e', 'd'],
@@ -122,7 +115,6 @@ describe('stepSelection', () => {
 			selected: ['d', 'c'],
 			anchor: 'd',
 		});
-		// Past the anchor the range turns round it.
 		const turned = stepSelection(
 			stepSelection(stepSelection(grown, ORDER, -1, true), ORDER, -1, true),
 			ORDER,

@@ -20,23 +20,8 @@ import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { parseDrawing } from '../../src/drawing/document/sanitize.js';
 import { IDENTITY, type Mat, multiply, parseTransform } from '../../src/drawing/geometry.js';
 
-/**
- * The layers moved as a selection (docs/ARCHITECTURE.md §3, "Layers"): placed
- * anywhere in the stack, into a group and out of one, stepped up and down,
- * grouped, deleted and duplicated together. That each acts on the outermost
- * of the layers chosen, draws every layer where it was drawn, does nothing
- * and costs nothing where there is nothing to do, and undoes itself exactly,
- * in the XML document and in the page, and through a document whose later
- * edits replace the layers and the groups it moved.
- */
-
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
-/**
- * Paint order 1 to 9. Layer 3 is a group moved by `translate(10 20)` holding
- * 4, 5 (scaled) and the group 6, which holds 7; layer 8 is an empty group
- * scaled by 2.
- */
 const DRAWING = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="d1" viewBox="0 0 100 100">
   <title>Harbor</title>
@@ -81,7 +66,6 @@ afterEach(() => {
 
 const serialized = (root: Element): string => new XMLSerializer().serializeToString(root);
 
-/** Applied, reverted, applied again and reverted again: the same root each way. */
 const roundTrips = (root: SVGSVGElement, command: Command): string => {
 	const before = serialized(root);
 	command.apply(root);
@@ -98,7 +82,6 @@ const roundTrips = (root: SVGSVGElement, command: Command): string => {
 	return after;
 };
 
-/** Applied, changing nothing and costing nothing. */
 const changesNothing = (root: SVGSVGElement, command: Command): void => {
 	const before = serialized(root);
 	command.apply(root);
@@ -108,7 +91,6 @@ const changesNothing = (root: SVGSVGElement, command: Command): void => {
 
 const ids = (root: Element): readonly string[] => layersOf(root).map((layer) => layer.id);
 
-/** Each layer as `id` in `parent`, in paint order, so where everything is reads as one list. */
 const tree = (root: Element): readonly string[] =>
 	layersOf(root).map((layer) => `${layer.id}<${layer.parentId ?? 'root'}`);
 
@@ -117,7 +99,6 @@ const childrenOf = (root: Element, id: string | undefined): readonly string[] =>
 		.filter((layer) => layer.parentId === id)
 		.map((layer) => layer.id);
 
-/** Where a layer is drawn: its transform and every group's around it, as one matrix. */
 const drawnAt = (root: Element, id: string): Mat => {
 	const chain = (element: Element | null): Mat =>
 		element === null || element === root
@@ -135,7 +116,6 @@ const expectDrawnAlike = (one: Mat, other: Mat): void => {
 	});
 };
 
-/** Every layer drawn where it was before `change`, wherever it went. */
 const keepsDrawn = (root: SVGSVGElement, change: () => void): void => {
 	const before = new Map(ids(root).map((id) => [id, drawnAt(root, id)]));
 	change();
@@ -165,7 +145,6 @@ describe.each(placements)('with the root %s', (placement) => {
 				'layer-2',
 				'layer-3',
 			]);
-			// The group around layer 7 is not chosen, so both stay.
 			expect(outermostLayers(live, ['layer-7', 'layer-4'])).toEqual(['layer-4', 'layer-7']);
 		});
 

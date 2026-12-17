@@ -3,12 +3,9 @@ import { useCallback } from 'react';
 import type { Observable } from './observable.js';
 import { panBy, toUser, type View, zoomAbout } from './transform.js';
 
-/** How many screen pixels of wheel multiply the scale by e, with Ctrl or ⌘ held. */
 const WHEEL_ZOOM = 0.002;
-/** A wheel that counts in lines, as Firefox's does, is taken at this many pixels a line. */
 const LINE_PX = 16;
 
-/** A wheel's delta in pixels, whichever unit the browser gave it in. */
 const wheelPixels = (delta: number, mode: number): number =>
 	mode === WheelEvent.DOM_DELTA_LINE ? delta * LINE_PX : delta;
 

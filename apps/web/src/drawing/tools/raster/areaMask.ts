@@ -5,27 +5,6 @@ import type { Point } from './pixels.js';
 import { outlinePath, traceMask } from './trace.js';
 
 /**
- * The area as a mask of cells, for what is done to its outline as a whole
- * (`areaOps.ts`): the outline filled onto a grid of square cells under
- * `nonzero`, a cell in where its center is, as a canvas samples a pixel;
- * masks met cell by cell; and the cells traced back into an outline along
- * their edges (`trace.ts`), outer boundaries clockwise and holes the other
- * way, as the area writes every outline. Pure, with no canvas and no
- * `Path2D`, so the same outline gives the same bytes in a browser, in a
- * worker and in a test.
- *
- * A cell is one user unit, on whole units, so it is a raster layer's pixel
- * where the layer has one pixel a unit (`pixelGrid`), and an outline on
- * whole units, the marquee's on such a layer, is filled and traced back
- * exactly. What lies between is taken to the cells: a slanted edge comes
- * back as a staircase, as a selection in Photoshop is a mask of pixels.
- *
- * Past `AREA_MAX_CELLS` the cells are larger, a whole number of units each,
- * so the grid is never more than that: a byte a cell for each mask, and two
- * more for a distance (`morph.ts`).
- */
-
-/**
  * The most cells a grid has: as many as the largest raster layer has pixels
  * (`RASTER_MAX_SIDE` a side), so an area any layer can hold is one cell a
  * unit. A larger box would make a layer whose pixels are larger than a unit,
@@ -34,7 +13,6 @@ import { outlinePath, traceMask } from './trace.js';
  */
 export const AREA_MAX_CELLS = RASTER_MAX_SIDE * RASTER_MAX_SIDE;
 
-/** Fewer cells than a grid around any box has, its ring of empty cells and all: so a grid of larger cells always fits at last. */
 const LEAST_CELLS = 64;
 
 /** A grid of square cells over the drawing's user units, row by row. */
@@ -50,7 +28,6 @@ export type AreaGrid = Readonly<{
 	height: number;
 }>;
 
-/** The cells along one side, as a first cell's index and a count, around `from` to `to` and `reach` past them, with a ring more. */
 const spanOf = (
 	from: number,
 	to: number,
@@ -93,37 +70,25 @@ export const gridAround = (box: Box, reach: number, maxCells = AREA_MAX_CELLS): 
 	return fit(Math.max(1, Math.floor(Math.sqrt(spread / most))));
 };
 
-/** From the grid's cells to user units: a cell's corner `(i, j)` is at the grid's corner and `i` and `j` cells on. */
 const cellsToUnits = (grid: AreaGrid): Mat => [grid.cell, 0, 0, grid.cell, grid.x, grid.y];
 
-/**
- * The first cell along one side whose center is at `at` or past it, at
- * `origin` and `cell` units a cell, not held to the grid: a center on an
- * edge is in on one side of it and out on the other, as a GPU's top-left
- * rule has it, so two outlines that share an edge share no cell.
- */
 const cellFrom = (origin: number, cell: number, at: number): number =>
 	Math.ceil((at - origin) / cell - 0.5);
 
-/** The first row whose center is at `y` or below it, inside the grid or one past it. */
 const rowFrom = (grid: AreaGrid, y: number): number =>
 	Math.min(grid.height, Math.max(0, cellFrom(grid.y, grid.cell, y)));
 
-/** The first column whose center is at `x` or right of it, inside the grid or one past it. */
 const columnFrom = (grid: AreaGrid, x: number): number =>
 	Math.min(grid.width, Math.max(0, cellFrom(grid.x, grid.cell, x)));
 
-/** Where an outline crosses the rows' centers: each crossing's first column at or right of it, and which way the edge runs. */
 type Crossings = Readonly<{
 	columns: Int32Array;
 	turns: Int8Array;
-	/** Where each row's crossings begin, and where the last row's end. */
 	starts: Int32Array;
 }>;
 
 /* eslint-disable functional/no-loop-statements, functional/no-let, functional/immutable-data -- a pass over every cell of a grid of millions, in plain loops over typed arrays written in place: a closure a cell is several times slower */
 
-/** A polygon's edges that are not level, after `start` in `edges`, four numbers each: from x, from y, to x, to y; where they end. */
 const addEdges = (polygon: readonly Point[], edges: Float64Array, start: number): number => {
 	let at = start;
 	for (let k = 0; k < polygon.length; k++) {
@@ -139,7 +104,6 @@ const addEdges = (polygon: readonly Point[], edges: Float64Array, start: number)
 	return at;
 };
 
-/** Every edge of the outline that is not level, closing each polygon. */
 const edgesOf = (polygons: readonly (readonly Point[])[]): Float64Array => {
 	const edges = new Float64Array(polygons.reduce((sum, polygon) => sum + polygon.length, 0) * 4);
 	let at = 0;
@@ -147,7 +111,6 @@ const edgesOf = (polygons: readonly (readonly Point[])[]): Float64Array => {
 	return edges.subarray(0, at);
 };
 
-/** Where each row's crossings begin: the rows an edge crosses counted by a difference, then summed. */
 const startsOf = (grid: AreaGrid, edges: Float64Array): Int32Array => {
 	const change = new Int32Array(grid.height + 1);
 	for (let e = 0; e < edges.length; e += 4) {
@@ -167,11 +130,6 @@ const startsOf = (grid: AreaGrid, edges: Float64Array): Int32Array => {
 	return starts;
 };
 
-/**
- * Every crossing of the outline with a row's center, in its row: an edge
- * crosses the rows whose centers are at its upper end or below and above
- * its lower one, so a corner where two edges meet is crossed once.
- */
 const crossingsOf = (grid: AreaGrid, edges: Float64Array): Crossings => {
 	const starts = startsOf(grid, edges);
 	const total = starts[grid.height] ?? 0;
@@ -195,7 +153,6 @@ const crossingsOf = (grid: AreaGrid, edges: Float64Array): Crossings => {
 	return { columns, turns, starts };
 };
 
-/** One row of the mask: each crossing's turn added at its column, then summed along the row, a cell in where the sum is not 0. */
 const fillRow = (
 	row: number,
 	width: number,
@@ -253,7 +210,6 @@ export const withoutOf = (a: Uint8Array, b: Uint8Array): Uint8Array => {
 	return out;
 };
 
-/** Whether a row holds every cell from `left` to `right`, exclusive. */
 const rowHolds = (selected: Uint8Array, offset: number, left: number, right: number): boolean => {
 	for (let x = left; x < right; x++) if (selected[offset + x] !== 1) return false;
 	return true;

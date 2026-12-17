@@ -16,14 +16,6 @@ import type { EditorDocument, LayerInfo } from '../document/model.js';
 import { LiveSlider } from './LiveSlider.js';
 import { type Preview, usePreview } from './usePreview.js';
 
-/**
- * The layer's adjustments (docs/decisions/0003-layers.md: SVG's own filters
- * on the layer, so they stay editable): added from a menu, each with a slider
- * per parameter, moved up and down the stack and removed. A drag shows the
- * change live and the release makes it, one step to undo (`LiveSlider`,
- * `usePreview`). A filter another tool made is named as such and left alone.
- */
-
 const KIND_NAMES: Readonly<Record<AdjustmentKind, () => string>> = {
 	brightness: () => t('layers.adjustments.kinds.brightness'),
 	contrast: () => t('layers.adjustments.kinds.contrast'),
@@ -35,7 +27,6 @@ const KIND_NAMES: Readonly<Record<AdjustmentKind, () => string>> = {
 	shadow: () => t('layers.adjustments.kinds.shadow'),
 };
 
-/** A drop shadow's parameters by their own names; every other adjustment has one, named as it is. */
 const SHADOW_NAMES: Readonly<Partial<Record<AdjustmentParameter['name'], () => string>>> = {
 	dx: () => t('layers.adjustments.shadow.dx'),
 	dy: () => t('layers.adjustments.shadow.dy'),
@@ -52,7 +43,6 @@ const FORMATS: Readonly<Record<AdjustmentParameter['unit'], (n: number) => strin
 	units: (n) => t('editor.units.px', { n }),
 };
 
-/** The list with the adjustment at `index` given `value` for `parameter`. */
 const withValue = (
 	list: readonly Adjustment[],
 	index: number,
@@ -65,7 +55,6 @@ const withValue = (
 			: adjustment
 	);
 
-/** The list with the adjustment at `index` traded with its neighbor `by` away. */
 const moved = (list: readonly Adjustment[], index: number, by: number): readonly Adjustment[] => {
 	const other = index + by;
 	const one = list[index];
@@ -206,9 +195,6 @@ export const AdjustmentsPanel = ({
 				<ol className="adjustment-list">
 					{list.map((adjustment, index) => (
 						<AdjustmentItem
-							// The list is the layer's, rebuilt on every change; an
-							// adjustment is where it is in it.
-
 							key={`${String(index)}-${adjustment.kind}`}
 							adjustment={adjustment}
 							index={index}

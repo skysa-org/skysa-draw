@@ -16,30 +16,6 @@ import {
 import type { DocumentSnapshot, EditorDocument, LayerInfo } from '../document/model.js';
 import type { LayerSelection } from '../layerSelection.js';
 
-/**
- * What else can be done to the layers chosen (docs/ARCHITECTURE.md §3,
- * "Layers"; docs/decisions/0003-layers.md): the layer actions menu, at the
- * layers panel's head and on a right-click on a row. Put them in a group
- * together, undo every group among them; move them a step up or down among
- * their siblings, the way to reorder them without a drag; and, to the active
- * layer alone, merge it with the layer below, make it pixels, clip it to the
- * layer below, which are not offered while more than one layer is chosen,
- * since each acts on one layer and the one below it.
- *
- * Only what applies to the layers chosen is listed; what does not is left
- * out, not shown disabled (docs/decisions/0004-the-interface.md, "The layers
- * panel's menu"). One that applies but will not be done, a merge of a hidden
- * layer, is listed, and says why when it is chosen.
- *
- * A merge draws two layers into one picture the size of the canvas and
- * reads it back, which holds the page a while where one is a large raster
- * layer, and is done under the frame's indicator, which shows once it takes
- * a while (`components/ui/Applying.tsx`). A rasterize draws one, which took
- * a frame or two even across the whole canvas, and the rest change a few
- * attributes or move a few elements: those are done plainly.
- */
-
-/** What a merge or a rasterize that did nothing tells the user. */
 const JOB_NOTICES: Readonly<Record<LayerJob, (() => string) | undefined>> = {
 	done: undefined,
 	nothing: undefined,
@@ -64,10 +40,8 @@ export type LayerMenuContext = Readonly<{
 	apply: Apply;
 }>;
 
-/** An item, where it applies; none where it does not. */
 const where = (applies: boolean, item: MenuItem): readonly MenuItem[] => (applies ? [item] : []);
 
-/** The sections of the menu, each after a rule, those with nothing in them left out. */
 const sectioned = (sections: readonly (readonly MenuItem[])[]): readonly MenuItem[] =>
 	sections.flatMap((section) =>
 		section.map((item, at) => (at === 0 ? { ...item, separatorBefore: true } : item))
@@ -102,8 +76,6 @@ export const layerMenuItems = ({
 		onActivate(made.id);
 	};
 
-	// The groups among the chosen, a group inside another chosen one going
-	// with it rather than coming apart on its own.
 	const groups = outermostLayers(root, chosen).filter(
 		(each) => snapshot.layers.find((layer) => layer.id === each)?.kind === 'group'
 	);
@@ -119,8 +91,6 @@ export const layerMenuItems = ({
 			);
 		}
 		if (freeing.length === 0) return;
-		// What the groups held is chosen after, the topmost of it active, as it
-		// was at the top of its group.
 		const freed = order.filter((each) =>
 			snapshot.layers.some(
 				(layer) => layer.id === each && freeing.includes(layer.parentId ?? '')

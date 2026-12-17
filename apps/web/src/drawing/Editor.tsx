@@ -68,25 +68,8 @@ import { NO_SELECTION } from './viewport/context.js';
 import { IS_MAC } from './viewport/pointer.js';
 import { createViewportSelection, useSelectionFacts } from './viewport/selectionState.js';
 
-/**
- * The frame (docs/ARCHITECTURE.md §7, "The interface"; docs/decisions/0004-the-interface.md):
- * the one place that reads the window's size class, and places the same
- * pieces — top bar, tools, options, canvas, panels — where each size has room
- * for them. Compact: the tools along the bottom under one row of options, the
- * layers and the color as sheets. Medium: a rail down the start side, the
- * options over the canvas, the panels a drawer from the end. Expanded: the
- * rail, and a dock the canvas sits beside, layers over properties, open by
- * default from `LARGE_MIN_WIDTH`. The library is the screen before the drawing
- * on compact and a drawer from the top bar elsewhere.
- */
-
-/** How long a line to the user stays. */
 const NOTICE_MS = 3_000;
 
-/**
- * The top bar's Undo or Redo: a step of Transform selection's own while one
- * is on, as Ctrl or ⌘ Z is then, and of the drawing's history otherwise.
- */
 const step = (
 	viewport: ViewportHandle | null,
 	document: EditorDocument | undefined,
@@ -95,7 +78,6 @@ const step = (
 	if (viewport?.[way]() !== true) document?.[way]();
 };
 
-/** A notice stays `NOTICE_MS` from the last time it was said. */
 const useNoticeTimeout = (notice: EditorState['notice'], dispatch: Dispatch<EditorAction>) => {
 	useEffect(
 		() =>
@@ -114,18 +96,11 @@ type FramePanelsProps = Readonly<{
 	dockShown: boolean;
 	onCloseDock: () => void;
 	onClosePanel: () => void;
-	/** The layers panel, with the close of whatever holds it. */
 	layers: (onClose: () => void) => ReactNode;
 	color: ReactNode;
 	properties: ReactNode;
 }>;
 
-/**
- * Where the panels go. Expanded: the layers over the properties in the dock,
- * and the color, which is picked and put away rather than kept beside the
- * canvas, in a drawer. Compact and medium: one panel at a time, in a sheet or
- * a drawer, with the layer's properties inside the layers panel.
- */
 const FramePanels = ({
 	sizeClass,
 	panel,
@@ -184,28 +159,12 @@ type FrameProps = Readonly<{
 	dispatch: Dispatch<EditorAction>;
 	activeLayerId: string | undefined;
 	notice: string | undefined;
-	/** The top bar, with the Image operations' items in its More. */
 	topBar: (imageItems: readonly MenuItem[]) => ReactNode;
 	viewport: RefObject<ViewportHandle | null>;
 	onScale: (scale: number) => void;
-	/** A picture dropped on the canvas is placed as a new layer. */
 	placing: Placing;
 }>;
 
-/**
- * The frame with a drawing open in it. It holds the selection the viewport
- * works (`viewport/selectionState.ts`), so that while something is selected
- * under a tool that selects, the options strip shows the actions the
- * viewport's context menu shows: one list (`selectionActions.ts`), done by the
- * viewport through its handle. Modify…, which Shift F6 opens at Feather, and
- * Fill… each open a dialog of the frame's, kept open only while the area it
- * was opened for is the one there; Modify…'s Apply sets the area, which is
- * not part of the history, and Fill…'s is the viewport's, through its
- * handle. A Modify… that would leave nothing of the area keeps it, and says
- * so. The Image operations under the top bar's More open dialogs of the
- * frame's too (`panels/imageMenu.tsx`), and are disabled while the area is
- * being transformed.
- */
 const Frame = ({
 	sizeClass,
 	document,
@@ -231,14 +190,11 @@ const Frame = ({
 	const closeDock = () => dispatch({ type: 'setDockOpen', open: false });
 	const [selection] = useState(createViewportSelection);
 	const facts = useSelectionFacts(selection, snapshot, activeLayerId);
-	// The layers chosen in the panel, as far as the document still has them.
 	const chosen = selectedLayersIn(snapshot.layers, state.selectedLayerIds, activeLayerId);
-	// The area Modify… was opened on, and the way it was asked at: Shift F6's Feather.
 	const [modifying, setModifying] = useState<
 		Readonly<{ region: Region | undefined; way?: AreaModify }> | undefined
 	>(undefined);
 	const [filling, setFilling] = useState<Region | undefined>(undefined);
-	// Where the frame's dialogs go: Modify…, Fill… and the Image operations'.
 	const dialogPlacement = compact ? 'sheet' : 'drawer';
 	const image = useImageMenu({
 		document,
@@ -246,10 +202,7 @@ const Frame = ({
 		busy: facts.transforming === true,
 		notify,
 	});
-	// Through the handle, when an item is chosen: the viewport does it.
 	const items = useSelectionActions(facts, (action) => viewport.current?.perform(action), IS_MAC);
-	// A transform begun from the context menu shows its Apply and Cancel
-	// whatever tool is in hand, since nothing else ends it but a change.
 	const selecting =
 		facts.transforming === true ||
 		(SELECTION_TOOLS.has(tool.id) && selectionModeOf(facts) !== 'nothing');
@@ -273,7 +226,6 @@ const Frame = ({
 			onLayers={toggleLayers}
 		/>
 	);
-	// The move tool's alignment, for the layers it would move, done by the viewport.
 	const align =
 		tool.id === 'select'
 			? {
@@ -308,12 +260,10 @@ const Frame = ({
 			expandedLayerIds={state.expandedLayerIds}
 			onExpandLayers={(ids) => dispatch({ type: 'setExpandedLayers', ids })}
 			selectedElements={selection.elements}
-			// An item's row selects on the canvas: its layer active, a tool that selects in hand.
 			onSelectElements={(id, elements) => {
 				dispatch({ type: 'selectInLayer', id });
 				selection.elements.set(elements.length === 0 ? NO_SELECTION : elements);
 			}}
-			// An item's menu is the canvas's, for the elements its press selected.
 			elementActions={items}
 			withProperties={!expanded}
 			onClose={onClose}
@@ -321,8 +271,6 @@ const Frame = ({
 		/>
 	);
 
-	// The options come before the canvas where they are drawn over it, and
-	// after it on compact, so that the order read is the order seen.
 	return (
 		<main className="editor" data-size={sizeClass}>
 			{topBar(image.items)}
@@ -401,8 +349,6 @@ const Frame = ({
 				way={modifying?.way}
 				canvas={canvasBoxOf(document.root, document.size)}
 				onApply={(region) => {
-					// An area is not a step of the history, so one modified to nothing
-					// is kept as it was rather than lost for good.
 					if (region === undefined) {
 						notify(t('selection.modify.nothingLeft'));
 						return;
@@ -424,11 +370,6 @@ const Frame = ({
 	);
 };
 
-/**
- * The frame with nothing to draw on: the drawing still loading, or a file the
- * editor cannot open, shown as the browser draws it and never rewritten
- * (docs/ARCHITECTURE.md §7, "Still an image"), with no tools.
- */
 const StillFrame = ({
 	sizeClass,
 	title,
@@ -451,11 +392,6 @@ const StillFrame = ({
 	</main>
 );
 
-/**
- * A link to a drawing this device does not have: never had, deleted, or not
- * yet arrived by sync. Said once the store has answered, not while it is
- * asked, with the way back to the library.
- */
 const NotFound = ({ onBack }: Readonly<{ onBack: () => void }>) => (
 	<main className="editor editor-missing">
 		<p>{t('editor.notFound')}</p>
@@ -466,49 +402,16 @@ const NotFound = ({ onBack }: Readonly<{ onBack: () => void }>) => (
 );
 
 type EditorProps = Readonly<{
-	/** The drawing's id. */
 	id: string;
-	/** Leaves the editor: compact's Back, and after the drawing is deleted. */
 	onBack: () => void;
-	/**
-	 * Moves the editor to another drawing: the one the unsaved edits were kept
-	 * in when this one was deleted elsewhere.
-	 */
 	onReplaced: (id: string) => void;
-	/**
-	 * Another source came to show, and the drawing `id` is not in it: the
-	 * editor goes, as `onBack` takes it where this is not given. Told which
-	 * drawing goes, so that one the user opened from the new source meanwhile
-	 * is not closed with it.
-	 */
 	onElsewhere?: (id: string) => void;
-	/** The folders and the drawings, in a drawer on medium and expanded. */
 	library: ReactNode;
-	/**
-	 * Whether the library's drawer is open, and how it opens and closes, where
-	 * the route holds it, in the history entry, so Back closes it
-	 * (`routes/-home/panel.ts`); the editor's own state where this is not given.
-	 */
 	drawer?: Readonly<{ open: boolean; setOpen: (open: boolean) => void }>;
-	/**
-	 * `Mod+Shift+F` asked for the search (`useSearchKey`), which is the
-	 * library's: the editor opens the drawer for it on medium and expanded, and
-	 * goes back to the library on compact, where the library is the screen
-	 * before the drawing. The library puts the cursor in its field.
-	 */
 	onSearch?: () => void;
-	/**
-	 * The drawing has been deleted, as it was before, with what the editor
-	 * held: for the notice that offers it back (`useUndoDelete`), told when
-	 * the delete was made, by `performance.now()`, since it comes later.
-	 */
 	onDeleted?: (drawing: DrawingRecord, at: number) => void;
 }>;
 
-/**
- * Whether the library's drawer is open, and the way to open or close it: the
- * route's, where it holds it in the history entry, or else the editor's own.
- */
 const useLibraryDrawer = (
 	drawer: EditorProps['drawer'],
 	own: boolean,
@@ -586,17 +489,10 @@ const EditorScreen = (props: EditorProps) => {
 	);
 	useNoticeTimeout(state.notice, dispatch);
 
-	// Another drawing opened from the library: the drawer has done its job,
-	// and the groups collapsed and the layers expanded were the last drawing's.
 	useOpenedAnew(id, dispatch);
 
-	// The drawing changed elsewhere under unsaved edits, which were kept as a
-	// copy beside it: the user is told where they went.
 	useKeptCopyTold(keptCopy, dispatch);
 
-	// The drawing was deleted elsewhere under unsaved edits, which became a
-	// drawing of their own: the editor moves to it, and says so. The notice is
-	// the frame's, so it is still there when the drawing opens.
 	const moveTo = useLatest(onReplaced);
 	useEffect(() => {
 		if (replacement === undefined) return;
@@ -607,9 +503,6 @@ const EditorScreen = (props: EditorProps) => {
 		moveTo()(replacement.id);
 	}, [replacement, moveTo]);
 
-	// Another source shows now: the drawing is not in the library beside it,
-	// so the editor goes, as Back takes it, and writes what it holds into the
-	// drawing's own source as it closes (#18).
 	const leave = useLatest(() => {
 		if (onElsewhere === undefined) onBack();
 		else onElsewhere(id);
@@ -619,7 +512,6 @@ const EditorScreen = (props: EditorProps) => {
 	}, [elsewhere, leave]);
 
 	const title = row?.title ?? '';
-	// Placing a picture and exporting need a drawing open to work on.
 	const fileActions =
 		document === undefined
 			? {}
@@ -668,18 +560,12 @@ const EditorScreen = (props: EditorProps) => {
 			zoomPercent={Math.round(scale * 100)}
 			zoomItems={zoomItems}
 			onRename={async (next) => {
-				// The row is renamed from the text it holds, so what the editor
-				// holds goes in first, a stroke still being encoded with it; the
-				// renamed text then reopens, with nothing unsaved.
 				await written();
 				await renameDrawing(db, id, next, { connectionId });
 			}}
 			onMove={row === undefined ? undefined : () => setMoving(true)}
 			pin={pin}
 			onDelete={async () => {
-				// Through the open drawing, its unsaved edits with it; the editor
-				// goes at once, and the notice offering it back once those edits,
-				// a stroke still being encoded among them, are in it.
 				const at = performance.now();
 				const before = await getDrawing(db, id, { connectionId });
 				await remove();
@@ -713,8 +599,6 @@ const EditorScreen = (props: EditorProps) => {
 	);
 	const tool = toolById(state.toolId);
 
-	// Not said of a drawing whose source has gone from showing, let go of, say:
-	// the editor is on its way back to the library.
 	if (missing && !elsewhere) return <NotFound onBack={onBack} />;
 
 	if (
@@ -762,7 +646,6 @@ const EditorScreen = (props: EditorProps) => {
 				open={exporting}
 				onClose={() => setExporting(false)}
 			/>
-			{/* "Place picture…" opens this; the picture becomes a layer above the active one. */}
 			<input
 				ref={pictureField}
 				type="file"
@@ -772,7 +655,6 @@ const EditorScreen = (props: EditorProps) => {
 				aria-label={t('editor.pictureFile')}
 				onChange={(event) => {
 					const file = event.target.files?.[0];
-					// Emptied, so the same file chosen again is a change again.
 					event.target.value = '';
 					if (file !== undefined) placing.place(file);
 				}}

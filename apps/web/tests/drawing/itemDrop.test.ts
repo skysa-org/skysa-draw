@@ -10,21 +10,9 @@ import {
 	sameItemTarget,
 } from '../../src/drawing/panels/itemDrop.js';
 
-/**
- * Where a drag of a vector layer's items in the layers panel drops
- * (docs/ARCHITECTURE.md §7, "The interface"), over rows top first: a layer's,
- * and an expanded vector layer's items' under it.
- */
-
-/** Each row 44 px tall, from the top of the page down. */
 const measured = (rows: readonly ItemDropRow[]): MeasuredItemRow[] =>
 	rows.map((row, at) => ({ ...row, top: at * 44, bottom: at * 44 + 44 }));
 
-/**
- * A vector layer `a` of three elements, expanded, top first; a raster layer;
- * a vector layer `b` of one, collapsed; a group; a locked vector layer `c`,
- * expanded.
- */
 const ROWS = measured([
 	{ kind: 'layer', layerId: 'a', takesItems: true, count: 3 },
 	{ kind: 'item', layerId: 'a', takesItems: true, position: 2 },
@@ -38,7 +26,6 @@ const ROWS = measured([
 	{ kind: 'item', layerId: 'c', takesItems: false, position: 0 },
 ]);
 
-/** The drop at `share` of the height of the row at `at`. */
 const over = (at: number, share: number) => itemDropAt(ROWS, at * 44 + share * 44);
 
 describe('itemDropAt', () => {
@@ -56,7 +43,6 @@ describe('itemDropAt', () => {
 			place: { layerId: 'a', index: 2 },
 		});
 		expect(over(3, 0.3)?.place).toEqual({ layerId: 'a', index: 1 });
-		// Under the bottom item is the bottom of the layer.
 		expect(over(3, 0.9)?.place).toEqual({ layerId: 'a', index: 0 });
 	});
 
@@ -116,7 +102,6 @@ describe('sameItemTarget', () => {
 		expect(sameItemTarget(over(1, 0.2), over(1, 0.3))).toBe(true);
 		expect(sameItemTarget(over(5, 0.2), over(5, 0.8))).toBe(true);
 		expect(sameItemTarget(over(1, 0.2), undefined)).toBe(false);
-		// One place, shown on the edge of another row: drawn again.
 		expect(sameItemTarget(over(1, 0.8), over(2, 0.2))).toBe(false);
 		expect(sameItemTarget(over(0, 0.5), over(1, 0.2))).toBe(false);
 		expect(sameItemTarget(at({ layerId: 'a', index: 1 }), at({ layerId: 'b', index: 1 }))).toBe(

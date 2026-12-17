@@ -22,18 +22,12 @@ export type PointerEventLike = Readonly<{
 	metaKey: boolean;
 }>;
 
-/** What a device that does not say pressure is taken to press at. */
 const DEFAULT_PRESSURE = 0.5;
 
 /** The three kinds a pointer can be; anything the browser calls otherwise is a mouse. */
 export const pointerTypeOf = (type: string): PointerSample['pointerType'] =>
 	type === 'pen' || type === 'touch' ? type : 'mouse';
 
-/**
- * A mouse always presses at the default: the spec says 0.5 while a button is
- * down, and some browsers say 0 on a move, which would draw nothing.
- * A pen or a finger presses as it says, held to 0 to 1.
- */
 const pressureOf = (event: PointerEventLike): number => {
 	if (pointerTypeOf(event.pointerType) === 'mouse') return DEFAULT_PRESSURE;
 	return Number.isFinite(event.pressure)
@@ -41,7 +35,6 @@ const pressureOf = (event: PointerEventLike): number => {
 		: DEFAULT_PRESSURE;
 };
 
-/** A tilt a device does not report, or a fake event lacks, is upright. */
 const tiltOf = (value: number | undefined): number =>
 	value !== undefined && Number.isFinite(value) ? value : 0;
 
@@ -75,12 +68,6 @@ export const sampleFrom = (
 export const isMacPlatform = (platform: string | undefined): boolean =>
 	/mac|iphone|ipad|ipod/i.test(platform ?? '');
 
-/**
- * Whether the primary key is ⌘. `userAgentData.platform` where the browser has
- * it (Chromium; not in TypeScript's DOM types yet), else the user agent string,
- * which is the one `navigator` field that is not deprecated. Without a
- * `navigator` at all, not a Mac, which only means Ctrl.
- */
 const isMac = (): boolean => {
 	if (typeof navigator === 'undefined') return false;
 	const hinted = (navigator as Navigator & { userAgentData?: { platform?: string } })

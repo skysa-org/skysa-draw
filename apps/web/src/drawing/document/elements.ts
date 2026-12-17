@@ -24,31 +24,6 @@ import {
 import { isLayerHidden, isLayerLocked, layerById, layerKindOf } from './layers.js';
 import type { Command } from './model.js';
 
-/**
- * A vector layer's elements as the user arranges them, in the layers panel
- * and from the selection's menu (docs/ARCHITECTURE.md §7, "The interface"):
- * brought to the front or forward, sent backward or to the back among their
- * layer's own, as Illustrator's Object › Arrange does; duplicated in place;
- * and moved, by a drag of their rows, to another place in their layer or in
- * another vector layer, where they keep where they are seen on the canvas.
- * Elements are named by their positions among their layer's own
- * (`positionsIn`, `tools/vector/hit.ts`), which a command finds again on
- * every apply. Each change is one command, one step of the history.
- *
- * Every one is a layer edit (`editLayer`), or two for a move between layers,
- * so undo puts back the very markup there was, whitespace and all, and a
- * selection holding the elements still holds them after the first apply:
- * they are the same nodes, moved rather than copied. What is not an element
- * of the layer, a `<defs>`, a `<title>`, a `<desc>`, a `<metadata>`, stays
- * where it is, and an element moved takes the indentation before it along,
- * so the markup reads as it did.
- *
- * Where they are on the canvas is their own `transform`s, which the move
- * tool's drag, its arrows and its alignment change by one command that
- * touches that attribute alone (`transformElements`), on the same nodes
- * through an undo and a redo, so what was selected stays selected.
- */
-
 /** Where an arrangement puts elements among their layer's own. */
 export type ElementArrangement = 'front' | 'forward' | 'backward' | 'back';
 
@@ -72,7 +47,6 @@ const LABELS = {
 	move: 'selection.history.moveElements',
 } as const;
 
-/** Whether `element`, or a group around it short of the root, is locked or hidden. */
 const heldFrom = (root: Element, element: Element | null): boolean =>
 	element !== null &&
 	element !== root &&
@@ -88,11 +62,9 @@ export const isLayerHeld = (root: Element, layerId: string): boolean => {
 	return layer === undefined || heldFrom(root, layer);
 };
 
-/** A layer that holds elements of its own: a vector `<g>`, not a loose element, a raster layer or a group. */
 const isVectorGroup = (layer: Element): boolean =>
 	layer.localName === 'g' && layerKindOf(layer) === 'vector';
 
-/** The positions among `count` that name an element, once each, ascending: the rest are ignored. */
 const validPositions = (count: number, positions: readonly number[]): readonly number[] =>
 	[
 		...new Set(
@@ -105,23 +77,15 @@ const validPositions = (count: number, positions: readonly number[]): readonly n
 const samePositions = (one: readonly number[], other: readonly number[]): boolean =>
 	one.length === other.length && one.every((position, index) => position === other[index]);
 
-/**
- * Forward, from the top down: each moves up one, past the next element above
- * it, unless what is there is one of them that could not move, so a run of
- * them moves up past the next one above it together, and a run at the top
- * stays.
- */
 const forward = (count: number, sorted: readonly number[]): readonly number[] =>
 	sorted.reduceRight<readonly number[]>((placed, position) => {
 		const up = position + 1;
 		return [up < count && placed[0] !== up ? up : position, ...placed];
 	}, []);
 
-/** The positions read from the other end, still ascending: what makes backward forward's mirror. */
 const mirrored = (count: number, positions: readonly number[]): readonly number[] =>
 	[...positions].reverse().map((position) => count - 1 - position);
 
-/** Each arrangement, from the positions it is given, once each and ascending. */
 const ARRANGED: Readonly<
 	Record<ElementArrangement, (count: number, sorted: readonly number[]) => readonly number[]>
 > = {
@@ -154,10 +118,6 @@ export const canArrange = (
 	return !samePositions(from, ARRANGED[how](count, from));
 };
 
-/**
- * The layer's elements in the order they are to be in: those at `from` at
- * `to`, in their order, and the others in theirs, around them.
- */
 const orderWith = (
 	own: readonly Element[],
 	from: readonly number[],
@@ -173,23 +133,11 @@ const orderWith = (
 	});
 };
 
-/** An element with the indentation before it, which goes wherever it goes. */
 const unitOf = (element: Element): readonly ChildNode[] => {
 	const space = spaceBefore(element);
 	return space === undefined ? [element] : [space, element];
 };
 
-/**
- * The layer's elements put in `order` by taking out those `moved`, each with
- * the indentation before it, and putting the same nodes back among those that
- * stay: each directly after the one before it in `order`, or, the first of
- * them all, directly before the first that stays. Nothing else in the layer
- * moves, so the markup changes by the lines of what moved, a `<title>` or a
- * `<desc>` keeps its place among the elements that stay, and a selection
- * that holds the elements still does. Where every element moves, their order
- * among themselves is the whole order, which a move keeps, and nothing is
- * done.
- */
 const reorder = (order: readonly Element[], moved: ReadonlySet<Element>): void => {
 	const first = order.find((element) => !moved.has(element));
 	if (first === undefined) return;
@@ -211,11 +159,6 @@ type Placed = Readonly<{ positions: readonly number[]; changed: boolean }>;
 
 const NOTHING_PLACED: Placed = { positions: [], changed: false };
 
-/**
- * A layer edit that says where what it placed is, once it has run, and costs
- * nothing, so the document does not record it, where `mutate` changed
- * nothing: an arrangement that leaves everything where it was.
- */
 const placingEdit = (
 	layerId: string,
 	label: string,
@@ -265,8 +208,6 @@ export const duplicateElements = (
 		if (!isVectorGroup(layer)) return NOTHING_PLACED;
 		const own = elementsOf(layer);
 		const from = validPositions(own.length, positions);
-		// One at a time, each in the document before the next is made, so the
-		// ids each copy is given are free of the ones before it.
 		from.forEach((position) => {
 			const original = own[position];
 			if (original !== undefined) placeAfter(original, copyOf(root, original, undefined));
@@ -277,7 +218,6 @@ export const duplicateElements = (
 		};
 	});
 
-/** A layer elements may be moved from or to: a vector `<g>` no lock or hiding holds. */
 const movableLayer = (root: Element, layerId: string): SVGGraphicsElement | undefined => {
 	const layer = layerById(root, layerId);
 	return layer !== undefined && isVectorGroup(layer) && !heldFrom(root, layer)
@@ -285,14 +225,8 @@ const movableLayer = (root: Element, layerId: string): SVGGraphicsElement | unde
 		: undefined;
 };
 
-/** A move that can be made: the elements' positions before it, and after it in the target. */
 type MovePlan = Readonly<{ from: readonly number[]; to: readonly number[] }>;
 
-/**
- * The move, where it can be made and changes anything. In the same layer the
- * slot is counted among the elements that stay, those below `index`; in
- * another, among all of the target's, which none of the moved are.
- */
 const movePlan = (
 	root: Element,
 	layerId: string,
@@ -324,20 +258,8 @@ export const canMoveElements = (
 	to: ElementPlace
 ): boolean => movePlan(root, layerId, positions, to) !== undefined;
 
-/** Whether a matrix does more than move what it places: it turns, flips, scales or skews. */
 const reshapes = (m: Mat): boolean => formatFineTransform([m[0], m[1], m[2], m[3], 0, 0]) !== '';
 
-/**
- * The element's own `transform` with `bridge`, the way from its old layer's
- * space into its new one's, in front, so it is seen where it was. A bridge
- * that is the identity, the common case of two layers neither of them
- * placed, leaves the attribute exactly as it was. One that only moves writes
- * the matrix as a drag does (`movedBy`, `select.ts`); one that does more
- * writes it to nine places, as the inverse of a layer's placement is written
- * (`newElementSpace`, `guard.ts`), so a quarter turn is whole numbers and a
- * move there and back comes to where it began. A result that is the identity
- * is no attribute.
- */
 const keepSeen = (elements: readonly Element[], bridge: Mat): void => {
 	if (formatFineTransform(bridge) === '') return;
 	const format = reshapes(bridge) ? formatFineTransform : formatTransform;
@@ -349,13 +271,6 @@ const keepSeen = (elements: readonly Element[], bridge: Mat): void => {
 	);
 };
 
-/**
- * `elements` into the layer, in their order, directly below its element at
- * `index` in paint order, or above them all at their count, each indented as
- * the element it goes beside; in a layer with no element, after whatever
- * else it holds, as that is indented, or first in it with no indentation
- * where it holds nothing at all.
- */
 const insertAt = (layer: Element, index: number, elements: readonly Element[]): void => {
 	const own = elementsOf(layer);
 	const above = own[index];
@@ -372,19 +287,11 @@ const insertAt = (layer: Element, index: number, elements: readonly Element[]): 
 		layer.prepend(...elements);
 		return;
 	}
-	// Each just after the last, so the last placed is the first of them.
 	[...elements].reverse().forEach((element) => placeAfter(last, element));
 };
 
-/** What the move from one layer to another carries between its two edits. */
 type Carried = Readonly<{ elements: readonly Element[]; outOf: Mat }>;
 
-/**
- * The move between two layers: one edit takes the elements out of theirs,
- * with their indentation, and the other puts the same nodes into the target
- * at the slot, kept where they are seen. Their ids go with them, since they
- * moved and were not copied, so what refers to them still finds them.
- */
 const moveAcross = (layerId: string, to: string, plan: MovePlan): Command => {
 	const carried = cell<Carried>({ elements: [], outOf: IDENTITY });
 	return compound(LABELS.move, [
@@ -410,7 +317,6 @@ export const moveElements = (
 ): PlacingCommand => {
 	const plan = movePlan(root, layerId, positions, to);
 	if (plan === undefined) {
-		// Nothing to do, and nothing recorded: the elements stay where they are.
 		const source = layerById(root, layerId);
 		const count = source === undefined ? 0 : elementsOf(source).length;
 		return {
@@ -443,14 +349,8 @@ export const moveElements = (
 	};
 };
 
-/** One element's new `transform`, by where it is among its layer's elements; the empty string for none. */
 type ElementTransform = Readonly<{ position: number; value: string }>;
 
-/**
- * What an element's undo needs: its `transform` before, `null` for none, and,
- * where the change takes the attribute off, every attribute it had, in their
- * order, since one put back anew would go last.
- */
 type KeptTransform = Readonly<{
 	position: number;
 	transform: string | null;

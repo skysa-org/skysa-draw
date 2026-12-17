@@ -2,19 +2,6 @@ import { t } from '../../../i18n/t.js';
 import type { LayerInfo } from '../../document/model.js';
 import { layerDisplayName } from '../../layerName.js';
 
-/**
- * Whether a layer is out of a tool's reach (docs/ARCHITECTURE.md §7, "The
- * editor"): locked or hidden itself, or held so by a group around it, since
- * what a group holds shares its lock and its visibility, as Photoshop's
- * locked group locks every layer in it. Every tool's guard asks it
- * (`guardLayer`, `tools/vector/guard.ts`; `guardedLayer`,
- * `tools/raster/guard.ts`), and so do the move tool's layers and its arrows
- * (`layersMove.ts`), the same question the layers panel asks of a layer's
- * items (`isLayerHeld`, `document/elements.ts`), and the answer is said in
- * the same words, the nearest layer or group that holds it named as the
- * panel names it.
- */
-
 /** What a tool does to a layer: changes it, or only reads its pixels, which a lock allows. */
 export type LayerNeed = 'change' | 'read';
 

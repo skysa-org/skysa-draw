@@ -48,36 +48,10 @@ import {
 import { GEOMETRY, hasPoints, pathDataOf } from './path/shapes.js';
 import { createSvg } from './svg.js';
 
-/**
- * The node tool on a vector layer (docs/decisions/0004-the-interface.md):
- * a path's points and handles, moved, as Illustrator's direct selection and
- * Figma's vector edit do it. A click on a path, or on a shape, which becomes a
- * `<path>` on its first edit, shows its anchors; a drag of an anchor moves it
- * and its handles, Shift-click chooses several to drag together, and the
- * handles of the chosen anchors show and reshape the curve, the opposite
- * handle of a smooth point turning with the one dragged unless Alt is held. A
- * click on a segment puts a point in there, and a drag from it moves it at
- * once; Alt-click on an anchor takes it out, and Alt-drag from one pulls
- * handles out of it. A click on nothing lets go. A double press on a path or
- * a shape under the select tool brings it here with its anchors shown
- * (`edit`), as a double-click does in Illustrator, Figma and Inkscape.
- *
- * While a drag lasts the element shows it, a shape by the path it will
- * become standing in its place; at the end the element is put back as it was
- * and one command makes the change, so the layer is as the command's
- * snapshot expects it (docs/ARCHITECTURE.md §7, "Commands and history").
- * Everything is worked out in the drawing's units, where the pointer and the
- * overlay are, and taken back into the element's own when it is written, so
- * a path in a moved layer or a turned group is edited where it is seen.
- */
-
-/** A press that moves less than this, in CSS pixels, is a click. */
 const DRAG_PX = 3;
 
-/** The attribute that marks the node tool's marks on the overlay. */
 const MARK = 'data-draw-nodes';
 
-/** The path being edited: its layer, its live element and where that sits under the layer, and the chosen anchors. */
 type Chosen = Readonly<{
 	layerId: string;
 	element: Element;
@@ -85,7 +59,6 @@ type Chosen = Readonly<{
 	anchors: readonly AnchorRef[];
 }>;
 
-/** An element with points, as it is now: its points in the drawing's units, and the matrix that put them there. */
 type Target = Readonly<{
 	layer: Element;
 	element: Element;
@@ -97,12 +70,9 @@ type Target = Readonly<{
 type Base = Target &
 	Readonly<{
 		from: Point;
-		/** A path's `d` before the drag, to put back; a shape has none. */
 		original: string | null;
-		/** The points the drag starts from: as they were, or with the point a press put in. */
 		start: PathData;
 		moved: boolean;
-		/** The path a shape will become, in its place while it is dragged. */
 		standIn: Element | undefined;
 	}>;
 
@@ -111,14 +81,12 @@ type Drag =
 	| (Base & Readonly<{ kind: 'handle'; handle: HandleRef; smooth: boolean }>)
 	| (Base & Readonly<{ kind: 'alt'; ref: AnchorRef }>);
 
-/** The elements under a layer that have points, in paint order: into plain groups, never into what only defines things. */
 const editableIn = (element: Element): readonly Element[] => {
 	if (element.namespaceURI !== SVG_NAMESPACE) return [];
 	if (element.localName === 'g') return [...element.children].flatMap(editableIn);
 	return hasPoints(element.localName) ? [element] : [];
 };
 
-/** Where an element sits under the layer, by its place among its parent's children at each level. */
 const addressOf = (layer: Element, element: Element): readonly number[] => {
 	const parent = element.parentElement;
 	if (element === layer || parent === null) return [];
@@ -128,10 +96,6 @@ const addressOf = (layer: Element, element: Element): readonly number[] => {
 const elementAt = (layer: Element, address: readonly number[]): Element | undefined =>
 	address.reduce<Element | undefined>((element, index) => element?.children[index], layer);
 
-/**
- * Where an element's points are drawn: in the layer's space (`layerSpace`),
- * then by each group's `transform` below the layer, then by its own.
- */
 const placementIn = (layer: Element, element: Element): Mat => {
 	const container = layer.localName === 'g' ? layer : layer.parentElement;
 	const below = (each: Element | null): Mat =>
@@ -148,10 +112,6 @@ const targetOf = (layer: Element, element: Element): Target | undefined => {
 	return { layer, element, address: addressOf(layer, element), space, data: mapPath(space, own) };
 };
 
-/**
- * A shape as the `<path>` it draws: every attribute but its geometry kept,
- * its id among them and in their order, with `d` where the geometry began.
- */
 const asPath = (shape: Element, d: string): Element => {
 	const path = shape.ownerDocument.createElementNS(SVG_NAMESPACE, 'path');
 	const geometry = GEOMETRY[shape.localName] ?? [];
@@ -174,12 +134,6 @@ const isFilled = (element: Element, layer: Element): boolean => {
 	return fill !== 'none' && fill !== 'transparent';
 };
 
-/**
- * The topmost element with points under `p`, of those in `within`: one whose
- * outline passes within reach first, so a thin line over a filled shape can
- * be picked, then one whose fill holds it. By the shapes themselves rather
- * than their boxes, so paths that overlap are told apart.
- */
 const elementUnder = (
 	context: ToolContext,
 	layer: Element,
@@ -220,11 +174,9 @@ export const hasNodes = (element: Element): boolean =>
 const validAnchors = (anchors: readonly AnchorRef[], data: PathData): readonly AnchorRef[] =>
 	anchors.filter((ref) => anchorAt(data, ref) !== undefined);
 
-/** The drag's points written in the element's own units. */
 const textOf = (drag: Drag, data: PathData): string =>
 	formatPath(mapPath(invert(drag.space), data));
 
-/** A handle's drag: the handle follows the pointer from where it was taken, Shift holding it to 45° about its anchor. */
 const handleDragged = (
 	drag: Extract<Drag, { kind: 'handle' }>,
 	sample: PointerSample
@@ -244,7 +196,6 @@ const handleDragged = (
 	);
 };
 
-/** The points the drag has made: from where the pointer is, or for a press that did not move, what a click does. */
 const pointsAfter = (drag: Drag, sample: PointerSample): PathData => {
 	if (drag.kind === 'handle') return drag.moved ? handleDragged(drag, sample) : drag.start;
 	if (drag.kind === 'alt') {
@@ -261,14 +212,12 @@ const pointsAfter = (drag: Drag, sample: PointerSample): PathData => {
 	return moveAnchors(drag.start, drag.refs, { x: to.x - drag.from.x, y: to.y - drag.from.y });
 };
 
-/** The anchors chosen once the drag is done. */
 const anchorsAfter = (drag: Drag): readonly AnchorRef[] => {
 	if (drag.kind === 'anchors') return drag.refs;
 	if (drag.kind === 'handle') return [{ subpath: drag.handle.subpath, index: drag.handle.index }];
 	return drag.moved ? [drag.ref] : [];
 };
 
-/** The drag shown on the live element: a path's `d` set, a shape stood in for by the path it will become. */
 const showLive = (drag: Drag, data: PathData): Drag => {
 	const d = textOf(drag, data);
 	if (drag.element.localName === 'path') {
@@ -284,7 +233,6 @@ const showLive = (drag: Drag, data: PathData): Drag => {
 	return { ...drag, standIn };
 };
 
-/** The live element as it was before the drag. */
 const restoreLive = (drag: Drag): void => {
 	if (drag.standIn !== undefined) {
 		drag.standIn.replaceWith(drag.element);
@@ -302,7 +250,6 @@ const clearMarks = (overlay: SVGSVGElement): void => {
 	overlay.querySelectorAll(`[${MARK}]`).forEach((element) => element.remove());
 };
 
-/** The path's outline, the handles of the chosen anchors and every anchor, drawn afresh. */
 const drawMarks = (
 	context: ToolContext,
 	data: PathData | undefined,
@@ -347,11 +294,6 @@ export const createNode = (): ToolBehavior => {
 		};
 	};
 
-	/**
-	 * The chosen path as the drawing has it now: found again where it sat if
-	 * an undo put a copy of its layer in place of the one it was in; none if
-	 * it is gone, or the active layer is another.
-	 */
 	const resolve = (context: ToolContext): Target | undefined => {
 		const current = chosen.current;
 		if (current === undefined || context.layer?.id !== current.layerId) return undefined;
@@ -365,7 +307,6 @@ export const createNode = (): ToolBehavior => {
 			: targetOf(layer, element);
 	};
 
-	/** The chosen path's marks as it is now; let go of where it is gone. */
 	const redraw = (context: ToolContext): void => {
 		const current = chosen.current;
 		const target = resolve(context);
@@ -379,11 +320,6 @@ export const createNode = (): ToolBehavior => {
 		drawMarks(context, target.data, anchors);
 	};
 
-	/**
-	 * The change made by one command. A loose layer is wrapped first
-	 * (`targetLayer`), its element the first in the new group then; a shape
-	 * becomes a path, with its children; a path left with no points goes.
-	 */
 	const commit = (
 		context: ToolContext,
 		current: Drag,
@@ -434,7 +370,6 @@ export const createNode = (): ToolBehavior => {
 		standIn: undefined,
 	});
 
-	/** A press on an anchor of the chosen path: Alt takes it out or pulls handles from it, Shift adds it to the choice or takes it from it. */
 	const pressAnchor = (
 		context: ToolContext,
 		sample: PointerSample,
@@ -463,7 +398,6 @@ export const createNode = (): ToolBehavior => {
 		drawMarks(context, target.data, refs);
 	};
 
-	/** A press on the chosen path, nearest first: a handle shown, an anchor, a segment. Whether it was on it. */
 	const pressChosen = (context: ToolContext, sample: PointerSample, target: Target): boolean => {
 		const point = pointOf(sample);
 		const scale = context.viewport.scale;
@@ -505,7 +439,6 @@ export const createNode = (): ToolBehavior => {
 			? { ...current, moved: true }
 			: current;
 
-	/** The drag abandoned: the live element put back as it was. */
 	const letGo = (): void => {
 		const current = drag.current;
 		drag.current = undefined;
@@ -550,8 +483,6 @@ export const createNode = (): ToolBehavior => {
 			drag.current = undefined;
 			const done = movedBy(current, context, sample);
 			const data = pointsAfter(done, sample);
-			// The layer goes back to how it was before the drag, so the
-			// command's snapshot of it is the state before the change.
 			restoreLive(current);
 			const clicked = done.kind === 'alt' || (done.kind === 'anchors' && done.inserted);
 			if (!done.moved && !clicked) {
@@ -566,7 +497,6 @@ export const createNode = (): ToolBehavior => {
 			redraw(context);
 		},
 
-		// What the select tool was double-pressed on: its anchors shown, none chosen.
 		edit: (context, { element }) => {
 			letGo();
 			const info = guardLayer(context);
@@ -579,8 +509,6 @@ export const createNode = (): ToolBehavior => {
 			drawMarks(context, target.data, []);
 		},
 
-		// The viewport empties the overlay when the tool changes, and an undo
-		// replaces the layer: the marks come back with the first movement.
 		hover: (context) => {
 			const current = chosen.current;
 			if (current === undefined) return;

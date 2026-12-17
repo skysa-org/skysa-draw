@@ -3,15 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { bandAround } from '../../src/drawing/inpaint/engine.js';
 import { inpaint, type Pixels } from '../../src/drawing/inpaint/index.js';
 
-/**
- * Content-aware fill (docs/ARCHITECTURE.md §7, "Tools"), on synthetic
- * pictures whose right answer is known: the hole is made again from the rest
- * of the picture, so a flat color, stripes and a gradient carry on through
- * it, transparency stays transparent, and the same input gives the same
- * bytes. Under jsdom there is no `Worker`, so this is the engine run on this
- * thread; tests/drawing/inpaintWorker.test.ts drives the worker's side.
- */
-
 type Rgba = readonly [number, number, number, number];
 
 const picture = (width: number, height: number, paint: (x: number, y: number) => Rgba): Pixels => {
@@ -40,7 +31,6 @@ const at = (data: Uint8ClampedArray, width: number, x: number, y: number): Rgba 
 	return [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0, data[i + 3] ?? 0];
 };
 
-/** Every pixel of the hole, with what the fill made of it and what it should be. */
 const holePixels = (
 	out: Uint8ClampedArray,
 	image: Pixels,
@@ -58,7 +48,6 @@ const holePixels = (
 const worstChannel = (got: Rgba, want: Rgba): number =>
 	Math.max(...got.map((value, c) => Math.abs(value - (want[c] ?? 0))));
 
-/** A pseudo-random channel offset, the same for the same pixel. */
 const grain = (x: number, y: number): number => {
 	const h = Math.imul(x * 374_761_393 + y * 668_265_263, 1_274_126_177) >>> 0;
 	return ((h >>> 8) % 41) - 20;
@@ -139,9 +128,7 @@ describe('inpaint', () => {
 		const disk = (x: number, y: number) => Math.hypot(x - 30, y - 30) <= 10;
 		const image = picture(96, 64, (x, y) => {
 			if (disk(x, y)) return [220, 30, 30, 255];
-			// Another shape, kept, far enough off that the hole's own surroundings are clear.
 			if (x >= 70 && x < 90 && y >= 10 && y < 50) return [30, 120, 200, 255];
-			// Transparent, with a color under it that no fill should bring back.
 			return [255, 255, 255, 0];
 		});
 		const mask = maskOf(96, 64, (x, y) => Math.hypot(x - 30, y - 30) <= 13);
@@ -170,7 +157,6 @@ describe('inpaint', () => {
 		const first = await inpaint(image, mask);
 		const second = await inpaint(image, mask);
 		expect(second).toEqual(first);
-		// And it made something: the hole is not left as it was.
 		expect(first).not.toEqual(image.data);
 	});
 

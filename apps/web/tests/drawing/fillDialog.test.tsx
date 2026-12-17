@@ -9,17 +9,6 @@ import type { FillSpec } from '../../src/drawing/tools/raster/areaFill.js';
 import { DEFAULT_TOOL_OPTIONS, type ToolOptions } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * Fill… (docs/decisions/0004-the-interface.md, "The context menu"): the
- * contents, each color with its swatch and Color… with a field of its own,
- * then the blending, as Photoshop's Edit > Fill asks them; Apply or Enter
- * fills, Cancel and Escape leave the layer. What was last applied is where
- * the next opening starts, for the page's life, so these tests run in their
- * order: the first sees the dialog as it first opens, and each after it
- * chooses what it reads.
- */
-
-/** The tests in their order even in a shuffled run (`--sequence.shuffle`). */
 const IN_ORDER = { shuffle: false } as const;
 
 const open = (
@@ -51,7 +40,6 @@ const open = (
 	return { onApply, onClose, dialog, radio, mode, slider, percent, preserve, apply, view };
 };
 
-/** The swatch beside a choice: its color, as the style says it. */
 const swatchOf = (radio: HTMLElement): string | undefined =>
 	radio.parentElement?.querySelector<HTMLElement>('.fill-swatch')?.style.color;
 
@@ -160,7 +148,6 @@ describe('the fill dialog', IN_ORDER, () => {
 		fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Cancel' }), {
 			key: 'Enter',
 		});
-		// Once the dialog has put the focus where it starts.
 		await waitFor(() => expect(document.activeElement).toBe(radio('Stroke color')));
 		mode.focus();
 		await userEvent.setup().keyboard('{Enter}');

@@ -15,7 +15,6 @@ type Bounds = Readonly<{ box: ViewBox; viewport: () => DrawingSize }>;
 
 type HeldView = Readonly<{
 	views: Observable<View>;
-	/** Holds the view to `box` in a viewport measured when asked, and the view as it is to it at once. */
 	holdTo: (box: ViewBox, viewport: () => DrawingSize) => void;
 }>;
 

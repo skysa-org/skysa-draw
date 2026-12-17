@@ -1,30 +1,6 @@
 import { apply, type Mat } from '../../geometry.js';
 import { coordinate } from '../../numbers.js';
 
-/**
- * A pixel mask's outline (docs/ARCHITECTURE.md §7, "Tools"): what the magic
- * wand makes the area selection of. The boundary is traced along the pixels'
- * edges into closed loops, and each straight run is one segment, so a
- * rectangle of pixels is four corners.
- *
- * Every side of a selected pixel that does not touch another selected pixel
- * is an edge, walked with that pixel on its right. On a screen whose y runs
- * down, that winds an outer boundary clockwise, as the marquee winds its
- * rectangle, and a hole counter-clockwise. Under `nonzero` the edges wind
- * once around every selected pixel and not at all around any other, whatever
- * loops they are walked in: a ring keeps its hole, and a subpath the marquee
- * adds with Shift (`addToArea`), clockwise too, is a union with it.
- *
- * Where two selected pixels touch only at a corner, the walk turns into the
- * pixel it came along, so pixels joined only diagonally make loops of their
- * own, as the wand's flood joins pixels only by their sides.
- *
- * Linear in the mask: one pass over it finds the edges, one pass over them
- * walks them, each loop begun at the first edge not yet walked, found by
- * `indexOf` from where the last loop began, which never looks back. Nothing
- * recurses, so no outline is too long for the stack.
- */
-
 /** A selection of pixels, row by row: non-zero where a pixel is selected. */
 export type PixelMask = Readonly<{
 	selected: Uint8Array;
@@ -32,13 +8,11 @@ export type PixelMask = Readonly<{
 	height: number;
 }>;
 
-/** The directions an edge runs in, in the order a right turn takes them on a y-down screen. */
 const EAST = 0;
 const SOUTH = 1;
 const WEST = 2;
 const NORTH = 3;
 
-/** What is known of an edge, by its start point and its direction. */
 const NONE = 0;
 const WAITING = 1;
 const WALKED = 2;
@@ -57,10 +31,6 @@ export type Outline = Readonly<{
 }>;
 
 /* eslint-disable functional/immutable-data -- the outline is found and walked in typed arrays written in place; a copy per edge would be the whole outline again */
-/**
- * Every boundary edge of the mask, `WAITING`, at `point * 4 + direction`,
- * where the point is the grid point it starts from; and how many there are.
- */
 const edgesOf = ({
 	selected,
 	width,
@@ -69,7 +39,6 @@ const edgesOf = ({
 	const stride = width + 1;
 	const pixels = width * height;
 	const edges = new Uint8Array(stride * (height + 1) * 4);
-	// [the edges found]
 	const tally = new Uint32Array(1);
 	const mark = (point: number, direction: number): void => {
 		edges[point * 4 + direction] = WAITING;
@@ -88,14 +57,6 @@ const edgesOf = ({
 	return { edges, count: tally[0] ?? 0 };
 };
 
-/**
- * The edges in the order they are walked, and where each loop ends among
- * them. From the end of an edge the walk turns right where an edge goes
- * that way, else goes straight on, else turns left: every point has as many
- * edges in as out, and where it has two of each, the right turn keeps to
- * the pixel the walk came along. So each edge has one edge after it and one
- * before, and a loop closes when the edge after is one already walked.
- */
 const walk = (
 	edges: Uint8Array,
 	count: number,
@@ -103,9 +64,7 @@ const walk = (
 ): Readonly<{ order: Uint32Array; ends: Uint32Array; loops: number }> => {
 	const steps = [1, stride, -1, -stride];
 	const order = new Uint32Array(count);
-	// A loop has four edges at least.
 	const ends = new Uint32Array(Math.floor(count / 4) + 1);
-	// [where the last loop began among `edges`, the loops closed]
 	const at = new Uint32Array(2);
 	const after = (edge: number): number => {
 		const direction = edge % 4;
@@ -139,7 +98,6 @@ export const traceMask = (mask: PixelMask): Outline => {
 	const { order, ends, loops } = walk(edges, count, stride);
 	const corners = new Uint32Array(count);
 	const cornerEnds = new Uint32Array(loops);
-	// [the corners so far, the loop under way]
 	const tally = new Uint32Array(2);
 	order.forEach((edge, position) => {
 		const loop = tally[1] ?? 0;

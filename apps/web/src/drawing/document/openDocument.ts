@@ -35,7 +35,6 @@ import { serializeDrawing } from './serialize.js';
  */
 export const openDocument = (
 	text: string,
-	/** Told of work a save must wait for, as it starts (`pending`). */
 	onPending?: (work: Promise<unknown>) => void
 ): EditorDocument | undefined => {
 	const parsed = parseDrawing(text);
@@ -43,8 +42,6 @@ export const openDocument = (
 	try {
 		sanitizeDrawing(parsed);
 	} catch {
-		// DOMPurify refuses a root it cannot sanitize in place, a prefixed
-		// `svg:svg`, and strips it bare rather than return it half done.
 		return undefined;
 	}
 	const root = parsed.documentElement as unknown as SVGSVGElement;
@@ -59,9 +56,6 @@ export const openDocument = (
 	const snapshotMemo = cell<DocumentSnapshot | undefined>(undefined);
 	const textMemo = cell<Readonly<{ version: number; text: string }> | undefined>(undefined);
 
-	// The canvas's size as it is now: a crop changes the `viewBox`
-	// (`document/crop.ts`), and the tools that size a new raster layer by the
-	// canvas read it here.
 	const currentSize = (): DrawingSize => {
 		const box = canvasBoxOf(root, size);
 		return box.width === size.width && box.height === size.height
@@ -74,7 +68,6 @@ export const openDocument = (
 		listeners.forEach((listener) => listener());
 	};
 
-	// New only when the version moves, as `useSyncExternalStore` needs.
 	const snapshot = (): DocumentSnapshot => {
 		const known = snapshotMemo.current;
 		if (known?.version === version.current) return known;
@@ -101,8 +94,6 @@ export const openDocument = (
 
 	const execute = (command: Command): void => {
 		command.apply(root);
-		// A command that found nothing to do says so by costing nothing, and
-		// is no step to undo: a move past the end, a layer already gone.
 		if (command.bytes === 0) return;
 		history.push(command);
 		changed();
@@ -127,15 +118,10 @@ export const openDocument = (
 		const forget = (): void => {
 			work.delete(job);
 		};
-		// Both ways, so a job that fails is forgotten too, and its failure is
-		// left to whoever started it.
 		void job.then(forget, forget);
-		// Told once the job is sure to be forgotten, whatever the telling does.
 		onPending?.(job);
 	};
 
-	// Work started while a save waits is waited for too: a stroke's encoding
-	// can start another.
 	const settle = async (): Promise<void> => {
 		if (work.size === 0) return;
 		await Promise.allSettled([...work]);

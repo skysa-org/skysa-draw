@@ -3,44 +3,12 @@ import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../t
 import { createSvg, setAttributes } from '../vector/svg.js';
 import { viewScale } from './view.js';
 
-/**
- * The brush's outline (docs/decisions/0004-the-interface.md, "The brush's
- * outline"): Photoshop's Normal Brush Tip, the pointer of every tool with a
- * size. Over the canvas a circle as big on the screen as what the tool paints,
- * `size` across in the drawing's user units and so drawn on the overlay in
- * them, grows and shrinks with the zoom and follows the pointer, with a small
- * crosshair at its middle; where the circle would be smaller on the screen
- * than `RING_MIN_PX` across, the crosshair alone shows where the pointer is,
- * as Photoshop's does. It shows the size, never what pressure makes of it, as
- * Photoshop's does. A soft brush is drawn where its paint is half opaque
- * (`softEdge`), as Photoshop's Normal Brush Tip is, which is where its mark is
- * seen to end; a hard one at its size.
- *
- * Each line is drawn twice, a light halo under a dark hairline, the same width
- * on the screen at any zoom (`viewport.css`), so it reads on any picture, as
- * the marching ants do. The system's pointer is hidden while it shows, and the
- * canvas has the tool's crosshair before it does (`viewport.css`).
- *
- * It follows a mouse or a pen that hovers, and the stroke; takes a new size at
- * once (`optionsChanged`), whether from the strip or from `[` and `]`; and goes
- * when the pointer leaves the canvas (`leave`), on cancel, when the tool is put
- * down, since the viewport empties the overlay, and when a finger lifts. A
- * finger has no hover and covers the brush, so it is never shown for one.
- * The circle is in user units, so a zoom with the pointer still keeps it
- * true; the crosshair's arms, and whether the circle is too small to show,
- * are read at the zoom of the pointer's last move, until its next.
- */
-
-/** The attribute that marks the outline on the overlay. */
 const OUTLINE_MARK = 'data-brush-outline';
 
-/** Under this many screen pixels across, the circle is left out and the crosshair alone is shown. */
 const RING_MIN_PX = 6;
 
-/** How far each arm of the crosshair reaches from the middle, in screen pixels. */
 const ARM_PX = 4;
 
-/** The outline's parts, in the order they are painted: both halos under both hairlines. */
 const PARTS = [
 	['circle', 'brush-outline-halo'],
 	['path', 'brush-outline-halo'],
@@ -51,11 +19,9 @@ const PARTS = [
 const outlineOf = (overlay: SVGSVGElement): Element | null =>
 	overlay.querySelector(`[${OUTLINE_MARK}]`);
 
-/** The outline on top of whatever the overlay holds, made where it is not there yet. */
 const outlineIn = (overlay: SVGSVGElement): Element => {
 	const found = outlineOf(overlay);
 	if (found !== null) {
-		// Over a stroke's own preview, which a tool adds as it begins.
 		if (overlay.lastElementChild !== found) overlay.append(found);
 		return found;
 	}
@@ -87,13 +53,11 @@ const HARD: BrushEdge = () => 1;
 export const softEdge: BrushEdge = (options) =>
 	(1 + Math.min(1, Math.max(0, Number.isFinite(options.hardness) ? options.hardness : 1))) / 2;
 
-/** How wide the tool's mark is seen, in user units: its size by its edge, or nothing for one that is not a size. */
 const diameterOf = (context: ToolContext, edge: BrushEdge): number => {
 	const { size } = context.options;
 	return Number.isFinite(size) && size > 0 ? size * edge(context.options) : 0;
 };
 
-/** The outline's parts placed about `at`, the circle `diameter` across, in user units. */
 const place = (outline: Element, at: Point, diameter: number, scale: number): void => {
 	const arm = ARM_PX / scale;
 	const ring = diameter * scale >= RING_MIN_PX;
@@ -112,7 +76,6 @@ const place = (outline: Element, at: Point, diameter: number, scale: number): vo
 	});
 };
 
-/** Where the outline is, in user units, read back from it. */
 const centerOf = (outline: Element): Point | undefined => {
 	const circle = outline.querySelector('circle');
 	const x = Number(circle?.getAttribute('cx'));
@@ -124,7 +87,6 @@ const hide = (context: ToolContext): void => {
 	outlineOf(context.overlay)?.remove();
 };
 
-/** The outline where a sample is; none for a finger. */
 const follow = (context: ToolContext, sample: PointerSample, edge: BrushEdge): void => {
 	if (sample.pointerType === 'touch') {
 		hide(context);

@@ -18,7 +18,6 @@ const num = (element: Element, name: string): number => {
 	return Number.isFinite(value) ? value : 0;
 };
 
-/** The box of a list of coordinates, read in pairs: a polygon's `points`, or the numbers of a `d`. */
 const boxOfCoordinates = (text: string): Box => {
 	const numbers = (text.match(new RegExp(MINUS_NUMBER_SOURCE, 'gi')) ?? []).map(Number);
 	const xs = numbers.filter((_, i) => i % 2 === 0);

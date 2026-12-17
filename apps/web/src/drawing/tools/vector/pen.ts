@@ -13,45 +13,13 @@ import { anchorMark, handleMarks, type Mark, outlineMark, REACH_PX } from './pat
 import { type Anchor, corner, mapAnchors, samePlace } from './path/model.js';
 import { type Attributes, createSvg, inkOf, paintOf } from './svg.js';
 
-/**
- * The pen on a vector layer (docs/decisions/0004-the-interface.md): a Bézier
- * `<path>`, point by point, as in Illustrator and Figma. A click adds a
- * corner; a press and drag adds a smooth point whose handles mirror the drag,
- * and Alt while dragging moves the one handle alone; Shift keeps the new
- * segment, and a handle, to a multiple of 45°. A click on the first point
- * closes the path; a click on the last point again, which is what the second
- * click of a double-click is, Enter, or Escape finishes it open. The path is
- * drawn on the overlay until it is finished, and then added to the layer by
- * one command, so the layer is untouched until then and an undo takes the
- * whole path away.
- *
- * Escape keeps what is drawn, as Illustrator and Figma do, where it has a
- * segment to keep: a path of one point draws nothing and goes. A cancel from
- * the viewport (a second finger, the pointer lost) lets go of the press under
- * way only, the point it was placing or the handles it was pulling, and the
- * path carries on, so pinching to zoom between points loses none of them. The
- * tool or the layer changed under a path, which the viewport shows by
- * emptying the overlay, finishes it there, as Illustrator keeps a path when
- * the tool changes.
- *
- * Neither Enter nor Escape between presses reaches a tool through
- * `ToolBehavior`, which hears the pointer alone, so the pen listens for them
- * on the document while a path is being drawn, and for the overlay being
- * emptied, and stops when the path is done.
- */
-
-/** A press that moves less than this, in CSS pixels, is a click, and makes a corner. */
 const DRAG_PX = 3;
 
-/** The attribute that marks the pen's preview on the overlay. */
 const MARK = 'data-draw-pen';
 
-/** What a press is doing: placing a new point, closing on the first, or pressing on the last again. */
 type Press = Readonly<{
 	kind: 'add' | 'close' | 'last';
-	/** The anchor it shapes. */
 	index: number;
-	/** That anchor as it was before the press, to put back where the press is let go of. */
 	before: Anchor;
 	from: Point;
 	dragged: boolean;
@@ -59,26 +27,15 @@ type Press = Readonly<{
 
 type Drawing = Readonly<{
 	layerId: string;
-	/** In the drawing's units, as the pointer and the overlay are; into the layer's only when written. */
 	anchors: readonly Anchor[];
 	press: Press | undefined;
-	/** The pointer between presses, for the segment that follows it, and whether Shift held it to 45°. */
 	pointer: Readonly<{ at: Point; shift: boolean }> | undefined;
-	/** The latest context the viewport gave, for a key or an emptied overlay to finish with. */
 	context: ToolContext;
 	preview: SVGElement;
-	/** A cancel came, which the viewport follows by emptying the overlay: the preview is to be put back. */
 	restoring: boolean;
 	stop: () => void;
 }>;
 
-/**
- * The paint a pen path gets: the shape tools' (`paintOf`), the fill and the
- * stroke and its width from the options, with one exception. An open path
- * with no stroke, whose fill would make a wedge of a line, or a path with
- * neither color, is a line in the fill color with no fill, as the line
- * tool's line is (`shapes.ts`) and as Figma's pen draws.
- */
 const paintFor = (options: ToolOptions, closed: boolean): Attributes => {
 	const paint = paintOf(options);
 	if (options.stroke !== 'none' || (closed && options.fill !== 'none')) return paint;
@@ -90,7 +47,6 @@ const paintFor = (options: ToolOptions, closed: boolean): Attributes => {
 	};
 };
 
-/** The press let go of: the point it placed taken out, or the handles it pulled put back. */
 const settled = (drawing: Drawing): Drawing => {
 	const { press } = drawing;
 	if (press === undefined) return drawing;
@@ -101,13 +57,6 @@ const settled = (drawing: Drawing): Drawing => {
 	return { ...drawing, anchors, press: undefined };
 };
 
-/**
- * An anchor as a drag from it leaves it. Its `out` handle follows the
- * pointer and its `in` mirrors it; with Alt the mirror is broken and the
- * handle toward the segment not yet drawn moves alone: the `out` of a new
- * point, the `in` of the first point being closed on. A drag from the last
- * point again pulls its `out` alone, since the segment into it is drawn.
- */
 const shaped = (kind: Press['kind'], anchor: Anchor, handle: Point, alt: boolean): Anchor => {
 	if (kind === 'last') return { ...anchor, out: handle };
 	if (!alt) return { point: anchor.point, in: mirror(anchor.point, handle), out: handle };
@@ -116,7 +65,6 @@ const shaped = (kind: Press['kind'], anchor: Anchor, handle: Point, alt: boolean
 		: { ...anchor, out: handle };
 };
 
-/** The drawing after the pointer moved with a press down. */
 const pulled = (
 	drawing: Drawing,
 	press: Press,
@@ -137,18 +85,11 @@ const pulled = (
 	};
 };
 
-/** The handles of one anchor, where it has them. */
 const handlesOf = (anchor: Anchor, scale: number): readonly Mark[] =>
 	[anchor.in, anchor.out]
 		.filter((handle) => !samePlace(handle, anchor.point))
 		.flatMap((handle) => handleMarks(anchor.point, handle, scale));
 
-/**
- * The preview: the path so far in its own paint and as an outline, the
- * segment the next click would add, out to the pointer, the handles of the
- * point being shaped, or else of the last, and every anchor, the first drawn
- * larger where a click would close on it.
- */
 const marksOf = (drawing: Drawing): readonly Mark[] => {
 	const { anchors, press, pointer, context } = drawing;
 	const first = anchors[0];
@@ -206,21 +147,12 @@ export const createPen = (): ToolBehavior => {
 		draw(next);
 	};
 
-	/** The path over: the preview gone, nothing listened for, nothing written. */
 	const stop = (current: Drawing): void => {
 		current.stop();
 		current.preview.remove();
 		if (drawing.current === current) drawing.current = undefined;
 	};
 
-	/**
-	 * The path written to the layer it was begun on, by one command, where it
-	 * has a segment to draw. The guard of every vector tool applies then too,
-	 * and a loose layer is wrapped first (`targetLayer`); the points go where a
-	 * new element is drawn on the layer (`newElementSpace`), so the path is
-	 * where it was drawn and its stroke the options' width, the layer turned or
-	 * scaled or not.
-	 */
 	const finish = (current: Drawing, closed: boolean): void => {
 		stop(current);
 		if (current.anchors.length < 2) return;
@@ -245,13 +177,11 @@ export const createPen = (): ToolBehavior => {
 		);
 	};
 
-	/** Enter and Escape on the document, and the overlay emptied under the path, while a path is drawn. */
 	const listen = (context: ToolContext): (() => void) => {
 		const owner = context.overlay.ownerDocument;
 		const onKey = (event: KeyboardEvent): void => {
 			const current = drawing.current;
 			if (current === undefined) return;
-			// The editor is gone from the page: there is nothing to write the path into.
 			if (!current.context.overlay.isConnected) {
 				stop(current);
 				return;
@@ -262,7 +192,6 @@ export const createPen = (): ToolBehavior => {
 			}
 			const bare = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 			if (event.key !== 'Enter' || !bare || isTyping(event.target)) return;
-			// Kept from a focused button, which Enter would press too.
 			event.preventDefault();
 			finish(settled(current), false);
 		};
@@ -297,7 +226,6 @@ export const createPen = (): ToolBehavior => {
 		});
 	};
 
-	/** A press on a path being drawn: on its first point, its last, or anywhere else for a new one. */
 	const press = (current: Drawing, context: ToolContext, sample: PointerSample): void => {
 		const at = pointOf(sample);
 		const reach = REACH_PX / context.viewport.scale;
@@ -331,7 +259,6 @@ export const createPen = (): ToolBehavior => {
 	return {
 		begin: (context, sample) => {
 			const before = drawing.current;
-			// A path left on another layer when the active one changed is finished there.
 			if (before !== undefined && before.layerId !== context.layer?.id) {
 				finish(settled(before), false);
 			}
@@ -377,7 +304,6 @@ export const createPen = (): ToolBehavior => {
 			const current = drawing.current;
 			if (current === undefined) return;
 			drawing.current = { ...settled(current), restoring: true };
-			// The viewport empties the overlay once this returns; the path is still being drawn.
 			afterThis(() => {
 				const now = drawing.current;
 				if (now?.restoring !== true) return;

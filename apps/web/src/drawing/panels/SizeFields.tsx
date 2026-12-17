@@ -2,13 +2,6 @@ import { NumberField } from '../../components/ui/NumberField.js';
 import { t } from '../../i18n/t.js';
 import type { Size } from '../document/canvasOps.js';
 
-/**
- * What Image size… and Canvas size… share (`ImageSizeDialog.tsx`,
- * `CanvasSizeDialog.tsx`): the canvas's size said in a line, and a width and
- * a height in pixels, as typed, with what a field's text is worth and
- * whether it is a side the canvas may have.
- */
-
 /** The fewest and the most pixels a side of the canvas may have; the most is Photoshop's. */
 export const SIDE = { min: 1, max: 300_000 } as const;
 
@@ -22,7 +15,6 @@ export type SizeValidity = Readonly<Record<Side, boolean>>;
 
 export const otherSide = (side: Side): Side => (side === 'width' ? 'height' : 'width');
 
-/** A number to three places, the canvas's own (`crop.ts`), with no float noise and no -0. */
 const clean = (n: number): number => Number(n.toFixed(3)) + 0;
 
 /** A number as a field shows it. */

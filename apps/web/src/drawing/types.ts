@@ -9,12 +9,6 @@ import type { AreaModify } from './tools/raster/areaOps.js';
 import type { Tool, ToolId, ToolOptions } from './tools/types.js';
 import type { ViewportSelection } from './viewport/selectionState.js';
 
-/**
- * The frame's contracts (docs/ARCHITECTURE.md §7, "The interface"): what the
- * viewport takes from the frame and what the frame may ask of it, so the two
- * are written against one shape.
- */
-
 /** What the frame may ask of the viewport, through its ref. */
 export interface ViewportHandle {
 	readonly fit: () => void;

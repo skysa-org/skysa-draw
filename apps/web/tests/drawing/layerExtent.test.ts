@@ -21,18 +21,6 @@ import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { fakeOf, installFakeCanvas, registerPicture, uninstallFakeCanvas } from './fakeCanvas.js';
 import { openDrawing } from './support/tools.js';
 
-/**
- * What each layer paints, for the move tool's alignment: the box of it in
- * the root's user units, through its own `transform` and its groups'. Against
- * a real document. jsdom has no `getBBox`, no computed style for SVG and no
- * 2D canvas, so an element's box is read from its attributes, how it paints
- * from its attributes and `style`, inherited as CSS inherits them, and a
- * picture's pixels from a fake that says which are painted; the browser's
- * own readers of pixels are driven on the compositing fake canvas
- * (`fakeCanvas.ts`).
- */
-
-/** A picture's bytes, never decoded but by the fake canvas: the tests say what its pixels are. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
 type Rgba = readonly [number, number, number, number];
@@ -42,10 +30,6 @@ const CLEAR: Rgba = [0, 0, 0, 0];
 
 const open = (layers: string): EditorDocument => openDrawing(layers, { width: 200, height: 100 });
 
-/**
- * A property as the file says it, in `style` before the attribute: on the
- * element, or, where it is `inherited`, on the nearest element above that says.
- */
 const said = (
 	element: Element | null,
 	property: string,
@@ -56,7 +40,6 @@ const said = (
 	return own ?? (inherited ? said(element.parentElement, property, true) : undefined);
 };
 
-/** How an element paints, read from the file as a browser computes it. */
 const attributePaint = (element: Element): Paint => {
 	const stroke = said(element, 'stroke', true) ?? 'none';
 	return {
@@ -67,7 +50,6 @@ const attributePaint = (element: Element): Paint => {
 	};
 };
 
-/** A picture's pixels, alpha where `alphaAt` says and clear elsewhere, read a box at a time; every box read is kept. */
 const fakePixels = (
 	alphaAt: (x: number, y: number) => number
 ): Readonly<{ read: ReadPixels; reads: Box[] }> => {
@@ -83,13 +65,11 @@ const fakePixels = (
 	return { read, reads };
 };
 
-/** Opaque inside `box`, clear outside it. */
 const inside =
 	(box: Box) =>
 	(x: number, y: number): number =>
 		x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height ? 255 : 0;
 
-/** No surface: every raster layer is read from its picture, whose pixels `alphaAt` gives. */
 const fromPicture = (alphaAt: (x: number, y: number) => number): Partial<ExtentReaders> => ({
 	surface: () => Promise.resolve(undefined),
 	picture: () => Promise.resolve(fakePixels(alphaAt).read),
@@ -165,7 +145,6 @@ describe('the extent of a vector layer', () => {
 			].join('\n')
 		);
 		expect(await extentOf(editor, 'layer-1')).toEqual({ x: 16, y: 16, width: 48, height: 48 });
-		// A dot is a line of no length that its round cap draws.
 		expect(await extentOf(editor, 'layer-2')).toEqual({ x: 47, y: 47, width: 6, height: 6 });
 	});
 
@@ -254,7 +233,6 @@ describe('the extent of a raster layer', () => {
 	});
 
 	it('maps its pixels onto its picture’s box as they are stretched to it, however many pixels that is', async () => {
-		// Past 4096 units the grid has half a pixel to a unit; 100.5 units are 101 pixels.
 		const wide = open(layer('x="0" y="0" width="8192" height="100"'));
 		expect(
 			await extentOf(
@@ -313,7 +291,6 @@ describe('the extent of a raster layer', () => {
 		).toEqual(whole);
 	});
 
-	/** A surface of 10 × 10 pixels at two units each, inked at (3, 4), as it is after `writes` writes. */
 	const surfaceOf = (
 		holder: object,
 		writes: number,
@@ -445,7 +422,6 @@ describe('the browser’s readers of a raster layer’s pixels, on the fake canv
 		uninstallFakeCanvas();
 	});
 
-	/** A picture of 50 × 40, opaque red in the 10 × 4 at (10, 4) and clear elsewhere. */
 	const picture = (): string =>
 		registerPicture(50, 40, (x, y) =>
 			inside({ x: 10, y: 4, width: 10, height: 4 })(x, y) > 0 ? RED : CLEAR

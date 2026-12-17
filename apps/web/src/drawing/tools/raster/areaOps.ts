@@ -14,33 +14,6 @@ import { deepOf, majorityOf, nearOf } from './morph.js';
 import type { Point } from './pixels.js';
 
 /**
- * What is done to an area's outline as a whole (docs/decisions/0004-the-interface.md,
- * "Selection modes" and "Modify"): a new outline met with the area there, as
- * the selection tools' four modes meet it, and the area expanded,
- * contracted, smoothed or made a border, as Photoshop's Select > Modify does.
- *
- * An inverted area is the canvas outside its outline, and it is met without
- * the canvas, by the outline alone: with the canvas `C`, the outline `P` and
- * what is made `N`, adding is `(C − P) ∪ N = C − (P − N)`, an inverse still,
- * of `P − N`; subtracting is `(C − P) − N = C − (P ∪ N)`, an inverse of the
- * two outlines as one, which `nonzero` gives exactly (`addToArea`); and
- * intersecting is `(C − P) ∩ N = N − P`, a plain area. Adding to a plain
- * area is the two outlines as one too, exact; every other meeting and every
- * Modify is worked on a mask of cells (`areaMask.ts`), one a unit on whole
- * units, and traced back, so its edges are the cells' edges, as a selection
- * in Photoshop is a mask of pixels: an outline on whole units comes back
- * exactly, a slanted one as a staircase. An outline whose box does not meet
- * the other's is not touched.
- *
- * Expand, Contract and Border measure by the Euclidean distance between the
- * cells' centers (`morph.ts`), so a corner grown is round, as Photoshop's
- * is; Smooth is a majority of the square around each cell. For an inverse,
- * Expand is the canvas outside the outline contracted, and Contract the
- * canvas outside it expanded, so the canvas's own edge never moves; Smooth
- * smooths the outline; Border is the band on the outline, a plain area.
- */
-
-/**
  * How Modify… changes the area, Photoshop's Select > Modify: four ways that
  * change its outline, and Feather, which sets how far its edge fades.
  */
@@ -67,23 +40,18 @@ export const modifyRadius = (how: AreaModify, radius: number): number => {
 
 type Polygons = readonly (readonly Point[])[];
 
-/** An outline filled onto a grid around it. */
 type Filled = Readonly<{ grid: AreaGrid; selected: Uint8Array }>;
 
-/** A box whose every number is finite; none for one that is not, or none at all. */
 const finiteBox = (box: Box | undefined): Box | undefined =>
 	box !== undefined && [box.x, box.y, box.width, box.height].every(Number.isFinite)
 		? box
 		: undefined;
 
-/** What two boxes share, where it has an inside; none where they only touch or miss. */
 const overlapOf = (a: Box | undefined, b: Box | undefined): Box | undefined =>
 	a === undefined || b === undefined ? undefined : intersectBoxes(a, b);
 
-/** Two outlines as one, an empty one being none. */
 const joined = (a: string, b: string): string => (a === '' ? b : addToArea(a, b));
 
-/** What `kept` selects and `taken` does not; `kept` itself, untouched, where their boxes do not meet; none where nothing is left. */
 const differenceOf = (kept: string, taken: string): string | undefined => {
 	const keeping = areaPolygons(kept);
 	const box = finiteBox(boundsOf(keeping));
@@ -94,7 +62,6 @@ const differenceOf = (kept: string, taken: string): string | undefined => {
 	return outlineOf(withoutOf(fillOutline(keeping, grid), fillOutline(taking, grid)), grid);
 };
 
-/** What both outlines select; none where nothing is. */
 const intersectionOf = (a: string, b: string): string | undefined => {
 	const first = areaPolygons(a);
 	const second = areaPolygons(b);
@@ -104,15 +71,9 @@ const intersectionOf = (a: string, b: string): string | undefined => {
 	return outlineOf(bothOf(fillOutline(first, grid), fillOutline(second, grid)), grid);
 };
 
-/** The area of `region` with this outline instead; none for no outline. */
 const withPath = (region: Region, path: string | undefined): Region | undefined =>
 	path === undefined ? undefined : { ...region, path };
 
-/**
- * An inverted area of this outline: the canvas outside it, and for an
- * outline of nothing the whole canvas, an inverse whose path is empty, which
- * selects what select-all does and whose ants trace the canvas's edge.
- */
 const inverseOf = (region: Region, path: string | undefined): Region => ({
 	...region,
 	inverted: true,
@@ -160,7 +121,6 @@ export const combineAreas = (
 		: withPath(there, intersectionOf(there.path, made));
 };
 
-/** The outline filled onto a grid that reaches `reach` user units past it; none for an outline with no box. */
 const filledAround = (polygons: Polygons, reach: number): Filled | undefined => {
 	const box = finiteBox(boundsOf(polygons));
 	if (box === undefined) return undefined;
@@ -168,15 +128,9 @@ const filledAround = (polygons: Polygons, reach: number): Filled | undefined => 
 	return { grid, selected: fillOutline(polygons, grid) };
 };
 
-/**
- * A distance in user units as whole cells of the grid: as many units at one
- * a cell, and one cell at least on larger ones, so a Modify… there still
- * does something.
- */
 const inCells = (grid: AreaGrid, units: number): number =>
 	Math.max(1, Math.round(units / grid.cell));
 
-/** The area's cells grown by `radius`, on a grid that holds them. */
 const expanded = (polygons: Polygons, radius: number): Filled | undefined => {
 	const filled = filledAround(polygons, radius);
 	if (filled === undefined) return undefined;
@@ -184,7 +138,6 @@ const expanded = (polygons: Polygons, radius: number): Filled | undefined => {
 	return { grid, selected: nearOf(selected, grid.width, grid.height, inCells(grid, radius)) };
 };
 
-/** The area's cells shrunk by `radius`. */
 const contracted = (polygons: Polygons, radius: number): Filled | undefined => {
 	const filled = filledAround(polygons, 0);
 	if (filled === undefined) return undefined;
@@ -192,7 +145,6 @@ const contracted = (polygons: Polygons, radius: number): Filled | undefined => {
 	return { grid, selected: deepOf(selected, grid.width, grid.height, inCells(grid, radius)) };
 };
 
-/** The area's cells smoothed over a square of `radius` either side of each. */
 const smoothed = (polygons: Polygons, radius: number): Filled | undefined => {
 	const filled = filledAround(polygons, 0);
 	if (filled === undefined) return undefined;
@@ -200,11 +152,6 @@ const smoothed = (polygons: Polygons, radius: number): Filled | undefined => {
 	return { grid, selected: majorityOf(selected, grid.width, grid.height, inCells(grid, radius)) };
 };
 
-/**
- * The band `width` wide on the outline: half of it inside and half outside,
- * the inside taking the odd unit, so a border of 1 is the ring of cells just
- * inside the outline.
- */
 const bordered = (polygons: Polygons, width: number): Filled | undefined => {
 	const outside = Math.floor(width / 2);
 	const filled = filledAround(polygons, outside);
@@ -218,11 +165,9 @@ const bordered = (polygons: Polygons, width: number): Filled | undefined => {
 	return { grid, selected: withoutOf(out, inner) };
 };
 
-/** The outline of the cells; none where there are none. */
 const traced = (filled: Filled | undefined): string | undefined =>
 	filled === undefined ? undefined : outlineOf(filled.selected, filled.grid);
 
-/** Modify… on a plain area: the outline itself changed. */
 const modifyPlain = (polygons: Polygons, how: AreaModify, radius: number): string | undefined => {
 	if (how === 'expand') return traced(expanded(polygons, radius));
 	if (how === 'contract') return traced(contracted(polygons, radius));
@@ -230,10 +175,6 @@ const modifyPlain = (polygons: Polygons, how: AreaModify, radius: number): strin
 	return traced(bordered(polygons, radius));
 };
 
-/**
- * Contract on an inverse: the canvas outside the outline expanded; none
- * where that leaves none of the canvas.
- */
 const contractInverse = (
 	region: Region,
 	polygons: Polygons,

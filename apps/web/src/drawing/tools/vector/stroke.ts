@@ -6,33 +6,13 @@ import type { PointerSample, ToolBehavior, ToolOptions } from '../types.js';
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, setAttributes } from './svg.js';
 
-/**
- * What the pencil and the brush share (docs/ARCHITECTURE.md §7, "The editor"):
- * samples collected from `begin` to `end`, a `<path>` previewed on the overlay
- * as they come, and at the end one command that adds the finished path to the
- * layer. The preview is on the overlay and never on the layer, so the layer is
- * exactly as it was when `editLayer` snapshots it; a canceled stroke leaves
- * nothing anywhere.
- *
- * The size is in the drawing's user units, as the brush's outline shows it
- * (`tools/common/brushOutline.ts`) and the preview draws it, on any layer: a
- * path joins the layer where a new element is drawn there (`newElementSpace`),
- * at the layer's own numbers on a layer only moved, and as the preview drew it
- * under a `transform` that undoes the layer's on one turned or scaled, so what
- * lands is as wide as what was previewed, every way.
- */
 type StrokeSpec<P extends Point> = Readonly<{
-	/** The command's label, a catalog key: `'tools.pencil'`. */
 	label: string;
-	/** A sample as a point of this stroke, with whatever else the stroke keeps of it. */
 	point: (sample: PointerSample, options: ToolOptions) => P;
-	/** The path's paint, from the options. */
 	attributes: (options: ToolOptions) => Attributes;
-	/** The `d` the points make. */
 	path: (points: readonly P[], options: ToolOptions) => string;
 }>;
 
-/** The samples so far, in the drawing's units, so the end can place each in the layer's. */
 type Stroke = Readonly<{ samples: readonly PointerSample[]; preview: SVGElement }>;
 
 export const createStrokeBehavior = <P extends Point>(spec: StrokeSpec<P>): ToolBehavior => {
@@ -77,7 +57,6 @@ export const createStrokeBehavior = <P extends Point>(spec: StrokeSpec<P>): Tool
 			forget();
 			const layer = targetLayer(context);
 			if (layer === undefined) return;
-			// The samples are in the drawing's units; the path joins the layer in a new element's.
 			const { into, transform } = newElementSpace(layer);
 			const placed = samples.map((each) => ({ ...each, ...apply(into, each) }));
 			const attributes: Attributes = {

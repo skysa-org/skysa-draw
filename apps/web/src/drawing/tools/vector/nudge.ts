@@ -29,8 +29,6 @@ export const nudgeElements = (context: ToolContext, dx: number, dy: number): boo
 	const before = context.layer?.kind === 'vector' ? activeLayerElement(context) : undefined;
 	const positions = before === undefined ? [] : positionsIn(before, context.selection.elements);
 	if (positions.length === 0) return false;
-	// Found again, and their space read again, after the wrapping of a loose
-	// layer, which may have moved them and their `transform`.
 	const layer = targetLayer(context);
 	if (layer === undefined) return true;
 	const space = layerSpace(layer);

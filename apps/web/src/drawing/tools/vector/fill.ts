@@ -27,7 +27,6 @@ export const createFill = (measure: Measure): ToolBehavior => ({
 		const point = { x: sample.x, y: sample.y };
 		const hit = topmostAt(elementsOf(layer), point, measure, 0, layerSpace(layer).outOf);
 		if (hit === undefined) return;
-		// Where it is, read before a loose layer is wrapped, for the command to find it by.
 		const positions = positionsIn(layer, [hit]);
 		const target = targetLayer(context);
 		if (target === undefined) return;

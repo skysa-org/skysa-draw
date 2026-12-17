@@ -15,13 +15,10 @@ export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate
 
 export const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rotate'];
 
-/** A handle's side on screen, in CSS pixels. */
 const HANDLE_PX = 8;
 
-/** How far above the box the rotate handle sits, in CSS pixels. */
 const ROTATE_OFFSET_PX = 24;
 
-/** The attribute that marks the selection's group, so it can be found and replaced. */
 const MARK = 'data-draw-selection';
 
 /** Where each handle sits around `box`. */
@@ -72,23 +69,18 @@ const OPPOSITE: Readonly<Record<Handle, Handle>> = {
 export const anchorOf = (box: Box, handle: Handle, scale: number): Point =>
 	handlePositions(box, scale)[OPPOSITE[handle]];
 
-/** Whether a resize by `handle` changes the width, and whether the height. */
 const axesOf = (handle: Handle): Readonly<{ x: boolean; y: boolean }> => ({
 	x: handle.includes('w') || handle.includes('e'),
 	y: handle.includes('n') || handle.includes('s'),
 });
 
-/** A rotation with Shift snaps to this many degrees. */
 const ROTATE_STEP = 15;
 
-/** A resize is never made smaller than this fraction, which would flatten the element. */
 const LEAST_SCALE = 0.01;
 
-/** A factor kept away from zero, with its sign. */
 const safeScale = (factor: number): number =>
 	Math.abs(factor) < LEAST_SCALE ? (factor < 0 ? -LEAST_SCALE : LEAST_SCALE) : factor;
 
-/** The factor a drag from `from` to `to` scales by about `anchor`, along one axis. */
 const factorOf = (from: number, to: number, anchor: number): number =>
 	Math.abs(from - anchor) < 1e-9 ? 1 : safeScale((to - anchor) / (from - anchor));
 
@@ -106,7 +98,6 @@ export const resizeMatrix = (
 	const sx = axes.x ? factorOf(drag.from.x, to.x, drag.anchor.x) : 1;
 	const sy = axes.y ? factorOf(drag.from.y, to.y, drag.anchor.y) : 1;
 	if (!keepRatio) return scaleBy(sx, sy, drag.anchor);
-	// The ratio kept: both sides by the factor the drag changed more, or the one axis it has.
 	const uniform = !axes.y || (axes.x && Math.abs(sx - 1) >= Math.abs(sy - 1)) ? sx : sy;
 	return scaleBy(uniform, uniform, drag.anchor);
 };

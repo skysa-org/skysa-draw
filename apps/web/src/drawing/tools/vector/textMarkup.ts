@@ -3,21 +3,9 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { XML_NAMESPACE } from '../../document/namespaces.js';
 import { MINUS_NUMBER_SOURCE, rounded } from '../../numbers.js';
 
-/**
- * A `<text>`'s words as lines, both ways (docs/decisions/0004-the-interface.md):
- * what the text tool writes, and what it reads back to edit. It writes the
- * first line as the text's own words and each later line as a `<tspan>` at
- * the text's `x`, moved down by `dy`, with `xml:space="preserve"` so the
- * spaces typed are the spaces drawn. It reads that, and the other way a file
- * carries lines, a `<tspan>` placed at its own `x` and `y` as Inkscape writes
- * them. The words go in as text nodes, never as markup, so a `<` typed is a
- * `<` drawn.
- */
-
 /** How far apart the lines are, in ems: the field's `line-height` and each line's `dy`. */
 export const LINE_HEIGHT = 1.2;
 
-/** Children of a `<text>` that are not its words, kept where they are when the words change. */
 const NOT_WORDS = new Set(['title', 'desc', 'metadata']);
 
 const NUMBER = new RegExp(MINUS_NUMBER_SOURCE, 'i');
@@ -35,7 +23,6 @@ export const linesOf = (value: string): readonly string[] => value.split(/\r\n|\
 export const isBlank = (lines: readonly string[]): boolean =>
 	lines.every((line) => line.trim() === '');
 
-/** The lines without the empty ones at the end, which draw nothing. */
 const withoutTrailing = (lines: readonly string[]): readonly string[] => {
 	const last = lines.findLastIndex((line) => line !== '');
 	return lines.slice(0, last + 1);
@@ -74,14 +61,12 @@ export const fillText = (text: Element, lines: readonly string[]): void => {
 	text.setAttributeNS(XML_NAMESPACE, 'xml:space', 'preserve');
 };
 
-/** Whether the text keeps its spaces as typed: `xml:space="preserve"` on it or the nearest element above that says. */
 const keepsSpaces = (element: Element | null): boolean => {
 	if (element === null) return false;
 	const space = element.getAttributeNS(XML_NAMESPACE, 'space');
 	return space === null ? keepsSpaces(element.parentElement) : space === 'preserve';
 };
 
-/** SVG's default for the rest: line breaks dropped, tabs as spaces, runs of spaces as one, and none at either end. */
 const collapsed = (line: string): string =>
 	line
 		.replace(/[\r\n]/g, '')
@@ -89,26 +74,18 @@ const collapsed = (line: string): string =>
 		.replace(/ {2,}/g, ' ')
 		.trim();
 
-/** A tspan's `dy` as lines: in ems over the line height, at least one. */
 const linesMoved = (tspan: Element): number => {
 	const match = /^\s*([\d.]+)em\s*$/.exec(tspan.getAttribute('dy') ?? '');
 	const value = match === null ? Number.NaN : Number(match[1]);
 	return Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value / LINE_HEIGHT)) : 1;
 };
 
-/**
- * How many lines a child of the text starts before its words. A `<tspan>`
- * with a `dy` moves down from the line before, even the first line, which is
- * then empty; one placed only by its own `x` or `y` starts a line, except
- * before any words, where it is the first. Anything else runs on in the line.
- */
 const breaksBefore = (node: Element, started: boolean): number => {
 	if (node.localName !== 'tspan') return 0;
 	if (node.hasAttribute('dy')) return linesMoved(node);
 	return started && (node.hasAttribute('x') || node.hasAttribute('y')) ? 1 : 0;
 };
 
-/** The lines with `breaks` new ones opened, and `words` at the end of the last. */
 const appended = (lines: readonly string[], breaks: number, words: string): readonly string[] => {
 	const opened = [...lines, ...Array.from({ length: breaks }, () => '')];
 	return [...opened.slice(0, -1), `${opened.at(-1) ?? ''}${words}`];

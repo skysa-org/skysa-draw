@@ -14,22 +14,6 @@ import { freeLayerId, writeLayerKind } from './layers.js';
 import type { Command } from './model.js';
 import { INKSCAPE_NAMESPACE } from './namespaces.js';
 
-/**
- * Layer via copy and layer via cut on a vector layer
- * (docs/decisions/0004-the-interface.md, "The context menu"): the selected
- * elements, in a new vector layer directly above theirs, where they were. The
- * new layer is the old one's copy with only those elements left in it, so it
- * keeps the old one's transform, opacity, blend mode, style and definitions,
- * and the elements draw just where they did; it goes by its number, as
- * Photoshop names a layer via copy, rather than by a name two layers would
- * then share. A cut takes the elements out of the old layer too, and they
- * keep their ids, having moved rather than been copied, so what refers to
- * them still finds them. One step of the history either way.
- *
- * The elements are named by their places among the layer's own (`positionsIn`
- * in `tools/vector/hit.ts`), which the command finds again on every apply.
- */
-
 export type LayerVia = 'copy' | 'cut';
 
 const LABELS: Readonly<Record<LayerVia, string>> = {
@@ -37,21 +21,14 @@ const LABELS: Readonly<Record<LayerVia, string>> = {
 	cut: 'selection.history.layerViaCut',
 };
 
-/** An element taken out with the indentation before it, so the markup left reads as it did. */
 const removeWithSpace = (element: Element): void => {
 	spaceBefore(element)?.remove();
 	element.remove();
 };
 
-/** Whether `element` is one of `moved`, or inside one. */
 const within = (moved: readonly Element[], element: Element): boolean =>
 	moved.some((each) => each.contains(element));
 
-/**
- * The new layer: the old one copied under `id`, the elements not at
- * `positions` taken out of the copy, and its name with them. For a cut, what
- * is moved keeps its ids.
- */
 const extracted = (
 	root: SVGSVGElement,
 	original: Element,

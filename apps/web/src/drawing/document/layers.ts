@@ -15,17 +15,6 @@ import {
 import type { LayerInfo } from './model.js';
 import { INKSCAPE_NAMESPACE, XMLNS_NAMESPACE } from './namespaces.js';
 
-/**
- * Layers as the DOM holds them (docs/ARCHITECTURE.md §3, "Layers";
- * docs/decisions/0003-layers.md): which elements are layers, what each says
- * about itself, and the writers that change one the way §3 says it is written.
- * What SVG can say is read and written SVG's way, `display`, `opacity` and
- * `mix-blend-mode`, where any other tool reads it; only the name, the lock and
- * the kind are the app's, in its namespace, under whatever prefix the file
- * binds it to. Nothing here records an undo: the commands do that, around
- * these.
- */
-
 const isSvgElement = (node: Node, localName?: string): node is SVGElement =>
 	node instanceof Element &&
 	node.namespaceURI === SVG_NAMESPACE &&
@@ -66,11 +55,6 @@ export const layerNameOf = (element: Element): string | undefined =>
 
 type Declaration = Readonly<{ property: string; value: string; raw: string }>;
 
-/**
- * The declarations of a `style` attribute, in order, each with its text as
- * written so a rewrite keeps the ones it is not about as they were. A value's
- * `!important` is dropped: inside a `style` attribute it changes nothing here.
- */
 const declarationsOf = (element: Element): readonly Declaration[] =>
 	(element.getAttribute('style') ?? '')
 		.split(';')
@@ -95,11 +79,6 @@ export const styleValue = (element: Element, property: string): string | undefin
 		.filter((declaration) => declaration.property === property)
 		.at(-1)?.value;
 
-/**
- * `style` with `property` set to `value`, or taken out for `undefined`; the
- * attribute goes where nothing is left in it, and is not touched at all where
- * there was nothing to take out.
- */
 const writeStyle = (element: Element, property: string, value: string | undefined): void => {
 	const declarations = declarationsOf(element);
 	const others = declarations.filter((declaration) => declaration.property !== property);
@@ -168,7 +147,6 @@ type Placed = Readonly<{
 	parentId: string | undefined;
 }>;
 
-/** The layers in `parent`, bottom to top, each group followed by its own. */
 const placedIn = (
 	parent: Element,
 	depth: number,
@@ -228,10 +206,6 @@ export const defsOf = (root: SVGSVGElement): SVGDefsElement => {
 export const idsIn = (root: Element): ReadonlySet<string> =>
 	new Set([root, ...root.querySelectorAll('[id]')].map(idOf).filter((id) => id !== ''));
 
-/**
- * The smallest number of `layer-n` that none of `taken` is. Among the first
- * `taken.size + 1` numbers one is always free, so the search ends there.
- */
 const firstFreeNumber = (taken: ReadonlySet<string>): number => {
 	const used = new Set([...taken].map(layerNumber).filter((n): n is number => n !== undefined));
 	return (
@@ -269,10 +243,6 @@ export const giveLayerIds = (root: SVGSVGElement): void => {
 	});
 };
 
-/**
- * The root's declarations of a prefix, `xmlns:draw="…"` and the rest, but not
- * of the default namespace.
- */
 const prefixDeclarations = (root: Element): readonly Attr[] =>
 	[...root.attributes].filter(
 		(attribute) => attribute.namespaceURI === XMLNS_NAMESPACE && attribute.prefix === 'xmlns'
@@ -282,7 +252,6 @@ const prefixDeclarations = (root: Element): readonly Attr[] =>
 export const boundDrawingPrefix = (root: Element): string | undefined =>
 	prefixDeclarations(root).find((attribute) => attribute.value === DRAWING_NAMESPACE)?.localName;
 
-/** The prefixes the root binds, `draw` and the rest. */
 const boundPrefixes = (root: Element): ReadonlySet<string> =>
 	new Set(prefixDeclarations(root).map((attribute) => attribute.localName));
 
@@ -332,7 +301,6 @@ export const writeLayerHidden = (layer: Element, hidden: boolean): void => {
 	}
 };
 
-/** The precision an opacity is written to, which no eye tells from the next. */
 const OPACITY_STEPS = 1000;
 
 /** `opacity`, which an opacity in `style` would beat; fully opaque is no attribute. */

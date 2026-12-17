@@ -9,31 +9,10 @@ import { measureOf } from './measure.js';
 import { clearSelectionBox, drawSelectionBox, hiddenAsSeen } from './selection.js';
 import { createSvg } from './svg.js';
 
-/**
- * The marquee and the lasso on a vector layer
- * (docs/decisions/0004-the-interface.md: "Select elements in a region"): the
- * same drag as on a raster layer (`raster/region.ts`), in the same modes,
- * and at its end the elements of the active layer whose box the area
- * touches meet what is selected in the drag's mode (`combineElements`): in
- * place of it, added to it, taken from it, or only those in both. The area
- * itself is then dropped: on a vector layer it was the way to the
- * selection, and nothing paints inside it. A click finds nothing: in a new
- * selection it selects nothing, and in the other modes it leaves the
- * selection as it is.
- *
- * The selection is the viewport's, as the select tool's is, and stays when
- * the select tool is picked next, which shows its box and handles; until
- * then each element selected is outlined here, so the user sees what Delete
- * would take. A locked or a hidden layer says so, as the select tool does.
- */
-
-/** The attribute that marks the outlines, so they can be found and replaced. */
 const OUTLINE = 'data-draw-region-outline';
 
-/** The overlay's chrome, in the app's accent (`CHROME_STYLE`), with nothing filled. */
 const OUTLINE_STYLE = 'stroke: var(--accent, #2563eb); fill: none';
 
-/** Where an element sits in the drawing's user units: its box, out of the layer's space. */
 const boxIn = (layer: Element, element: Element): Box =>
 	placedBox(measureOf, element, layerSpace(layer).outOf);
 
@@ -157,16 +136,11 @@ export const layerViaSelection = (context: ToolContext, how: LayerVia): string |
 	return made.id;
 };
 
-/** Every element of the layer whose box the area touches, bottom to top. */
 const touchedBy = (layer: Element, path: string): readonly Element[] => {
 	const polygons = areaPolygons(path);
 	return elementsOf(layer).filter((element) => areaTouchesBox(polygons, boxIn(layer, element)));
 };
 
-/**
- * Whether an element is selected after a tool, in each mode, by whether it
- * was (`kept`) and whether the tool found it.
- */
 const KEEPS: Readonly<Record<AreaMode, (kept: boolean, found: boolean) => boolean>> = {
 	new: (_kept, found) => found,
 	add: (kept, found) => kept || found,

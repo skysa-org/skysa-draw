@@ -15,12 +15,6 @@ import {
 	toCss,
 } from '../../src/drawing/tools/raster/pixels.js';
 
-/**
- * The arithmetic of a raster layer (docs/ARCHITECTURE.md §3, "Layers"), which
- * needs no canvas: the pixel grid, the brush's stamps, the flood fill, the
- * smudge's dab, the colors, and where a picture from elsewhere sits in its box.
- */
-
 describe('pixelGrid', () => {
 	it('is one pixel per user unit while the longer side fits RASTER_MAX_SIDE', () => {
 		expect(pixelGrid({ width: 1600, height: 1000 })).toEqual({
@@ -106,7 +100,6 @@ const RED: Rgba = [255, 0, 0, 255];
 const BLUE: Rgba = [0, 0, 255, 255];
 const CLEAR: Rgba = [0, 0, 0, 0];
 
-/** A 4×4 picture: `rows` of colors, left to right, top to bottom. */
 const picture = (rows: readonly (readonly Rgba[])[]): Uint8ClampedArray => {
 	const data = new Uint8ClampedArray(16 * 4);
 	rows.forEach((row, y) => row.forEach((rgba, x) => data.set(rgba, (y * 4 + x) * 4)));
@@ -119,8 +112,6 @@ const pixelAt = (data: Uint8ClampedArray, x: number, y: number): Rgba => {
 };
 
 describe('floodFill', () => {
-	// A red wall down the third column, so the left two columns and the right
-	// one are two regions.
 	const walled = () =>
 		picture([
 			[CLEAR, CLEAR, RED, CLEAR],
@@ -208,7 +199,6 @@ describe('floodFill', () => {
 	});
 
 	it('takes a pixel outside the area as a wall, and fills nothing from a seed outside it', () => {
-		// The area is the first column.
 		const inFirstColumn = (index: number) => (index % 4 === 0 ? 1 : 0);
 		const data = walled();
 		expect(floodFill(data, 4, 4, 0, 0, BLUE, 0, inFirstColumn)).toBe(4);
@@ -222,12 +212,10 @@ describe('floodFill', () => {
 	});
 
 	it('lays its color down by how much the area covers each pixel, premultiplied', () => {
-		// The first column wholly covered, the second a quarter: a feathered edge.
 		const feathered = (index: number) => [1, 0.25, 0, 0][index % 4] ?? 0;
 		const data = walled();
 		expect(floodFill(data, 4, 4, 0, 0, BLUE, 0, feathered)).toBe(8);
 		expect(pixelAt(data, 0, 1)).toEqual(BLUE);
-		// A quarter of blue over transparency: blue, a quarter opaque, not darkened.
 		expect(pixelAt(data, 1, 1)).toEqual([0, 0, 255, 64]);
 
 		const opaque = picture([[[255, 255, 255, 255], CLEAR, CLEAR, CLEAR]]);
@@ -237,7 +225,6 @@ describe('floodFill', () => {
 });
 
 describe('smudgeDab', () => {
-	/** A 3×3 region, every pixel one color. */
 	const filled = (rgba: Rgba): Uint8ClampedArray => {
 		const data = new Uint8ClampedArray(9 * 4);
 		for (let i = 0; i < 9; i += 1) data.set(rgba, i * 4);
@@ -247,7 +234,6 @@ describe('smudgeDab', () => {
 		const i = (y * 3 + x) * 4;
 		return [data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0, data[i + 3] ?? 0];
 	};
-	/** A hard dab of radius 1 about the middle pixel's center: that pixel alone is inside it. */
 	const dab = { width: 3, height: 3, cx: 1.5, cy: 1.5, radius: 1, hardness: 1, strength: 0.5 };
 
 	it('lays what it picked up over what it lands on, by its strength, inside its radius only', () => {
@@ -400,24 +386,26 @@ describe('placePicture', () => {
 });
 
 describe('floodFrom', () => {
-	// A 4 by 3 picture: a wall down the third column, open everywhere else.
-	//   . . # .
-	//   . . # .
-	//   . . # .
-	const open = (index: number): boolean => index % 4 !== 2;
+	const offTheWallDownTheThirdColumn = (index: number): boolean => index % 4 !== 2;
 
 	it('reaches what one seed joins by its sides, and nothing past a wall', () => {
-		expect([...floodFrom(4, 3, 0, open)]).toEqual([1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0]);
+		expect([...floodFrom(4, 3, 0, offTheWallDownTheThirdColumn)]).toEqual([
+			1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0,
+		]);
 	});
 
 	it('reaches from every seed a mask marks', () => {
 		const seeds = new Uint8Array(12);
 		seeds[0] = 1;
 		seeds[11] = 1;
-		expect([...floodFrom(4, 3, seeds, open)]).toEqual([1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1]);
+		expect([...floodFrom(4, 3, seeds, offTheWallDownTheThirdColumn)]).toEqual([
+			1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1,
+		]);
 	});
 
 	it('reaches nothing from a seed that is not near', () => {
-		expect([...floodFrom(4, 3, 2, open)].every((value) => value === 0)).toBe(true);
+		expect(
+			[...floodFrom(4, 3, 2, offTheWallDownTheThirdColumn)].every((value) => value === 0)
+		).toBe(true);
 	});
 });

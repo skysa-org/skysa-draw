@@ -6,7 +6,6 @@ import { DrawingView } from '../../src/components/drawing/DrawingView.js';
 
 const SVG = `<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>`;
 
-/** Object URLs made, with the blob each was made of, and revoked. */
 const stubUrls = () => {
 	const made: { url: string; blob: Blob }[] = [];
 	const revoked: string[] = [];
@@ -40,7 +39,6 @@ describe('the drawing as an image', () => {
 		expect(await made[1]?.blob.text()).toBe(changed);
 		expect(revoked).toEqual(['blob:view/1']);
 
-		// The title alone changed: the same URL.
 		rerender(<DrawingView text={changed} title="Plans" />);
 		expect(made).toHaveLength(2);
 

@@ -36,11 +36,6 @@ import {
 	zoomAbout,
 } from '../../src/drawing/viewport/transform.js';
 
-/**
- * The viewport's arithmetic (docs/ARCHITECTURE.md §7, "Input"), which has no
- * DOM in it: the view, the sample a pointer event becomes, and what fingers do.
- */
-
 describe('the view', () => {
 	const view: View = { scale: 2, tx: 10, ty: 20 };
 
@@ -132,13 +127,10 @@ describe('the view', () => {
 });
 
 describe('the view held to the canvas', () => {
-	// Photoshop's Overscroll: an edge of the canvas goes no further than the
-	// window's middle, here (400, 300).
 	const window800 = { width: 800, height: 600 };
 	const big = { x: 0, y: 0, width: 1600, height: 1000 };
 	const small = { x: 0, y: 0, width: 100, height: 100 };
 	const at = (tx: number, ty: number, scale = 1): View => ({ scale, tx, ty });
-	/** Where the canvas lands on the screen, side by side. */
 	const sides = (view: View, box: typeof big) => {
 		const [left, top] = toScreen(view, box.x, box.y);
 		const [right, bottom] = toScreen(view, box.x + box.width, box.y + box.height);
@@ -164,7 +156,6 @@ describe('the view held to the canvas', () => {
 	});
 
 	it('lets a canvas smaller than the window move, but no edge of it past the middle', () => {
-		// Its left edge at the window's corner puts its right edge short of the middle.
 		expect(clampPan(at(0, 0), small, window800)).toEqual(at(300, 200));
 		expect(clampPan(at(700, 500), small, window800)).toEqual(at(400, 300));
 		expect(clampPan(at(380, 210), small, window800)).toEqual(at(380, 210));
@@ -210,13 +201,11 @@ describe('the view held to the canvas', () => {
 	it('holds every view set once it is told the canvas, and holds the view as it is to a new one', () => {
 		const { views, holdTo } = createHeldView();
 		views.set(at(-5000, 0));
-		// Told no canvas, it holds nothing.
 		expect(views.get()).toEqual(at(-5000, 0));
 		holdTo(big, () => window800);
 		expect(views.get()).toEqual(at(-1200, 0));
 		views.set(panBy(views.get(), 1e6, 0));
 		expect(views.get()).toEqual(at(400, 0));
-		// A canvas cropped smaller holds the view at once.
 		holdTo(small, () => window800);
 		expect(views.get()).toEqual(at(400, 200));
 	});
@@ -325,7 +314,6 @@ describe('the fingers', () => {
 
 	type Run = Readonly<{ state: GestureState; effects: readonly GestureEffect[] }>;
 
-	/** The reducer run over the events, with every effect it emitted along the way. */
 	const run = (events: readonly GestureEvent[], from: GestureState = INITIAL_GESTURE): Run =>
 		events.reduce<Run>(
 			(acc, event) => {

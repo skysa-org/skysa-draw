@@ -16,40 +16,12 @@ import { surfacePixelBox } from './pixelBox.js';
 import type { Point } from './pixels.js';
 import type { RasterSurface } from './surface.js';
 
-/**
- * The area selection (docs/decisions/0004-the-interface.md: the marquee and
- * the lasso select pixels in a region; `RegionControl` in `tools/types.ts`): a
- * closed path in the drawing's user units, which the raster tools paint
- * inside and Delete clears. The marquee, the lasso and select-all write it, as
- * straight-sided subpaths in absolute coordinates, each wound clockwise on a
- * screen whose y runs down, so that a subpath added under SVG's and the
- * canvas's `nonzero` rule is a union. The geometry here is pure; the clip and
- * the mask at the end are the canvas's, through `Path2D`, which a browser has
- * and jsdom has not.
- *
- * Two things are done to an area without redrawing it. Select inverse makes
- * it the canvas outside the outline. A clip cannot say that: the subpaths are
- * a union under `nonzero`, so where two overlap the winding is 2, and the
- * canvas's rectangle with the subpaths reversed would leave the overlap
- * selected. So an inverse is never a clip: it is a mask, the canvas filled and
- * the outline taken out of it (`areaMask`), and everything that writes
- * through the area composites by that mask. Feather fades the edge either side
- * of the outline: the outline is filled through the canvas's
- * `filter: blur()`, whose deviation is half the feather, so the coverage is
- * 98% at the feather's distance inside, a half on the outline and 2% at the
- * feather's distance outside; an inverse is taken out after the blur. A
- * browser whose canvas has no `filter` (Safari before 18) gets a hard edge.
- * The canvas's own edge, which bounds an inverse, is never feathered.
- */
-
-/** Twice the signed area: positive for a polygon wound clockwise on a y-down screen. */
 const signedArea2 = (points: readonly Point[]): number =>
 	points.reduce((sum, p, i) => {
 		const q = points[(i + 1) % points.length] ?? p;
 		return sum + p.x * q.y - q.x * p.y;
 	}, 0);
 
-/** Below this, in square user units, a polygon has no inside. */
 const LEAST_AREA = 1e-6;
 
 /**
@@ -85,7 +57,6 @@ export const addToArea = (existing: string | undefined, added: string): string =
 
 const NUMBER = new RegExp(MINUS_NUMBER_SOURCE, 'gi');
 
-/** One number of a path, kept by a split. */
 const NUMBER_PART = new RegExp(`(${MINUS_NUMBER_SOURCE})`, 'i');
 
 /**
@@ -134,7 +105,6 @@ export const areaPolygons = (d: string): readonly (readonly Point[])[] =>
 export const boundsOf = (polygons: readonly (readonly Point[])[]): Box | undefined =>
 	pointsBounds(polygons.flat());
 
-/** How many times a polygon winds around `p`, signed: 0 outside it under `nonzero`. */
 const windingOf = (polygon: readonly Point[], p: Point): number =>
 	polygon.reduce((sum, a, i) => {
 		const b = polygon[(i + 1) % polygon.length] ?? a;
@@ -144,7 +114,6 @@ const windingOf = (polygon: readonly Point[], p: Point): number =>
 		return sum;
 	}, 0);
 
-/** Whether `p` is inside a polygon, by the crossings of a ray to its right. */
 const insidePolygon = (polygon: readonly Point[], p: Point): boolean =>
 	polygon.reduce((inside, a, i) => {
 		const b = polygon[(i + 1) % polygon.length] ?? a;
@@ -153,26 +122,18 @@ const insidePolygon = (polygon: readonly Point[], p: Point): boolean =>
 		return crosses ? !inside : inside;
 	}, false);
 
-/** Which side of the line through `a` and `b` `p` is on: the sign of the cross product. */
 const side = (a: Point, b: Point, p: Point): number =>
 	Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
 
-/** Whether two segments cross or touch. */
 const segmentsMeet = (a: Point, b: Point, c: Point, d: Point): boolean =>
 	side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
 
-/** Whether an edge of the polygon crosses or touches an edge of the box whose corners these are. */
 const edgesMeet = (polygon: readonly Point[], corners: readonly Point[]): boolean =>
 	polygon.some((a, i) => {
 		const b = polygon[(i + 1) % polygon.length] ?? a;
 		return corners.some((c, j) => segmentsMeet(a, b, c, corners[(j + 1) % 4] ?? c));
 	});
 
-/**
- * Whether a polygon and a box share any point: a corner of the polygon in
- * the box, a corner of the box in the polygon, or two edges crossing. What a
- * lasso around an element's box, or through it, takes.
- */
 const polygonTouchesBox = (polygon: readonly Point[], box: Box): boolean => {
 	if (polygon.some((p) => boxContains(box, p))) return true;
 	const corners = cornersOf(box);
@@ -184,11 +145,6 @@ const polygonTouchesBox = (polygon: readonly Point[], box: Box): boolean => {
 export const areaTouchesBox = (polygons: readonly (readonly Point[])[], box: Box): boolean =>
 	polygons.some((polygon) => polygonTouchesBox(polygon, box));
 
-/**
- * How far past the outline a feathered edge still covers anything, as a
- * multiple of the feather: three deviations of a blur whose deviation is half
- * the feather, where what is left is under a thousandth.
- */
 const FEATHER_REACH = 1.5;
 
 /** The area as a raster stroke holds it, read once when the stroke begins. */
@@ -357,15 +313,8 @@ export const takeOutline = (
 	ctx.setTransform(1, 0, 0, 1, 0, 0);
 };
 
-/** Whether a context can blur what it draws: `filter`, which Safari has only from 18. */
 const canBlur = (ctx: CanvasRenderingContext2D): boolean => 'filter' in ctx;
 
-/**
- * The feather's blur in a context's pixels: a deviation of half the feather,
- * by the map's scale, which is the surface's pixels per unit and any scale of
- * the layer's; none for no feather. A canvas filter's lengths are the
- * canvas's own pixels, whatever its transform.
- */
 const blurOf = (feather: number, matrix: Mat): number => {
 	if (!(feather > 0)) return 0;
 	const [a, b, c, d] = matrix;

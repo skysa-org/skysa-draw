@@ -31,7 +31,6 @@ export const ColorPanel = ({
 	recent: readonly string[];
 	onColor: (which: ColorSlot, value: string) => void;
 	onSwap: () => void;
-	/** The fill and the stroke put back. */
 	onReset: () => void;
 	onClose?: () => void;
 }>) => {

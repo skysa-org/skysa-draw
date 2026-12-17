@@ -9,7 +9,6 @@ import { previewPicture, subscribePreview } from './layerPreviewStore.js';
 /** Which picture a preview shows: a layer, or one item of a vector layer (`layerPreviews.ts`). */
 export type { PreviewTarget } from './layerPreviews.js';
 
-/** The canvas's share of the room either way, in the box's own units, so the picture fits at whatever size a rem is. */
 const sizeOf = (fit: PreviewFit): CSSProperties => ({
 	inlineSize: `calc(var(--layer-preview-room-width) * ${fit.width / PREVIEW_ROOM.width})`,
 	blockSize: `calc(var(--layer-preview-room-height) * ${fit.height / PREVIEW_ROOM.height})`,

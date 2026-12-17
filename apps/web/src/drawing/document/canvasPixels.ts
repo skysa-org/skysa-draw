@@ -4,20 +4,8 @@ import { canvasToPng, decodePicture, releaseCanvas } from '../pictures/encode.js
 import { UnreadablePictureError } from '../tools/raster/surface.js';
 import type { EditorDocument } from './model.js';
 
-/**
- * What the Image operations ask of the browser (`canvasOps.ts`): a raster
- * picture made again at another size, for Image Size with resampling, and
- * the drawing rendered to pixels, for Trim by a corner's color. jsdom has
- * neither, so each is a seam the operations take, and the tests answer in
- * the browser's place.
- */
-
 type PixelSize = Readonly<{ width: number; height: number }>;
 
-/**
- * A picture decoded: its size in pixels, and itself drawn at another size
- * and encoded as a PNG `data:` URL, which rejects where the browser cannot.
- */
 type Picture = PixelSize & Readonly<{ drawn: (size: PixelSize) => Promise<string> }>;
 
 /** The picture at `href`, decoded; rejects where it will not decode. */
@@ -80,7 +68,7 @@ export const browserComposite: Composite = async (document, box, width, height) 
 	try {
 		return canvas.getContext('2d')?.getImageData(0, 0, width, height).data;
 	} catch {
-		// A canvas something from another origin was drawn on cannot be read.
+		// https://html.spec.whatwg.org/multipage/canvas.html#security-with-canvas-elements
 		return undefined;
 	} finally {
 		releaseCanvas(canvas);

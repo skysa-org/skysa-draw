@@ -16,17 +16,10 @@ import {
 } from '../../src/drawing/panels/layerItems.js';
 import { entriesOf, rowsUnder } from '../../src/drawing/panels/LayerTree.js';
 
-/**
- * A vector layer's items in the layers panel (docs/ARCHITECTURE.md §7, "The
- * interface"): what each is called, which are shown, and what a press on one
- * leaves selected.
- */
-
 const SVG = 'http://www.w3.org/2000/svg';
 const INKSCAPE = 'http://www.inkscape.org/namespaces/inkscape';
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
-/** An element made from markup, inside an `<svg>` that knows Inkscape's prefix. */
 const element = (markup: string): Element => {
 	const parsed = new DOMParser().parseFromString(
 		`<svg xmlns="${SVG}" xmlns:inkscape="${INKSCAPE}">${markup}</svg>`,
@@ -90,11 +83,9 @@ describe('itemName', () => {
 			'The quick brown fox jump…'
 		);
 		expect(cutWords('a'.repeat(TEXT_NAME_MOST))).toBe('a'.repeat(TEXT_NAME_MOST));
-		// No space is left before the ellipsis.
 		expect(cutWords(`${'a'.repeat(TEXT_NAME_MOST - 1)} bcd`)).toBe(
 			`${'a'.repeat(TEXT_NAME_MOST - 1)}…`
 		);
-		// An emoji is one character, not two halves.
 		expect(cutWords('🐙'.repeat(TEXT_NAME_MOST + 1))).toBe(`${'🐙'.repeat(TEXT_NAME_MOST)}…`);
 	});
 
@@ -106,7 +97,6 @@ describe('itemName', () => {
 		expect(itemName(element('<text><title>Caption</title>Long words here</text>'))).toBe(
 			'Caption'
 		);
-		// An empty label or title is none.
 		expect(itemName(element('<rect inkscape:label=" "><title></title></rect>'))).toBe(
 			'Rectangle'
 		);
@@ -165,7 +155,6 @@ describe('useLayerItems', () => {
 			'Ellipse',
 			'Rectangle',
 		]);
-		// One item is the layer itself, as seen: nothing to show under it.
 		expect(result.current.shownOf('layer-2')).toEqual([]);
 	});
 
@@ -190,7 +179,6 @@ describe('useLayerItems', () => {
 });
 
 describe('heldNotice', () => {
-	/** Layer 1 and Layer 2 in Group 3, and Group 3 in Group 4, each with what `attributes` gives it. */
 	const nested = (attributes: Readonly<Record<string, string>>) => {
 		const of = (id: string) => attributes[id] ?? '';
 		const document = open(
@@ -224,7 +212,6 @@ describe('heldNotice', () => {
 		expect(heldNotice(nested({ 'layer-3': HIDDEN, 'layer-4': LOCKED }), 'layer-1')).toBe(
 			'“Group 3” is hidden.'
 		);
-		// The layer's own state before any group's.
 		expect(heldNotice(nested({ 'layer-1': HIDDEN, 'layer-3': LOCKED }), 'layer-1')).toBe(
 			'“Layer 1” is hidden.'
 		);

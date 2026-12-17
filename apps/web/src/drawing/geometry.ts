@@ -1,19 +1,7 @@
 import { coordinate, roundTo } from './numbers.js';
 
-/**
- * The editor's geometry (docs/ARCHITECTURE.md §7, "The editor"): points,
- * boxes and a 2D affine matrix for `transform`, shared by every tool, the
- * viewport and the document's operations; and the path a freehand stroke
- * becomes, the outline of a brush stroke and the constraints a shape or a
- * line keeps under Shift. All of it is pure and knows no DOM, so it is tested
- * as arithmetic; jsdom has no `DOMMatrix` and no `getBBox`, and the editor
- * needs neither here. Numbers are written with two decimals, which is finer
- * than a screen pixel at any zoom the editor offers, and keeps a path short.
- */
-
 export type Point = Readonly<{ x: number; y: number }>;
 
-/** A point of a brush stroke, with the width of the stroke there. */
 type WidePoint = Point & Readonly<{ w: number }>;
 
 export type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
@@ -23,7 +11,6 @@ export type Mat = Readonly<[number, number, number, number, number, number]>;
 
 export const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
 
-/** Two points closer than this are the same point. */
 const EPSILON = 1e-9;
 
 const coords = (p: Point): string => `${coordinate(p.x)} ${coordinate(p.y)}`;
@@ -32,14 +19,12 @@ export const distance = (a: Point, b: Point): number => Math.hypot(b.x - a.x, b.
 
 const same = (a: Point, b: Point): boolean => distance(a, b) < EPSILON;
 
-/** Consecutive repeats of a point folded into one, so no tangent is ever zero. */
 const distinct = <P extends Point>(points: readonly P[]): readonly P[] =>
 	points.filter((p, i) => {
 		const previous = points[i - 1];
 		return previous === undefined || !same(previous, p);
 	});
 
-/** How far `p` lies from the line through `a` and `b`; from `a` when they coincide. */
 const deviation = (p: Point, a: Point, b: Point): number => {
 	const length = distance(a, b);
 	if (length < EPSILON) return distance(p, a);
@@ -70,14 +55,8 @@ export const simplify = (points: readonly Point[], epsilon: number): readonly Po
 	];
 };
 
-/**
- * How far a point may stray before the simplification keeps it, in user units:
- * nothing at 0, so every sample is kept; four units at 1, which is heavy for a
- * pencil of the default width. Squared so the middle of the slider is gentle.
- */
 const epsilonFor = (smoothing: number): number => 4 * Math.min(1, Math.max(0, smoothing)) ** 2;
 
-/** One cubic from `p1` to `p2`: a Catmull-Rom segment with its neighbors as the tangents. */
 const cubic = (p0: Point, p1: Point, p2: Point, p3: Point): string => {
 	const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
 	const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
@@ -113,7 +92,6 @@ export const smoothPath = (points: readonly Point[], smoothing: number): string 
 	return `M ${coords(first)} ${curves.join(' ')}`;
 };
 
-/** The unit tangent at `index`, from its neighbors; at either end, from the one neighbor. */
 const tangentAt = (points: readonly Point[], index: number): Point => {
 	const before = points[index - 1] ?? points[index];
 	const after = points[index + 1] ?? points[index];
@@ -123,13 +101,8 @@ const tangentAt = (points: readonly Point[], index: number): Point => {
 	return { x: (after.x - before.x) / length, y: (after.y - before.y) / length };
 };
 
-/** How many points draw a semicircular cap. */
 const CAP_STEPS = 8;
 
-/**
- * The points of a half circle of `radius` about `center`, from `from` radians
- * through increasing angles, which is clockwise on a screen whose y runs down.
- */
 const cap = (center: Point, radius: number, from: number): readonly Point[] =>
 	Array.from({ length: CAP_STEPS - 1 }, (_, k) => {
 		const angle = from + ((k + 1) * Math.PI) / CAP_STEPS;
@@ -156,7 +129,6 @@ export const strokeOutline = (points: readonly WidePoint[]): string => {
 	if (kept.length === 1) return circlePath(first, first.w / 2);
 	const last = kept.at(-1) ?? first;
 	const tangents = kept.map((_, i) => tangentAt(kept, i));
-	// Left of the direction of travel, on a screen whose y runs down, is the tangent turned counterclockwise.
 	const offset = (p: WidePoint, t: Point, side: 1 | -1): Point => ({
 		x: p.x + (side * t.y * p.w) / 2,
 		y: p.y - (side * t.x * p.w) / 2,
@@ -165,7 +137,6 @@ export const strokeOutline = (points: readonly WidePoint[]): string => {
 	const right = kept.map((p, i) => offset(p, tangents[i] ?? { x: 1, y: 0 }, -1)).reverse();
 	const endTangent = tangents.at(-1) ?? { x: 1, y: 0 };
 	const startTangent = tangents[0] ?? { x: 1, y: 0 };
-	// From the left side around the front to the right, then from the right around the back to the left.
 	const endCap = cap(last, last.w / 2, Math.atan2(endTangent.y, endTangent.x) - Math.PI / 2);
 	const startCap = cap(
 		first,
@@ -336,7 +307,6 @@ export const multiply = (m: Mat, n: Mat): Mat => {
 
 export const translate = (tx: number, ty: number): Mat => [1, 0, 0, 1, tx, ty];
 
-/** A matrix applied about a point: moved there, applied, moved back. */
 const about = (m: Mat, center: Point | undefined): Mat =>
 	center === undefined
 		? m
@@ -400,7 +370,6 @@ const numbersIn = (text: string): readonly number[] =>
 		.filter((part) => part !== '')
 		.map(Number);
 
-/** One function of a `transform` list as a matrix; the identity for one that is not well formed. */
 const transformFunction = (name: string, args: readonly number[]): Mat => {
 	const [a = 0, b, c, d, e, f] = args;
 	if (args.some((n) => !Number.isFinite(n))) return IDENTITY;
@@ -440,7 +409,6 @@ export const sameMatrix = (a: Mat, b: Mat, slack = 1e-9): boolean =>
 
 const isIdentity = (m: Mat): boolean => sameMatrix(m, IDENTITY);
 
-/** `matrix(a b c d e f)` to `decimals`; the empty string for the identity, which is no attribute. */
 const matrixTo = (m: Mat, decimals: number): string =>
 	isIdentity(m) ? '' : `matrix(${m.map((value) => String(roundTo(value, decimals))).join(' ')})`;
 

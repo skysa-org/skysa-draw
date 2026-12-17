@@ -6,27 +6,8 @@ import { canvasBoxOf } from '../document/crop.js';
 import type { Command, EditorDocument } from '../document/model.js';
 import type { Box } from '../geometry.js';
 
-/**
- * A picture placed in a drawing from a file, a paste or a drop
- * (docs/ARCHITECTURE.md §3, "Layers"): a new raster layer holding one
- * `<image>` whose `href` is the file's own bytes, inline as a `data:` URL, of
- * the type they are. Nothing is decoded or re-encoded: a picture placed keeps
- * its bytes and its type until a pixel of it changes. What the bytes are is
- * `import/picture.ts`'s, which opening a picture as a drawing shares.
- *
- * An SVG is placed the same way, as `data:image/svg+xml`: an SVG an `<image>`
- * shows is drawn as a picture, with no script run, no handler fired and
- * nothing loaded from outside it, so its bytes are kept as they came, as any
- * other picture's are, and are as inert in the drawing as in an `<img>`.
- */
-
-/** User units to a thousandth: enough for any screen, and an attribute a person can read. */
 const tidy = (value: number): number => Math.round(value * 1000) / 1000;
 
-/**
- * A picture of `size` inside the canvas: made smaller to fit where it is
- * larger, never larger, and centered, one pixel a user unit where it fits.
- */
 const fitted = (size: DrawingSize, box: Box): Box => {
 	const scale = Math.min(1, box.width / size.width, box.height / size.height);
 	const width = size.width * scale;
@@ -72,7 +53,6 @@ export const placePicture = async (
 		}),
 		...(name === undefined ? [] : [renameLayer(layer.id, name)]),
 	]);
-	// Not spread: `bytes` is a getter, worth nothing until the command has run.
 	return {
 		id: layer.id,
 		label: step.label,

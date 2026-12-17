@@ -19,42 +19,19 @@ import {
 	sizeText,
 } from './SizeFields.js';
 
-/**
- * Canvas size… (docs/decisions/0004-the-interface.md), as Photoshop's Image >
- * Canvas Size asks it: the canvas's size now, then a width and a height in
- * pixels, which start at it, Relative, and the anchor (`AnchorGrid`). With
- * Relative on, the fields say how much to add or take away, and start at 0,
- * with the size that makes said under them; turned on or off, what the
- * fields hold is said the other way, so nothing typed is lost. The drawing
- * stays where the anchor says and nothing drawn moves or is scaled
- * (`resizeCanvas`). There is no color for the new area, as Photoshop has:
- * it is transparent, as a new drawing is. Apply, or Enter, asks for the
- * size and closes; Cancel, Escape or a tap beside it leave the drawing as it
- * was. The focus starts on the width, its text selected.
- *
- * Relative and the anchor start each time at what was last applied, for the
- * page's life, and the sizes at the canvas's: the memory is this module's
- * (`lastApplied`), written on Apply alone. In a sheet on compact and a drawer
- * elsewhere, as the frame places it.
- */
-
 /** What Apply asks for: the canvas's new size, and where the drawing stays in it. */
 export type CanvasSizeRequest = Readonly<{ size: Size; anchor: Anchor }>;
 
-/** What the dialog keeps from one opening to the next. */
 type CanvasChoices = Readonly<{ relative: boolean; anchor: Anchor }>;
 
-/** The choices last applied, for the page's life: Photoshop's first, the sizes themselves, from the center. */
 const lastApplied = cell<CanvasChoices>({ relative: false, anchor: 'center' });
 
-/** Apply's: where the next opening starts. */
 const remember = (choices: CanvasChoices): void => {
 	lastApplied.current = choices;
 };
 
 const NO_CHANGE: SizeText = { width: '0', height: '0' };
 
-/** The form, mounted while the dialog is open, so each opening starts from the canvas as it is. */
 const CanvasSizeForm = ({
 	canvas,
 	onApply,
@@ -69,7 +46,6 @@ const CanvasSizeForm = ({
 		lastApplied.current.relative ? NO_CHANGE : sizeText(canvas)
 	);
 	const { relative } = choices;
-	/** The side the field for `side` makes: what it says, or the canvas's with it added. */
 	const sideOf = (side: Side): number | undefined => {
 		const n = numberIn(text[side]);
 		return n === undefined || !relative ? n : canvas[side] + n;
@@ -78,7 +54,6 @@ const CanvasSizeForm = ({
 	const height = sideOf('height');
 	const valid = { width: isSide(width), height: isSide(height) };
 
-	/** What the field for `side` says the other way, Relative turned to `on`; where it says nothing, the canvas's. */
 	const turned = (side: Side, on: boolean): string => {
 		const n = numberIn(text[side]);
 		if (n === undefined) return on ? '0' : fieldText(canvas[side]);
@@ -135,7 +110,6 @@ export const CanvasSizeDialog = ({
 }: Readonly<{
 	placement: Floating;
 	open: boolean;
-	/** The canvas's size now, in the drawing's pixels, where the fields start. */
 	canvas: Size;
 	onApply: (request: CanvasSizeRequest) => void;
 	onClose: () => void;

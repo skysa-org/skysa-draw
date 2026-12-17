@@ -11,17 +11,6 @@ import {
 	renderSvg,
 } from '../../src/drawing/export/render.js';
 
-/**
- * The render behind export (docs/ARCHITECTURE.md §7, "Export") against a real
- * document and a stand-in canvas: jsdom has no 2D context and decodes no
- * pictures, so `getContext`, `toBlob` and `decode` are stubbed, the context
- * records what is drawn on it, and every `blob:` URL made is kept so the SVG
- * the render was given can be read back.
- *
- * What this cannot show is a real render: the pixels a browser draws, an
- * encoder's output, and whether a browser makes a canvas this large.
- */
-
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
 const open = (text = emptyDrawing({ id: DRAWING_ID, title: 'Floor plan' })): EditorDocument => {
@@ -130,7 +119,6 @@ describe('renderSvg', () => {
 		expect(svg?.type).toBe('image/svg+xml');
 		const text = await svg?.text();
 		expect(text).toMatch(/<svg [^>]*viewBox="10 20 300 200" width="600" height="400">/);
-		// Each said once: the drawing's own are replaced, not repeated.
 		expect(text?.match(/ width="/g)).toHaveLength(1);
 		expect(text?.match(/ viewBox="/g)).toHaveLength(1);
 		expect(text).toContain(`draw:id="${DRAWING_ID}"`);
@@ -218,7 +206,6 @@ describe('exportBlob', () => {
 		expect(await blobs[0]?.text()).toMatch(
 			/viewBox="0 0 1600 1000" width="3200" height="2000"/
 		);
-		// A PNG keeps its transparency: nothing is painted behind it.
 		expect(named('fillRect')).toEqual([]);
 	});
 

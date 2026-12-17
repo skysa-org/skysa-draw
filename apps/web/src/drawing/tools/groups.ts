@@ -77,7 +77,6 @@ export const lengthOf = (
 	return buttons * metrics.tool + rules * metrics.rule + Math.max(0, items - 1) * metrics.gap;
 };
 
-/** Less than a pixel over is a rounding of the layout, not a tool cut off. */
 const SLACK_PX = 0.5;
 
 /**

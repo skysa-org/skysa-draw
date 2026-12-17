@@ -8,13 +8,6 @@ import {
 	shrunkSize,
 } from '../../src/drawing/pictures/protocol.js';
 
-/**
- * How the page and the pictures worker read a picture
- * (`src/drawing/pictures/protocol.ts`): a `data:` URL of base64, its media
- * type and its bytes, read without a fetch; anything else refused, for the
- * page to decode on its own thread.
- */
-
 const bytesOf = (text: string): number[] => [...text].map((char) => char.charCodeAt(0));
 
 describe('a data: URL of base64', () => {

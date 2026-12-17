@@ -9,14 +9,6 @@ import { LayerPreview } from '../../src/drawing/panels/LayerPreview.js';
 import { PREVIEW_DELAY_MS } from '../../src/drawing/panels/layerPreviewStore.js';
 import type * as Pictures from '../../src/drawing/panels/previewPictures.js';
 
-/**
- * A raster layer's preview drawn by its picture's stand-in
- * (`layerPreviewStore.ts`, `previewPictures.ts`): not shown until the
- * stand-in is made, the picture shown kept while the next one's is, and a
- * stand-in no preview draws let go of. The browser's shrink is held here, to
- * be let go by hand.
- */
-
 const shrinking = vi.hoisted(() => ({
 	asked: [] as { href: string; done: (small: string) => void }[],
 }));
@@ -68,7 +60,6 @@ afterEach(() => {
 	shrinking.asked.length = 0;
 });
 
-/** The promises settled, the observer's records delivered, and then `ms` gone by. */
 const pass = async (ms: number): Promise<void> => {
 	await act(async () => {
 		for (let step = 0; step < 12; step += 1) await Promise.resolve();

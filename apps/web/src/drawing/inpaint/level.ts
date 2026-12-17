@@ -1,12 +1,3 @@
-/**
- * The pictures content-aware fill works on (docs/ARCHITECTURE.md §7, "Tools"):
- * the band of the picture around the hole, premultiplied, and the pyramid of
- * it, each level half the size of the one below, with what PatchMatch needs
- * to know of it: which patches are sources, which are targets, and where the
- * hole is. Plain arithmetic over typed arrays, so it runs in a worker, in a
- * page and in Node alike.
- */
-
 /** Pixels, RGBA, row by row, unpremultiplied: what a canvas's `ImageData` holds. */
 export type Pixels = Readonly<{ width: number; height: number; data: Uint8ClampedArray }>;
 
@@ -92,7 +83,6 @@ export const cropOf = (image: Pixels, mask: Uint8Array, box: Box): Picture => {
 	return { width: box.width, height: box.height, color, hole };
 };
 
-/** One pixel of the level above: the mean of the known ones of its four, and a hole if any of them is. */
 const halvePixel = (picture: Picture, coarse: Picture, x: number, y: number): void => {
 	let known = 0;
 	let holes = 0;
@@ -142,7 +132,6 @@ export const halved = (picture: Picture): Picture => {
 	return coarse;
 };
 
-/** The summed-area table of the hole: entry `(x, y)` of a table one wider and one taller counts the hole above and left of it. */
 const summedHole = (picture: Picture): Int32Array => {
 	const stride = picture.width + 1;
 	const table = new Int32Array(stride * (picture.height + 1));
@@ -156,7 +145,6 @@ const summedHole = (picture: Picture): Int32Array => {
 	return table;
 };
 
-/** How many pixels of the hole are in the box from `(x0, y0)` to `(x1, y1)`, both included. */
 const holeIn = (
 	table: Int32Array,
 	stride: number,
@@ -170,7 +158,6 @@ const holeIn = (
 	(table[(y1 + 1) * stride + x0] ?? 0) +
 	(table[y0 * stride + x0] ?? 0);
 
-/** 1 for every pixel whose patch of `radius` is inside the picture and all known. */
 const sourceMap = (picture: Picture, table: Int32Array, radius: number): Uint8Array => {
 	const { width, height } = picture;
 	const source = new Uint8Array(width * height);
@@ -183,7 +170,6 @@ const sourceMap = (picture: Picture, table: Int32Array, radius: number): Uint8Ar
 	return source;
 };
 
-/** The indices where `map` is not 0, in order. */
 const indicesOf = (map: Uint8Array): Int32Array => {
 	const list = new Int32Array(map.length);
 	let count = 0;
@@ -194,7 +180,6 @@ const indicesOf = (map: Uint8Array): Int32Array => {
 	return list.slice(0, count);
 };
 
-/** 1 for every pixel whose patch of `radius`, as far as it is inside the picture, overlaps the hole. */
 const targetMap = (picture: Picture, table: Int32Array, radius: number): Uint8Array => {
 	const { width, height } = picture;
 	const target = new Uint8Array(width * height);
@@ -246,7 +231,6 @@ export const levelOf = (picture: Picture, radius: number): Level => {
 	};
 };
 
-/** Queues the eight neighbors of `i` the walk has not reached yet, one further in; the queue's new length. */
 const reachNeighbors = (
 	picture: Picture,
 	depth: Int32Array,

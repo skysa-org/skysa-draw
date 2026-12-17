@@ -5,31 +5,13 @@ import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { placePicture } from '../../src/drawing/export/place.js';
 
-/**
- * A picture placed from a file (docs/ARCHITECTURE.md §3, "Layers"), into a
- * real document: a new raster layer holding the file's own bytes, fitted to
- * the canvas and named after the file, as one step of the history. A new
- * drawing is 1600 × 1000 with one vector layer, `layer-1`.
- *
- * The PNGs are real files, made for these tests, so `imageInfo` reads their
- * size from their header as it would any other: a red 2 × 2, and a black
- * 3200 × 1000 at one bit a pixel. What this cannot show is the browser
- * drawing them.
- */
-
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
-/** A 2 × 2 RGBA PNG, every pixel red. */
 const SMALL_PNG =
 	'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mP4z8DwH4QZYAwAR8oH+Rq28akAAAAASUVORK5CYII=';
 
-/** A 3200 × 1000 one-bit gray PNG, every pixel black: twice as wide as the canvas. */
 const WIDE_PNG = `iVBORw0KGgoAAAANSUhEUgAADIAAAAPoAQAAAAA0EFkLAAABm0lEQVR42u3BMQEAAADCoPVPbQhfoA${'A'.repeat(516)}DgNx7CAAEQWxL/AAAAAElFTkSuQmCC`;
 
-/**
- * The start of a JPEG as far as its data, a 200 × 100 frame: all `imageInfo`
- * reads of one, and no picture a browser would draw.
- */
 const JPEG_HEADER = new Uint8Array([
 	0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x64, 0x00, 0xc8, 0x03, 0x01, 0x22, 0x00, 0x02,
 	0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xda,
@@ -119,6 +101,7 @@ describe('placePicture', () => {
 		expect(image?.getAttribute('href')).toBe(`data:image/png;base64,${SMALL_PNG}`);
 		expect(image?.getAttribute('preserveAspectRatio')).toBe('none');
 		expect(document.text()).toContain(`href="data:image/png;base64,${SMALL_PNG}"`);
+		expect(command.bytes, 'the picture is counted in the history').toBeGreaterThan(0);
 	});
 
 	it('centers a picture smaller than the canvas, at one pixel a unit, never made larger', async () => {
@@ -141,7 +124,6 @@ describe('placePicture', () => {
 			width: 1600,
 			height: 500,
 		});
-		// The bytes are the file's still, all 3200 pixels across.
 		expect(imageIn(document, 'layer-2')?.getAttribute('href')).toBe(
 			`data:image/png;base64,${WIDE_PNG}`
 		);
@@ -223,7 +205,6 @@ describe('placePicture', () => {
 		expect(href.startsWith('data:image/svg+xml;base64,')).toBe(true);
 		expect(atob(href.slice('data:image/svg+xml;base64,'.length))).toBe(svg);
 		expect(geometryOf(image)).toEqual({ x: 600, y: 400, width: 400, height: 200 });
-		// Nothing of it is in the drawing's own tree: it is a picture, not markup.
 		expect(document.root.querySelector('script')).toBeNull();
 	});
 

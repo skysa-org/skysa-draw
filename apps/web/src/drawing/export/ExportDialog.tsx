@@ -19,16 +19,6 @@ import {
 	exportSize,
 } from './render.js';
 
-/**
- * The export dialog (docs/ARCHITECTURE.md §7, "Export"): the format, the
- * scale with the pixels it makes, a JPEG's background and the file's name,
- * in a sheet on a compact window and a drawer elsewhere. The file is made on
- * this device and saved to it; nothing of it reaches the API. The form is
- * every dialog's (`DialogForm`), busy while it renders, and closed once the
- * file is saved rather than on the press, so a render that fails says so
- * with the choices still there.
- */
-
 const FORMAT_KEYS = {
 	png: 'exporting.formats.png',
 	jpeg: 'exporting.formats.jpeg',
@@ -40,7 +30,6 @@ const FORMATS: readonly ExportFormat[] = ['png', 'jpeg', 'webp', 'svg'];
 
 const FORMAT_OPTIONS = FORMATS.map((format) => ({ value: format, label: t(FORMAT_KEYS[format]) }));
 
-/** The extension shown after the name: the one the file is given where the browser makes what was asked. */
 const EXTENSIONS: Readonly<Record<ExportFormat, string>> = {
 	png: 'png',
 	jpeg: 'jpg',
@@ -48,7 +37,6 @@ const EXTENSIONS: Readonly<Record<ExportFormat, string>> = {
 	svg: 'svg',
 };
 
-/** The scales offered, as the select holds them: pixels a user unit. */
 const SCALES = ['0.5', '1', '2', '3', '4'] as const;
 
 type Scale = (typeof SCALES)[number];
@@ -58,12 +46,10 @@ const SCALE_OPTIONS = SCALES.map((scale) => ({
 	label: t('exporting.scaleOption', { n: Number(scale) }),
 }));
 
-/** What the user chose, kept while the drawing is open, so a second export starts where the first left off. */
 type Choices = Readonly<{ format: ExportFormat; scale: Scale; background: string }>;
 
 const FIRST_CHOICES: Choices = { format: 'png', scale: '1', background: DEFAULT_BACKGROUND };
 
-/** The form, mounted while the dialog is open: its name, its busy state and its failure are each opening's own. */
 const ExportForm = ({
 	document,
 	title,
@@ -81,7 +67,6 @@ const ExportForm = ({
 	const [name, setName] = useState(() => slugify(title));
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
-	// Closed while it rendered: the result is dropped, and nothing is saved.
 	const form = useRef<HTMLDivElement>(null);
 
 	const { format, scale, background } = choices;

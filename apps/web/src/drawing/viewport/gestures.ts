@@ -18,10 +18,8 @@ export type GestureEvent = Readonly<{
 	pointerType: PointerSample['pointerType'];
 }>;
 
-/** A finger on the screen: where it is, and where it landed, to tell a tap from a drag. */
 type Finger = Readonly<{ x: number; y: number; startX: number; startY: number }>;
 
-/** What the fingers are doing: nothing, one of them drawing, or two or more navigating. */
 type GestureMode = 'idle' | 'stroke' | 'gesture';
 
 export type GestureState = Readonly<{
@@ -52,7 +50,6 @@ type GestureResult = Readonly<{ state: GestureState; effects: readonly GestureEf
 
 /** How long fingers may be down and still have tapped. */
 export const TAP_MS = 250;
-/** How far a finger may move, in screen pixels, and still have tapped. */
 const TAP_SLOP = 10;
 
 export const INITIAL_GESTURE: GestureState = {
@@ -96,18 +93,12 @@ const centroid = (touches: ReadonlyMap<number, Finger>): Readonly<{ x: number; y
 	};
 };
 
-/** How far apart two fingers are; nothing for any other number of them. */
 const spread = (touches: ReadonlyMap<number, Finger>): number => {
 	const [first, second] = [...touches.values()];
 	if (touches.size !== 2 || first === undefined || second === undefined) return 0;
 	return Math.hypot(second.x - first.x, second.y - first.y);
 };
 
-/**
- * The fingers' center moved: pan by that. Two fingers' distance changed: zoom
- * by the ratio, about where they are now, so the thing between them stays
- * between them.
- */
 const navigation = (
 	before: ReadonlyMap<number, Finger>,
 	after: ReadonlyMap<number, Finger>
@@ -127,11 +118,6 @@ const tapEffects = (peak: number): readonly GestureEffect[] => {
 	return NONE;
 };
 
-/**
- * A pen landing takes the stroke from a finger drawing, and makes the fingers
- * down a palm; lifting ends only the pen's part, the fingers stay a palm until
- * they lift too.
- */
 const pen = (state: GestureState, event: GestureEvent): GestureResult => {
 	if (event.type === 'move') return result(state);
 	if (event.type !== 'down') return result({ ...state, penDown: false });
@@ -149,7 +135,6 @@ const pen = (state: GestureState, event: GestureEvent): GestureResult => {
 	);
 };
 
-/** A finger beside a pen: counted, so the viewport knows when all have lifted, and nothing else. */
 const palm = (state: GestureState, event: GestureEvent): GestureResult => {
 	const finger: Finger = { x: event.x, y: event.y, startX: event.x, startY: event.y };
 	const touches =
@@ -190,7 +175,6 @@ const touchMove = (state: GestureState, event: GestureEvent): GestureResult => {
 	const still =
 		state.still && Math.hypot(event.x - before.startX, event.y - before.startY) < TAP_SLOP;
 	const next: GestureState = { ...state, touches, still };
-	// One finger drawing is the viewport's stroke, sample by sample; nothing to say.
 	if (state.mode !== 'gesture') return result(next);
 	return result(next, navigation(state.touches, touches));
 };

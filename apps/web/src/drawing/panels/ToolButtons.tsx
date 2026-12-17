@@ -10,22 +10,12 @@ import type { EditorAction } from '../editorState.js';
 import type { Tool } from '../tools/types.js';
 import { ToolGroups } from './ToolGroups.js';
 
-/**
- * What the tool bar and the rail hold (docs/ARCHITECTURE.md §7, "The
- * interface"): the tools, then the two colors as one button, and the
- * layers. The swap and the reset are the color panel's. The frame
- * (`Editor.tsx`) places the bar; this is what is in it.
- */
-
 type ToolButtonsProps = Readonly<{
 	tool: Tool;
-	/** The active layer's kind, which the tools shown are fitted to; none with no layer. */
 	layerKind: LayerKind | undefined;
-	/** Which way the bar runs: down the rail, or across the foot of a compact window. */
 	orientation: Orientation;
 	fill: string;
 	stroke: string;
-	/** Whether the color panel is open, which the color pair opens and closes. */
 	colorsOpen: boolean;
 	layersOpen: boolean;
 	dispatch: Dispatch<EditorAction>;

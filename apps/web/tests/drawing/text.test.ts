@@ -25,16 +25,6 @@ import {
 	viewportAt,
 } from './support/tools.js';
 
-/**
- * The text tool (docs/decisions/0004-the-interface.md) against a fake editor,
- * as the other vector tools are tested (`vector.test.ts`): a real SVG
- * document, a document whose `execute` applies a command at once and keeps
- * its label, and the commands module mocked to the contract the tools rely
- * on. The field is a real textarea in a real host in jsdom, which lays nothing
- * out and has no fonts: where the field is placed is checked as the numbers
- * set on it, not as pixels seen.
- */
-
 vi.mock('../../src/drawing/document/commands.js', () => ({
 	editLayer: (id: string, label: string, mutate: (layer: SVGGraphicsElement) => void) => ({
 		label,
@@ -63,7 +53,6 @@ vi.mock('../../src/drawing/document/commands.js', () => ({
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
-/** A new drawing whose one vector layer, `layer-1`, holds `markup`. */
 const createDrawing = (markup = '') => {
 	const parsed = new DOMParser().parseFromString(emptyDrawing({ id: 'd-1' }), 'image/svg+xml');
 	const root = parsed.documentElement as unknown as SVGSVGElement;
@@ -81,14 +70,12 @@ const createDrawing = (markup = '') => {
 	return { root, layer };
 };
 
-/** Hosts made in a test, taken out of the page after it. */
 const hosts: HTMLElement[] = [];
 
 afterEach(() => {
 	hosts.splice(0).forEach((host) => host.remove());
 });
 
-/** A focusable element in the page, as the viewport's own is. */
 const createHost = (): HTMLElement => {
 	const host = document.createElement('div');
 	host.setAttribute('tabindex', '0');
@@ -114,7 +101,6 @@ const createFake = (root: SVGSVGElement, setup: FakeSetup = {}) => {
 	const notices: string[] = [];
 	const { document: editor, labels } = recording(
 		stubDocument(root, layers, {
-			// From the root, not the page: a root in a shadow root is not the page's to find by id.
 			layer: (id) =>
 				(root.querySelector(`[id="${id}"]`) as unknown as SVGGraphicsElement | null) ??
 				undefined,
@@ -152,7 +138,6 @@ const at = (x: number, y: number): PointerSample => ({
 	primaryKey: false,
 });
 
-/** A click: the pointer down and up at one point. */
 const click = (tool: ReturnType<typeof createText>, context: ToolContext, x: number, y: number) => {
 	tool.begin(context, at(x, y));
 	tool.end(context, at(x, y));
@@ -166,7 +151,6 @@ const openField = (host: HTMLElement): HTMLTextAreaElement => {
 	return field;
 };
 
-/** What a user typing would leave in the field: its value, and the input event. */
 const type = (field: HTMLTextAreaElement, value: string): void => {
 	field.value = value;
 	fireEvent.input(field);
@@ -188,8 +172,6 @@ describe('the text tool on a vector layer', () => {
 		expect(document.activeElement).toBe(field);
 		expect(field.getAttribute('aria-label')).toBe(t('text.field'));
 		expect(field.getAttribute('class')).toBe('text-field');
-		// 40 units at a scale of 2; the click at 100 × 2 + 30 CSS pixels across,
-		// and the first baseline at 50 × 2 + 20 down, 0.95 em below the top.
 		expect(field.style.fontSize).toBe('80px');
 		expect(field.style.left).toBe('230px');
 		expect(Number.parseFloat(field.style.top)).toBeCloseTo(120 - 0.95 * 80);
@@ -232,7 +214,6 @@ describe('the text tool on a vector layer', () => {
 		expect(text?.textContent).toBe('Hello  world');
 		expect(text?.children).toHaveLength(0);
 		expect(fieldIn(host)).toBeNull();
-		// The canvas has the focus back, for the keys.
 		expect(document.activeElement).toBe(host);
 	});
 
@@ -244,7 +225,6 @@ describe('the text tool on a vector layer', () => {
 		fireEvent.keyDown(openField(host), { key: 'Enter', ctrlKey: true });
 		const [text] = textsIn(layer);
 		const serialized = new XMLSerializer().serializeToString(text as Element);
-		// A blank line is the next line's extra line height; blank lines at the end draw nothing.
 		expect(serialized).toContain(
 			'>one<tspan x="10" dy="1.2em">two</tspan><tspan x="10" dy="2.4em">four</tspan></text>'
 		);
@@ -305,13 +285,11 @@ describe('the text tool on a vector layer', () => {
 		click(createText(), context, 10, 20);
 		const field = openField(host);
 		type(field, 'kept');
-		// The window blurred: the field stays the active element.
 		field.dispatchEvent(new FocusEvent('blur'));
 		expect(fieldIn(host)).toBe(field);
 		field.blur();
 		expect(fieldIn(host)).toBeNull();
 		expect(textsIn(layer).map((text) => text.textContent)).toEqual(['kept']);
-		// The focus went where the user took it, not back to the canvas.
 		expect(document.activeElement).toBe(document.body);
 	});
 
@@ -357,16 +335,11 @@ describe('the text tool on a vector layer', () => {
 	});
 
 	it('writes at the options’ size on a scaled layer, as the field shows it', () => {
-		// Was the layer's units, `x="100" y="25"` and a field of 20 px: a text
-		// as large as the layer made it. A new text is the options' size on the
-		// canvas now, written in the drawing's units under a `transform` that
-		// undoes the layer's (`newElementSpace`, `tools/vector/guard.ts`).
 		const { root, layer } = createDrawing();
 		layer.setAttribute('transform', 'translate(100 0) scale(2)');
 		const { context, host } = createFake(root, { options: { fontSize: 10 } });
 		click(createText(), context, 300, 50);
 		const field = openField(host);
-		// 10 px, set at the phone's floor and scaled down to it.
 		expect(field.style.fontSize).toBe('16px');
 		expect(field.style.transform).toBe('scale(0.625)');
 		type(field, 'scaled');
@@ -498,7 +471,6 @@ describe('the text tool on a vector layer', () => {
 		fireEvent.pointerDown(field);
 		fireEvent.pointerUp(field);
 		expect(onPointerDown).not.toHaveBeenCalled();
-		// The canvas does hear a pointer on itself.
 		fireEvent.pointerDown(host);
 		expect(onPointerDown).toHaveBeenCalledOnce();
 	});
@@ -537,7 +509,6 @@ describe('the text tool on a vector layer', () => {
 	});
 });
 
-/** Where the tool's options are set, as the options strip marks it: a slider, a button and a hex field. */
 const createOptions = () => {
 	const region = document.createElement('div');
 	region.setAttribute('data-tool-options', '');
@@ -553,7 +524,6 @@ const createOptions = () => {
 	return { region, slider, button, hex };
 };
 
-/** Something on the page that is not the canvas and not the options. */
 const createElsewhere = (): HTMLButtonElement => {
 	const button = document.createElement('button');
 	button.setAttribute('type', 'button');
@@ -562,7 +532,6 @@ const createElsewhere = (): HTMLButtonElement => {
 	return button;
 };
 
-/** The context the viewport hands the tool once the options changed. */
 const withOptions = (context: ToolContext, options: Partial<ToolOptions>): ToolContext => ({
 	...context,
 	options: { ...context.options, ...options },
@@ -587,7 +556,6 @@ describe('the text tool’s field and the tool’s options', () => {
 		slider.focus();
 		expect(fieldIn(host)).toBe(field);
 		expect(labels).toEqual([]);
-		// Tab on to another control of the options: still open.
 		hex.focus();
 		expect(fieldIn(host)).toBe(field);
 		expect([field.selectionStart, field.selectionEnd]).toEqual([6, 11]);
@@ -674,7 +642,6 @@ describe('the text tool’s field and the tool’s options', () => {
 		slider.focus();
 		fireEvent.pointerDown(elsewhere.host);
 		expect(fieldIn(elsewhere.host)).not.toBeNull();
-		// The press on the canvas only finishes the field, and opens no other.
 		click(tool, elsewhere.context, 300, 300);
 		expect(fieldIn(elsewhere.host)).toBeNull();
 		expect(textsIn(layer).map((text) => text.textContent)).toEqual(['first', 'second']);
@@ -713,7 +680,6 @@ describe('the text tool’s field and the tool’s options', () => {
 		expect(field.style.fontSize).toBe('20px');
 		behaviorOf(tool).optionsChanged(withOptions(context, { fontSize: 30 }));
 		expect(field.style.fontSize).toBe('30px');
-		// The color was not changed: the field keeps the text's own.
 		expect(field.style.color).toBe('rgb(0, 0, 255)');
 		fireEvent.keyDown(field, { key: 'Escape' });
 		expect(labels).toEqual(['tools.text']);
@@ -726,7 +692,6 @@ describe('the text tool’s field and the tool’s options', () => {
 		const tspan = text?.querySelector('tspan');
 		expect(tspan?.hasAttribute('font-size')).toBe(false);
 		expect(tspan?.getAttribute('style')).toBe('fill:red');
-		// The words were not changed, so their markup is the file's own.
 		expect(tspan?.textContent).toBe('words');
 		expect(tspan?.getAttribute('dy')).toBe('1.2em');
 	});
@@ -819,7 +784,6 @@ describe('the text tool handed a text to edit', () => {
 		if (text === undefined) throw new Error('the drawing has a text');
 		behaviorOf(createText()).edit(context, { element: text, at: { x: 50, y: 55 } });
 		const field = openField(host);
-		// 50 × 2 + 10 and 55 × 2 + 20 CSS pixels from the canvas's corner, which jsdom puts at the page's.
 		expect(caretPositionFromPoint).toHaveBeenCalledWith(110, 130);
 		expect([field.selectionStart, field.selectionEnd]).toEqual([2, 2]);
 	});
@@ -839,7 +803,6 @@ describe('the text tool handed a text to edit', () => {
 });
 
 describe('the options an edited text shows', () => {
-	/** A context whose `setOptions` is a spy, as the viewport's is when the frame holds the options. */
 	const withSetOptions = (context: ToolContext) => {
 		const setOptions = vi.fn<NonNullable<ToolContext['setOptions']>>();
 		return { context: { ...context, setOptions }, setOptions };
@@ -855,7 +818,6 @@ describe('the options an edited text shows', () => {
 		click(tool, context, 45, 55);
 		expect(setOptions).toHaveBeenCalledExactlyOnceWith({ fontSize: 20, fill: '#0000ff' });
 		const field = openField(fake.host);
-		// The viewport tells the tool of the options it set, which are no change of the user's.
 		behaviorOf(tool).optionsChanged(withOptions(context, { fontSize: 20, fill: '#0000ff' }));
 		expect(field.style.fontSize).toBe('20px');
 		fireEvent.keyDown(field, { key: 'Escape' });
@@ -863,11 +825,6 @@ describe('the options an edited text shows', () => {
 	});
 
 	it('gives the size seen on the canvas for a text its own transform and its layer’s scale, and writes the user’s back in the text’s own', () => {
-		// Was the size in the layer's units, 20, and a 30 written back as 15:
-		// the options are the size seen on the canvas now, the size a new text
-		// is drawn at whatever the layer's placement, so a text drawn there
-		// reads back at the size it was drawn, as Photoshop's options show a
-		// text that was scaled.
 		const { root, layer } = createDrawing(
 			'<text x="10" y="20" font-size="10" transform="scale(2)">Hi</text>'
 		);
@@ -882,7 +839,6 @@ describe('the options an edited text shows', () => {
 		optionsChanged(own);
 		const field = openField(fake.host);
 		expect(field.style.fontSize).toBe('60px');
-		// The user's own change: a size of 30 on the canvas is 5 in the text's units.
 		optionsChanged(withOptions(own, { fontSize: 30 }));
 		expect(field.style.fontSize).toBe('30px');
 		fireEvent.keyDown(field, { key: 'Escape' });
@@ -918,7 +874,6 @@ describe('the options an edited text shows', () => {
 });
 
 describe('the text a field is open on', () => {
-	/** The drawing's root mounted as the viewport mounts it: in a shadow root on an element of the host. */
 	const mountIn = (host: HTMLElement, root: SVGSVGElement): ShadowRoot => {
 		const mount = document.createElement('div');
 		host.append(mount);
@@ -930,13 +885,11 @@ describe('the text a field is open on', () => {
 	const ruleIn = (shadow: ShadowRoot): Element | null =>
 		shadow.querySelector(`[${HIDDEN_TEXT_MARK}]`);
 
-	/** What the rule hides: what its selectors match in the shadow root. */
 	const hiddenBy = (shadow: ShadowRoot): Element[] => {
 		const rule = ruleIn(shadow)?.textContent ?? '';
 		return rule === '' ? [] : [...shadow.querySelectorAll(rule.slice(0, rule.indexOf(' {')))];
 	};
 
-	/** The fake's document telling its listeners of each change, as the editor's does. */
 	const withChanges = (context: ToolContext) => {
 		const listeners = new Set<() => void>();
 		const tell = (): void => {
@@ -957,7 +910,6 @@ describe('the text a field is open on', () => {
 				};
 			},
 		};
-		/** A change the field did not make, as an undo or a redo would be. */
 		const change = (mutate: () => void): void => {
 			mutate();
 			tell();
@@ -991,7 +943,6 @@ describe('the text a field is open on', () => {
 		expect(hiddenBy(shadow)).toEqual([first, first.firstElementChild]);
 		expect(getComputedStyle(first).visibility).toBe('hidden');
 		expect(getComputedStyle(second).visibility).toBe('visible');
-		// Nothing in the drawing says so: its text is what it was, as a save now would read it.
 		expect(root.querySelector(`[${HIDDEN_TEXT_MARK}]`)).toBeNull();
 		expect(context.document.text()).toBe(before);
 		fireEvent.keyDown(openField(host), { key: 'Escape' });
@@ -1048,7 +999,6 @@ describe('the text a field is open on', () => {
 		expect(fieldIn(host)).toBeNull();
 		expect(ruleIn(shadow)).toBeNull();
 		expect(labels).toEqual(['tools.text']);
-		// A new root in the same shadow root has nothing of the last one's hidden.
 		const next = createDrawing(TWO_TEXTS);
 		shadow.append(next.root);
 		await Promise.resolve();
@@ -1070,8 +1020,6 @@ describe('the text a field is open on', () => {
 		const { root, host, shadow, tool, first, second, labels } = fake;
 		click(tool, context, 50, 60);
 		expect(hiddenBy(shadow)).toEqual([first, first.firstElementChild]);
-		// A child that draws nothing put first moves its place among the children,
-		// and the rect taken away its place among the layer's elements.
 		change(() => {
 			fake.layer.prepend(root.ownerDocument.createElementNS(SVG_NAMESPACE, 'title'));
 			fake.layer.querySelector('rect')?.remove();
@@ -1090,7 +1038,6 @@ describe('the text a field is open on', () => {
 		const { context, change } = withChanges(fake.context);
 		const { host, shadow, tool, labels } = fake;
 		click(tool, context, 50, 60);
-		// The layer as it was before a text was taken from in front of this one.
 		const copy = fake.layer.cloneNode(true) as Element;
 		const before = copy.ownerDocument.createElementNS(SVG_NAMESPACE, 'text');
 		before.append('restored');
@@ -1170,7 +1117,6 @@ describe('the text a field is open on', () => {
 		hidden.hide({ layer, element: deep });
 		expect(ruleIn(shadow)?.textContent).toContain(' > :nth-child(2) > :nth-child(2), ');
 		expect(hiddenBy(shadow)).toEqual([deep]);
-		// A loose layer is its own element: the rule is its id alone.
 		hidden.hide({ layer, element: layer });
 		expect(hiddenBy(shadow)).toEqual([layer, ...layer.querySelectorAll('*')]);
 		expect(shadow.querySelectorAll(`[${HIDDEN_TEXT_MARK}]`)).toHaveLength(1);
@@ -1179,7 +1125,6 @@ describe('the text a field is open on', () => {
 		hidden.hide({ layer, element: deep });
 		hidden.remove();
 		expect(ruleIn(shadow)).toBeNull();
-		// Nothing once removed, whatever it is told.
 		hidden.hide({ layer, element: deep });
 		expect(ruleIn(shadow)).toBeNull();
 	});
@@ -1198,14 +1143,8 @@ describe('the text a field is open on', () => {
 });
 
 describe('the text tool on a layer turned, flipped or scaled', () => {
-	// A new text is upright, unmirrored and the options' size on the canvas
-	// whatever the layer's placement, as Photoshop types after Image rotation
-	// or Image size (`newElementSpace`, `tools/vector/guard.ts`): written in
-	// the drawing's units under a `transform` that undoes the layer's, and
-	// edited in place, its field over it at the size it is seen.
 	const options = { fontSize: 24, fill: '#123456' };
 
-	/** A text typed at (300, 200) on the layer placed by `transform`, and the tool that typed it. */
 	const typedOn = (transform: string) => {
 		const drawing = createDrawing();
 		drawing.layer.setAttribute('transform', transform);
@@ -1243,7 +1182,6 @@ describe('the text tool on a layer turned, flipped or scaled', () => {
 			expect(setOptions).toHaveBeenCalledExactlyOnceWith({ fontSize: 24, fill: '#123456' });
 			const field = openField(host);
 			expect(field.value).toBe('Upright');
-			// To the nine places the transforms are written to.
 			expect(Number.parseFloat(field.style.fontSize)).toBeCloseTo(24, 6);
 			expect(Number.parseFloat(field.style.left)).toBeCloseTo(300, 3);
 			expect(Number.parseFloat(field.style.top)).toBeCloseTo(200 - 0.95 * 24, 3);

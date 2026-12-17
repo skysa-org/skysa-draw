@@ -7,15 +7,6 @@ import { heldBy, type LayerNeed } from '../common/held.js';
 import type { ScreenCanvas, ToolContext } from '../types.js';
 import { clearCanvas, type RasterSurface, surfaceFor, UnreadablePictureError } from './surface.js';
 
-/**
- * What every raster tool checks before it touches a layer (docs/ARCHITECTURE.md
- * §7, "The editor"): that there is one, and that it is neither locked nor
- * hidden, itself or by a group around it (`heldBy`). A tool that may not draw
- * says why, in the user's words, naming the layer or the group that holds
- * it, and does nothing for the stroke.
- */
-
-/** A layer's name, as the panel shows it, for a line to the user. */
 const nameOf = (context: ToolContext, layer: LayerInfo): string => {
 	const index = context.document.snapshot().layers.findIndex((each) => each.id === layer.id);
 	return layerDisplayName(layer, Math.max(0, index));
@@ -60,11 +51,6 @@ export const clearScreen = (target: ScreenCanvas): void => {
 	target.paintsOn?.(undefined);
 };
 
-/**
- * Strokes begun on the screen canvas, by any raster tool: one canvas shows
- * them all, so a stroke that lands clears it only when no stroke has begun
- * since, and a later one still under way keeps what it drew.
- */
 const begun = cell(0);
 
 /**

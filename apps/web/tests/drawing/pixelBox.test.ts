@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { surfacePixelBox, wholePixelsWithin } from '../../src/drawing/tools/raster/pixelBox.js';
 
-/** A box as the whole pixels of a canvas it covers (`pixelBox.ts`). */
-
 describe('wholePixelsWithin', () => {
 	it('floors the left and top, ceils the right and bottom', () => {
 		expect(wholePixelsWithin({ x: 1.5, y: 2.2, width: 3, height: 1.1 }, 100, 100)).toEqual({
