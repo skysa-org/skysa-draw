@@ -3,26 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Apply, ApplyingProvider, useApply } from '../../src/components/ui/Applying.js';
 
-/**
- * Work on a whole layer under way (docs/ARCHITECTURE.md §7, "The
- * interface"): a cover over the window from the start, unseen and unsaid
- * until the work has gone on 300 ms, then the work's words for the eye and,
- * politely, for a screen reader; once seen it stays 300 ms at least; it has
- * nothing to close it with, and keeps every key and press from the page. The
- * work begins two frames after the cover is in place, so the browser has
- * drawn it before work that holds the page begins.
- */
-
-/** A frame, as the fake timers run `requestAnimationFrame`. */
 const FRAME_MS = 16;
 
-/** The provider's `apply`, as a component inside it has it. */
 const providerApply = (): Apply => {
 	const { result } = renderHook(useApply, { wrapper: ApplyingProvider });
 	return (work, words) => result.current(work, words);
 };
 
-/** Work that settles when the test says. */
 const deferred = <T,>() => {
 	const settle: { resolve?: (value: T) => void; reject?: (error: unknown) => void } = {};
 	const promise = new Promise<T>((resolve, reject) => {
@@ -36,13 +23,11 @@ const deferred = <T,>() => {
 	};
 };
 
-/** Time passing, and React's work with it. */
 const pass = (ms: number) =>
 	act(async () => {
 		await vi.advanceTimersByTimeAsync(ms);
 	});
 
-/** Work begun under the indicator, in React's turn, which ends as `apply` returns. */
 const begin = <T,>(apply: Apply, work: () => T | PromiseLike<T>, words?: string): Promise<T> => {
 	const begun: { done?: Promise<T> } = {};
 	act(() => {
@@ -115,10 +100,8 @@ describe('the Applying indicator', () => {
 		expect(status.getAttribute('aria-live')).toBe('polite');
 		const card = cover()?.querySelector('.applying-card');
 		expect(card?.textContent).toBe('Resizing the image…');
-		// The card is for the eye; the status is what a screen reader says, once.
 		expect(card?.getAttribute('aria-hidden')).toBe('true');
 		expect(cover()?.querySelectorAll('button, [role="button"], a, input')).toHaveLength(0);
-		// Seen from the delay the status waits, by the stylesheet's fade.
 		expect(cover()?.style.animationDelay).toBe('300ms');
 
 		job.resolve();
@@ -131,7 +114,6 @@ describe('the Applying indicator', () => {
 		const job = deferred<void>();
 		void begin(apply, () => job.promise, 'Placing the picture…');
 		await pass(2 * FRAME_MS);
-		// The page held 400 ms by the work: no timer has had its turn.
 		vi.setSystemTime(Date.now() + 400);
 		job.resolve();
 		await act(async () => {
@@ -237,7 +219,6 @@ describe('the Applying indicator', () => {
 		if (element === null) throw new Error('the cover is there');
 		expect(fireEvent.pointerDown(element)).toBe(false);
 
-		// A browser that moved the focus all the same.
 		opener.blur();
 		job.resolve();
 		await pass(2 * FRAME_MS);
@@ -274,7 +255,6 @@ describe('the Applying indicator', () => {
 	});
 });
 
-/** A component inside the provider, as the frame's panels are. */
 describe('ApplyingProvider', () => {
 	it('shows what is inside it, and no cover while nothing is under way', () => {
 		render(

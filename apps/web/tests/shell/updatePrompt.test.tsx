@@ -20,12 +20,8 @@ const registration = vi.hoisted(
 	})
 );
 const settling = vi.hoisted(() => ({ rejects: false }));
-/** Whether the bar shows the new build, or was put aside (`needRefresh`). */
 const bar = vi.hoisted(() => ({ shown: true }));
 
-// A new build waiting, which the stub never has, its bar shown or put aside
-// as a test says; and what the prompt asks of the registration, the first
-// render's alone, as the hook reads it once.
 vi.mock('virtual:pwa-register/react', () => ({
 	useRegisterSW: (options: { onNeedReload?: () => void; onNeedRefresh?: () => void } = {}) => {
 		if (!registration.registered) {
@@ -40,7 +36,6 @@ vi.mock('virtual:pwa-register/react', () => ({
 	},
 }));
 
-// Settling as it is, or, where a test says so, failing outright.
 vi.mock('../../src/store/heldEdits.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof HeldEdits>();
 	return {
@@ -61,7 +56,6 @@ beforeEach(() => {
 	bar.shown = true;
 });
 
-/** A registered editor whose write the test lets finish. */
 const heldEditor = () => {
 	const held: { release: () => void } = { release: () => undefined };
 	const withdraw = beforeClosing(
@@ -78,7 +72,6 @@ const heldEditor = () => {
 	};
 };
 
-/** The new worker in control, as the registration tells the bar. */
 const takeOver = () => {
 	act(() => {
 		registration.options.onNeedReload?.();
@@ -136,7 +129,6 @@ describe("the new build's bar", () => {
 
 		await vi.waitFor(() => expect(worker.update).toHaveBeenCalledWith(true));
 		expect(beforeUpdate).toHaveBeenCalledOnce();
-		// And says it is updating, as where its own Reload was pressed.
 		expect(screen.getByRole('status').textContent).toBe('Updating…');
 		view.unmount();
 		expect(updateWaiting()).toBeUndefined();
@@ -154,7 +146,6 @@ describe("the new build's bar", () => {
 			const reload = vi.fn();
 			render(<UpdatePrompt reload={reload} />);
 
-			// The new worker has taken over: in this window, whichever pressed Reload.
 			takeOver();
 			await new Promise((resolve) => setTimeout(resolve, 50));
 			expect(reload).not.toHaveBeenCalled();
@@ -179,7 +170,6 @@ describe("the new build's bar", () => {
 				render(<UpdatePrompt reload={vi.fn()} slowAfter={200} />);
 				if (pressed) await user.click(screen.getByRole('button', { name: 'Reload' }));
 
-				// Before the bar would have said Reload was slow.
 				takeOver();
 
 				const said = () => screen.getByRole('status').textContent;
@@ -203,7 +193,6 @@ describe("the new build's bar", () => {
 
 			takeOver();
 
-			// In a status that is there before its words, for a screen reader to hear them.
 			expect(screen.getByRole('status').textContent).toBe('');
 			await vi.waitFor(() =>
 				expect(screen.getByRole('status').textContent).toBe('Updating…')
@@ -216,8 +205,6 @@ describe("the new build's bar", () => {
 
 	it('takes nothing while the drawing is written: the page behind is inert, and hears no key, paste or drop', async () => {
 		const user = userEvent.setup();
-		// As the editor's shortcuts listen, and a picture is placed from a paste
-		// or a drop: on the window.
 		const heard = vi.fn();
 		const kinds = ['keydown', 'paste', 'dragover', 'drop'] as const;
 		kinds.forEach((kind) => window.addEventListener(kind, heard));
@@ -243,8 +230,6 @@ describe("the new build's bar", () => {
 			const drop = new Event('drop', { bubbles: true, cancelable: true });
 			screen.getByText('the drawing').dispatchEvent(paste);
 			screen.getByText('the drawing').dispatchEvent(drop);
-			// Nor is a drop left to the browser, which would open it in the window,
-			// and a drag over it shows as one that cannot drop.
 			expect(drop.defaultPrevented).toBe(true);
 			const over = Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), {
 				dataTransfer: { dropEffect: 'copy' },
@@ -285,7 +270,6 @@ describe("the new build's bar", () => {
 		const reload = vi.fn(() => {
 			asked.push(asksBeforeLeaving());
 		});
-		// Edits the store would not take, which the page asks before it loses.
 		holdLeaving(Symbol('a drawing'), () => true);
 		try {
 			render(<UpdatePrompt reload={reload} />);

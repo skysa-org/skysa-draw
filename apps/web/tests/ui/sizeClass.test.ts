@@ -11,31 +11,13 @@ import {
 	useSizeClass,
 } from '../../src/components/ui/sizeClass.js';
 
-/**
- * The window's size class (docs/ARCHITECTURE.md §7, "The interface"):
- * Material's edges, read from `matchMedia` and kept current by its `change`
- * event, and `expanded` where there is no `matchMedia` at all. jsdom has one
- * of its own, so a test of a window without one takes it away
- * (`withoutMatchMedia`), and every test leaves the window with jsdom's: what a
- * test sees does not hang on which ran before it.
- */
-
 type Stubbed = Readonly<{
-	/** Every query the hooks asked, in order. */
 	queries: string[];
-	/** Every list handed out. */
 	lists: MediaQueryList[];
-	/** Each list's `removeEventListener`, watched, to see what is still listened to. */
 	removals: Mock[];
-	/** The window made `width` px wide: each list whose answer flips fires `change`. */
 	resize: (width: number) => void;
 }>;
 
-/**
- * A `matchMedia` for a window `initial` px wide, answering the two forms the
- * hooks ask — `(width < Npx)` and `(width >= Npx)` — as a browser would, each
- * list an `EventTarget` whose `matches` is read live.
- */
 const stubMatchMedia = (initial: number): Stubbed => {
 	let width = initial;
 	const queries: string[] = [];
@@ -73,10 +55,8 @@ const stubMatchMedia = (initial: number): Stubbed => {
 	return { queries, lists, removals, resize };
 };
 
-/** jsdom's own, put back after each test. */
 const jsdomMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
 
-/** A window with no `matchMedia`, as an old browser's, until the test ends. */
 const withoutMatchMedia = () => {
 	Reflect.deleteProperty(window, 'matchMedia');
 	expect(typeof window.matchMedia).toBe('undefined');

@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { Notice } from '../../src/components/ui/Notice.js';
 
-/**
- * A line said in passing (docs/ARCHITECTURE.md §7, "The interface"): a polite
- * live region that is always there, so that a screen reader is told when the
- * message changes, and a card in it only while there is one.
- */
-
 describe('Notice', () => {
 	it('is a polite status region, empty while there is nothing to say', () => {
 		render(<Notice message={undefined} />);

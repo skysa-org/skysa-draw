@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createGrants } from '../../src/components/account/Devices.js';
 
-/** A request whose answers the test gives, one per call, in the order asked. */
 const answers = <T>() => {
 	const pending: ((value: T) => void)[] = [];
 	const ask = vi.fn(

@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { CloseIcon, ICONS } from '../../src/components/ui/icons.js';
 
-/**
- * The icons (docs/ARCHITECTURE.md §7, "The interface"): drawn by hand on a 24
- * px grid, in `currentColor`, and decoration only, since the control around
- * one carries its name.
- */
-
 describe('icons', () => {
 	it('has an icon for every tool in the table, under the tool’s id', () => {
 		const tools = ['select', 'node', 'hand', 'zoom', 'pencil', 'brush', 'eraser', 'smudge'];

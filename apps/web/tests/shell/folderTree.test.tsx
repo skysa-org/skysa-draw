@@ -15,7 +15,6 @@ import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
 import { openIn } from '../support/place.js';
 
-/** The app at `path`, over the test's own database (docs/decisions/0007-folders.md). */
 const renderApp = (path: string, db: DrawDatabase) => {
 	const router = createRouter({
 		routeTree,
@@ -29,7 +28,6 @@ const renderApp = (path: string, db: DrawDatabase) => {
 	return router;
 };
 
-/** A library of `Work`, `Work/Q3` and `Play`, with a drawing in `Work/Q3`. */
 const library = async () => {
 	const db = freshDatabase();
 	await createFolder(db, 'Work');
@@ -45,7 +43,6 @@ const row = async (name: string) =>
 		name,
 	});
 
-/** A drag's data, which jsdom does not make: the types and the values set on it. */
 const transfer = () => {
 	const data = new Map<string, string>();
 	return {
@@ -71,7 +68,6 @@ describe('the folder tree', () => {
 		const work = await row('Work');
 		expect(work.getAttribute('aria-expanded')).toBe('false');
 		expect(within(folders()).queryByRole('button', { name: 'Q3' })).toBeNull();
-		// Every drawing under it, at any depth, is counted, and said after its name.
 		expect(work.textContent).toBe('Work1');
 		expect(
 			document.getElementById(work.getAttribute('aria-describedby') ?? '')?.textContent
@@ -82,7 +78,6 @@ describe('the folder tree', () => {
 		expect(await row('Q3')).toBeDefined();
 		expect(work.getAttribute('aria-expanded')).toBe('true');
 
-		// Left shuts an open one; Right opens it, and then goes into it.
 		work.focus();
 		await user.keyboard('{ArrowLeft}');
 		await waitFor(() => {
@@ -92,10 +87,8 @@ describe('the folder tree', () => {
 		const q3 = await row('Q3');
 		await user.keyboard('{ArrowRight}');
 		expect(document.activeElement).toBe(q3);
-		// Left on one with nothing inside goes to the folder it is in, and from there to the top.
 		await user.keyboard('{ArrowLeft}');
 		expect(document.activeElement).toBe(work);
-		// Up and Down walk the rows as drawn, the newest folder made first.
 		await user.keyboard('{ArrowUp}');
 		expect(document.activeElement).toBe(await row('Play'));
 		await user.keyboard('{ArrowUp}');
@@ -165,7 +158,6 @@ describe('the folder tree', () => {
 		await user.click(await screen.findByRole('button', { name: 'More for “Work”' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Move…' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Move “Work”' });
-		// Not into itself, nor where it is.
 		expect(
 			within(dialog)
 				.getAllByRole('radio')
@@ -176,7 +168,6 @@ describe('the folder tree', () => {
 		await waitFor(async () => {
 			expect((await getDrawing(db, deep.id))?.path).toBe('Play/Work/Q3/deep.svg');
 		});
-		// The folder it went into is open, to show it there.
 		expect(await row('Work')).toBeDefined();
 	});
 
@@ -288,7 +279,6 @@ describe('the folder tree', () => {
 		const order = () =>
 			[...folders().querySelectorAll('.folder-row')].map((each) => each.textContent);
 		await row('Work');
-		// By name.
 		expect(order()).toEqual(['All drawings', 'Play0', 'Work1']);
 
 		await user.click(screen.getByRole('button', { name: 'More for “Work”' }));
@@ -340,7 +330,6 @@ describe('the folder tree', () => {
 		});
 		cleanup();
 
-		// Opened again at an address that names no place: where the user was, as they left it.
 		const again = renderApp('/', db);
 		await waitFor(() => {
 			expect(openIn(again)).toEqual({ folder: 'Play' });
@@ -348,7 +337,6 @@ describe('the folder tree', () => {
 		expect((await row('Q3')).getAttribute('aria-current')).toBeNull();
 		cleanup();
 
-		// An address that names a place wins.
 		const named = renderApp('/#/Work/', db);
 		expect((await row('Work')).getAttribute('aria-current')).toBe('page');
 		expect(openIn(named)).toEqual({ folder: 'Work' });

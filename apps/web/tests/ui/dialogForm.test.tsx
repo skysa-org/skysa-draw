@@ -7,14 +7,6 @@ import { DialogForm } from '../../src/components/ui/DialogForm.js';
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { Select } from '../../src/components/ui/Select.js';
 
-/**
- * A dialog's form (docs/decisions/0004-the-interface.md, "The context
- * menu"): where the focus starts, and an Apply that starts work that takes a
- * while, which the dialog says it is busy with and closes itself once done.
- * Enter, Cancel and a disabled Apply are the dialogs' own tests'
- * (`imageDialogs.test.tsx`, `fillDialog.test.tsx`, `modifyDialog.test.tsx`).
- */
-
 const FORMATS: readonly Readonly<{ value: string; label: string }>[] = [
 	{ value: 'png', label: 'PNG' },
 	{ value: 'jpeg', label: 'JPEG' },
@@ -134,7 +126,6 @@ describe('DialogForm', () => {
 		fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Quality' }), { key: 'Enter' });
 		fireEvent.submit(form);
 		expect(onApply).not.toHaveBeenCalled();
-		// Cancel is still there to press.
 		expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', false);
 
 		rerender(false);

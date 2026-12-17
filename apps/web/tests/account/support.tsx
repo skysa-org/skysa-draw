@@ -1,8 +1,3 @@
-/**
- * The sources and the account panel under test: a client with the answers a
- * test names, the two drawn over it as the library has them (`Sidebar`), and
- * the steps through their menus.
- */
 import {
 	type ApiClient,
 	beginConnect,
@@ -46,7 +41,6 @@ export const dropbox = {
 
 type Client = Pick<ApiClient, 'config' | 'withCredential' | 'startConnect' | 'checkConnectCode'>;
 
-/** What the server answers, by call: the rest answer as a quiet server would. */
 interface Answers extends Partial<Client> {
 	readonly connection?: ApiClient['connection'];
 	readonly grants?: ApiClient['grants'];
@@ -225,7 +219,6 @@ export const options = async (name: string): Promise<HTMLElement> => {
 	return button;
 };
 
-/** A source's `⋯` menu, opened, or as it is where it is open already. */
 const openOptions = async (user: User, name: string): Promise<HTMLElement> => {
 	const button = await options(name);
 	if (button.getAttribute('aria-expanded') !== 'true') await user.click(button);
