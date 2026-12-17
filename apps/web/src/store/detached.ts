@@ -3,17 +3,6 @@ import type { SettledEditors } from './heldEdits.js';
 import { isLiveSource } from './rowStates.js';
 
 /**
- * A source the device no longer reaches, kept for what it never sent
- * (`SyncStateRecord.detached`): what such a row carries, and the questions more
- * than one module asks of one. Apart from `store/connection.ts`, which does the
- * detaching, so the modules it imports can ask them too.
- *
- * skysa-notes also makes one here for a save that lands after its source went
- * (`ensureDetached`, called from bringing a gone note back); this app's
- * `saveDrawing` refuses a gone row instead, so that half has not come across.
- */
-
-/**
  * `state`, as a detached source's row.
  *
  * What says whose the drawings are is kept — provider, account, the name the

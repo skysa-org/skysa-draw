@@ -1,12 +1,6 @@
 import type { z } from 'zod';
 
 /**
- * Prefs kept for each source on this device, in `prefs`, never synced
- * (docs/decisions/0007-folders.md, "Kept on this device"). Carried over from
- * skysa-notes' `store/prefs.ts` at `2e8d6a3528b203d7825576c53fbf1d581af22325`.
- */
-
-/**
  * A row of JSON, read whatever is in it. One written by a later version, or
  * hand-edited in devtools, is a value the app cannot use, and so the same as
  * none (`undefined`) rather than an error on the way into the app.

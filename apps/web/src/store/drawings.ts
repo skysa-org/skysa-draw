@@ -36,33 +36,12 @@ import { rowsOf } from './rows.js';
 import { isLive, isTombstone } from './rowStates.js';
 import { writerTables } from './scopes.js';
 
-/**
- * What the app does to drawings, each a transaction over the rows and the op
- * queue together, so the queue never says something the rows do not
- * (docs/ARCHITECTURE.md §7). skysa-notes' `store/notes.ts`, for a file that
- * is its own text: there is no frontmatter to serialize from parts, so the row
- * holds the file byte for byte and a push sends exactly that.
- *
- * The one rule that governs this module: a drawing becomes dirty only on a real
- * user edit. Loading, importing, or re-serializing a drawing must never set the
- * flag, or the app would rewrite files it was only ever asked to display.
- */
-
 /** The file for a drawing, exactly: the row's text (`DrawingRecord.text`). */
 export const drawingFile = (drawing: DrawingRecord): string => drawing.text;
 
-/** What a drawing is called by its text: its `<title>`, or its filename's stem. */
 const titleOf = (text: string, path: string): string =>
 	readDrawingTitle(text) ?? titleFromFilename(basename(path));
 
-/**
- * The names a new or renamed drawing in `folderPath` must not take: every live
- * drawing's beside it, and every folder's. Folded, as the providers compare,
- * so a folder spelled `Archive` where this one says `archive` is one directory.
- * A tombstone's name is free at once, so a drawing made at the name of one
- * just deleted is two rows at one path until the delete is sent, as notes'
- * `takenNamesIn` has it.
- */
 const takenNamesIn = async (
 	db: DrawDatabase,
 	connectionId: string,
@@ -79,12 +58,6 @@ const takenNamesIn = async (
 		.map((row) => basename(row.path));
 };
 
-/**
- * A drawing's key: the source named, or the one showing, and its id within it.
- * An id names a drawing only inside its source — two connected sources can
- * hold a file with one id each — so every lookup says which. Asked inside the
- * writer's own transaction, like `activeConnectionId` itself and for its reason.
- */
 const keyFor = async (
 	db: DrawDatabase,
 	id: string,
@@ -98,11 +71,8 @@ export const getDrawing = async (
 	scope: ConnectionScope = {}
 ): Promise<DrawingRecord | undefined> => db.drawings.get(await keyFor(db, id, scope));
 
-/** The live row, or why there is none to write into. */
 const liveRow = async (db: DrawDatabase, key: DrawingKey): Promise<DrawingRecord> => {
 	const row = await db.drawings.get(key);
-	// A save the delete beat is not a save: the editor keeps its edits as
-	// unsaved, and the conflict rule finds them (`useOpenDrawing`).
 	if (row === undefined || isTombstone(row)) throw new Error(`no drawing ${key[1]}`);
 	return row;
 };
@@ -151,8 +121,6 @@ export const createDrawing = async (
 	}
 	const given = text === undefined ? undefined : readDrawingId(text);
 	const ownId = given ?? id;
-	// A title given is kept as the file has it: what XML has no place for left
-	// out, and trimmed. A blank one stays blank, and is shown as untitled.
 	const named =
 		title === undefined
 			? ((text === undefined ? undefined : readDrawingTitle(text)) ?? 'Untitled')
@@ -304,7 +272,6 @@ export const renameDrawing = async (
 	options: (ConnectionScope & { now?: () => number }) | (() => number) = {}
 ): Promise<DrawingRecord | undefined> => {
 	const { now = Date.now, ...scope } = typeof options === 'function' ? { now: options } : options;
-	// As the file has it, so a title of nothing XML holds is a blank one.
 	const trimmed = cleanDrawingTitle(title);
 	if (trimmed === '') return undefined;
 	return db.transaction('rw', writerTables(db), async () => {
@@ -312,8 +279,6 @@ export const renameDrawing = async (
 		const retitled = withDrawingTitle(current.text, trimmed);
 		const others = await takenNamesIn(db, current.connectionId, parentPath(current.path), id);
 		const path = replaceBasename(current.path, uniqueFilename(trimmed, others));
-		// A promise already started, never `() => …`: `waitFor` runs a function
-		// outside the very transaction it is here to hold.
 		const { hash, text: content } = await Dexie.waitFor(digestText(retitled));
 		const renamed: DrawingRecord = {
 			...current,
@@ -351,8 +316,6 @@ export const moveDrawing = async (
 		const folderPath = await storedSpelling(db, current.connectionId, normalizePath(to));
 		const taken = await takenNamesIn(db, current.connectionId, folderPath, id);
 		const path = joinPath(folderPath, freeName(basename(current.path), taken));
-		// Inside the transaction, so a move that fails leaves no empty folder
-		// behind for a drawing that never reached it.
 		if (folderPath !== ROOT) {
 			await ensureFolder(db, folderPath, { connectionId: current.connectionId });
 		}

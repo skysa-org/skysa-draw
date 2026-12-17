@@ -51,7 +51,6 @@ export interface FolderPaths {
 
 const stored = z.array(z.string());
 
-/** Whatever is in the row: one the app cannot read is none. */
 const read = (value: string | undefined): string[] => readJson(value, stored) ?? [];
 
 export const folderPaths = (name: SourcePref, limit: number): FolderPaths => {
@@ -72,15 +71,12 @@ export const folderPaths = (name: SourcePref, limit: number): FolderPaths => {
 			db.transaction('rw', db.prefs, async () => {
 				const asked = new Set(paths);
 				const others = (await get(db, connectionId)).filter((path) => !asked.has(path));
-				// Put back at the end, so one added again is the newest in the
-				// order the limit drops from.
 				await write(db, connectionId, on ? [...others, ...asked] : others);
 			}),
 		move: (db, connectionId, from, to) =>
 			get(db, connectionId).then((kept) =>
 				kept.some((path) => isWithin(path, from))
-					? // Once each: a path already kept at `to` is one the move lands on.
-						write(db, connectionId, [
+					? write(db, connectionId, [
 							...new Set(
 								kept.map((path) =>
 									isWithin(path, from) ? rebasePath(path, from, to) : path
