@@ -817,7 +817,7 @@ export const readDrawingTitle = (text: string): string | undefined => {
  * feed and carriage return, U+FFFE and U+FFFF, and a surrogate with no
  * partner. A title holding one would leave a file no XML parser reads.
  */
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- these control characters are what the pattern finds
 const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Surrogate}/gu;
 
 /**

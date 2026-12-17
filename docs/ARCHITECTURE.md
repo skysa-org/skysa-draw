@@ -642,7 +642,7 @@ Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `compo
 The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.1, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
 The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit").
 What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline of each use of an effect, which `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling.
-`skysa/no-comments` stays off until the owner decides how strict it is to be.
+`skysa/no-comments` refuses a new comment anywhere in the code but a directive with its reason, a comment that is only URLs and JSDoc on an export; the comments written before it are in the same baseline and come out a part at a time (docs/decisions/0011-hardening.md, "Comments").
 `useLatest` is a getter that reads the value written at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
 
 ### The app's words

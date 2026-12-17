@@ -28,12 +28,12 @@ The kit's `@skysa/eslint-config` 1.2.0 refuses both, `skysa/no-effects` and `sky
 
 ## Adopted at 1.2.0, counted per use from 1.2.1
 
-Both rules run in the one `eslint .` pass; `skysa/no-comments` stays off until the owner decides how strict it is to be.
+Both rules run in the one `eslint .` pass, with `skysa/no-comments` (below).
 What they found that this record keeps is counted in `eslint-suppressions.json` at the root, written by `eslint . --suppress-rule skysa/no-effects --suppress-rule skysa/no-timers`, a baseline that only goes down: 31 since 1.2.1, which counts each use of an effect, one for each effect listed below.
 `pnpm lint:prune` (`eslint . --prune-suppressions`) lowers it as a file's last use of an effect goes, and that change lowers the ceiling with it.
 In it go the editor's few after-commit reactions (below), and outside the editor the few sites whose replacement changes behaviour enough to need its own change: the address and the opened place (`routes/-home/useAddress.ts`, `useOpenPlace.ts`), the connect notice's four (`routes/-home/connectNotice.ts`: the held code asked about again, a refused code dropped, and the `connect` and `code` parameters and `?enter=code` each taken out of the URL), the library's opening of the sources panel for `?enter=code` (`Library.tsx`), the library's and the path bar's answers to the search key (`Library.tsx`, `PathBar.tsx`), the folder tree's open ancestors (`FolderTree.tsx`), another source's ask (`components/account/useAsked.ts`), the update prompt's offer and its slow timer (`UpdatePrompt.tsx`), the drop menu's scroll of its focused item (`useDropMenu.ts`) and the dialog form's Enter and first focus (`DialogForm.tsx`).
 No timer is in it: the four the rules found outside the controlled modules moved onto them as 1.2.0 was taken, the dialog form's first focus onto `afterThis`, the update prompt's slow timer onto `setTimer`, `Applying`'s test for frames onto `framesDrawn`, and `failedAt` (`errors/reached.ts`), which turned a throw into its rejection with `Promise.resolve().then`, onto a promise's executor, which does the same without deferring the call.
-`apps/web/tests/hardening.test.ts` holds the baseline to the kit's rules, these two and `skysa/no-comments`, and its total equal to a ceiling; and it runs the kit's `switchedOff` over every `.ts`, `.tsx`, `.js`, `.mjs` and `.cjs` file but the generated ones, refusing a `skysa/` rule switched off inline, or any rule switched off without being named.
+`apps/web/tests/hardening.test.ts` holds the baseline to the kit's rules, these two and `skysa/no-comments`, each rule's total equal to its own ceiling, so a comment taken out cannot make room for an effect; and it runs the kit's `switchedOff` over every `.ts`, `.tsx`, `.js`, `.mjs` and `.cjs` file but the generated ones, refusing a `skysa/` rule switched off inline, or any rule switched off without being named.
 Since 1.2.1 `skysa/no-effects` reports each use of an effect, a copy under another name included, so another effect in a listed file raises the count; an effect reached through a wrapper function, an object, an array, a class field or a call argument is still counted once however often it runs (the kit's record 0004).
 An effect switched off inline would move no count, and `switchedOff` in `apps/web/tests/hardening.test.ts` is what refuses it.
 
@@ -60,3 +60,10 @@ What stays in the baseline, each an after-commit reaction with no element or han
 - The editor leaving when another source shows (`Editor.tsx`): `elsewhere` comes from the session's store, and leaving navigates, which may not happen during render.
 - A preview reverted on the drawing it was shown on (`panels/usePreview.ts`): when the drawing changes under a panel still open, or the panel goes; there is no element the preview is of.
 - The item window's measure after every render (`panels/itemWindow.ts`): while the rows are not windowed there is no element of its own to carry a ref, yet the window must follow the count before the render that first windows them.
+
+## Comments
+
+The owner chose the full ban: `skysa/no-comments` runs on every code file the lint reads, the tests, the scripts and the configs included, with no file exempted.
+A comment is not checked by anything, so it goes stale; what one said goes in a name, a type or a test, a decision in `docs/ARCHITECTURE.md` or `docs/decisions/`, and a vendor's behaviour in a comment that is only its URL.
+What the rule lets stand is what a tool reads or a reader of an API needs: a directive that switches a check off with its reason after ` -- `, the other tool directives, a comment that is only URLs, and JSDoc on what a module exports.
+The comments written before the ban, 16,967 lines when it was turned on, are in the baseline beside the effects, and come out a part of the code at a time, what they said that is still true moved where it is checked; each such change runs `pnpm lint:prune` and lowers the ceiling for `skysa/no-comments` to match.

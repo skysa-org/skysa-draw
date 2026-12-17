@@ -239,11 +239,7 @@ const apart = (
 			return file;
 		}
 		const n = cell(reached.get(folded) ?? 2);
-		// A loop, where the rest of the repo recurses: a name already numbered
-		// by hand — `a (2).svg` beside `a.svg` — is skipped one at a time, and a
-		// folder of such names, which is what importing one of these archives
-		// leaves behind, would be a stack as deep as the folder is long.
-		// eslint-disable-next-line functional/no-loop-statements
+		// eslint-disable-next-line functional/no-loop-statements -- a folder of names numbered by hand, as importing such an archive leaves, would recurse as deep as it is long
 		while (taken.has(foldPath(numbered(file.path, n.current)))) n.current += 1;
 		const path = numbered(file.path, n.current);
 		reached.set(folded, n.current + 1);

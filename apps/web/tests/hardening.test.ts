@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { switchedOff } from '@skysa/eslint-config';
 import { describe, expect, it } from 'vitest';
 
-const ALLOWED = ['skysa/no-effects', 'skysa/no-timers', 'skysa/no-comments'];
-const CEILING = 31;
+const CEILING: Readonly<Record<string, number>> = {
+	'skysa/no-effects': 31,
+	'skysa/no-timers': 0,
+	'skysa/no-comments': 16967,
+};
 
 const here = fileURLToPath(import.meta.url);
 const repo = join(dirname(here), '..', '..', '..');
@@ -47,17 +50,22 @@ const switches = (): string[] => {
 type Suppressions = Record<string, Record<string, { count: number }>>;
 
 describe('the lint baseline', () => {
-	it('suppresses only the allowed rules, exactly the ceiling, in files that exist', () => {
+	it('suppresses only the allowed rules, each exactly its ceiling, in files that exist', () => {
 		expect(existsSync(suppressions)).toBe(true);
 		const baseline = JSON.parse(readFileSync(suppressions, 'utf8')) as Suppressions;
 		const entries = Object.entries(baseline);
-		const rules = entries.flatMap(([, byRule]) => Object.keys(byRule));
-		const total = entries
-			.flatMap(([, byRule]) => Object.values(byRule))
-			.reduce((sum, { count }) => sum + count, 0);
+		const counts = entries.flatMap(([, byRule]) => Object.entries(byRule));
+		const totals = Object.fromEntries(
+			Object.keys(CEILING).map((rule) => [
+				rule,
+				counts
+					.filter(([name]) => name === rule)
+					.reduce((sum, [, { count }]) => sum + count, 0),
+			])
+		);
 
-		expect(rules.filter((rule) => !ALLOWED.includes(rule))).toEqual([]);
-		expect(total).toBe(CEILING);
+		expect(counts.map(([rule]) => rule).filter((rule) => !(rule in CEILING))).toEqual([]);
+		expect(totals).toEqual(CEILING);
 		expect(
 			entries.map(([file]) => file).filter((file) => !existsSync(join(repo, file)))
 		).toEqual([]);

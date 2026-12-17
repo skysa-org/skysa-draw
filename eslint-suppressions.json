@@ -1,47 +1,834 @@
 {
+  "apps/api/src/index.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/api/src/relay.ts": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/api/src/worker.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/api/tests/migrations.test.ts": {
+    "skysa/no-comments": {
+      "count": 32
+    }
+  },
+  "apps/api/tests/policy.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/api/tests/worker.misconfigured.test.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/api/tests/worker.relay.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/api/tests/worker.relayUnbound.test.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/api/tests/worker.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/api/vitest.config.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/brand/icons.mjs": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/brand/recolor.mjs": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/pwaApp.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/scripts/size.mjs": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/components/account/AccountPanel.tsx": {
+    "skysa/no-comments": {
+      "count": 80
+    }
+  },
+  "apps/web/src/components/account/Connected.tsx": {
+    "skysa/no-comments": {
+      "count": 63
+    }
+  },
+  "apps/web/src/components/account/Detached.tsx": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/components/account/DetachedSource.tsx": {
+    "skysa/no-comments": {
+      "count": 89
+    }
+  },
+  "apps/web/src/components/account/Devices.tsx": {
+    "skysa/no-comments": {
+      "count": 35
+    }
+  },
+  "apps/web/src/components/account/DisconnectDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 95
+    }
+  },
+  "apps/web/src/components/account/DownloadAll.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/account/MoveUnsent.tsx": {
+    "skysa/no-comments": {
+      "count": 66
+    }
+  },
+  "apps/web/src/components/account/NotConnected.tsx": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/src/components/account/Question.tsx": {
+    "skysa/no-comments": {
+      "count": 36
+    }
+  },
+  "apps/web/src/components/account/StatusLine.tsx": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/components/account/SyncNotices.tsx": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/components/account/SyncState.tsx": {
+    "skysa/no-comments": {
+      "count": 45
+    }
+  },
+  "apps/web/src/components/account/clients.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/components/account/statusWords.ts": {
+    "skysa/no-comments": {
+      "count": 44
+    }
+  },
+  "apps/web/src/components/account/storageItems.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
   "apps/web/src/components/account/useAsked.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/components/account/useDisconnects.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/components/drawing/DrawingView.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/components/list/DrawingList.tsx": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/components/list/Thumbnail.tsx": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/components/list/thumbnailTexts.ts": {
+    "skysa/no-comments": {
+      "count": 53
+    }
+  },
+  "apps/web/src/components/list/thumbnailUrls.ts": {
+    "skysa/no-comments": {
+      "count": 25
+    }
+  },
+  "apps/web/src/components/search/SearchField.tsx": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/src/components/shell/AppFoot.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/shell/ConnectNotice.tsx": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/shell/DeletedNotice.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/shell/ErrorScreen.tsx": {
+    "skysa/no-comments": {
+      "count": 4
     }
   },
   "apps/web/src/components/shell/PathBar.tsx": {
+    "skysa/no-comments": {
+      "count": 23
+    },
     "skysa/no-effects": {
       "count": 1
     }
   },
+  "apps/web/src/components/shell/StaleTabGate.tsx": {
+    "skysa/no-comments": {
+      "count": 36
+    }
+  },
   "apps/web/src/components/shell/UpdatePrompt.tsx": {
+    "skysa/no-comments": {
+      "count": 19
+    },
     "skysa/no-effects": {
       "count": 2
     }
   },
+  "apps/web/src/components/shell/updateWaiting.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/src/components/sidebar/FolderForms.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
   "apps/web/src/components/sidebar/FolderTree.tsx": {
+    "skysa/no-comments": {
+      "count": 16
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/components/sidebar/MoveDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/components/sidebar/Sidebar.tsx": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/sources/AddSource.tsx": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/src/components/sources/ProviderIcon.tsx": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/components/sources/RenameField.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/components/sources/SourceName.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/sources/SourcePanel.tsx": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/components/sources/SourceTabs.tsx": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/components/sources/connect/ConnectButton.tsx": {
+    "skysa/no-comments": {
+      "count": 53
+    }
+  },
+  "apps/web/src/components/sources/connect/ConnectChoice.tsx": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/src/components/sources/connect/ConnectCode.tsx": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/components/sources/useAdding.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/sources/useSourceChoices.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/components/ui/Applying.tsx": {
+    "skysa/no-comments": {
+      "count": 61
+    }
+  },
+  "apps/web/src/components/ui/ColorField.tsx": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/components/ui/ColorPair.tsx": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/components/ui/ContextMenu.tsx": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/components/ui/Cover.tsx": {
+    "skysa/no-comments": {
+      "count": 28
     }
   },
   "apps/web/src/components/ui/DialogForm.tsx": {
+    "skysa/no-comments": {
+      "count": 37
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/components/ui/IconButton.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ui/MenuList.tsx": {
+    "skysa/no-comments": {
+      "count": 84
+    }
+  },
+  "apps/web/src/components/ui/NumberField.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ui/PanelHost.tsx": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/components/ui/Select.tsx": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/src/components/ui/SliderField.tsx": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/ui/ToolBar.tsx": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/src/components/ui/ToolButton.tsx": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/src/components/ui/blockPage.ts": {
+    "skysa/no-comments": {
+      "count": 45
+    }
+  },
+  "apps/web/src/components/ui/color.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/src/components/ui/icons.tsx": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/src/components/ui/sizeClass.ts": {
+    "skysa/no-comments": {
+      "count": 7
     }
   },
   "apps/web/src/components/ui/useDropMenu.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/components/ui/useEscape.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ui/useFocusReturn.ts": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/src/components/ui/useNameField.ts": {
+    "skysa/no-comments": {
+      "count": 9
     }
   },
   "apps/web/src/drawing/Editor.tsx": {
+    "skysa/no-comments": {
+      "count": 117
+    },
     "skysa/no-effects": {
       "count": 3
+    }
+  },
+  "apps/web/src/drawing/TopBar.tsx": {
+    "skysa/no-comments": {
+      "count": 30
     }
   },
   "apps/web/src/drawing/Viewport.tsx": {
+    "skysa/no-comments": {
+      "count": 137
+    },
     "skysa/no-effects": {
       "count": 3
     }
   },
+  "apps/web/src/drawing/document/adjustmentKinds.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/drawing/document/adjustments.ts": {
+    "skysa/no-comments": {
+      "count": 33
+    }
+  },
+  "apps/web/src/drawing/document/arrange.ts": {
+    "skysa/no-comments": {
+      "count": 67
+    }
+  },
+  "apps/web/src/drawing/document/canvasOps.ts": {
+    "skysa/no-comments": {
+      "count": 94
+    }
+  },
+  "apps/web/src/drawing/document/canvasPixels.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/document/canvasTransform.ts": {
+    "skysa/no-comments": {
+      "count": 52
+    }
+  },
+  "apps/web/src/drawing/document/clip.ts": {
+    "skysa/no-comments": {
+      "count": 91
+    }
+  },
+  "apps/web/src/drawing/document/commands.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/drawing/document/crop.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/drawing/document/definitions.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/drawing/document/dom.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/drawing/document/elements.ts": {
+    "skysa/no-comments": {
+      "count": 99
+    }
+  },
+  "apps/web/src/drawing/document/groups.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/document/history.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/document/layerPixels.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/drawing/document/layerVia.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/document/layers.ts": {
+    "skysa/no-comments": {
+      "count": 31
+    }
+  },
+  "apps/web/src/drawing/document/merge.ts": {
+    "skysa/no-comments": {
+      "count": 64
+    }
+  },
+  "apps/web/src/drawing/document/model.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/document/namespaces.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/document/openDocument.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/src/drawing/document/sanitize.ts": {
+    "skysa/no-comments": {
+      "count": 72
+    }
+  },
+  "apps/web/src/drawing/document/serialize.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/drawing/document/useDocument.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/document/usePlacePicture.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/drawing/editorKeys.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/drawing/editorState.ts": {
+    "skysa/no-comments": {
+      "count": 37
+    }
+  },
+  "apps/web/src/drawing/export/ExportDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/src/drawing/export/download.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/drawing/export/place.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/src/drawing/export/render.ts": {
+    "skysa/no-comments": {
+      "count": 33
+    }
+  },
+  "apps/web/src/drawing/geometry.ts": {
+    "skysa/no-comments": {
+      "count": 31
+    }
+  },
+  "apps/web/src/drawing/inpaint/engine.ts": {
+    "skysa/no-comments": {
+      "count": 48
+    }
+  },
+  "apps/web/src/drawing/inpaint/index.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/drawing/inpaint/inpaint.worker.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/drawing/inpaint/level.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/drawing/inpaint/patchMatch.ts": {
+    "skysa/no-comments": {
+      "count": 67
+    }
+  },
+  "apps/web/src/drawing/keys.ts": {
+    "skysa/no-comments": {
+      "count": 94
+    }
+  },
+  "apps/web/src/drawing/layerSelection.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/src/drawing/numbers.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/drawing/panels/AdjustmentsPanel.tsx": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/panels/AnchorGrid.tsx": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/drawing/panels/CanvasSizeDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 25
+    }
+  },
+  "apps/web/src/drawing/panels/ColorPanel.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/panels/FillDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/src/drawing/panels/ImageSizeDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/panels/ItemRows.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/drawing/panels/LayerActions.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/drawing/panels/LayerItemRow.tsx": {
+    "skysa/no-comments": {
+      "count": 30
+    }
+  },
+  "apps/web/src/drawing/panels/LayerPreview.tsx": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/panels/LayerProperties.tsx": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/src/drawing/panels/LayerRow.tsx": {
+    "skysa/no-comments": {
+      "count": 68
+    }
+  },
+  "apps/web/src/drawing/panels/LayerTree.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/drawing/panels/LayersPanel.tsx": {
+    "skysa/no-comments": {
+      "count": 107
+    }
+  },
+  "apps/web/src/drawing/panels/ModifyDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 47
+    }
+  },
+  "apps/web/src/drawing/panels/OptionsStrip.tsx": {
+    "skysa/no-comments": {
+      "count": 86
+    }
+  },
+  "apps/web/src/drawing/panels/RotateDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/panels/SizeFields.tsx": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/panels/ToolButtons.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/drawing/panels/ToolGroups.tsx": {
+    "skysa/no-comments": {
+      "count": 45
+    }
+  },
+  "apps/web/src/drawing/panels/TrimDialog.tsx": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/drawing/panels/blendKey.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/drawing/panels/dragItems.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/src/drawing/panels/dragLayers.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/src/drawing/panels/imageMenu.tsx": {
+    "skysa/no-comments": {
+      "count": 35
+    }
+  },
+  "apps/web/src/drawing/panels/itemDrop.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
   "apps/web/src/drawing/panels/itemWindow.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/drawing/panels/layerDrop.ts": {
+    "skysa/no-comments": {
+      "count": 61
+    }
+  },
+  "apps/web/src/drawing/panels/layerItems.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/src/drawing/panels/layerMenu.ts": {
+    "skysa/no-comments": {
+      "count": 29
+    }
+  },
+  "apps/web/src/drawing/panels/layerPreviewStore.ts": {
+    "skysa/no-comments": {
+      "count": 49
+    }
+  },
+  "apps/web/src/drawing/panels/layerPreviews.ts": {
+    "skysa/no-comments": {
+      "count": 90
+    }
+  },
+  "apps/web/src/drawing/panels/previewPictures.ts": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/src/drawing/panels/useItemRows.ts": {
+    "skysa/no-comments": {
+      "count": 66
+    }
+  },
+  "apps/web/src/drawing/panels/useLayerDrag.ts": {
+    "skysa/no-comments": {
+      "count": 34
     }
   },
   "apps/web/src/drawing/panels/usePreview.ts": {
@@ -49,49 +836,2236 @@
       "count": 1
     }
   },
+  "apps/web/src/drawing/pictures/answer.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/drawing/pictures/encode.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/pictures/index.ts": {
+    "skysa/no-comments": {
+      "count": 61
+    }
+  },
+  "apps/web/src/drawing/pictures/pictures.worker.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/drawing/pictures/protocol.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/drawing/selectionActions.ts": {
+    "skysa/no-comments": {
+      "count": 50
+    }
+  },
+  "apps/web/src/drawing/tools/common/align.ts": {
+    "skysa/no-comments": {
+      "count": 69
+    }
+  },
+  "apps/web/src/drawing/tools/common/arrange.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/drawing/tools/common/autoSelect.ts": {
+    "skysa/no-comments": {
+      "count": 71
+    }
+  },
+  "apps/web/src/drawing/tools/common/brushOutline.ts": {
+    "skysa/no-comments": {
+      "count": 37
+    }
+  },
+  "apps/web/src/drawing/tools/common/crop.ts": {
+    "skysa/no-comments": {
+      "count": 46
+    }
+  },
+  "apps/web/src/drawing/tools/common/hand.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/src/drawing/tools/common/held.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/tools/common/layersMove.ts": {
+    "skysa/no-comments": {
+      "count": 79
+    }
+  },
+  "apps/web/src/drawing/tools/common/snap.ts": {
+    "skysa/no-comments": {
+      "count": 74
+    }
+  },
+  "apps/web/src/drawing/tools/common/zoom.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/tools/groups.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/tools/index.ts": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/src/drawing/tools/optionsRegion.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/drawing/tools/raster/area.ts": {
+    "skysa/no-comments": {
+      "count": 50
+    }
+  },
+  "apps/web/src/drawing/tools/raster/areaFill.ts": {
+    "skysa/no-comments": {
+      "count": 138
+    }
+  },
+  "apps/web/src/drawing/tools/raster/areaMask.ts": {
+    "skysa/no-comments": {
+      "count": 43
+    }
+  },
+  "apps/web/src/drawing/tools/raster/areaOps.ts": {
+    "skysa/no-comments": {
+      "count": 58
+    }
+  },
+  "apps/web/src/drawing/tools/raster/areaTransform.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/drawing/tools/raster/brush.ts": {
+    "skysa/no-comments": {
+      "count": 48
+    }
+  },
+  "apps/web/src/drawing/tools/raster/brushEngine.ts": {
+    "skysa/no-comments": {
+      "count": 43
+    }
+  },
+  "apps/web/src/drawing/tools/raster/fill.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/tools/raster/grow.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/drawing/tools/raster/guard.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/drawing/tools/raster/hole.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/tools/raster/morph.ts": {
+    "skysa/no-comments": {
+      "count": 44
+    }
+  },
+  "apps/web/src/drawing/tools/raster/move.ts": {
+    "skysa/no-comments": {
+      "count": 139
+    }
+  },
+  "apps/web/src/drawing/tools/raster/pixelBox.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/drawing/tools/raster/pixels.ts": {
+    "skysa/no-comments": {
+      "count": 50
+    }
+  },
+  "apps/web/src/drawing/tools/raster/probe.ts": {
+    "skysa/no-comments": {
+      "count": 30
+    }
+  },
+  "apps/web/src/drawing/tools/raster/redEye.ts": {
+    "skysa/no-comments": {
+      "count": 35
+    }
+  },
+  "apps/web/src/drawing/tools/raster/redEyeFix.ts": {
+    "skysa/no-comments": {
+      "count": 58
+    }
+  },
+  "apps/web/src/drawing/tools/raster/region.ts": {
+    "skysa/no-comments": {
+      "count": 71
+    }
+  },
+  "apps/web/src/drawing/tools/raster/remove.ts": {
+    "skysa/no-comments": {
+      "count": 71
+    }
+  },
+  "apps/web/src/drawing/tools/raster/removeFootprint.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/drawing/tools/raster/select.ts": {
+    "skysa/no-comments": {
+      "count": 25
+    }
+  },
+  "apps/web/src/drawing/tools/raster/shapes.ts": {
+    "skysa/no-comments": {
+      "count": 31
+    }
+  },
+  "apps/web/src/drawing/tools/raster/smudge.ts": {
+    "skysa/no-comments": {
+      "count": 67
+    }
+  },
+  "apps/web/src/drawing/tools/raster/space.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/src/drawing/tools/raster/surface.ts": {
+    "skysa/no-comments": {
+      "count": 108
+    }
+  },
+  "apps/web/src/drawing/tools/raster/trace.ts": {
+    "skysa/no-comments": {
+      "count": 41
+    }
+  },
+  "apps/web/src/drawing/tools/raster/wand.ts": {
+    "skysa/no-comments": {
+      "count": 32
+    }
+  },
+  "apps/web/src/drawing/tools/types.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/tools/vector/alignElements.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/drawing/tools/vector/doublePress.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/drawing/tools/vector/eraser.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/src/drawing/tools/vector/eyedropper.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/tools/vector/fill.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/tools/vector/guard.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/src/drawing/tools/vector/hit.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/drawing/tools/vector/index.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/tools/vector/measure.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/tools/vector/node.ts": {
+    "skysa/no-comments": {
+      "count": 71
+    }
+  },
+  "apps/web/src/drawing/tools/vector/nudge.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/bezier.ts": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/edit.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/format.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/hit.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/marks.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/parse.ts": {
+    "skysa/no-comments": {
+      "count": 46
+    }
+  },
+  "apps/web/src/drawing/tools/vector/path/shapes.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/drawing/tools/vector/pen.ts": {
+    "skysa/no-comments": {
+      "count": 73
+    }
+  },
+  "apps/web/src/drawing/tools/vector/region.ts": {
+    "skysa/no-comments": {
+      "count": 25
+    }
+  },
+  "apps/web/src/drawing/tools/vector/select.ts": {
+    "skysa/no-comments": {
+      "count": 75
+    }
+  },
+  "apps/web/src/drawing/tools/vector/selection.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/drawing/tools/vector/shapes.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/tools/vector/stroke.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/drawing/tools/vector/svg.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/tools/vector/text.ts": {
+    "skysa/no-comments": {
+      "count": 146
+    }
+  },
+  "apps/web/src/drawing/tools/vector/textField.ts": {
+    "skysa/no-comments": {
+      "count": 89
+    }
+  },
+  "apps/web/src/drawing/tools/vector/textHide.ts": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/src/drawing/tools/vector/textMarkup.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/drawing/tools/vector/wand.ts": {
+    "skysa/no-comments": {
+      "count": 39
+    }
+  },
+  "apps/web/src/drawing/types.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/drawing/useOpenDrawing.ts": {
+    "skysa/no-comments": {
+      "count": 396
+    }
+  },
   "apps/web/src/drawing/viewport/areaTransform.ts": {
+    "skysa/no-comments": {
+      "count": 62
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/canvasMenu.ts": {
+    "skysa/no-comments": {
+      "count": 38
+    }
+  },
+  "apps/web/src/drawing/viewport/chosenLayers.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/drawing/viewport/context.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/src/drawing/viewport/cover.ts": {
+    "skysa/no-comments": {
+      "count": 42
+    }
+  },
+  "apps/web/src/drawing/viewport/gestures.ts": {
+    "skysa/no-comments": {
+      "count": 16
     }
   },
   "apps/web/src/drawing/viewport/heldView.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    },
     "skysa/no-effects": {
       "count": 1
     }
   },
+  "apps/web/src/drawing/viewport/layerExtent.ts": {
+    "skysa/no-comments": {
+      "count": 101
+    }
+  },
+  "apps/web/src/drawing/viewport/observable.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/pointer.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/drawing/viewport/selectionCommands.ts": {
+    "skysa/no-comments": {
+      "count": 85
+    }
+  },
   "apps/web/src/drawing/viewport/selectionFollows.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    },
     "skysa/no-effects": {
       "count": 4
     }
   },
   "apps/web/src/drawing/viewport/selectionShown.ts": {
+    "skysa/no-comments": {
+      "count": 4
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/shadow.ts": {
+    "skysa/no-comments": {
+      "count": 16
     }
   },
   "apps/web/src/drawing/viewport/toolHandover.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    },
     "skysa/no-effects": {
       "count": 1
     }
   },
+  "apps/web/src/drawing/viewport/transform.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/drawing/viewport/wheel.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/src/env.d.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/errors/reached.ts": {
+    "skysa/no-comments": {
+      "count": 35
+    }
+  },
+  "apps/web/src/files/crc32.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/files/download.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/useFocusOnMount.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/hooks/useListener.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/i18n/catalog.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/i18n/en/account.ts": {
+    "skysa/no-comments": {
+      "count": 66
+    }
+  },
+  "apps/web/src/i18n/en/colorPair.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/i18n/en/connect.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/i18n/en/connection.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/i18n/en/drawings.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/src/i18n/en/editor.ts": {
+    "skysa/no-comments": {
+      "count": 25
+    }
+  },
+  "apps/web/src/i18n/en/exporting.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/i18n/en/folders.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/i18n/en/image.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/i18n/en/importing.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/src/i18n/en/layers.ts": {
+    "skysa/no-comments": {
+      "count": 50
+    }
+  },
+  "apps/web/src/i18n/en/paths.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/i18n/en/raster.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/i18n/en/redEye.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/src/i18n/en/regions.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/i18n/en/remove.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/src/i18n/en/search.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/src/i18n/en/selection.ts": {
+    "skysa/no-comments": {
+      "count": 59
+    }
+  },
+  "apps/web/src/i18n/en/shell.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/src/i18n/en/sources.ts": {
+    "skysa/no-comments": {
+      "count": 30
+    }
+  },
+  "apps/web/src/i18n/en/text.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/i18n/en/tools.ts": {
+    "skysa/no-comments": {
+      "count": 40
+    }
+  },
+  "apps/web/src/i18n/en/ui.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/i18n/en/unsent.ts": {
+    "skysa/no-comments": {
+      "count": 54
+    }
+  },
+  "apps/web/src/i18n/t.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/src/import/formats.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/src/import/formats/ai.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/import/formats/psd.ts": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/src/import/formats/psd.worker.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/import/formats/psdAdjustments.ts": {
+    "skysa/no-comments": {
+      "count": 63
+    }
+  },
+  "apps/web/src/import/formats/psdGradient.ts": {
+    "skysa/no-comments": {
+      "count": 47
+    }
+  },
+  "apps/web/src/import/formats/psdMasks.ts": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/src/import/formats/psdRead.ts": {
+    "skysa/no-comments": {
+      "count": 247
+    }
+  },
+  "apps/web/src/import/formats/psdStyles.ts": {
+    "skysa/no-comments": {
+      "count": 112
+    }
+  },
+  "apps/web/src/import/formats/psdText.ts": {
+    "skysa/no-comments": {
+      "count": 164
+    }
+  },
+  "apps/web/src/import/importDrawing.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/src/import/layers.ts": {
+    "skysa/no-comments": {
+      "count": 129
+    }
+  },
+  "apps/web/src/import/pdf/glyphs.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/import/pdf/marked.ts": {
+    "skysa/no-comments": {
+      "count": 36
+    }
+  },
+  "apps/web/src/import/pdf/masks.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/import/pdf/mesh.ts": {
+    "skysa/no-comments": {
+      "count": 42
+    }
+  },
+  "apps/web/src/import/pdf/page.ts": {
+    "skysa/no-comments": {
+      "count": 63
+    }
+  },
+  "apps/web/src/import/pdf/read.ts": {
+    "skysa/no-comments": {
+      "count": 108
+    }
+  },
+  "apps/web/src/import/pdf/svg.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/src/import/pdf/text.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/import/pdf/tiling.ts": {
+    "skysa/no-comments": {
+      "count": 41
+    }
+  },
+  "apps/web/src/import/pdf/walk.ts": {
+    "skysa/no-comments": {
+      "count": 56
+    }
+  },
+  "apps/web/src/import/picture.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/import/png.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/import/registry.ts": {
+    "skysa/no-comments": {
+      "count": 30
+    }
+  },
+  "apps/web/src/jitless.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/src/lib/timers.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/main.tsx": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
   "apps/web/src/routes/-home/Library.tsx": {
+    "skysa/no-comments": {
+      "count": 22
+    },
     "skysa/no-effects": {
       "count": 2
     }
   },
   "apps/web/src/routes/-home/connectNotice.ts": {
+    "skysa/no-comments": {
+      "count": 51
+    },
     "skysa/no-effects": {
       "count": 4
     }
   },
+  "apps/web/src/routes/-home/panel.ts": {
+    "skysa/no-comments": {
+      "count": 45
+    }
+  },
+  "apps/web/src/routes/-home/place.ts": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
   "apps/web/src/routes/-home/useAddress.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    },
     "skysa/no-effects": {
       "count": 1
     }
   },
   "apps/web/src/routes/-home/useOpenPlace.ts": {
+    "skysa/no-comments": {
+      "count": 4
+    },
     "skysa/no-effects": {
       "count": 1
+    }
+  },
+  "apps/web/src/routes/-home/useUndoDelete.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/routes/__root.tsx": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/src/routes/index.tsx": {
+    "skysa/no-comments": {
+      "count": 42
+    }
+  },
+  "apps/web/src/store/caseRule.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/src/store/connection.ts": {
+    "skysa/no-comments": {
+      "count": 425
+    }
+  },
+  "apps/web/src/store/database.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/store/db.ts": {
+    "skysa/no-comments": {
+      "count": 92
+    }
+  },
+  "apps/web/src/store/deletedHere.ts": {
+    "skysa/no-comments": {
+      "count": 31
+    }
+  },
+  "apps/web/src/store/detached.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/src/store/digest.ts": {
+    "skysa/no-comments": {
+      "count": 42
+    }
+  },
+  "apps/web/src/store/digest.worker.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/store/digestAnswer.ts": {
+    "skysa/no-comments": {
+      "count": 35
+    }
+  },
+  "apps/web/src/store/drawings.ts": {
+    "skysa/no-comments": {
+      "count": 36
+    }
+  },
+  "apps/web/src/store/exportDrawings.ts": {
+    "skysa/no-comments": {
+      "count": 146
+    }
+  },
+  "apps/web/src/store/fileCache.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/src/store/files.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/src/store/folderPaths.ts": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/web/src/store/folders.ts": {
+    "skysa/no-comments": {
+      "count": 51
+    }
+  },
+  "apps/web/src/store/frozenTab.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/store/goneSources.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/src/store/heldEdits.ts": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/src/store/heldUp.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/store/hooks.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/src/store/keeping.ts": {
+    "skysa/no-comments": {
+      "count": 42
+    }
+  },
+  "apps/web/src/store/lastOpen.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/src/store/leaving.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/src/store/movedRows.ts": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/src/store/naming.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/store/openFolders.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/src/store/pins.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/store/prefs.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/store/queue.ts": {
+    "skysa/no-comments": {
+      "count": 97
+    }
+  },
+  "apps/web/src/store/recentDrawings.ts": {
+    "skysa/no-comments": {
+      "count": 25
+    }
+  },
+  "apps/web/src/store/renaming.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/src/store/rowStates.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/src/store/scopes.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/src/store/search.ts": {
+    "skysa/no-comments": {
+      "count": 81
+    }
+  },
+  "apps/web/src/store/slices.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/src/store/sourcePrefs.ts": {
+    "skysa/no-comments": {
+      "count": 40
+    }
+  },
+  "apps/web/src/store/staleTab.ts": {
+    "skysa/no-comments": {
+      "count": 54
+    }
+  },
+  "apps/web/src/store/thumbnails.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/src/store/tree.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/src/store/undelete.ts": {
+    "skysa/no-comments": {
+      "count": 55
+    }
+  },
+  "apps/web/src/store/unsynced.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/src/store/words.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/src/sync/account.ts": {
+    "skysa/no-comments": {
+      "count": 129
+    }
+  },
+  "apps/web/src/sync/dexiePorts.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "apps/web/src/sync/drawingsSync.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/src/sync/fileReads.ts": {
+    "skysa/no-comments": {
+      "count": 69
+    }
+  },
+  "apps/web/src/sync/runtime.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/sync/sourceNames.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/src/sync/store.ts": {
+    "skysa/no-comments": {
+      "count": 333
+    }
+  },
+  "apps/web/tests/account/AccountPanel.test.tsx": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/account/claims.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/account/connectGate.test.tsx": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/account/grants.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/account/pileMoveMessage.test.ts": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/web/tests/account/question.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/account/sourceOffers.test.tsx": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/web/tests/account/statusWords.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/account/support.tsx": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/api/reached.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/app.test.tsx": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/tests/brand.app.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/csp.test.ts": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/tests/drawing/adjustments.test.tsx": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/align.test.ts": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/tests/drawing/alignElements.test.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/tests/drawing/applyingOps.test.tsx": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/tests/drawing/areaFill.test.ts": {
+    "skysa/no-comments": {
+      "count": 37
+    }
+  },
+  "apps/web/tests/drawing/areaOps.test.ts": {
+    "skysa/no-comments": {
+      "count": 26
+    }
+  },
+  "apps/web/tests/drawing/areaStyle.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/arrange.test.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/tests/drawing/autoSelect.test.tsx": {
+    "skysa/no-comments": {
+      "count": 88
+    }
+  },
+  "apps/web/tests/drawing/brushOutline.test.ts": {
+    "skysa/no-comments": {
+      "count": 20
+    }
+  },
+  "apps/web/tests/drawing/brushSize.test.ts": {
+    "skysa/no-comments": {
+      "count": 29
+    }
+  },
+  "apps/web/tests/drawing/canvasOps.test.ts": {
+    "skysa/no-comments": {
+      "count": 34
+    }
+  },
+  "apps/web/tests/drawing/clip.test.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/tests/drawing/colorPanel.test.tsx": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/drawing/commands.test.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/drawing/cover.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/drawing/crop.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/drawingView.test.tsx": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/drawing/editor.test.tsx": {
+    "skysa/no-comments": {
+      "count": 198
+    }
+  },
+  "apps/web/tests/drawing/editorState.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/drawing/elements.test.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/tests/drawing/encode.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/drawing/export.test.tsx": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/fakeCanvas.ts": {
+    "skysa/no-comments": {
+      "count": 32
+    }
+  },
+  "apps/web/tests/drawing/fillDialog.test.tsx": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/drawing/geometry.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/drawing/groups.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/drawing/held.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/drawing/history.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/drawing/imageDialogs.test.tsx": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/tests/drawing/imageMenu.test.tsx": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/tests/drawing/inpaint.test.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/tests/drawing/inpaintWorker.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/drawing/itemDrop.test.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/tests/drawing/itemWindow.test.tsx": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/tests/drawing/keys.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/layerDrop.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/layerExtent.test.ts": {
+    "skysa/no-comments": {
+      "count": 23
+    }
+  },
+  "apps/web/tests/drawing/layerItems.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/drawing/layerOps.test.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/tests/drawing/layerPreview.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/drawing/layerPreviewStore.test.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/drawing/layerSelection.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/drawing/layerVia.test.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/tests/drawing/layerViaArea.test.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/drawing/layersMove.test.ts": {
+    "skysa/no-comments": {
+      "count": 34
+    }
+  },
+  "apps/web/tests/drawing/layersPanel.test.tsx": {
+    "skysa/no-comments": {
+      "count": 94
+    }
+  },
+  "apps/web/tests/drawing/model.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/drawing/modifyDialog.test.tsx": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/drawing/moveArea.test.ts": {
+    "skysa/no-comments": {
+      "count": 36
+    }
+  },
+  "apps/web/tests/drawing/node.test.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/drawing/nudge.test.tsx": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/numbers.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/drawing/optionsStrip.test.tsx": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/drawing/pathData.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/pen.test.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/drawing/pictureHang.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/pictureProtocol.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/drawing/pictureWorker.test.ts": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/tests/drawing/pixelBox.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/drawing/pixels.test.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/tests/drawing/place.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/placements.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/previewPictures.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/drawing/previewStandIns.test.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/drawing/raster.test.ts": {
+    "skysa/no-comments": {
+      "count": 55
+    }
+  },
+  "apps/web/tests/drawing/rasterGrow.test.ts": {
+    "skysa/no-comments": {
+      "count": 35
+    }
+  },
+  "apps/web/tests/drawing/redEye.test.ts": {
+    "skysa/no-comments": {
+      "count": 29
+    }
+  },
+  "apps/web/tests/drawing/regions.test.ts": {
+    "skysa/no-comments": {
+      "count": 37
+    }
+  },
+  "apps/web/tests/drawing/registry.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/remove.test.ts": {
+    "skysa/no-comments": {
+      "count": 33
+    }
+  },
+  "apps/web/tests/drawing/render.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/drawing/sanitize.test.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/drawing/selectionActions.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/drawing/smudge.test.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/drawing/snap.test.ts": {
+    "skysa/no-comments": {
+      "count": 38
+    }
+  },
+  "apps/web/tests/drawing/support/commandsMock.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/drawing/support/tools.ts": {
+    "skysa/no-comments": {
+      "count": 17
+    }
+  },
+  "apps/web/tests/drawing/support/window.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/drawing/text.test.ts": {
+    "skysa/no-comments": {
+      "count": 61
+    }
+  },
+  "apps/web/tests/drawing/toolButtons.test.tsx": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/drawing/trace.test.ts": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/drawing/transformSelection.test.tsx": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/drawing/vector.test.ts": {
+    "skysa/no-comments": {
+      "count": 58
+    }
+  },
+  "apps/web/tests/drawing/view.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/drawing/viewport.test.tsx": {
+    "skysa/no-comments": {
+      "count": 99
+    }
+  },
+  "apps/web/tests/drawing/viewportMath.test.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/drawing/wand.test.ts": {
+    "skysa/no-comments": {
+      "count": 38
+    }
+  },
+  "apps/web/tests/drawings.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/i18n.test.tsx": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/import/drawingList.test.tsx": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/import/drawingListArtboards.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/import/fixtures.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/import/illustrator.test.ts": {
+    "skysa/no-comments": {
+      "count": 28
+    }
+  },
+  "apps/web/tests/import/importDrawing.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/import/layers.test.ts": {
+    "skysa/no-comments": {
+      "count": 27
+    }
+  },
+  "apps/web/tests/import/pdf.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/import/pdfMarks.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/import/pdfMesh.test.ts": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/import/pdfPage.test.ts": {
+    "skysa/no-comments": {
+      "count": 18
+    }
+  },
+  "apps/web/tests/import/pdfTiling.test.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/tests/import/psd.test.ts": {
+    "skysa/no-comments": {
+      "count": 79
+    }
+  },
+  "apps/web/tests/import/psdAdjustments.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/import/psdText.test.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/import/psdTextUnread.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/import/psdWorker.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/import/registry.test.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/tests/kitVersion.test.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/tests/noControlBytes.test.ts": {
+    "skysa/no-comments": {
+      "count": 89
+    }
+  },
+  "apps/web/tests/pwa.app.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/search/SearchField.test.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/setup.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "apps/web/tests/shell/appFoot.test.tsx": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/web/tests/shell/folderTree.test.tsx": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/shell/library.test.tsx": {
+    "skysa/no-comments": {
+      "count": 29
+    }
+  },
+  "apps/web/tests/shell/place.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/shell/pwaRegister.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/shell/thumbnailTexts.test.tsx": {
+    "skysa/no-comments": {
+      "count": 21
+    }
+  },
+  "apps/web/tests/shell/thumbnails.test.tsx": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/shell/updatePrompt.test.tsx": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/shell/useUndoDelete.test.tsx": {
+    "skysa/no-comments": {
+      "count": 7
+    }
+  },
+  "apps/web/tests/store/connection.test.ts": {
+    "skysa/no-comments": {
+      "count": 105
+    }
+  },
+  "apps/web/tests/store/database.test.tsx": {
+    "skysa/no-comments": {
+      "count": 4
+    }
+  },
+  "apps/web/tests/store/detach.test.ts": {
+    "skysa/no-comments": {
+      "count": 47
+    }
+  },
+  "apps/web/tests/store/digest.test.ts": {
+    "skysa/no-comments": {
+      "count": 33
+    }
+  },
+  "apps/web/tests/store/exportDrawings.test.ts": {
+    "skysa/no-comments": {
+      "count": 87
+    }
+  },
+  "apps/web/tests/store/fileCache.test.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/store/folders.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/store/frozenTab.test.ts": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/tests/store/heldEdits.test.ts": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/store/heldUp.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/store/hooks.test.tsx": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/tests/store/keeping.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/store/leaving.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/store/moveUnsynced.test.ts": {
+    "skysa/no-comments": {
+      "count": 47
+    }
+  },
+  "apps/web/tests/store/naming.test.ts": {
+    "skysa/no-comments": {
+      "count": 30
+    }
+  },
+  "apps/web/tests/store/prefs.test.ts": {
+    "skysa/no-comments": {
+      "count": 12
+    }
+  },
+  "apps/web/tests/store/queue.test.ts": {
+    "skysa/no-comments": {
+      "count": 73
+    }
+  },
+  "apps/web/tests/store/recentDrawings.test.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/store/renaming.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/store/scopes.test.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/store/search.test.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "apps/web/tests/store/searchHook.test.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/store/searchLoad.test.tsx": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/store/staleTab.test.tsx": {
+    "skysa/no-comments": {
+      "count": 50
+    }
+  },
+  "apps/web/tests/store/thumbnailSweep.test.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/store/tree.test.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/store/undelete.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/store/unsynced.test.ts": {
+    "skysa/no-comments": {
+      "count": 36
+    }
+  },
+  "apps/web/tests/support/db.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "apps/web/tests/support/dexieDevice.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/support/drawingRows.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/support/pwaRegister.d.ts": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/support/scheduler.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/sync/account.test.ts": {
+    "skysa/no-comments": {
+      "count": 108
+    }
+  },
+  "apps/web/tests/sync/clientStore.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 3
+    }
+  },
+  "apps/web/tests/sync/fileReads.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/sync/lock.test.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/sync/scheduler.connection.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/sync/scheduler.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/sync/scheduler.failures.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 16
+    }
+  },
+  "apps/web/tests/sync/scheduler.pausing.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/sync/scheduler.relay.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/sync/scheduler.sources.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "apps/web/tests/sync/scheduler.timing.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/sync/syncStore.test.ts": {
+    "skysa/no-comments": {
+      "count": 104
+    }
+  },
+  "apps/web/tests/sync/tokens.dexie.test.ts": {
+    "skysa/no-comments": {
+      "count": 2
+    }
+  },
+  "apps/web/tests/ui/applying.test.tsx": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/ui/blockPage.test.tsx": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/ui/choiceButtons.test.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/ui/colorField.test.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/ui/colorPair.test.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/ui/contextMenu.test.tsx": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/ui/dialogForm.test.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/ui/icons.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/ui/menu.test.tsx": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/tests/ui/notice.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/ui/panelHost.test.tsx": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "apps/web/tests/ui/popover.test.tsx": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/ui/select.test.tsx": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "apps/web/tests/ui/sizeClass.test.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "apps/web/tests/ui/slider.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/ui/sliderField.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/ui/stylesheet.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "apps/web/tests/ui/submenu.test.tsx": {
+    "skysa/no-comments": {
+      "count": 22
+    }
+  },
+  "apps/web/tests/ui/toggle.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/tests/ui/toolButton.test.tsx": {
+    "skysa/no-comments": {
+      "count": 9
+    }
+  },
+  "apps/web/tests/ui/toolbar.test.tsx": {
+    "skysa/no-comments": {
+      "count": 5
+    }
+  },
+  "apps/web/vite.config.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "apps/web/vitest.config.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "eslint.config.js": {
+    "skysa/no-comments": {
+      "count": 83
+    }
+  },
+  "packages/core/src/drawing/document.ts": {
+    "skysa/no-comments": {
+      "count": 286
+    }
+  },
+  "packages/core/src/drawing/embedded.ts": {
+    "skysa/no-comments": {
+      "count": 51
+    }
+  },
+  "packages/core/src/drawing/format.ts": {
+    "skysa/no-comments": {
+      "count": 19
+    }
+  },
+  "packages/core/src/drawing/layers.ts": {
+    "skysa/no-comments": {
+      "count": 14
+    }
+  },
+  "packages/core/src/drawing/scan.ts": {
+    "skysa/no-comments": {
+      "count": 24
+    }
+  },
+  "packages/core/src/drawing/searchable.ts": {
+    "skysa/no-comments": {
+      "count": 51
+    }
+  },
+  "packages/core/src/files/pictures.ts": {
+    "skysa/no-comments": {
+      "count": 82
+    }
+  },
+  "packages/core/src/index.ts": {
+    "skysa/no-comments": {
+      "count": 15
+    }
+  },
+  "packages/core/src/names/slug.ts": {
+    "skysa/no-comments": {
+      "count": 76
+    }
+  },
+  "packages/core/tests/appFolder.sync.test.ts": {
+    "skysa/no-comments": {
+      "count": 10
+    }
+  },
+  "packages/core/tests/drawing/document.test.ts": {
+    "skysa/no-comments": {
+      "count": 66
+    }
+  },
+  "packages/core/tests/drawing/embedded.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "packages/core/tests/drawing/format.test.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "packages/core/tests/drawing/layers.test.ts": {
+    "skysa/no-comments": {
+      "count": 1
+    }
+  },
+  "packages/core/tests/drawing/notSvg.sync.test.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "packages/core/tests/drawing/searchable.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "packages/core/tests/exports.test.ts": {
+    "skysa/no-comments": {
+      "count": 13
+    }
+  },
+  "packages/core/tests/files/pictures.test.ts": {
+    "skysa/no-comments": {
+      "count": 29
+    }
+  },
+  "packages/core/tests/folderSpec.test.ts": {
+    "skysa/no-comments": {
+      "count": 11
+    }
+  },
+  "packages/core/tests/names/attachmentName.test.ts": {
+    "skysa/no-comments": {
+      "count": 8
+    }
+  },
+  "packages/core/tests/names/slug.test.ts": {
+    "skysa/no-comments": {
+      "count": 6
+    }
+  },
+  "vitest.config.ts": {
+    "skysa/no-comments": {
+      "count": 16
     }
   }
 }
