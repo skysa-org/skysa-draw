@@ -1,23 +1,6 @@
-/**
- * The shadow root the viewport mounts the drawing's root in
- * (docs/ARCHITECTURE.md §7, "The editor"; §9), and the rules it holds.
- */
-
-/**
- * The shadow root's own rules: the host fills the stage, and the drawing's
- * root fills the host, its own `width` and `height` attributes being
- * presentation, which these win over. The root alone, `:host > svg`: an `<svg>`
- * nested in the drawing keeps the size it gives itself. Never set on the root
- * itself: the document is not changed by being looked at (CLAUDE.md).
- */
 const SHADOW_RULES =
 	':host { display: block; width: 100%; height: 100%; } :host > svg { display: block; width: 100%; height: 100%; }';
 
-/**
- * The rules, as one sheet every viewport's shadow adopts where the browser
- * has constructed stylesheets, and as a `<style>` of its own where it has not
- * (an engine without `adoptedStyleSheets`, as jsdom was before 31).
- */
 const shadowSheet = (): CSSStyleSheet | undefined => {
 	if (typeof CSSStyleSheet !== 'function' || !('replaceSync' in CSSStyleSheet.prototype)) {
 		return undefined;

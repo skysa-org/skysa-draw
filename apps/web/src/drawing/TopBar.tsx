@@ -8,51 +8,29 @@ import { useNameField } from '../components/ui/useNameField.js';
 import { t } from '../i18n/t.js';
 import type { SavingState } from './useOpenDrawing.js';
 
-/**
- * The bar over the canvas on every size (docs/ARCHITECTURE.md §7, "The
- * interface"): the way back to the library, the title, undo and redo, and the
- * rest under More; on medium and expanded the zoom and whether the drawing is
- * saved as well, which on compact are under More and nowhere, so that back,
- * title, undo, redo and More fit a phone. Renaming and deleting happen here,
- * in the bar, where the title is; placing a picture and exporting are under
- * More, as a File menu has them, then the Image operations, as Photoshop's
- * Image menu has them (`panels/imageMenu.tsx`), each kind a group of its own.
- */
-
 type TopBarProps = Readonly<{
 	title: string;
 	sizeClass: SizeClass;
-	/** Compact: the library is the screen before the drawing. */
 	onBack: () => void;
-	/** Medium and expanded: the library is a drawer from here. */
 	onOpenLibrary: () => void;
 	canUndo: boolean;
 	canRedo: boolean;
 	onUndo: () => void;
 	onRedo: () => void;
 	saving: SavingState;
-	/** The zoom, as a whole percentage. */
 	zoomPercent: number;
-	/** Fit, actual size, in and out: a menu of their own, or under More on compact. */
 	zoomItems: readonly MenuItem[];
 	onRename: (title: string) => Promise<void>;
-	/** Deletes the drawing; the frame leaves the editor after it. */
 	onDelete: () => Promise<void>;
-	/** Asks where to move the drawing (`MoveDialog`). */
 	onMove?: () => void;
-	/** Whether the drawing is pinned on this device, and the way to change it; absent until known. */
 	pin?: Readonly<{ pinned: boolean; toggle: () => void }> | undefined;
-	/** Opens the export dialog; absent while there is no drawing to export. */
 	onExport?: () => void;
-	/** Asks for a picture to place as a new layer; absent while there is no drawing to place it in. */
 	onPlacePicture?: () => void;
-	/** Image size…, Canvas size… and the rest, between Export and Rename; none while there is no drawing to change. */
 	imageItems?: readonly MenuItem[];
 }>;
 
 type Asking = 'nothing' | 'rename' | 'delete';
 
-/** `items` as a group of their own in a menu: a rule before the first. */
 const group = (items: readonly MenuItem[]): readonly MenuItem[] =>
 	items.map((item, index) => (index === 0 ? { ...item, separatorBefore: true } : item));
 
@@ -62,7 +40,6 @@ const statusText = (saving: SavingState): string => {
 	return '';
 };
 
-/** Rename's form, in place of the title. */
 const RenameForm = ({
 	title,
 	onRename,
@@ -72,15 +49,12 @@ const RenameForm = ({
 	onRename: (title: string) => Promise<void>;
 	onDone: () => void;
 }>) => {
-	// The field's Escape, not the editor's: it leaves the name as it was.
 	const { element, value, onChange, onKeyDown } = useNameField({
 		initial: title,
 		onCancel: onDone,
 	});
 	const submit = (event: SyntheticEvent) => {
 		event.preventDefault();
-		// The bar goes back to the title whether or not the store took the name:
-		// a drawing deleted meanwhile has nothing left to rename.
 		void onRename(value).then(onDone, onDone);
 	};
 	return (
@@ -101,7 +75,6 @@ const RenameForm = ({
 	);
 };
 
-/** Delete's question, in place of the title. */
 const DeleteQuestion = ({
 	title,
 	onDelete,
@@ -205,8 +178,6 @@ export const TopBar = ({
 				<DeleteQuestion title={title} onDelete={onDelete} onDone={done} />
 			)}
 			{asking === 'nothing' && (
-				// A double-click on the title renames it, as a file's name in a
-				// desktop editor's title bar does; More's Rename is the way from the keyboard.
 				<h1
 					className="top-bar-title"
 					title={t('drawings.renameHint')}
@@ -215,8 +186,6 @@ export const TopBar = ({
 					{title}
 				</h1>
 			)}
-			{/* Always there, so a screen reader hears it change; empty on compact,
-			    where the bar has no room for it. */}
 			<span role="status" className="top-bar-status">
 				{compact ? '' : statusText(saving)}
 			</span>

@@ -68,46 +68,6 @@ import {
 } from './viewport/transform.js';
 import { useWheel } from './viewport/wheel.js';
 
-/**
- * The viewport (docs/ARCHITECTURE.md §7, "The editor" and "Input"): the
- * drawing's live root on a stage the view moves and scales, an overlay over it
- * in the same user units for a tool's previews, and a canvas over the whole in
- * device pixels for a live raster stroke. Pointer Events alone come in; they
- * go out as samples in user units to the active tool's behavior for the
- * active layer's kind, or to the gesture reducer when they are fingers
- * navigating. The document is mounted, never copied and never changed by
- * being shown. The selection is the viewport's, and so are the keys that
- * make it, drop it and delete what it holds; the frame has the other keys
- * (`keys.ts`).
- *
- * The area selection is the viewport's too (`ToolContext.region`): the
- * marquee and the lasso set it, the raster tools paint inside it, and it is
- * shown as marching ants in a layer of its own that a change of tool or of
- * layer leaves alone, since the area outlives the tool that made it and
- * every layer is painted inside it, as in Photoshop. A new document drops it.
- * The frame holds both selections (`viewport/selectionState.ts`), so that its
- * selection bar shows the actions the viewport's context menu shows
- * (`selectionActions.ts`); what they do is done here, where the tools'
- * context is (`viewport/selectionCommands.ts`), and the frame asks for it
- * through the handle.
- *
- * A tool may pick the layer a press acts on (`Tool.pick`): the move tool's
- * Auto-Select. The viewport asks it before the press begins, has the frame
- * make that layer the active one, and begins the press with a context of
- * that layer and the behavior for its kind, so the whole press, begin to
- * end, is that layer's, while the frame is still to show it. A press that is
- * canceled gives the layer back, as it leaves nothing else.
- *
- * With several layers chosen in the panel, the move tool moves them whole,
- * together, whatever the active layer's kind (`viewport/chosenLayers.ts`).
- *
- * Transform selection is a mode of the viewport's (`viewport/areaTransform.ts`):
- * while it is on, its behavior takes the canvas's presses and hover in place
- * of the tool's, its box is drawn on a layer of its own over the overlay, and
- * it reads Enter, Escape and the arrows before the viewport's other keys.
- */
-
-/** The keys whose action is the selection's: the same as its item in the menu does. */
 const SELECTION_KEYS: Readonly<Partial<Record<EditAction, SelectionActionId>>> = {
 	delete: 'delete',
 	selectAll: 'selectAll',
@@ -124,17 +84,13 @@ type Stroke = Readonly<{
 	pointerId: number;
 	behavior: ToolBehavior;
 	context: ToolContext;
-	/** Where the press made another layer active (`Tool.pick`): the active one before it, made so again. */
 	giveBack?: () => void;
 }>;
 
-/** The document and the user units the view was last fitted to, at a size it could measure. */
 type Fitted = Readonly<{ document: EditorDocument; box: ViewBox }>;
 
-/** Before layout, and always in a test, the viewport measures nothing: there is nothing to fit in. */
 const measurable = (size: DrawingSize): boolean => size.width > 0 && size.height > 0;
 
-/** The event as the gesture reducer reads it: where on the screen, and which kind of pointer. */
 const gestureEvent = (type: GestureEvent['type'], event: PointerEvent): GestureEvent => ({
 	type,
 	id: event.pointerId,
@@ -144,32 +100,16 @@ const gestureEvent = (type: GestureEvent['type'], event: PointerEvent): GestureE
 	pointerType: pointerTypeOf(event.pointerType),
 });
 
-/**
- * The samples a move carries: the coalesced ones where the browser bundles a
- * fast stroke's into one event (docs/ARCHITECTURE.md §7, "Tools"), else the
- * event itself. A browser without the method, and a synthetic event, which
- * has an empty list, both fall back to the event.
- */
 const samplesOf = (event: PointerEvent): readonly PointerEvent[] => {
 	const bundled = (event as Partial<Pick<PointerEvent, 'getCoalescedEvents'>>).getCoalescedEvents;
 	const coalesced = bundled === undefined ? [] : event.getCoalescedEvents();
 	return coalesced.length > 0 ? coalesced : [event];
 };
 
-/**
- * The pointer stays this element's until it lifts, so a stroke that leaves the
- * viewport still ends. Where the browser has it: jsdom has not, and a stroke
- * is not worth a throw.
- */
 const capture = (element: Element, pointerId: number): void => {
 	(element as Partial<Pick<Element, 'setPointerCapture'>>).setPointerCapture?.(pointerId);
 };
 
-/**
- * Whether this pointer going down starts a stroke, rather than a gesture or
- * nothing. Only the main button draws: the right one, a pen's barrel button
- * and, on a Mac, a click with Control held are the context menu's.
- */
 const startsStroke = (event: PointerEvent, gesture: GestureState): boolean =>
 	event.button === 0 &&
 	!(IS_MAC && event.ctrlKey && event.pointerType === 'mouse') &&
@@ -198,12 +138,8 @@ export const Viewport = ({
 	const overlay = useRef<SVGSVGElement>(null);
 	const transformed = useRef<SVGSVGElement>(null);
 	const screen = useRef<HTMLCanvasElement>(null);
-	// The layers over the one a live stroke paints, lifted over it (`viewport/cover.ts`).
 	const { host: covered, lift, putBack } = useCover(document.root, mount, screen);
 	const stroke = useRef<Stroke | undefined>(undefined);
-	// The last stroke begun, ended or not, or the tool last given a context
-	// outside one (`viewport/toolHandover.ts`): its tool is told when it is
-	// put down, so what it left open (the text tool's field) closes with it.
 	const lastStroke = useRef<Omit<Stroke, 'pointerId'> | undefined>(undefined);
 	const gesture = useRef<GestureState>(INITIAL_GESTURE);
 	const fitted = useRef<Fitted | undefined>(undefined);
@@ -216,15 +152,12 @@ export const Viewport = ({
 	const facts = useSelectionFacts(held, snapshot, layerId);
 	const area = facts.region;
 
-	// The drawing's user units: the root's `viewBox`, whose origin need not be
-	// 0, or the size the document read where there is none.
 	const viewBoxAttribute = document.root.getAttribute('viewBox');
 	const { width, height } = snapshot.size;
 	const box = useMemo<ViewBox>(
 		() => parseViewBox(viewBoxAttribute) ?? { x: 0, y: 0, width, height },
 		[viewBoxAttribute, width, height]
 	);
-	// The view, never panned so far that the canvas leaves the window (`viewport/heldView.ts`).
 	const views = useHeldView(region, box);
 	const tellScale = useCallback(
 		(changed: () => void) => {
@@ -247,8 +180,6 @@ export const Viewport = ({
 	);
 	const view = useSyncExternalStore(tellScale, views.get);
 
-	// Before layout, and always in a test, this is 0 × 0: the view functions
-	// give the identity for that.
 	const measure = useCallback((): DrawingSize => sizeOf(region.current), []);
 	const fit = useCallback(() => {
 		views.set(panBy(fitView(box, measure()), -box.x, -box.y));
@@ -278,7 +209,6 @@ export const Viewport = ({
 	}, []);
 
 	const toolId = tool.id;
-	// The chosen layers, outermost, which the move tool moves together where there are several.
 	const chosen = chosenLayersIn(document.root, selectedLayerIds);
 	const together = toolId === 'select' && chosen.length > 1;
 	const transform = useAreaTransform({
@@ -289,23 +219,15 @@ export const Viewport = ({
 		toolId,
 		layerId,
 	});
-	/**
-	 * The behavior for a press on a layer of `kind`: the transform's while it
-	 * is on, and the layers move's where the chosen move together (`chosenToo`).
-	 */
 	const canvasBehavior = (kind: LayerInfo['kind'] | undefined, chosenToo = together) => {
 		if (transform.active()) return transform.behavior;
 		return chosenToo ? layersMove : behaviorFor(tool, kind);
 	};
 
-	/** The overlay emptied of a tool's handles, unless a stroke is drawing its preview there. */
 	const clearOverlay = useCallback(() => {
 		if (stroke.current === undefined) overlay.current?.replaceChildren();
 	}, []);
 
-	// The root goes into the page, inside the mount's shadow, and comes out
-	// when the document or the viewport does. Appended, not copied: it is the
-	// document's live element.
 	const mounted = useCallback(
 		(host: HTMLDivElement) => {
 			mount.current = host;
@@ -319,14 +241,10 @@ export const Viewport = ({
 		[document, putBack]
 	);
 
-	// An area is the drawing's it was made on: another drawing starts with none.
 	useEffect(() => {
 		regions.set(undefined);
 	}, [document, regions]);
 
-	// Fitted to the window for each document and each change of its user
-	// units, as soon as the viewport measures something: now, or at the first
-	// size the resize observer reports, if layout had not given it one yet.
 	const fitOnce = useLatest(() => {
 		const done = fitted.current;
 		if (done?.document === document && done.box === box) return;
@@ -337,13 +255,6 @@ export const Viewport = ({
 		fitOnce()();
 	}, [document, box, fitOnce]);
 
-	// A tool put down leaves nothing behind: not a stroke, not a preview, not
-	// what it left open after its last stroke, and not a selection unless the
-	// new tool is one that works on it. Its `cancel` is told once, whether a
-	// stroke is under way or one has ended. The area stays: it is in a layer
-	// of its own.
-	// Then a tool another one asked for is given what it is to edit; and the
-	// tool in hand is told of new options (`viewport/toolHandover.ts`).
 	const handover = useToolHandover({
 		toolId,
 		options,
@@ -372,8 +283,6 @@ export const Viewport = ({
 		arrive()();
 	}, [toolId, cancelStroke, selections, arrive]);
 
-	// What is selected is the active layer's and in the drawing, and its box
-	// goes with what is let go of, under a press too (`viewport/selectionFollows.ts`).
 	useSelectionFollows({
 		document,
 		snapshot,
@@ -384,8 +293,6 @@ export const Viewport = ({
 		clearOverlay,
 	});
 
-	// The screen canvas in device pixels, as big as the viewport; set only
-	// when the size changed, since setting a canvas's size clears it.
 	const sized = useCallback(
 		(element: HTMLDivElement) => {
 			const canvas = screen.current;
@@ -396,7 +303,6 @@ export const Viewport = ({
 				const nextHeight = Math.round(element.clientHeight * ratio);
 				if (canvas.width !== nextWidth) canvas.width = nextWidth;
 				if (canvas.height !== nextHeight) canvas.height = nextHeight;
-				// A window grown or shrunk moves its middle: the view is held to the new one.
 				views.set(views.get());
 				fitOnce()();
 			};
@@ -422,7 +328,6 @@ export const Viewport = ({
 
 	const activeLayer = () => snapshot.layers.find((layer) => layer.id === layerId);
 
-	/** What a tool is given: the active layer and the chosen, or, for a press that picked one, that layer alone. */
 	const toolContext = (layer = activeLayer(), layers = chosen): ToolContext | undefined => {
 		if (overlay.current === null || screen.current === null || region.current === null) {
 			return undefined;
@@ -449,8 +354,6 @@ export const Viewport = ({
 		});
 	};
 
-	// The selection's actions, for the context menu, the frame's selection
-	// bar and the keys alike.
 	const commands = useSelectionCommands({
 		document,
 		layer: activeLayer(),
@@ -480,8 +383,6 @@ export const Viewport = ({
 		fillArea: commands.fillWith,
 		undo: transform.undo,
 		redo: transform.redo,
-		// The options strip's alignment, in the context the arrows' nudge has: never
-		// while a press is under way, nor while Transform selection's box is up.
 		arrange: (arrangement) => {
 			const context =
 				stroke.current === undefined && !transform.active() ? toolContext() : undefined;
@@ -493,11 +394,6 @@ export const Viewport = ({
 		},
 	}));
 
-	/**
-	 * The key's action, where it is the selection's: J is layer via copy
-	 * while something is selected and the layer duplicated while nothing is,
-	 * as in Photoshop. Whether it did anything.
-	 */
 	const selectionKey = (action: EditAction | undefined): boolean | undefined => {
 		if (action === 'duplicate') {
 			return perform(
@@ -508,15 +404,8 @@ export const Viewport = ({
 		return mapped === undefined ? undefined : perform(mapped);
 	};
 
-	// Escape abandons the stroke under way, and with none drops the area; the
-	// frame has Escape too, for what it has open, and a field keeps its own.
-	// Delete removes what is selected, which the frame cannot see, and so do
-	// the selection's other keys; select-all and deselect are always taken
-	// from the browser, whose own would select the page. Space held makes the
-	// next stroke the hand's.
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (transform.key(event, pointerPressed())) return;
-		// The arrows nudge, with the move tool, what a drag of it would move, before anything else reads them.
 		const nudge = event.defaultPrevented || toolId !== 'select' ? undefined : nudgeFor(event);
 		const nudging = nudge === undefined ? undefined : toolContext();
 		const busy = stroke.current !== undefined;
@@ -544,7 +433,6 @@ export const Viewport = ({
 		setSpaceHeld(true);
 	};
 
-	// The window losing focus lets go of Space, since its keyup will never arrive.
 	useListener('window', 'keydown', onKeyDown);
 	useListener('window', 'keyup', (event) => {
 		if (event.key === ' ') setSpaceHeld(false);
@@ -576,7 +464,6 @@ export const Viewport = ({
 		views.set(zoomAbout(current, effect.zoom.factor, x, y));
 	};
 
-	/** The gesture reducer sees every pointer event, and what it asks for is done at once. */
 	const track = (type: GestureEvent['type'], event: PointerEvent): GestureState => {
 		const { state, effects } = gestureReducer(gesture.current, gestureEvent(type, event));
 		gesture.current = state;
@@ -584,12 +471,9 @@ export const Viewport = ({
 		return state;
 	};
 
-	// The menu, opened over the canvas and never while a stroke is under way,
-	// but for a finger the browser took for a long press, which was none.
 	const menu = useCanvasMenu({
 		element: region,
 		keyboardAt: () => {
-			// A DOMRect's sides are its prototype's getters, which a spread would not copy.
 			const rect = region.current?.getBoundingClientRect();
 			const canvas = {
 				left: rect?.left ?? 0,
@@ -625,11 +509,6 @@ export const Viewport = ({
 		[sized, wheeled, attachMenu]
 	);
 
-	/**
-	 * The layer the tool picks for this press, other than the active one
-	 * (`Tool.pick`); none where it picks none, one that moves with the layers
-	 * chosen, or there is no frame to make it the active one.
-	 */
 	const pickFor = (pressed: PointerSample): LayerInfo | undefined => {
 		if (spaceHeld || transform.active() || onActivateLayer === undefined) return undefined;
 		if (tool.pick === undefined) return undefined;
@@ -640,7 +519,6 @@ export const Viewport = ({
 			: picked;
 	};
 
-	/** The choice as it was before a press that picked another layer, given back. */
 	const giveBack = (active: string, selected: readonly string[]): void => {
 		if (onSelectLayers === undefined) onActivateLayer?.(active);
 		else onSelectLayers({ active, selected, anchor: active });
@@ -648,11 +526,8 @@ export const Viewport = ({
 
 	const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
 		const native = event.nativeEvent;
-		// A press that closes the menu draws nothing.
 		if (menu.dismissing()) return;
 		handover.forget();
-		// The same pointer down again never lifted, as far as this element
-		// heard: that stroke is over, so a lost `pointerup` cannot stop drawing.
 		if (stroke.current?.pointerId === native.pointerId) cancelStroke();
 		const state = track('down', native);
 		if (stroke.current !== undefined || !startsStroke(native, state)) return;
@@ -668,8 +543,6 @@ export const Viewport = ({
 		}
 		const context = toolContext(layer, picked === undefined ? chosen : [picked.id]);
 		if (context === undefined) return;
-		// Made active before the press begins, and the frame shows it once the
-		// press has; the press has the layer's context already.
 		const before = layerId;
 		if (picked !== undefined) onActivateLayer?.(picked.id);
 		capture(event.currentTarget, native.pointerId);
@@ -685,8 +558,6 @@ export const Viewport = ({
 		lastStroke.current = stroke.current;
 	};
 
-	// A pointer moving with nothing down is a hover: a mouse's or a pen's, a
-	// finger has none, and the hand held has nothing to preview.
 	const hover = (native: PointerEvent) => {
 		if (spaceHeld || native.pointerType === 'touch' || native.buttons !== 0) return;
 		const behavior = canvasBehavior(activeLayer()?.kind);
@@ -724,24 +595,17 @@ export const Viewport = ({
 		if (stroke.current?.pointerId === native.pointerId) cancelStroke();
 	};
 
-	// The browser took the pointer away without a `pointerup`, which comes
-	// before this when there is one: the stroke cannot end, so it is abandoned.
 	const onLostPointerCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
 		if (stroke.current?.pointerId === event.nativeEvent.pointerId) cancelStroke();
 	};
 
-	// The pointer gone from the canvas with nothing down: what the tool's hover showed goes with it.
 	const onPointerLeave = () => {
 		const context = stroke.current === undefined ? toolContext() : undefined;
 		if (context !== undefined) behaviorFor(tool, activeLayer()?.kind)?.leave?.(context);
 	};
 
-	// A tool that does nothing on the active layer says so on a click, and
-	// shows it before one; a tool that picks the layer a press acts on, with
-	// Auto-Select on, may act on a group's layers while the group is active.
 	const picks = tool.pick !== undefined && onActivateLayer !== undefined && options.autoSelect;
 	const available = picks || behaviorFor(tool, activeLayer()?.kind) !== undefined;
-	// The move tool over an area moves its pixels, and says so; with several layers chosen, it moves them.
 	const movesArea =
 		!together && toolId === 'select' && facts.layer?.kind === 'raster' && area !== undefined;
 	const toolCursor = available
@@ -750,7 +614,6 @@ export const Viewport = ({
 			: (tool.cursor ?? 'default')
 		: 'not-allowed';
 	const cursor = spaceHeld ? 'grab' : (transform.cursor ?? toolCursor);
-	// The tool's own cursor, which the brush's outline stands in for (`viewport.css`).
 	const ownCursor = !spaceHeld && transform.cursor === undefined && available;
 
 	return (
@@ -792,7 +655,6 @@ export const Viewport = ({
 					transformed={transformed}
 				/>
 			</div>
-			{/* Beside the canvas, not in it, so a press on the menu is never the canvas's. */}
 			<ContextMenu
 				label={t('selection.menu')}
 				items={menuItems}

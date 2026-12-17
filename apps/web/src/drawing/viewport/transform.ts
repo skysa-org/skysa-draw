@@ -88,11 +88,6 @@ export const actualSizeView = (drawing: DrawingSize, viewport: DrawingSize): Vie
 const between = (value: number, low: number, high: number): number =>
 	Math.min(high, Math.max(low, value));
 
-/**
- * One axis of `clampPan`: the translation that keeps the canvas's near side,
- * at `start + t` on screen, no further than the middle, and its far side, at
- * `end + t`, no nearer than it.
- */
 const clampAxis = (t: number, middle: number, start: number, end: number): number =>
 	between(t, middle - end, middle - start);
 
@@ -125,13 +120,6 @@ export const clampPan = (view: View, box: ViewBox, viewport: DrawingSize): View 
 	return tx === view.tx && ty === view.ty ? view : { ...view, tx, ty };
 };
 
-/**
- * The stage's CSS transform. The stage is as wide and as tall in CSS pixels as
- * the drawing is in user units, and its corner is the drawing's corner, which
- * is the `viewBox`'s origin, not always (0, 0): so the stage is translated to
- * where that user point lands on the screen.
- */
-/** The transparency grid's tile on screen, in CSS px: two squares of 8 each way, as Photoshop's medium grid. */
 const CHECKER_TILE_PX = 16;
 
 /**

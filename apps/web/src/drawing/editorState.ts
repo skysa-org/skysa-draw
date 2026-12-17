@@ -9,16 +9,6 @@ import {
 	type ToolOptions,
 } from './tools/types.js';
 
-/**
- * The frame's own state (docs/ARCHITECTURE.md §7, "The interface"): which tool
- * is in hand and with what options, which layer is active, which panel is
- * open, and the line the frame is showing the user. A reducer rather than a
- * handful of `useState`s so that every transition is a pure function a test
- * can call, and so the keys, the tool bar and the panels change the same state
- * the same way. The drawing itself is never here: it is the document's
- * (`document/model.ts`), and the text stays the only source of truth.
- */
-
 /** What opens over the canvas: a sheet on compact, a drawer elsewhere. */
 export type PanelId = 'layers' | 'color';
 
@@ -67,13 +57,11 @@ export type EditorState = Readonly<{
 /** How many colors the swatches remember. */
 export const RECENT_COLORS_MAX = 10;
 
-/** `[` and `]` scale a brush by this, the step Photoshop and Procreate agree on. */
 const SIZE_STEP = 1.25;
 /** The range of a brush's size, in user units, for the keys and the slider alike. */
 export const SIZE_MIN = 1;
 export const SIZE_MAX = 200;
 
-/** One action per option key, so `value` is typed by the key it goes with. */
 type SetOption = {
 	[K in ToolOptionKey]: Readonly<{ type: 'setOption'; key: K; value: ToolOptions[K] }>;
 }[ToolOptionKey];
@@ -81,28 +69,15 @@ type SetOption = {
 export type EditorAction =
 	| Readonly<{ type: 'setTool'; toolId: ToolId }>
 	| SetOption
-	/** Options a tool set, not the user: an edited text's own size and fill, which are no colors picked. */
 	| Readonly<{ type: 'setOptions'; change: Partial<ToolOptions> }>
 	| Readonly<{ type: 'setColor'; which: ColorSlot; value: string }>
 	| Readonly<{ type: 'swapColors' }>
-	/** The fill and the stroke a new drawing starts with, put back: D, and the color panel's reset. */
 	| Readonly<{ type: 'resetColors' }>
-	/** Snap turned on where it is off, and off where it is on: Shift with Ctrl or ⌘ and `;`. */
 	| Readonly<{ type: 'toggleSnap' }>
-	/** One layer active and chosen alone, as a plain click on it in the panel does. */
 	| Readonly<{ type: 'setActiveLayer'; id: string | undefined }>
-	/** The layers chosen with the keys users know, Ctrl or ⌘ and Shift (`layerSelection.ts`). */
 	| Readonly<{ type: 'selectLayers'; selection: LayerSelection }>
-	/** The groups to show collapsed from now on, the whole set. */
 	| Readonly<{ type: 'setCollapsedGroups'; ids: readonly string[] }>
-	/** The vector layers to show expanded from now on, the whole set. */
 	| Readonly<{ type: 'setExpandedLayers'; ids: readonly string[] }>
-	/**
-	 * Elements of a layer selected from its items in the layers panel, as
-	 * Illustrator's panel selects them: the layer active and chosen alone, and
-	 * the move tool in hand unless a tool that selects is (`SELECTION_TOOLS`),
-	 * since another tool lets go of what is selected.
-	 */
 	| Readonly<{ type: 'selectInLayer'; id: string }>
 	| Readonly<{ type: 'togglePanel'; panel: PanelId }>
 	| Readonly<{ type: 'closePanel' }>
@@ -142,11 +117,6 @@ const withOption = <K extends ToolOptionKey>(
 	value: ToolOptions[K]
 ): ToolOptions => ({ ...options, [key]: value });
 
-/**
- * `color` at the front, once, and never `none`, which is not a color to come
- * back to. Written as `#rrggbb` where it has that form, so `#F00` and `red`
- * are the one swatch they look like.
- */
 const remembered = (recent: readonly string[], color: string): readonly string[] => {
 	if (isNone(color)) return recent;
 	const swatch = toHex(color) ?? color;
@@ -196,11 +166,6 @@ export const selectedLayersIn = (
 	return kept.includes(active) ? kept : [active];
 };
 
-/**
- * What the layers panel changes of the state: the active layer, the choice,
- * the groups collapsed and the vector layers expanded, and the tool where
- * elements are selected from it.
- */
 type LayerAction = Extract<
 	EditorAction,
 	Readonly<{
@@ -221,7 +186,6 @@ const LAYER_ACTIONS: ReadonlySet<EditorAction['type']> = new Set([
 	'selectInLayer',
 ]);
 
-/** One layer active and chosen alone. */
 const activeAlone = (state: EditorState, id: string | undefined): EditorState => ({
 	...state,
 	activeLayerId: id,
@@ -264,7 +228,6 @@ export const editorReducer = (state: EditorState, action: EditorAction): EditorS
 			return {
 				...state,
 				options: withOption(state.options, action.key, action.value),
-				// A color picked in the options strip is a color picked.
 				recentColors:
 					action.key === 'fill' || action.key === 'stroke'
 						? remembered(state.recentColors, action.value)
@@ -288,7 +251,6 @@ export const editorReducer = (state: EditorState, action: EditorAction): EditorS
 				},
 			};
 		case 'resetColors':
-			// No color picked, as a swap is none: the recent colors stay as they were.
 			return {
 				...state,
 				options: {

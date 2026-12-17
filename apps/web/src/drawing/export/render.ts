@@ -5,15 +5,6 @@ import type { EditorDocument } from '../document/model.js';
 import type { Box } from '../geometry.js';
 import { blobOf, decodePicture } from '../pictures/encode.js';
 
-/**
- * A drawing rendered to pixels (docs/ARCHITECTURE.md §7, "Export"): its SVG
- * text as a `blob:` URL in an `<img>`, decoded and drawn onto a canvas with
- * `drawImage`. An SVG shown as an image runs no script and loads nothing from
- * outside itself, so the text needs no sanitizing for this, whoever wrote it,
- * and the `<img>` never enters the page. The same render serves export, and
- * whatever else turns vectors into pixels (rasterize, merge down).
- */
-
 /** What a drawing exports to: three renders, and the file itself. */
 export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'svg';
 
@@ -34,7 +25,6 @@ const TYPES = {
  */
 export const EXPORT_MAX_SIDE = 16_384;
 
-/** What the lossy encoders are asked for: high enough that a drawing's edges stay clean. */
 const QUALITY = 0.92;
 
 /** What a JPEG, which has no alpha, has behind the drawing unless the user chose otherwise. */
@@ -61,32 +51,11 @@ export const exportSize = (
 	};
 };
 
-/**
- * The text with its root's `viewBox` set to `box` and its `width` and
- * `height` to the pixels wanted, everything else as it was. The size is the
- * `<img>`'s natural size, so every browser renders the vectors at the size
- * they are drawn at rather than scaling a smaller bitmap up, and a file with
- * no size of its own, which Firefox will not draw on a canvas at all, has
- * one. Text whose root this cannot read is rendered as it is. Core reads and
- * rewrites the root (`withDrawingViewport`), as it does for every other change
- * to it, so a root is read, or refused, in time to its length, however many
- * attributes it has.
- */
 const forRender = (text: string, box: Box, pixelWidth: number, pixelHeight: number): string =>
 	withDrawingViewport(text, box, { width: pixelWidth, height: pixelHeight }) ?? text;
 
-/**
- * The seam for what an SVG in an `<img>` cannot reach. An image renders
- * nothing from outside itself: an `<image>` whose `href` is relative, as an
- * attachment kept beside the drawing will be (§3, "Layers"; §10), or on
- * another host, comes out blank from a `blob:` document. Such a picture has
- * to be inlined as a `data:` URL before the render, and before a lone SVG is
- * handed over, since nothing travels beside it. Every picture is inline today,
- * so the text is given back as it is.
- */
 const inlineReferences = (text: string): string => text;
 
-/** The render, on `background` where one is given, painted before the drawing goes on it. */
 const paint = async (
 	svgText: string,
 	box: Box,
@@ -97,8 +66,6 @@ const paint = async (
 	const canvas = document.createElement('canvas');
 	canvas.width = pixelWidth;
 	canvas.height = pixelHeight;
-	// Without a 2D context, jsdom or a browser that would not make one this
-	// large, there is nothing to draw on.
 	const ctx = canvas.getContext('2d');
 	if (ctx === null) return undefined;
 	const svg = new Blob([forRender(svgText, box, pixelWidth, pixelHeight)], {
@@ -114,7 +81,6 @@ const paint = async (
 		ctx.drawImage(img, 0, 0, pixelWidth, pixelHeight);
 		return canvas;
 	} catch {
-		// It would not decode, or the browser has no `decode`: no render.
 		return undefined;
 	} finally {
 		URL.revokeObjectURL(url);
