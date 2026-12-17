@@ -528,7 +528,7 @@ What a press, a key or a drop causes is done in that handler, and a listener on 
 Work bound to an element's life, the drawing's root in the mount's shadow, the canvas sized to its region, the wheel and the canvas menu on the region, goes in that element's ref callback and its cleanup.
 The open drawing's session, the transform's connection and the scale told to the frame start in their store's `subscribe`, so `useSyncExternalStore` starts and stops them with the component that reads them.
 What reacts to the frame's committed state with no element or handler of its own, the tool put down and told its options, the transform applied to another tool or layer, the selection following the layer and shown, the area cleared and the view fitted for another drawing, the view held to another box, a preview reverted on its drawing, the notice's expiry and the editor leaving when another source shows, stays an effect and is listed in the baseline with its reason.
-Timers and one-turn deferrals go through `lib/timers.ts` (`setTimer`, `nextFrame`, `afterThis`, `handBack`).
+Timers and one-turn deferrals go through the kit's `setTimer`, `sleep` and `afterThis`, and frames and turns handed back through `lib/timers.ts` (`nextFrame`, `handBack`).
 
 ### The interface
 
@@ -636,9 +636,14 @@ Keys on every size, since a tablet may have a keyboard: a letter per tool and th
 ### Effects and timers
 
 Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening.md).
-Product code outside the editor sets no timer and runs no effect of its own: timers go through `lib/timers.ts`, and effects through `hooks/useLatest.ts`, `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, which the kit's `skysa/no-effects` and `skysa/no-timers` enforce once `@skysa/eslint-config` 1.2.0 is taken.
-The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit"); what it could not move without changing behaviour stays an effect, listed in the record and kept in the baseline.
-`useLatest` writes its value at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
+Product code sets no timer and runs no effect of its own.
+Timers go through the kit's `setTimer`, `sleep` and `afterThis`, from `@skysa/client`, and through `lib/timers.ts` for `nextFrame`, `framesDrawn` and `handBack`.
+Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, and a value read later without being stale through the kit's `useLatest`, from `@skysa/client`.
+The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.0, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
+The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit").
+What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling.
+`skysa/no-comments` stays off until the owner decides how strict it is to be.
+`useLatest` is a getter that reads the value written at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
 
 ### The app's words
 
