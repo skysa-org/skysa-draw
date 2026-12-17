@@ -225,6 +225,8 @@ thumbnails   hash, madeAt
 
 - A `DrawingRecord` holds the SVG text whole, its title, its path, its `contentHash`, the `syncedHash` it last agreed on with the provider, the provider's `remoteId` and `remoteVersion`, and `dirty` as 0/1 (IndexedDB cannot index a boolean).
 - Each connected account is its own silo, keyed by connection and `draw:id`; `local` is the device's own pile, written in while nothing is connected, and the source showing is the pref `sync.activeConnection`.
+  `activeConnectionId` reads it and the source's row by key, and `syncState` whole only where neither will do, so a sync run writing its cursor does not re-run every live query over the drawings.
+- `[connectionId+path]` is not unique: a tombstone keeps its path until its delete is pushed, and a pull batch passes through states where two drawings share one, so the writers keep live drawings apart (`freePath` in `store/naming.ts`).
 - `syncState` holds one row per connection; `credentials` holds the `sk1_…` credential, whose SHA-256 alone reaches the server (§6); `files` and `fileBytes` hold the files beside a drawing and the bytes cached of them.
 - `thumbnails` holds the texts the library's pictures are drawn from, by the `contentHash` of the drawing's text each was made from (§7, "The interface"): derived, made again whenever it is not there, never a drawing's row, never synced or queued, the oldest let go of past 300, and swept once a source has gone (`store/thumbnails.ts`).
 - The database's name is data identity and not brand: a deployment that renames the app keeps it (§8).
@@ -251,6 +253,15 @@ thumbnails   hash, madeAt
 - `undeleteDrawing` and `undeleteFolder` (`store/undelete.ts`): the undo the notice after a delete offers for ten seconds; a tombstone restored, or a drawing whose delete has been sent made again from the notice's copy, under its id, in the source it was deleted from.
   Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
+
+Every store helper that runs inside a writer's transaction returns Dexie's own promise rather than being `async`: Dexie follows its own promises through a transaction, and native ones only for a few hops, past which it commits early (`PrematureCommitError`).
+
+### Sources on the device
+
+Rows change connection in two cases only, each in one transaction (`store/connection.ts`): the device's own pile is copied into the first source bound, each drawing owed a write and each folder a `mkdir`, and a detached source's rows resume under the connection its account comes back under, keeping their files, versions and queued ops.
+Letting a source go moves nothing: what the remote has leaves the device, and what it was never sent stays under the source, marked `detached`, until the user connects it again, downloads it or discards it.
+Where a move meets a row already there, the target's stands: a drawing of the same id takes a fresh one, and a kept drawing with text of its own over the same file becomes a conflict copy beside it, an open editor pointed at it (`store/movedRows.ts`).
+A resumed source whose rows still name files is checked against its remote before its first sync (`verifyResume`), and cut loose from them where none is found there; until then it counts everything in it as unsent, and refuses to move any of it into another source.
 
 ### Kept on this device
 
