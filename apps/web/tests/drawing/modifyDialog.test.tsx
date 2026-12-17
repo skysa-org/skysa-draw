@@ -9,23 +9,8 @@ import { type AreaModify, MODIFY_LIMITS } from '../../src/drawing/tools/raster/a
 import type { Region } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * Modify… (docs/decisions/0004-the-interface.md, "The context menu"): the
- * four ways of Photoshop's Select > Modify, each with its line, then the
- * radius as a slider and a number that are one value, named and kept to its
- * range by the way chosen; Apply or Enter sets what `modifyArea` makes of the
- * area, Cancel and Escape leave it. What it applies is compared with what
- * `modifyArea` makes of the same inputs, not with an outline worked out here:
- * the outline is `areaOps.test.ts`'s business. What was last applied is where
- * the next opening starts, for the page's life, so these tests run in their
- * order: the first sees the dialog as it first opens, and each after it
- * chooses what it reads.
- */
-
-/** The tests in their order even in a shuffled run (`--sequence.shuffle`). */
 const IN_ORDER = { shuffle: false } as const;
 
-// The real one, watched, so a test sees what it was asked; one test makes it leave nothing.
 vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 	const real = await importOriginal<typeof areaOps>();
 	return { ...real, modifyArea: vi.fn(real.modifyArea) };
@@ -117,7 +102,6 @@ describe('the modify dialog', IN_ORDER, () => {
 		);
 		expect(slider().getAttribute('max')).toBe(String(MODIFY_LIMITS.border.max));
 		expect(field()).toHaveProperty('value', String(MODIFY_LIMITS.border.max));
-		// Shown at the end of Border's range, and not forgotten for the way before.
 		await user.click(way('Expand'));
 		expect(field()).toHaveProperty('value', '300');
 		await user.click(way('Contract'));
@@ -258,7 +242,6 @@ describe('the modify dialog', IN_ORDER, () => {
 		await user.click(first.apply);
 		first.view.unmount();
 
-		// The feather is the area's, read anew; the four's radius is the one set beside it.
 		const second = open({ region: { ...AREA, feather: 30 } });
 		expect(second.way('Feather')).toHaveProperty('checked', true);
 		expect(second.field()).toHaveProperty('value', '30');

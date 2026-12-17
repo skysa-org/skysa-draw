@@ -27,28 +27,16 @@ import {
 	viewportAt,
 } from './support/tools.js';
 
-/**
- * The vector tools (docs/decisions/0004-the-interface.md) against a fake
- * editor: a real SVG document, a document whose `execute` applies a command at
- * once and remembers its label, and a measurer that reads boxes from
- * attributes, since jsdom has no `getBBox()`. The commands module is the other
- * half of the editor and is mocked here to the contract the tools rely on: a
- * command whose `apply` runs the mutation on the layer found by id.
- */
-
 vi.mock('../../src/drawing/document/commands.js', () => import('./support/commandsMock.js'));
 
-/** A new drawing, whose one vector layer, `layer-1`, is given `children`. */
 const createDrawing = (children: Record<string, string>[] = []) => vectorDrawing(children);
 
 type Fake = Readonly<{
 	context: ToolContext;
 	labels: string[];
-	/** Every command executed, to be applied again as a redo would. */
 	commands: Command[];
 	notices: string[];
 	colors: [string, string][];
-	/** Called by `execute` before the command applies: what the layer looked like then. */
 	onExecute: { current: (() => void) | undefined };
 }>;
 
@@ -92,14 +80,9 @@ const at = (x: number, y: number, extra: Partial<PointerSample> = {}): PointerSa
 	...extra,
 });
 
-/**
- * What a tool drew on the overlay, but for the brush's outline, the pointer
- * of a tool with a size, which stays where a mouse lifted (`brushOutline.test.ts`).
- */
 const previewsOn = (overlay: SVGSVGElement): Element[] =>
 	[...overlay.children].filter((child) => !child.hasAttribute('data-brush-outline'));
 
-/** A whole stroke: begin at the first point, move through the rest, end at the last. */
 const stroke = (
 	behavior: ToolBehavior,
 	context: ToolContext,
@@ -350,7 +333,6 @@ describe('the eraser', () => {
 		const { context, labels } = createFake(root, [info], info, { size: 8 });
 		const eraser = tool('eraser');
 		eraser.begin(context, at(10, 10));
-		// Its reach is the brush's outline, its pointer.
 		expect(
 			context.overlay.querySelector('[data-brush-outline] circle')?.getAttribute('r')
 		).toBe('4');
@@ -393,12 +375,6 @@ describe('the eraser', () => {
 });
 
 describe('a size on a scaled layer', () => {
-	// The size is in the drawing's units, as the brush's outline shows it
-	// (`tools/common/brushOutline.ts`), whatever the layer's `transform`: on a
-	// layer drawn twice as large, a new mark is written in the drawing's units,
-	// its size as it is, under a `transform` that halves what the layer
-	// doubles (`newElementSpace`, `tools/vector/guard.ts`); the eraser reaches
-	// half as far in the layer's own units.
 	const scaled = (children: Record<string, string>[] = []) => {
 		const drawing = createDrawing(children);
 		drawing.layer.setAttribute('transform', 'scale(2)');
@@ -413,9 +389,6 @@ describe('a size on a scaled layer', () => {
 			{ x: 20, y: 20 },
 			{ x: 40, y: 20 },
 		]);
-		// Was the layer's units, `M 10 10 L 20 10` 3 wide, which is the same
-		// on the canvas: one rule for every tool on every placement now, which
-		// a width scaled by one factor cannot be on a layer stretched one way.
 		const path = layer.firstElementChild;
 		expect(path?.getAttribute('d')).toBe('M 20 20 L 40 20');
 		expect(path?.getAttribute('stroke-width')).toBe('6');
@@ -427,37 +400,26 @@ describe('a size on a scaled layer', () => {
 		const info = layerInfo('layer-1');
 		const { context } = createFake(root, [info], info, { size: 10, pressure: false });
 		stroke(tool('brush'), context, [{ x: 20, y: 20 }]);
-		// One dab: a circle 10 across about (20, 20) in the drawing, written so
-		// under a `transform` that undoes the layer's. Was 5 across about
-		// (10, 10) in the layer's units, the same on the canvas, as the pencil's.
 		const dab = layer.firstElementChild;
 		expect(dab?.getAttribute('d')).toBe('M 25 20 A 5 5 0 1 1 15 20 A 5 5 0 1 1 25 20 Z');
 		expect(dab?.getAttribute('transform')).toBe('matrix(0.5 0 0 0.5 0 0)');
 	});
 
 	it('erases within half the eraser’s size in the drawing’s units', () => {
-		// 0 to 5 across in the layer: 0 to 10 in the drawing.
 		const { root, layer } = scaled([
 			{ id: 'a', x: '0', y: '0', width: '5', height: '5' },
 			{ id: 'b', x: '40', y: '0', width: '5', height: '5' },
 		]);
 		const info = layerInfo('layer-1');
 		const { context } = createFake(root, [info], info, { size: 8 });
-		// 3 of the layer's units past `a`'s edge, 6 of the drawing's: beyond the reach of 4.
 		stroke(tool('eraser'), context, [{ x: 16, y: 4 }]);
 		expect([...layer.children].map((child) => child.id)).toEqual(['a', 'b']);
-		// 1.5 past it, 3 of the drawing's: within it.
 		stroke(tool('eraser'), context, [{ x: 13, y: 4 }]);
 		expect([...layer.children].map((child) => child.id)).toEqual(['b']);
 	});
 });
 
 describe('what a tool draws on a layer turned, flipped or scaled', () => {
-	// What a tool adds is upright, unmirrored and at the options' sizes on the
-	// canvas, whatever the layer's placement, as in Photoshop after Image
-	// rotation or Image size (`newElementSpace`, `tools/vector/guard.ts`): the
-	// very element the same gesture draws on a layer at rest, in the drawing's
-	// units, under a `transform` that undoes the layer's.
 	const options: Partial<ToolOptions> = {
 		fill: '#00ff00',
 		stroke: '#ff0000',
@@ -486,7 +448,6 @@ describe('what a tool draws on a layer turned, flipped or scaled', () => {
 		['brush', FREEHAND],
 	];
 
-	/** The drawing, its layer placed by `transform`, after the tool's gesture. */
 	const drawnOn = (transform: string | undefined, name: keyof typeof tools, points: Point[]) => {
 		const drawing = createDrawing();
 		if (transform !== undefined) drawing.layer.setAttribute('transform', transform);
@@ -552,8 +513,6 @@ describe('what a tool draws on a layer turned, flipped or scaled', () => {
 		const fill = tool('fill');
 		const blue = { ...context, options: { ...context.options, fill: '#0000ff' } };
 		fill.begin(blue, at(20, 900));
-		// 30 above its top edge: in the box of its box in the layer's turned
-		// units, but not in its own box on the canvas, where it is upright.
 		fill.begin(blue, at(410, 170));
 		expect(layer.lastElementChild?.getAttribute('fill')).toBe('#00ff00');
 		fill.begin(blue, at(410, 265));
@@ -568,14 +527,12 @@ describe('what a tool draws on a layer turned, flipped or scaled', () => {
 		const [, turned = ''] = PLACEMENTS.find(([name]) => name === 'turned 30°') ?? [];
 		const { context, drawn } = drawnOn(turned, 'rectangle', CORNERS);
 		const select = tool('select');
-		// 30 above its top edge: in the box of its box, not in its own.
 		select.begin(context, at(410, 170));
 		select.end(context, at(410, 170));
 		expect(context.selection.elements).toEqual([]);
 		select.begin(context, at(410, 265));
 		select.end(context, at(410, 265));
 		expect(context.selection.elements).toEqual([drawn]);
-		// A marquee over the band above it, which the box of its box reaches.
 		select.begin(context, at(290, 150));
 		select.move(context, at(530, 190));
 		select.end(context, at(530, 190));
@@ -593,7 +550,6 @@ describe('what a tool draws on a layer turned, flipped or scaled', () => {
 		select.begin(context, at(410, 265));
 		select.end(context, at(460, 285));
 		const [a, b, c, d, e, f] = onCanvas(drawn);
-		// The select tool writes an element's `transform` to four decimals.
 		[a - 1, b, c, d - 1].forEach((value) => expect(Math.abs(value)).toBeLessThan(1e-4));
 		expect(e).toBeCloseTo(50, 1);
 		expect(f).toBeCloseTo(20, 1);
@@ -828,7 +784,6 @@ describe('the select tool', () => {
 	});
 
 	describe('snapping a move', () => {
-		/** A drawing of two elements on layer 1, and a layer 2 that paints 400 to 440 across. */
 		const twoLayers = () => {
 			const drawing = createDrawing([
 				{ id: 'a', x: '0', y: '20', width: '10', height: '10' },
@@ -859,7 +814,6 @@ describe('the select tool', () => {
 			select.begin(context, at(5, 25));
 			expect(asked).toEqual(['layer-2']);
 			await settle();
-			// Its left edge at 198, 2 short of b's.
 			select.move(context, at(203, 25));
 			expect(a?.getAttribute('transform')).toBe('matrix(1 0 0 1 200 0)');
 			const guide = context.overlay.querySelector('.snap-guide');
@@ -871,7 +825,6 @@ describe('the select tool', () => {
 			]);
 			expect(context.overlay.lastElementChild?.hasAttribute('data-snap-guides')).toBe(true);
 			expect(context.overlay.querySelector('[data-draw-selection]')).not.toBeNull();
-			// Its right edge at 398, 2 short of layer 2's left, and not snapped with Control held.
 			select.move(context, at(393, 25, { controlKey: true }));
 			expect(a?.getAttribute('transform')).toBe('matrix(1 0 0 1 388 0)');
 			select.move(context, at(393, 25));
@@ -890,8 +843,6 @@ describe('the select tool', () => {
 			expect(a?.getAttribute('transform')).toBe('matrix(1 0 0 1 198 0)');
 			select.cancel(context);
 			expect(a?.hasAttribute('transform')).toBe(false);
-			// The east handle of b's box, at 250 by 325, dragged 2 short of layer 2's
-			// left at 400: a resize, which does not snap.
 			const b = layer.querySelector('#b');
 			select.begin(context, at(225, 325));
 			select.end(context, at(225, 325));
@@ -992,7 +943,6 @@ describe('the select tool', () => {
 		const { context, labels } = createFake(root, [info, layerInfo('layer-2')], info);
 		context.selection.set([elsewhere]);
 		const select = tool('select');
-		// Where the other layer's south-east handle is: a marquee here, not a resize.
 		select.begin(context, at(310, 310));
 		select.move(context, at(400, 400));
 		select.end(context, at(400, 400));
@@ -1024,13 +974,11 @@ describe('the select tool', () => {
 		const a = layer.querySelector('#a');
 		context.selection.set(a === null ? [] : [a]);
 		const select = tool('select');
-		// The south-east handle sits on the far corner; dragging it doubles both sides.
 		select.begin(context, at(110, 60));
 		select.move(context, at(160, 85));
 		select.end(context, at(210, 110));
 		expect(labels).toEqual(['tools.select']);
 		expect(a?.getAttribute('transform')).toBe('matrix(2 0 0 2 -10 -10)');
-		// The box is now 10,10 to 210,110; the rotate handle is 24 screen px above its top middle.
 		const center = { x: 110, y: 60 };
 		const handle = { x: 110, y: 10 - 24 };
 		const radius = center.y - handle.y;
@@ -1121,13 +1069,11 @@ describe('the select tool', () => {
 describe('the select tool’s double press', () => {
 	const select = () => tool('select');
 
-	/** A context whose `useTool` is a spy, as the viewport's is when the frame takes tools from it. */
 	const withUseTool = (fake: Fake) => {
 		const useTool = vi.fn<NonNullable<ToolContext['useTool']>>();
 		return { context: { ...fake.context, useTool }, useTool };
 	};
 
-	/** A press and its lift at one point, at a time, by a pointer. */
 	const press = (
 		behavior: ToolBehavior,
 		context: ToolContext,
@@ -1158,7 +1104,6 @@ describe('the select tool’s double press', () => {
 			at: { x: 52, y: 51 },
 		});
 		expect(fake.labels).toEqual([]);
-		// A third press starts afresh: it is a first press again.
 		press(behavior, context, 50, 50, { time: 1600 });
 		expect(useTool).toHaveBeenCalledOnce();
 	});
@@ -1173,7 +1118,6 @@ describe('the select tool’s double press', () => {
 		layer.appendChild(group);
 		const info = layerInfo('layer-1');
 		const { context, useTool } = withUseTool(createFake(root, [info], info));
-		// A measurer that gives the group its children's box, as the browser's would.
 		const behavior = createVectorBehaviors({
 			measure: (element) =>
 				element.localName === 'g'
@@ -1209,12 +1153,10 @@ describe('the select tool’s double press', () => {
 		press(behavior, context, 30, 30, { time: 20_100 });
 		press(behavior, context, 205, 205, { time: 30_000 });
 		press(behavior, context, 205, 205, { time: 30_100, shiftKey: true });
-		// A drag of `a` 10 down, then a press back near where it began, on `a` still.
 		behavior.begin(context, at(5, 5, { time: 40_000 }));
 		behavior.end(context, at(5, 15, { time: 40_050 }));
 		press(behavior, context, 5, 8, { time: 40_100 });
 		expect(useTool).not.toHaveBeenCalled();
-		// Near enough and soon enough, on `a`, it is one.
 		press(behavior, context, 5, 8, { time: 40_200 });
 		expect(useTool).toHaveBeenCalledOnce();
 	});
@@ -1250,7 +1192,6 @@ describe('the select tool’s double press', () => {
 		const { context, useTool } = withUseTool(fake);
 		const behavior = select();
 		press(behavior, context, 20, 20, { time: 0 });
-		// The second press is a press like any: it drags what it is on.
 		behavior.begin(context, at(20, 20, { time: 100 }));
 		behavior.end(context, at(30, 20, { time: 150 }));
 		expect(useTool).not.toHaveBeenCalled();

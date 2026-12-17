@@ -18,16 +18,6 @@ import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { parseDrawing } from '../../src/drawing/document/sanitize.js';
 import type * as Encode from '../../src/drawing/pictures/encode.js';
 
-/**
- * The layer operations (docs/ARCHITECTURE.md §7, "Layers"): group and
- * ungroup, clip to the layer below, merge down and rasterize. What each
- * writes, and that each undoes itself exactly, in the XML document and in
- * the page, and through a document whose later edits replace the layers it
- * moved. The render a merge or a rasterize needs is the export module's, and
- * jsdom has none, so it is mocked here to a picture of its own and to the
- * arguments it was given.
- */
-
 const render = vi.hoisted(() => ({
 	texts: [] as string[],
 	sizes: [] as (readonly [number, number])[],
@@ -87,7 +77,6 @@ const DRAWING = `<?xml version="1.0" encoding="UTF-8"?>
 </svg>
 `;
 
-/** The same drawing as another tool wrote it: no app namespace, Inkscape's layers. */
 const FOREIGN = `<svg xmlns="${SVG_NAMESPACE}" viewBox="0 0 10 10">
   <g id="a"><rect width="1" height="1"/></g>
   <g id="b"><rect width="2" height="2"/></g>
@@ -110,7 +99,6 @@ const opened = (text = DRAWING): EditorDocument => {
 	return document;
 };
 
-/** Applied, reverted, applied again and reverted again: the same root each way. */
 const roundTrips = (root: SVGSVGElement, command: Command): void => {
 	const before = root.outerHTML;
 	command.apply(root);
@@ -246,7 +234,6 @@ describe('the clip, as the file has it', () => {
 		expect(document.text()).toContain(
 			'opacity="0.5" transform="translate(5 5)" mask="url(#clip-layer-2)"'
 		);
-		// And it opens again as a clip.
 		expect(opened(document.text()).snapshot().layers[1]?.clipped).toBe(true);
 	});
 });
@@ -335,7 +322,6 @@ describe('rasterize', () => {
 		expect(raster?.getAttribute('opacity')).toBe('0.5');
 		expect(raster?.hasAttribute('transform')).toBe(false);
 		expect(raster?.querySelector('image')?.getAttribute('href')).toBe(RENDERED);
-		// Rendered without the opacity the layer keeps, so it is not applied twice.
 		expect(render.texts[0]).toContain('transform="translate(5 5)"');
 		expect(render.texts[0]).not.toContain('opacity');
 		document.undo();

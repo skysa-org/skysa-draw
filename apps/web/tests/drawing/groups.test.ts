@@ -13,16 +13,9 @@ import {
 import { TOOLS } from '../../src/drawing/tools/index.js';
 import { TOOL_IDS } from '../../src/drawing/tools/types.js';
 
-/**
- * The tool bar's groups (docs/decisions/0004-the-interface.md, "The tool
- * bar"): Photoshop's, in its order, every tool in one; and which of them fold
- * into one button each where the bar is short of room.
- */
-
 const ids = (groups: readonly ToolGroup[]) =>
 	groups.map((group) => `${group.id}:${group.tools.map((tool) => tool.id).join(',')}`);
 
-/** A bar of 44 px tools, 1 px rules and 4 px gaps, with `room` along it. */
 const bar = (room: number): BarMetrics => ({ room, tool: 44, rule: 1, gap: 4 });
 
 describe('the groups', () => {
@@ -70,7 +63,6 @@ describe('the groups', () => {
 		expect(shownOf(paint, 'eraser', 'pencil').id).toBe('eraser');
 		expect(shownOf(paint, 'select', 'pencil').id).toBe('pencil');
 		expect(shownOf(paint, 'select', undefined).id).toBe('brush');
-		// One last used that is no longer shown is passed over.
 		expect(shownOf(paint, 'select', 'node').id).toBe('brush');
 	});
 });
@@ -79,9 +71,7 @@ describe('folding', () => {
 	const vector = groupsFor('vector', 'select');
 
 	it('measures the bar: the buttons, a rule between each two groups, and a gap between any two', () => {
-		// 18 tools in 7 groups, so 6 rules: 24 items, 23 gaps.
 		expect(lengthOf(vector, new Set(), bar(0))).toBe(18 * 44 + 6 * 1 + 23 * 4);
-		// Painting folded is one button for four.
 		expect(lengthOf(vector, new Set(['paint']), bar(0))).toBe(15 * 44 + 6 * 1 + 20 * 4);
 	});
 

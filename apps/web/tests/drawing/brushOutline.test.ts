@@ -13,19 +13,6 @@ import {
 } from '../../src/drawing/tools/types.js';
 import { noop } from './support/tools.js';
 
-/**
- * The brush's outline (`tools/common/brushOutline.ts`), the pointer of every
- * tool with a size, as Photoshop's Normal Brush Tip: a circle the tool's size
- * across in the drawing's units, on the overlay, so as big on the screen as
- * what it paints at any zoom, with a crosshair at its middle that is the same
- * on the screen at any zoom, and the crosshair alone for a circle too small to
- * see. Against a bare overlay and a behavior that records what it is told, or
- * the tools themselves for which tools have it. What this cannot show is how
- * it looks, or the cursor the stylesheet hides under it (`viewport.css`); the
- * viewport's part, the pointer leaving and a tool put down, is in
- * `viewport.test.tsx`.
- */
-
 const contextAt = (scale: number, options: Partial<ToolOptions> = {}): ToolContext => ({
 	document: {} as EditorDocument,
 	layer: undefined,
@@ -54,7 +41,6 @@ const sampleAt = (x: number, y: number, extra: Partial<PointerSample> = {}): Poi
 	...extra,
 });
 
-/** A behavior that records what it is told and adds a preview of its own as it begins, as a stroke does. */
 const recorder = () => {
 	const calls: string[] = [];
 	const behavior: ToolBehavior = {
@@ -82,11 +68,9 @@ const circlesOf = (context: ToolContext): Element[] =>
 const crossesOf = (context: ToolContext): Element[] =>
 	Array.from(outlineOf(context)?.querySelectorAll('path') ?? []);
 
-/** The circle's radius on the screen, in CSS pixels: its radius in user units times the scale. */
 const screenRadius = (context: ToolContext): number =>
 	Number(circlesOf(context)[0]?.getAttribute('r')) * context.viewport.scale;
 
-/** The crosshair's arms, each from the middle, in user units, read from its `d`. */
 const armOf = (context: ToolContext): number => {
 	const [x0 = 0, , x1 = 0] = (crossesOf(context)[0]?.getAttribute('d') ?? '')
 		.replace(/[A-Z]/g, ' ')
@@ -113,7 +97,6 @@ describe('the brush’s outline', () => {
 				expect(circle.hasAttribute('display')).toBe(false);
 			});
 			expect(screenRadius(context)).toBeCloseTo(20 * scale);
-			// The crosshair's arms are the same on the screen at any zoom.
 			expect(armOf(context) * scale).toBeCloseTo(4);
 		}
 	);
@@ -143,7 +126,6 @@ describe('the brush’s outline', () => {
 		behavior.hover?.(small, sampleAt(5, 5));
 		circlesOf(small).forEach((circle) => expect(circle.getAttribute('display')).toBe('none'));
 		expect(crossesOf(small)).toHaveLength(2);
-		// The same size zoomed in until it is seen.
 		const near = contextAt(4, { size: 2 });
 		behavior.hover?.(near, sampleAt(5, 5));
 		circlesOf(near).forEach((circle) => expect(circle.hasAttribute('display')).toBe(false));
@@ -166,7 +148,6 @@ describe('the brush’s outline', () => {
 		behavior.optionsChanged?.(context);
 		expect(outlineOf(context)).toBeNull();
 		behavior.hover?.(context, sampleAt(12, 8));
-		// `]` or the strip, with the pointer still.
 		behavior.optionsChanged?.({ ...context, options: { ...context.options, size: 30 } });
 		circlesOf(context).forEach((circle) => {
 			expect(circle.getAttribute('r')).toBe('15');
@@ -213,7 +194,6 @@ describe('the brush’s outline', () => {
 		behavior.move(context, sampleAt(9, 5, { pointerType: 'touch' }));
 		behavior.end(context, sampleAt(9, 5, { pointerType: 'touch' }));
 		expect(outlineOf(context)).toBeNull();
-		// A pen hovered, then a finger drew.
 		behavior.hover?.(context, sampleAt(5, 5, { pointerType: 'pen' }));
 		expect(outlineOf(context)).not.toBeNull();
 		behavior.begin(context, sampleAt(5, 5, { pointerType: 'touch' }));
@@ -238,7 +218,6 @@ describe('the brush’s outline', () => {
 		expect(sized.map((tool) => tool.id).sort()).toEqual(
 			['brush', 'eraser', 'pencil', 'remove', 'smudge'].sort()
 		);
-		// A hard mark is seen its size across; a soft one, where it is half opaque.
 		const soft = new Set(['raster brush', 'raster eraser', 'raster smudge']);
 		sized.forEach((tool) => {
 			Object.entries(tool.behaviors).forEach(([kind, behavior]) => {

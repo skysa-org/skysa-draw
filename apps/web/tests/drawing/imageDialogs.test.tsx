@@ -16,19 +16,6 @@ import { RotateDialog } from '../../src/drawing/panels/RotateDialog.js';
 import { TrimDialog, type TrimRequest } from '../../src/drawing/panels/TrimDialog.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * The Image operations' dialogs (docs/decisions/0004-the-interface.md), as
- * Photoshop's Image menu asks them: Image size's width and height linked by
- * Constrain proportions, and Resample; Canvas size's width and height,
- * Relative and the anchor; Arbitrary…'s angle and its way; Trim's basis and
- * its sides. Apply or Enter asks for what the fields say, Cancel and Escape
- * leave the drawing. What each was last applied with is where its next
- * opening starts, for the page's life, so the tests of a dialog run in
- * their order: the first sees it as it first opens, and each after it
- * chooses what it reads.
- */
-
-/** A dialog's tests, in their order even in a shuffled run (`--sequence.shuffle`). */
 const IN_ORDER = { shuffle: false } as const;
 
 const CANVAS = { width: 1600, height: 1000 } as const;
@@ -82,7 +69,6 @@ describe('Image size…', IN_ORDER, () => {
 		expect(within(dialog).getByText('Current size: 1,600 × 1,000 px')).toBeDefined();
 		expect(width).toHaveProperty('value', '1600');
 		expect(height).toHaveProperty('value', '1000');
-		// The unit is said after the name, as the field's description.
 		expect(within(dialog).getByRole('spinbutton', { name: 'Width', description: 'px' })).toBe(
 			width
 		);
@@ -103,7 +89,6 @@ describe('Image size…', IN_ORDER, () => {
 		expect(height).toHaveProperty('value', '500');
 		type(height, '333');
 		expect(width).toHaveProperty('value', '533');
-		// A field emptied to type another leaves the other as it was.
 		type(width, '');
 		expect(width).toHaveProperty('value', '');
 		expect(height).toHaveProperty('value', '333');
@@ -113,7 +98,6 @@ describe('Image size…', IN_ORDER, () => {
 		expect(pressed(constrain)).toBe(false);
 		type(width, '1000');
 		expect(height).toHaveProperty('value', '500');
-		// Linked again, the height follows the width.
 		await user.click(constrain);
 		expect(height).toHaveProperty('value', '625');
 	});
@@ -169,7 +153,6 @@ describe('Image size…', IN_ORDER, () => {
 	it('opens with the link and Resample as last applied, a Cancel forgetting nothing', async () => {
 		const user = userEvent.setup();
 		const first = open();
-		// Canceled in the test before: still on.
 		expect(pressed(first.resample)).toBe(true);
 		await user.click(first.resample);
 		await user.click(first.constrain);
@@ -180,7 +163,6 @@ describe('Image size…', IN_ORDER, () => {
 		const second = open();
 		expect(pressed(second.resample)).toBe(false);
 		expect(pressed(second.constrain)).toBe(false);
-		// The sizes are the canvas's each time.
 		expect(second.width).toHaveProperty('value', '1600');
 	});
 });
@@ -214,7 +196,6 @@ describe('Canvas size…', IN_ORDER, () => {
 		};
 	};
 
-	/** The anchor chosen, by its name. */
 	const chosen = (anchors: HTMLElement) =>
 		within(anchors)
 			.getAllByRole('radio')
@@ -229,7 +210,6 @@ describe('Canvas size…', IN_ORDER, () => {
 		expect(pressed(relative)).toBe(false);
 		expect(chosen(anchors)).toEqual(['Center']);
 		await waitFor(() => expect(document.activeElement).toBe(width));
-		// No color for the new area: it is transparent.
 		expect(within(dialog).queryByRole('combobox')).toBeNull();
 		expect(within(dialog).queryByText(/color/i)).toBeNull();
 	});
@@ -260,7 +240,6 @@ describe('Canvas size…', IN_ORDER, () => {
 		expect(angleOf('Top')).toBe('rotate(0 12 12)');
 		expect(angleOf('Left')).toBe('rotate(90 12 12)');
 		expect(angleOf('Center')).toBe('rotate(45 12 12)');
-		// Two squares off: nothing.
 		expect(anchor('Top right').querySelector('svg')).toBeNull();
 		expect(anchor('Bottom right').querySelector('svg')).toBeNull();
 	});
@@ -327,7 +306,6 @@ describe('Canvas size…', IN_ORDER, () => {
 	it('says how much to add or take away while Relative, starting at 0, and asks for the size that makes', async () => {
 		const user = userEvent.setup();
 		const { dialog, width, height, relative, apply, anchor, onApply } = open();
-		// The anchor last applied.
 		expect(anchor('Bottom left').getAttribute('aria-checked')).toBe('true');
 		await user.click(relative);
 		expect(width).toHaveProperty('value', '0');
@@ -335,14 +313,12 @@ describe('Canvas size…', IN_ORDER, () => {
 		type(width, '200');
 		type(height, '-100');
 		expect(within(dialog).getByText('New size: 1,800 × 900 px')).toBeDefined();
-		// Turned off, the fields say the size it makes; on again, how much again.
 		await user.click(relative);
 		expect(width).toHaveProperty('value', '1800');
 		expect(height).toHaveProperty('value', '900');
 		await user.click(relative);
 		expect(width).toHaveProperty('value', '200');
 
-		// Taking away the whole canvas leaves nothing to have.
 		type(width, '-1600');
 		expect(width.getAttribute('aria-invalid')).toBe('true');
 		expect(apply).toHaveProperty('disabled', true);

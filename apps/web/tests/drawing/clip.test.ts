@@ -31,19 +31,8 @@ import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { noop } from './support/tools.js';
 
-/**
- * A clip to the layer below (`document/clip.ts`) draws that layer inside the
- * mask where it is drawn on the canvas, whatever moved: the clip's `<use>`
- * carries the inverse of the clipped layer's own `transform`, written when
- * the clip is made and kept in the same step by every command that changes
- * that `transform`, and live while a drag moves it. Checked by where things
- * are drawn, through the transforms written, and by the bytes an undo gives
- * back. jsdom has no SVG geometry, so nothing here renders.
- */
-
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
-/** A shape, a layer turned a quarter over it, a raster picture, and a moved group of two layers. */
 const LAYERS = `  <title>Clip</title>
   <g id="layer-1" draw:kind="vector" transform="translate(20 10)"><rect width="100" height="100"/></g>
   <g id="layer-2" draw:kind="vector" transform="matrix(0 1 -1 0 300 0)"><circle cx="50" cy="50" r="60"/></g>
@@ -77,7 +66,6 @@ const byId = (editor: EditorDocument, id: string): Element => {
 const transformOf = (editor: EditorDocument, id: string): string | null =>
 	byId(editor, id).getAttribute('transform');
 
-/** Where an element's user units are in the root's, from the transforms written down to it. */
 const placeIn = (root: Element, element: Element | null): Mat =>
 	element === null || element === root
 		? IDENTITY
@@ -95,11 +83,6 @@ const clipUseOf = (editor: EditorDocument, id: string): Element => {
 	return use;
 };
 
-/**
- * Where the clip of the layer `id` draws the layer it names: the clipped
- * layer's user units, then the `<use>`'s `transform` and its `x` and `y`,
- * then the named layer's own `transform`, as SVG draws a `<use>` in a mask.
- */
 const clipPlace = (editor: EditorDocument, id: string): Mat => {
 	const use = clipUseOf(editor, id);
 	const named = byId(editor, (use.getAttribute('href') ?? '').slice(1));
@@ -116,7 +99,6 @@ const clipPlace = (editor: EditorDocument, id: string): Mat => {
 	);
 };
 
-/** Where the layer the clip of `id` names is drawn on the canvas. */
 const belowPlace = (editor: EditorDocument, id: string): Mat => {
 	const named = byId(editor, (clipUseOf(editor, id).getAttribute('href') ?? '').slice(1));
 	return placeIn(editor.root, named);
@@ -128,12 +110,10 @@ const expectMatrix = (actual: Mat, expected: Mat): void => {
 	});
 };
 
-/** The clip of `id` shows the layer below just where that layer is drawn. */
 const expectClipTrue = (editor: EditorDocument, id: string): void => {
 	expectMatrix(clipPlace(editor, id), belowPlace(editor, id));
 };
 
-/** The `<use>`'s `transform` is the inverse of the clipped layer's own. */
 const expectInverse = (editor: EditorDocument, id: string): void => {
 	expectMatrix(
 		parseTransform(clipUseOf(editor, id).getAttribute('transform')),
@@ -154,7 +134,6 @@ const at = (x: number, y: number): PointerSample => ({
 	primaryKey: false,
 });
 
-/** The viewport's context for an active layer and the layers chosen. */
 const contextFor = (
 	editor: EditorDocument,
 	active: string,
@@ -178,7 +157,6 @@ const contextFor = (
 		notify: vi.fn<(message: string) => void>(),
 	});
 
-/** The drawing with `layer-2` clipped to `layer-1`, the clip one step of the history. */
 const clipped = (body?: string): EditorDocument => {
 	const editor = open(body);
 	editor.execute(clipToBelow(editor.root, 'layer-2'));
@@ -311,7 +289,6 @@ describe('a clipped layer moved', () => {
 });
 
 describe('a clip in a group', () => {
-	/** The group's two layers, the upper clipped to the lower. */
 	const grouped = (): EditorDocument => {
 		const editor = open();
 		editor.execute(clipToBelow(editor.root, 'layer-6'));
@@ -412,7 +389,6 @@ describe('a duplicate of a clipped layer', () => {
 });
 
 describe('a file whose clip does not carry the inverse', () => {
-	/** Made before the clip kept itself, or by hand: `layer-2` turned, its `<use>` with no transform. */
 	const OLD = LAYERS.replace(
 		'  <title>Clip</title>',
 		'  <title>Clip</title>\n  <defs><mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1"/></mask></defs>'

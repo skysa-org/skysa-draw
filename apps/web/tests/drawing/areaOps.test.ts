@@ -18,16 +18,6 @@ import {
 import { outlinePath, type PixelMask, traceMask } from '../../src/drawing/tools/raster/trace.js';
 import type { Region } from '../../src/drawing/tools/types.js';
 
-/**
- * What is done to an area's outline as a whole (`areaOps.ts`): the
- * selection tools' four modes, met with a plain area and an inverse, and
- * Modify… Each result is read back as the area reads it (`areaPolygons`,
- * `areaHolds`), cell center by cell center, and its path is checked to be
- * the area's grammar: absolute, straight, closed, two decimals, outer loops
- * clockwise and holes the other way, so `nonzero` winds once around what is
- * selected and never twice.
- */
-
 type Point = Readonly<{ x: number; y: number }>;
 
 const CANVAS: Box = { x: 0, y: 0, width: 200, height: 100 };
@@ -46,7 +36,6 @@ const defined = (region: Region | undefined): Region => {
 	return region;
 };
 
-/** A mask from rows of text: `#` selected, anything else not. */
 const maskOf = (...rows: readonly string[]): PixelMask => {
 	const width = rows[0]?.length ?? 0;
 	const selected = new Uint8Array(width * rows.length);
@@ -58,17 +47,14 @@ const maskOf = (...rows: readonly string[]): PixelMask => {
 	return { selected, width, height: rows.length };
 };
 
-/** A mask's outline, as the wand traces it, at `scale` units a pixel. */
 const traced = (mask: PixelMask, scale = 1): string => {
 	const path = outlinePath(traceMask(mask), [scale, 0, 0, scale, 0, 0]);
 	if (path === undefined) throw new Error('the mask has an outline');
 	return path;
 };
 
-/** A ring as the wand makes one: 30 units a side with a hole of 10 in the middle, at 10 units a pixel. */
 const RING = traced(maskOf('###', '#.#', '###'), 10);
 
-/** The area as a stroke holds it, enough of it for `areaHolds`. */
 const areaOf = (region: Region, canvas: Box = CANVAS): Area => ({
 	path: region.path,
 	inverted: region.inverted,
@@ -79,7 +65,6 @@ const areaOf = (region: Region, canvas: Box = CANVAS): Area => ({
 	shape: undefined,
 });
 
-/** How many times the path winds around a point, as `nonzero` counts it. */
 const windingAt = (path: string, p: Point): number =>
 	areaPolygons(path).reduce(
 		(total, polygon) =>
@@ -94,17 +79,14 @@ const windingAt = (path: string, p: Point): number =>
 		0
 	);
 
-/** Every unit's center in a box. */
 const centersIn = (box: Box): readonly Point[] =>
 	Array.from({ length: box.height }, (_, j) =>
 		Array.from({ length: box.width }, (_, i) => ({ x: box.x + i + 0.5, y: box.y + j + 0.5 }))
 	).flat();
 
-/** Whether a region selects the unit whose center is `p`, as the ants draw it. */
 const holds = (region: Region | undefined, p: Point, canvas: Box = CANVAS): boolean =>
 	region !== undefined && areaHolds(areaOf(region, canvas), p);
 
-/** The centers in `box` where what the region selects is not what `expected` says. */
 const mismatches = (
 	region: Region | undefined,
 	box: Box,
@@ -112,18 +94,15 @@ const mismatches = (
 	canvas: Box = CANVAS
 ): readonly Point[] => centersIn(box).filter((p) => holds(region, p, canvas) !== expected(p));
 
-/** Whether a point is inside a box, its left and top edges in and its right and bottom ones out. */
 const inBox = (box: Box, p: Point): boolean =>
 	p.x >= box.x && p.x < box.x + box.width && p.y >= box.y && p.y < box.y + box.height;
 
-/** The distance from a unit's center to the nearest center of a box of whole units. */
 const distanceToBox = (box: Box, p: Point): number => {
 	const dx = Math.max(0, box.x + 0.5 - p.x, p.x - (box.x + box.width - 0.5));
 	const dy = Math.max(0, box.y + 0.5 - p.y, p.y - (box.y + box.height - 0.5));
 	return Math.hypot(dx, dy);
 };
 
-/** Twice the signed area: positive for a polygon wound clockwise on a y-down screen. */
 const signedArea2 = (polygon: readonly Point[]): number =>
 	polygon.reduce((sum, p, i) => {
 		const q = polygon[(i + 1) % polygon.length] ?? p;
@@ -135,11 +114,6 @@ const PAIR = `${NUMBER} ${NUMBER}`;
 const SUBPATH = `M ${PAIR}(?: L ${PAIR})+ Z`;
 const GRAMMAR = new RegExp(`^${SUBPATH}(?: ${SUBPATH})*$`);
 
-/**
- * That a path is the area's grammar and winds once around what it selects:
- * at every unit's center in `box`, 0 or 1, never more and never less, so its
- * outer loops are clockwise and its holes are not.
- */
 const expectWellFormed = (path: string, box: Box): void => {
 	expect(path).toMatch(GRAMMAR);
 	const windings = new Set(centersIn(box).map((p) => windingAt(path, p)));
@@ -479,7 +453,6 @@ describe('modifyArea: border', () => {
 });
 
 describe('modifyArea: smooth', () => {
-	// A square with a notch a unit wide in its top edge, and a speck apart from it.
 	const notched = 'M 0 0 L 20 0 L 20 1 L 21 1 L 21 0 L 40 0 L 40 40 L 0 40 Z';
 	const speck = rect(60, 60, 1, 1);
 	const region = plain(addToArea(notched, speck), 6);

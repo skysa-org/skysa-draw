@@ -18,11 +18,6 @@ import {
 } from '../../src/drawing/keys.js';
 import { TOOL_IDS } from '../../src/drawing/tools/types.js';
 
-/**
- * The keys (docs/decisions/0004-the-interface.md): one map, read here the
- * way the frame reads a keyboard event.
- */
-
 const key = (name: string, init: Partial<KeyLike> = {}): KeyLike => ({
 	key: name,
 	ctrlKey: false,
@@ -97,7 +92,6 @@ describe('toolFor', () => {
 		expect(toolFor(key('J', { shiftKey: true }), false, 'remove')).toBe('redEye');
 		expect(toolFor(key('J', { shiftKey: true }), true, 'redEye')).toBe('remove');
 		expect(toolFor(key('J', { shiftKey: true }), false, 'brush')).toBe('remove');
-		// A letter of one tool takes no Shift.
 		expect(toolFor(key('B', { shiftKey: true }), false, 'brush')).toBeUndefined();
 	});
 
@@ -251,7 +245,6 @@ describe('editActionFor', () => {
 		'makes a new layer with Insert, which a browser tab hears, bare only (mac: %s)',
 		(isMac) => {
 			expect(editActionFor(key('Insert'), isMac)).toBe('newLayer');
-			// Shift and Insert pastes, and Ctrl and Insert copies, on Windows and Linux.
 			expect(editActionFor(key('Insert', { shiftKey: true }), isMac)).toBeUndefined();
 			expect(editActionFor(key('Insert', primary(isMac)), isMac)).toBeUndefined();
 			expect(editActionFor(key('Insert', { altKey: true }), isMac)).toBeUndefined();
@@ -293,7 +286,6 @@ describe('editActionFor', () => {
 			expect(editActionFor(key('Backspace', held), isMac)).toBe('fillAreaStroke');
 			expect(editActionFor(key('F5', { shiftKey: true }), isMac)).toBe('fillDialog');
 			expect(editActionFor(key('Backspace', { shiftKey: true }), isMac)).toBe('fillDialog');
-			// I alone is the eyedropper's, F6 and F5 alone the browser's, Shift and Delete a delete.
 			expect(editActionFor(key('i', held), isMac)).toBeUndefined();
 			expect(editActionFor(key('F6'), isMac)).toBeUndefined();
 			expect(editActionFor(key('F6', held), isMac)).toBeUndefined();
@@ -310,7 +302,6 @@ describe('editActionFor', () => {
 		(isMac) => {
 			const held = { ...primary(isMac), shiftKey: true };
 			expect(editActionFor(key(';', held), isMac)).toBe('toggleSnap');
-			// What Shift makes of the key on a US keyboard.
 			expect(editActionFor(key(':', held), isMac)).toBe('toggleSnap');
 			expect(editActionFor(key(';', primary(isMac)), isMac)).toBeUndefined();
 			expect(editActionFor(key(';'), isMac)).toBeUndefined();
@@ -335,7 +326,6 @@ describe('editActionFor', () => {
 			expect(
 				editActionFor(key('Backspace', { altKey: true, shiftKey: true }), isMac)
 			).toBeUndefined();
-			// AltGr is Ctrl and Alt on Windows.
 			expect(
 				editActionFor(key('Backspace', { altKey: true, ctrlKey: true }), isMac)
 			).toBeUndefined();
@@ -402,7 +392,6 @@ describe('editActionFor', () => {
 });
 
 describe('shortcutFor', () => {
-	/** A shown key read back as the event it names: `⇧⌘I` or `Ctrl+Shift+I` as Shift, the primary key and I. */
 	const GLYPHS: Readonly<Record<string, string>> = {
 		'⌫': 'Backspace',
 		'↩': 'Enter',

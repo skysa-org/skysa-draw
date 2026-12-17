@@ -25,16 +25,6 @@ import {
 	toolContext,
 } from './support/tools.js';
 
-/**
- * The smudge on a raster layer (docs/decisions/0004-the-interface.md: "Push
- * pixels") against a fake editor and a fake 2D context that keeps real
- * pixels, so a stroke can be seen to read the layer's pixels, push color
- * along and write them back, and the commit be seen to be one command. What
- * this cannot show is how a dab looks on a real canvas, the decoding of a
- * real picture, or the screen's mirror in place through a real view; jsdom
- * has no canvas and no `Path2D`, and the area's test stubs one.
- */
-
 vi.mock('../../src/drawing/document/commands.js', () => ({
 	replaceRasterImage: (
 		layerId: string,
@@ -58,7 +48,6 @@ vi.mock('../../src/drawing/document/commands.js', () => ({
 	editLayer: () => undefined,
 }));
 
-/** `Path2D` as the area's test stubs it: the path, kept to be read back. */
 class FakePath2D {
 	constructor(readonly d: string) {}
 }
@@ -71,7 +60,6 @@ type Fake2D = Readonly<{
 	named: (name: string) => Call[];
 }>;
 
-/** A context over `canvas` that keeps its pixels, reads and writes them, and records the rest. */
 const fake2D = (canvas: HTMLCanvasElement): Fake2D & Record<string, unknown> => {
 	const pixels = new Uint8ClampedArray(canvas.width * canvas.height * 4);
 	const calls: Call[] = [];
@@ -95,7 +83,6 @@ const fake2D = (canvas: HTMLCanvasElement): Fake2D & Record<string, unknown> => 
 			calls.push({ name: 'setTransform', args });
 			transform = args;
 		},
-		// A stubbed path's numbers, as a rectangle, drawn opaque: a mask of the area.
 		fill: (path: unknown) => {
 			calls.push({ name: 'fill', args: [path] });
 			if (!(path instanceof FakePath2D)) return;
@@ -117,7 +104,6 @@ const fake2D = (canvas: HTMLCanvasElement): Fake2D & Record<string, unknown> => 
 		getImageData: (x: number, y: number, width: number, height: number) => {
 			calls.push({ name: 'getImageData', args: [x, y, width, height] });
 			const data = new Uint8ClampedArray(width * height * 4);
-			// A pixel off the canvas reads as transparent black, as the canvas's does.
 			for (let i = 0; i < width * height; i += 1) {
 				const column = x + (i % width);
 				const row = y + Math.floor(i / width);
@@ -146,7 +132,6 @@ const fake2D = (canvas: HTMLCanvasElement): Fake2D & Record<string, unknown> => 
 };
 
 let contexts = new Map<HTMLCanvasElement, Fake2D>();
-/** What `img.decode()` returns: settled at once, unless a test holds it. */
 let decoding: Promise<void> = Promise.resolve();
 
 const fakeOf = (canvas: HTMLCanvasElement): Fake2D => {
@@ -268,7 +253,6 @@ const surfaceOf = (fake: Fake): RasterSurface => {
 	return surface;
 };
 
-/** The layer's pixels: red on the left half, blue on the right. */
 const paintHalves = (surface: RasterSurface): void => {
 	const { pixels } = fakeOf(surface.canvas);
 	for (let i = 0; i < SIZE.width * SIZE.height; i += 1) {
@@ -281,7 +265,6 @@ const pixelOf = (surface: RasterSurface, x: number, y: number): number[] => {
 	return Array.from(fakeOf(surface.canvas).pixels.subarray(offset, offset + 4));
 };
 
-/** From the red into the blue, along the middle row. */
 const ACROSS = [14, 18, 22, 26];
 
 const stroke = (fake: Fake, xs: readonly number[] = ACROSS): void => {
@@ -308,7 +291,6 @@ describe('the smudge', () => {
 		const layerCtx = fakeOf(surface.canvas);
 		expect(layerCtx.named('getImageData').length).toBeGreaterThan(0);
 		expect(layerCtx.named('putImageData').length).toBeGreaterThan(0);
-		// Red dragged into the blue, and nothing far from the stroke touched.
 		expect(pixelOf(surface, 21, 10)[0]).toBeGreaterThan(0);
 		expect(pixelOf(surface, 24, 10)[0]).toBeGreaterThan(0);
 		expect(pixelOf(surface, 5, 10)).toEqual(RED);
@@ -344,7 +326,6 @@ describe('the smudge', () => {
 
 		smudge().end(fake.context, at(22, 10));
 		await Promise.all(fake.pending);
-		// The canvas cleared whole, with no transform: the landed stroke's own clear.
 		expect(screenCtx.named('clearRect').at(-1)?.args).toEqual([0, 0, 40, 20]);
 	});
 

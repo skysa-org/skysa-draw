@@ -42,31 +42,16 @@ import { freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
 import { stubWindowWidth, type Width } from './support/window.js';
 
-/**
- * The frame (docs/ARCHITECTURE.md §7, "The interface"): the same pieces placed
- * by size class, the keys that reach them, and the drawing saved as it is
- * edited. The document is a fake here, with spies where the frame calls into
- * it and a hand to edit it with; what a real document does to the SVG is
- * `layersPanel.test.tsx`'s and the document's own tests' business.
- */
-
-/** A drawing whose title says the opener cannot take it, as a file from elsewhere might be. */
 const BROKEN = 'Broken';
 
 const fake = vi.hoisted(() => {
 	type Fake = EditorDocument & {
-		/**
-		 * Changes the text as a command would, telling the subscribers unless
-		 * `quietly`; not `dirty` for an undo back to the text it opened.
-		 */
 		edit: (text: string, quietly?: boolean, dirty?: boolean) => void;
 	};
 	const undo = vi.fn();
 	const redo = vi.fn();
-	/** Told of raster work as it starts (`openDocument`'s `onPending`). */
 	type Pending = (work: Promise<unknown>) => void;
 	const opened: Fake[] = [];
-	/** The kind of the one layer the next document opened has. */
 	const settings = { kind: 'vector' as 'vector' | 'raster' };
 	const open = vi.fn((text: string, onPending?: Pending): EditorDocument | undefined => {
 		if (text.includes(`<title>Broken</title>`)) return undefined;
@@ -93,7 +78,6 @@ const fake = vi.hoisted(() => {
 			dirty: state.dirty,
 			version: state.version,
 		});
-		// One object per version, as `useSyncExternalStore` needs of a snapshot.
 		const snapshots = new Map<number, DocumentSnapshot>();
 		const document: Fake = {
 			root: window.document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
@@ -113,7 +97,6 @@ const fake = vi.hoisted(() => {
 				listeners.add(listener);
 				return () => listeners.delete(listener);
 			},
-			// Told on, as the real document tells the session; nothing waits for it here.
 			pending: (job) => {
 				onPending?.(job);
 			},
@@ -133,38 +116,27 @@ const fake = vi.hoisted(() => {
 
 vi.mock('../../src/drawing/document/openDocument.js', () => ({ openDocument: fake.open }));
 
-// The real one, watched, so a test sees what Modify… asked of it and can have it leave nothing.
 vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 	const real = await importOriginal<typeof areaOps>();
 	return { ...real, modifyArea: vi.fn(real.modifyArea) };
 });
 
-// The real one, but for what an alignment does to the layers, which is
-// `align.test.ts`'s: here it is only seen to be asked.
 vi.mock('../../src/drawing/tools/common/align.js', async (importOriginal) => {
 	const real = await importOriginal<typeof align>();
 	return { ...real, arrangeLayers: vi.fn(() => Promise.resolve(true)) };
 });
 
-// The real one, watched, so a test can count the saves the editor sends.
 vi.mock('../../src/store/drawings.js', async (importOriginal) => {
 	const real = await importOriginal<typeof drawings>();
 	return { ...real, saveDrawing: vi.fn(real.saveDrawing) };
 });
 
-/** The texts sent to the store for the drawing `id` since `vi.mocked(saveDrawing)` was last cleared. */
 const sent = (id: string): readonly string[] =>
 	vi
 		.mocked(saveDrawing)
 		.mock.calls.filter(([, each]) => each === id)
 		.map(([, , text]) => text);
 
-/**
- * The Image operations' own, mocked to what the frame asks of them, which
- * `imageMenu.test.tsx` says more of: Canvas size's command sets the canvas's
- * `viewBox`, so the view is seen to fit the new canvas, and Image size has
- * nothing to do.
- */
 const image = vi.hoisted(() => ({
 	resizeCanvas: vi.fn(
 		(_root: Element, _opened: unknown, size: Readonly<{ width: number; height: number }>) => ({
@@ -190,7 +162,6 @@ vi.mock('../../src/drawing/document/canvasOps.js', () => ({
 	revealAll: vi.fn(() => Promise.resolve('nothing')),
 }));
 
-/** The export module's, mocked to what the frame asks of it: placing a picture, and the dialog. */
 const exporting = vi.hoisted(() => ({ placePicture: vi.fn() }));
 
 vi.mock('../../src/drawing/export/place.js', () => ({ placePicture: exporting.placePicture }));
@@ -211,14 +182,12 @@ vi.mock('../../src/drawing/export/ExportDialog.js', () => ({
 		) : null,
 }));
 
-/** The document the editor opened last. */
 const lastOpened = () => {
 	const document = fake.opened.at(-1);
 	if (document === undefined) throw new Error('nothing was opened');
 	return document;
 };
 
-/** The editor as the route holds it: the id is the URL's, and `onReplaced` moves it. */
 const Routed = ({
 	first,
 	onBack,
@@ -268,30 +237,23 @@ const renderEditor = async (
 	);
 	const view = render(strict ? <StrictMode>{editor}</StrictMode> : editor);
 	await screen.findByRole('heading', { name: title });
-	// The title is in the bar as soon as the row is, and the document opens
-	// from the row a moment later: until then the frame has no tools.
 	if (title !== BROKEN) await screen.findByRole('toolbar', { name: 'Tools' });
 	return { db, made, onBack, onReplaced, onDeleted, view };
 };
 
-/** Long enough for a pending save to have fired, and for anything it led to. */
 const pastTheSave = () => new Promise((resolve) => setTimeout(resolve, AUTOSAVE_DEBOUNCE_MS + 100));
 
-/** Where `a` is in the page against `b`: before it, in reading order. */
 const precedes = (a: Element, b: Element): boolean =>
 	(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-/** The tool bar's one button for both colors. */
 const colors = () => screen.getByRole('button', { name: 'Colors' });
 
-/** What a screen reader says after the colors' name: each color's sentence, the fill's first. */
 const colorsSaid = () =>
 	(colors().getAttribute('aria-describedby') ?? '')
 		.split(' ')
 		.map((id) => document.getElementById(id)?.textContent);
 
 const rowText = async (db: DrawDatabase, id: string) => (await getDrawing(db, id))?.text;
-/** The rows a user can see: a delete leaves a tombstone until the push sends it. */
 const liveRows = async (db: DrawDatabase) => (await db.drawings.toArray()).filter(isLive);
 
 describe('the editor frame, by size class', () => {
@@ -311,7 +273,6 @@ describe('the editor frame, by size class', () => {
 		expect(precedes(options, tools)).toBe(true);
 		expect(screen.queryByRole('button', { name: 'Drawings' })).toBeNull();
 		expect(screen.queryByRole('complementary')).toBeNull();
-		// No room in the bar for the zoom: it is under More.
 		expect(screen.queryByRole('button', { name: '100%' })).toBeNull();
 		await user.click(screen.getByRole('button', { name: 'More' }));
 		expect(screen.getByRole('menuitem', { name: /Fit to window/ })).toBeDefined();
@@ -321,7 +282,6 @@ describe('the editor frame, by size class', () => {
 		const sheet = await screen.findByRole('dialog', { name: 'Layers' });
 		expect(sheet.classList.contains('panel-sheet')).toBe(true);
 		expect(within(sheet).getByRole('list', { name: 'Layers' })).toBeDefined();
-		// Its properties are inside it, there being no properties panel.
 		expect(within(sheet).getByRole('slider', { name: 'Opacity' })).toBeDefined();
 
 		fireEvent.click(screen.getByRole('button', { name: 'Back to drawings' }));
@@ -454,12 +414,10 @@ describe('the editor frame', () => {
 		const user = userEvent.setup();
 		await renderEditor('expanded');
 		expect(colorsSaid()).toEqual(['Fill color: #111827', 'Stroke color: none']);
-		// The default stroke is none, so after the swap the fill is.
 		fireEvent.keyDown(window, { key: 'x' });
 		await waitFor(() =>
 			expect(colorsSaid()).toEqual(['Fill color: none', 'Stroke color: #111827'])
 		);
-		// The bar has no reset of its own: it is the color panel's, which the colors open.
 		expect(screen.queryByRole('button', { name: 'Reset colors' })).toBeNull();
 		await user.click(colors());
 		await user.click(await screen.findByRole('button', { name: 'Reset colors' }));
@@ -547,7 +505,6 @@ describe('the editor frame', () => {
 		});
 		expect(first.defaultPrevented).toBe(true);
 		await waitFor(() => expect(snap().getAttribute('aria-pressed')).toBe('false'));
-		// With the brush in hand, which has no Snap to show, and back.
 		fireEvent.keyDown(window, { key: 'b' });
 		await waitFor(() => expect(screen.queryByRole('button', { name: 'Snap' })).toBeNull());
 		act(() => {
@@ -649,13 +606,11 @@ describe('the selection bar', () => {
 			expect.anything()
 		);
 
-		// Modify… opens where it was last applied, at the area's feather now.
 		await user.click(screen.getByRole('button', { name: 'Modify…' }));
 		const again = await screen.findByRole('dialog', { name: 'Modify selection' });
 		expect(
 			within(again).getByRole('spinbutton', { name: 'Feather radius in pixels' })
 		).toHaveProperty('value', '12');
-		// The area dropped under it takes the dialog with it, for good.
 		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		selectAll();
@@ -663,7 +618,6 @@ describe('the selection bar', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
-	/** The fake drawing's canvas, and the area Select all makes of it. */
 	const CANVAS = { x: 0, y: 0, width: 1600, height: 1000 } as const;
 	const WHOLE = { path: rectPath(CANVAS) ?? '', inverted: false, feather: 0 };
 
@@ -690,13 +644,11 @@ describe('the selection bar', () => {
 		vi.mocked(areaOps.modifyArea).mockReturnValueOnce(made);
 		await user.click(within(dialog).getByRole('button', { name: 'Apply' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-		// Under the frame's indicator, which puts itself in place two frames first.
 		await waitFor(() =>
 			expect(areaOps.modifyArea).toHaveBeenLastCalledWith(WHOLE, 'contract', 20, CANVAS)
 		);
 		await waitFor(() => expect(window.document.querySelector('.applying')).toBeNull());
 
-		// The area is the one Modify… made: its Feather starts at that area's feather.
 		await user.click(screen.getByRole('button', { name: 'Modify…' }));
 		const again = await screen.findByRole('dialog', { name: 'Modify selection' });
 		await user.click(within(again).getByRole('radio', { name: 'Feather' }));
@@ -721,7 +673,6 @@ describe('the selection bar', () => {
 				'That would leave nothing selected, so the selection is unchanged.'
 			)
 		).toBeDefined();
-		// Areas are not in the history: one lost here could not be got back.
 		expect(bar()).not.toBeNull();
 	});
 
@@ -732,7 +683,6 @@ describe('the selection bar', () => {
 		selectAll();
 		fireEvent.keyDown(window, { key: 'm' });
 		await waitFor(() => expect(bar()).not.toBeNull());
-		// With the marquee: its own options give way to Apply and Cancel while it lasts.
 		expect(screen.getByRole('group', { name: 'Selection mode' })).toBeDefined();
 		await user.click(screen.getByRole('button', { name: 'Transform selection' }));
 		await waitFor(() => expect(barButtons()).toEqual(['Apply', 'Cancel']));
@@ -807,7 +757,6 @@ describe('selecting from a vector layer’s items', () => {
 		fake.settings.kind = 'vector';
 	});
 
-	/** The fake drawing's one layer, a vector layer holding a rectangle and a circle, read again. */
 	const twoItems = () => {
 		const document = lastOpened();
 		const svg = 'http://www.w3.org/2000/svg';
@@ -842,12 +791,10 @@ describe('selecting from a vector layer’s items', () => {
 		expect(layers().getByRole('button', { name: 'Ellipse Selected' })).toBeDefined();
 		expect(layers().getByRole('button', { name: 'Rectangle' })).toBeDefined();
 		await waitFor(() => expect(bar()).not.toBeNull());
-		// The canvas shows it, with the move tool's box.
 		expect(
 			window.document.querySelector('.viewport-overlay [data-draw-selection]')
 		).not.toBeNull();
 
-		// Every element selected on the canvas, Ctrl or ⌘ A: both rows say so.
 		fireEvent.keyDown(window, { key: 'a', ctrlKey: true, metaKey: true });
 		await waitFor(() =>
 			expect(layers().getByRole('button', { name: 'Rectangle Selected' })).toBeDefined()
@@ -893,7 +840,6 @@ describe('the move tool’s alignment', () => {
 		vi.mocked(align.arrangeLayers).mockClear();
 	});
 
-	/** The drawing's one layer put in its root, which the fake leaves empty, and the move tool taken up again to see it. */
 	const withLayer = async () => {
 		const layer = window.document.createElementNS('http://www.w3.org/2000/svg', 'g');
 		layer.setAttribute('id', 'layer-1');
@@ -911,7 +857,6 @@ describe('the move tool’s alignment', () => {
 			await renderEditor(width);
 			const options = screen.getByRole('toolbar', { name: 'Tool options' });
 			const group = within(options).getByRole('group', { name: 'Align' });
-			// Nothing in the drawing to move yet.
 			expect(within(group).getByRole('button', { name: 'Align left edges' })).toHaveProperty(
 				'disabled',
 				true
@@ -926,7 +871,6 @@ describe('the move tool’s alignment', () => {
 			expect(arrangement).toEqual({ kind: 'align', edge: 'left' });
 			expect(alignTo).toBe('selection');
 
-			// One layer: nothing to distribute, to the selection or the canvas.
 			await user.click(screen.getByRole('button', { name: 'More alignment' }));
 			expect(screen.queryByRole('menuitem', { name: /^Distribute/ })).toBeNull();
 			await user.click(screen.getByRole('menuitemradio', { name: 'Align to canvas' }));
@@ -954,7 +898,6 @@ describe('the move tool’s alignment', () => {
 });
 
 describe('editing a text from the select tool', () => {
-	/** A text of the drawing's one layer, at 50, 50, with `attributes`, and the document finding its layer. */
 	const withText = (attributes: Readonly<Record<string, string>>) => {
 		const document = lastOpened();
 		const svg = 'http://www.w3.org/2000/svg';
@@ -973,7 +916,6 @@ describe('editing a text from the select tool', () => {
 		return document;
 	};
 
-	/** A mouse's double press on the canvas at 50, 50. */
 	const doublePress = () => {
 		const canvas = screen.getByRole('region', { name: 'Canvas' });
 		const press = (type: 'pointerdown' | 'pointerup') =>
@@ -1011,7 +953,6 @@ describe('editing a text from the select tool', () => {
 		fireEvent.keyDown(field, { key: 'Escape' });
 		expect(screen.queryByRole('textbox', { name: 'Text' })).toBeNull();
 		expect(execute).not.toHaveBeenCalled();
-		// Kept for the next new text, as Photoshop keeps them.
 		expect(size.getAttribute('aria-valuetext')).toBe('20 px');
 	});
 
@@ -1115,7 +1056,6 @@ describe('the editor saving', () => {
 
 	it('asks before the page goes while a stroke is still being encoded, and not once every one lands as nothing', async () => {
 		await renderEditor('expanded');
-		// Strokes whose encoding the test lands.
 		const first = Promise.withResolvers<void>();
 		const second = Promise.withResolvers<void>();
 
@@ -1127,7 +1067,6 @@ describe('the editor saving', () => {
 		await pastTheSave();
 		expect(asksBeforeLeaving()).toBe(true);
 
-		// Strokes that reached no pixel, say: no edit.
 		first.resolve();
 		await pastTheSave();
 		expect(asksBeforeLeaving()).toBe(true);
@@ -1159,7 +1098,6 @@ describe('the editor saving', () => {
 			expect(await rowText(db, made.id)).toBe(made.text);
 			expect(asksBeforeLeaving()).toBe(true);
 
-			// Tried once more as it closes, and refused: the edits go with it.
 			view.unmount();
 			await waitFor(() => {
 				expect(asksBeforeLeaving()).toBe(false);
@@ -1171,8 +1109,6 @@ describe('the editor saving', () => {
 	});
 
 	it('writes what is pending when asked to settle, without waiting for the pause, and names nothing once it is in', async () => {
-		// A newer build closing the database, a source let go, an export: each
-		// asks first (`store/heldEdits.ts`).
 		const { db, made } = await renderEditor('expanded');
 		const edited = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		act(() => lastOpened().edit(edited));
@@ -1208,11 +1144,7 @@ describe('the editor saving', () => {
 		try {
 			const settles = vi
 				.spyOn(document, 'settle')
-				// Settling's own.
 				.mockImplementationOnce(() => Promise.resolve())
-				// The pending save's. Once it has read what it writes, an edit is
-				// made and its pause runs out, which sets off a save of its own
-				// while this one is on its way.
 				.mockImplementationOnce(() => {
 					const settled = Promise.resolve();
 					queueMicrotask(() => {
@@ -1225,7 +1157,6 @@ describe('the editor saving', () => {
 					});
 					return settled;
 				})
-				// That save's, held until the first is in.
 				.mockImplementationOnce(
 					() =>
 						new Promise((resolve) => {
@@ -1239,7 +1170,6 @@ describe('the editor saving', () => {
 
 			expect(await settling).toEqual({ failing: [], rejected: 0 });
 			expect(await rowText(db, made.id)).toBe(second);
-			// Settling's own and the two saves': none of settling's own beside them.
 			expect(settles).toHaveBeenCalledTimes(3);
 		} finally {
 			vi.useRealTimers();
@@ -1251,18 +1181,15 @@ describe('the editor saving', () => {
 		const first = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const stroke = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
 		const document = lastOpened();
-		// Raster work every save and the settle wait on, landing with the stroke.
 		const encoding = Promise.withResolvers<void>();
 		act(() => document.pending(encoding.promise));
 		const settle = vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
 		act(() => document.edit(first));
-		// The pause's save, waiting on the raster work.
 		await waitFor(() => expect(settle).toHaveBeenCalledTimes(1));
 		vi.mocked(saveDrawing).mockClear();
 		const settling = settleEditors();
 		await waitFor(() => expect(settle).toHaveBeenCalledTimes(2));
 
-		// The stroke lands: its pause is set, and the settle finds it.
 		act(() => {
 			document.edit(stroke);
 			encoding.resolve();
@@ -1334,7 +1261,6 @@ describe('the editor saving', () => {
 		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
 		await waitFor(() => expect(editorsRegistered()).toBe(0));
 
-		// Raster work, which may yet be an edit, until it lands.
 		const encoding = Promise.withResolvers<void>();
 		act(() => document.pending(encoding.promise));
 		expect(editorsRegistered()).toBe(1);
@@ -1376,7 +1302,6 @@ describe('the editor saving', () => {
 
 		const named = { failing: [drawingRef(made)], rejected: 0 };
 		expect(both).toEqual([named, named]);
-		// The pending save, and the one try more.
 		expect(tries).toHaveBeenCalledTimes(2);
 		db.drawings.hook('updating').unsubscribe(refuse);
 	});
@@ -1396,7 +1321,6 @@ describe('the editor saving', () => {
 		act(() => lastOpened().edit(edited));
 		view.unmount();
 
-		// Settling while the close's save is under way waits for it.
 		expect(flushEditors()).toHaveLength(1);
 		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
 		await waitFor(() => expect(flushEditors()).toHaveLength(0));
@@ -1417,7 +1341,6 @@ describe('the editor saving', () => {
 
 	it('names the drawing when it has not settled in time, so that a source let go keeps its rows', async () => {
 		const { made, view } = await renderEditor('expanded');
-		// Raster work whose encoding does not land until the test is over.
 		const encoding = Promise.withResolvers<void>();
 		act(() => lastOpened().pending(encoding.promise));
 		vi.spyOn(lastOpened(), 'settle').mockImplementation(() => new Promise(() => undefined));
@@ -1427,7 +1350,6 @@ describe('the editor saving', () => {
 			await vi.advanceTimersByTimeAsync(FLUSH_WAIT_MS);
 
 			expect(await settling).toEqual({ failing: [drawingRef(made)], rejected: 0 });
-			// Closed, and gone from the registry, before the clock is real again.
 			view.unmount();
 			await vi.advanceTimersByTimeAsync(FLUSH_WAIT_MS);
 			expect(flushEditors()).toHaveLength(0);
@@ -1439,7 +1361,6 @@ describe('the editor saving', () => {
 
 	it('withdraws once closed, if settling as it closes has not answered in time', async () => {
 		const { view } = await renderEditor('expanded');
-		// Raster work whose encoding does not land until the test is over.
 		const encoding = Promise.withResolvers<void>();
 		act(() => lastOpened().pending(encoding.promise));
 		vi.spyOn(lastOpened(), 'settle').mockImplementation(() => new Promise(() => undefined));
@@ -1466,18 +1387,14 @@ describe('the editor saving', () => {
 		act(() => lastOpened().edit(edited));
 		await pastTheSave();
 		expect(await rowText(db, made.id)).toBe(made.text);
-		// The row as the store has it, which the refused save hands the editor,
-		// is the one it opened: nothing is kept beside it or in its place.
 		expect(await liveRows(db)).toHaveLength(1);
 
-		// The store takes it again, and the drawing is closed before another change.
 		db.drawings.hook('updating').unsubscribe(refuse);
 		view.unmount();
 
 		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
 	});
 
-	/** The ways a page leaves: hidden, as a phone hides it switching apps, and going. */
 	const LEAVING: readonly (readonly [string, () => void])[] = [
 		[
 			'hidden',
@@ -1497,11 +1414,6 @@ describe('the editor saving', () => {
 		],
 	];
 
-	/**
-	 * A page a phone has frozen: the autosave's pause, however long, never
-	 * comes, and only what settling does is done. Answers how to bring the
-	 * page back, its timers and its visibility, before the test's cleanup.
-	 */
 	const frozen = (): (() => void) => {
 		const realSetTimeout = globalThis.setTimeout;
 		const paused = (wait: number | undefined) =>
@@ -1523,8 +1435,6 @@ describe('the editor saving', () => {
 			const { db, made } = await renderEditor('expanded');
 			const stroke = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 			const document = lastOpened();
-			// A stroke whose encoding has not landed, and which is an edit only
-			// once it does: here, once the document is asked to settle.
 			const encoding: { land: () => void } = { land: () => undefined };
 			vi.spyOn(document, 'settle').mockImplementationOnce(
 				() =>
@@ -1556,7 +1466,6 @@ describe('the editor saving', () => {
 			const { db, made } = await renderEditor('expanded');
 			const stroke = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 			const document = lastOpened();
-			// A settle under way, held at raster work that has not landed.
 			const held: { release: () => void } = { release: () => undefined };
 			const encoding = new Promise<void>((resolve) => {
 				held.release = resolve;
@@ -1585,7 +1494,6 @@ describe('the editor saving', () => {
 			const { db, made } = await renderEditor('expanded');
 			const stroke = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 			const document = lastOpened();
-			// Raster work that leaving waits for, which has not landed.
 			const held: { release: () => void } = { release: () => undefined };
 			vi.spyOn(document, 'settle').mockImplementationOnce(
 				() =>
@@ -1596,7 +1504,6 @@ describe('the editor saving', () => {
 
 			try {
 				act(leave);
-				// Back, and drawing, and then asked to settle: by a take-over, say.
 				act(() => document.edit(stroke));
 
 				expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
@@ -1614,7 +1521,6 @@ describe('the editor saving', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
 		act(() => document.edit(mine, true));
-		// The copy is held at its first step until the editor is asked to settle.
 		const held: { release: () => void } = { release: () => undefined };
 		const settle = vi.spyOn(document, 'settle').mockImplementationOnce(
 			() =>
@@ -1640,11 +1546,7 @@ describe('the editor saving', () => {
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
-		// Edited, with the save waiting on the pause.
 		act(() => document.edit(mine));
-		// The save settling asks for is held until the change from elsewhere
-		// has the copy begun: the copy's own settle lets it go, and holds the
-		// copy past the save.
 		const held: { release: () => void } = { release: () => undefined };
 		vi.spyOn(document, 'settle')
 			.mockImplementationOnce(
@@ -1660,7 +1562,6 @@ describe('the editor saving', () => {
 		await saveDrawing(db, made.id, theirs);
 
 		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
-		// In the store by the time settling answers.
 		const copy = (await liveRows(db)).find((row) => row.id !== made.id);
 		expect(copy?.text).toBe(
 			withDrawingId(withDrawingTitle(mine, copy?.title ?? ''), copy?.id ?? '')
@@ -1673,7 +1574,6 @@ describe('the editor saving', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
 		act(() => document.edit(mine));
-		// The change lands as the editor closes, once its live query has gone.
 		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
 			await saveDrawing(db, made.id, theirs);
 		});
@@ -1693,7 +1593,6 @@ describe('the editor saving', () => {
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const document = lastOpened();
 		act(() => document.edit(mine));
-		// The delete lands as the editor closes, once its live query has gone.
 		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
 			await deleteDrawing(db, made.id);
 		});
@@ -1714,8 +1613,6 @@ describe('the editor saving', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
 		act(() => document.edit(mine));
-		// The change lands as the save is sent: the save finds it, and so does
-		// the live query.
 		vi.spyOn(document, 'settle')
 			.mockImplementationOnce(() => Promise.resolve())
 			.mockImplementationOnce(async () => {
@@ -1737,7 +1634,6 @@ describe('the editor saving', () => {
 		const { db, made } = await renderEditor('expanded');
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
-		// The store refuses this editor's text, and takes the change from elsewhere.
 		const refuse = (changes: object) => {
 			if ('text' in changes && String(changes.text).includes('layer-2')) {
 				throw new Error('the store refused');
@@ -1748,18 +1644,14 @@ describe('the editor saving', () => {
 		act(() => document.edit(mine));
 		const begun: { copy: () => void } = { copy: () => undefined };
 		vi.spyOn(document, 'settle')
-			// Settling's own, then the pending save's, which the store refuses.
 			.mockImplementationOnce(() => Promise.resolve())
 			.mockImplementationOnce(() => Promise.resolve())
-			// The retry's: the change from elsewhere lands, and the retry waits
-			// for the copy it sets off to begin.
 			.mockImplementationOnce(async () => {
 				await saveDrawing(db, made.id, theirs);
 				await new Promise<void>((resolve) => {
 					begun.copy = resolve;
 				});
 			})
-			// The copy's, held past the retry.
 			.mockImplementationOnce(() => {
 				begun.copy();
 				return new Promise((resolve) => setTimeout(resolve, 50));
@@ -1782,10 +1674,8 @@ describe('the editor saving', () => {
 		});
 		db.drawings.hook('creating', refuse);
 		await deleteDrawing(db, made.id);
-		// The drawing that would have kept the edits, refused.
 		await waitFor(() => expect(refuse).toHaveBeenCalled());
 
-		// Its own source counts the edits as held, and no other does.
 		expect(await settleEditors()).toEqual({ failing: [drawingRef(made)], rejected: 0 });
 		db.drawings.hook('creating').unsubscribe(refuse);
 	});
@@ -1795,15 +1685,12 @@ describe('the editor saving', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const mine = theirs.replace('</svg>', '<g id="layer-2"/></svg>');
 		const replaced = lastOpened();
-		// Nothing unsaved, with a stroke still under way: the change reopens.
 		await saveDrawing(db, made.id, theirs);
 		await waitFor(() =>
 			expect(fake.open).toHaveBeenLastCalledWith(theirs, expect.any(Function))
 		);
 
 		act(() => lastOpened().edit(mine));
-		// The stroke lifts on the document it was drawn on, and lands once its
-		// raster work does.
 		const encoding = Promise.withResolvers<void>();
 		act(() => replaced.pending(encoding.promise));
 		act(() => {
@@ -1812,7 +1699,6 @@ describe('the editor saving', () => {
 		});
 
 		await waitFor(async () => expect(await rowText(db, made.id)).toBe(mine));
-		// And the bar says so, not left saying it is saving.
 		expect(await screen.findByText('Saved')).toBeDefined();
 	});
 
@@ -1820,9 +1706,6 @@ describe('the editor saving', () => {
 		const { db, made } = await renderEditor('expanded');
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const replaced = lastOpened();
-		// A stroke under way that the fake document's settle does not wait for,
-		// as one started once a copy has settled does not: nothing unsaved, and
-		// the change reopens past it.
 		const encoding = Promise.withResolvers<void>();
 		act(() => replaced.pending(encoding.promise));
 		expect(asksBeforeLeaving()).toBe(true);
@@ -1845,11 +1728,9 @@ describe('the editor saving', () => {
 		const document = lastOpened();
 		const encoding = Promise.withResolvers<void>();
 		act(() => document.pending(encoding.promise));
-		// Settling waits for it, as the real document's does.
 		const settle = vi.spyOn(document, 'settle').mockReturnValue(encoding.promise);
 
 		await saveDrawing(db, made.id, theirs);
-		// The change waits for the stroke, which lands only now.
 		await waitFor(() => expect(settle).toHaveBeenCalled());
 		act(() => {
 			document.edit(stroke);
@@ -1879,7 +1760,6 @@ describe('the editor saving', () => {
 		const before = fake.open.mock.calls.length;
 
 		await saveDrawing(db, made.id, theirs);
-		// Not over the stroke, while it may yet be one.
 		await waitFor(() => expect(settle).toHaveBeenCalled());
 		expect(fake.open.mock.calls.length).toBe(before);
 		encoding.resolve();
@@ -1908,8 +1788,6 @@ describe('the editor saving', () => {
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' })
 		);
 		await waitFor(() => expect(onBack).toHaveBeenCalled());
-		// The route goes, and the editor with it, before the row's going may
-		// reach it.
 		view.unmount();
 		act(() => {
 			document.edit(theirs.replace('</svg>', '<g id="layer-2"/></svg>'));
@@ -1936,7 +1814,6 @@ describe('the editor saving', () => {
 			name: 'Delete',
 		});
 
-		// The stroke lands with the delete just started.
 		act(() => {
 			fireEvent.click(confirm);
 			document.edit(theirs.replace('</svg>', '<g id="layer-2"/></svg>'));
@@ -1975,7 +1852,6 @@ describe('the editor saving', () => {
 
 	it("does not reopen a file that came with an id not the drawing's, put back while raster work pending lands as nothing", async () => {
 		const { db, made } = await renderEditor('expanded');
-		// As a pull keeps a file another tool or account stamped: as it came.
 		const pulled = emptyDrawing({ id: crypto.randomUUID(), title: 'Harbor' });
 		const put = async (text: string, title: string) => {
 			const row = await getDrawing(db, made.id);
@@ -2016,7 +1892,6 @@ describe('the editor saving', () => {
 		await waitFor(() => expect(settle).toHaveBeenCalled());
 
 		await deleteDrawing(db, made.id);
-		// Handed to the editor: the heading has no row to name.
 		await waitFor(() => expect(heading()).toBe(''));
 		encoding.resolve();
 
@@ -2040,13 +1915,11 @@ describe('the editor saving', () => {
 		await waitFor(() => expect(settle).toHaveBeenCalled());
 
 		await waitFor(() => expect(heading()).toBe('Pier'));
-		// Put back as it was opened, meanwhile, and handed to the editor.
 		await saveDrawing(db, made.id, made.text);
 		await waitFor(() => expect(heading()).toBe('Harbor'));
 		encoding.resolve();
 
 		await waitFor(() => expect(leavingHeld()).toBe(false));
-		// The drawing as it is, with its undo, not opened again.
 		expect(fake.open.mock.calls.length).toBe(before);
 	});
 
@@ -2066,15 +1939,11 @@ describe('the editor saving', () => {
 		await waitFor(() => expect(settle).toHaveBeenCalled());
 		await waitFor(() => expect(heading()).toBe('Pier'));
 
-		// Put back as it was opened, and the stroke lands as nothing, before
-		// the row put back reaches the editor: the live query, then a render
-		// and its effect, bring it only later.
 		await saveDrawing(db, made.id, made.text);
 		encoding.resolve();
 
 		await waitFor(() => expect(heading()).toBe('Harbor'));
 		await waitFor(() => expect(leavingHeld()).toBe(false));
-		// The drawing as the store has it is the one open, with its undo.
 		expect(fake.open.mock.calls.length).toBe(before);
 	});
 
@@ -2120,7 +1989,6 @@ describe('the editor saving', () => {
 		const { db, made } = await renderEditor('expanded');
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
-		// Edited, and not yet saved: the save would come after the pause.
 		act(() => lastOpened().edit(mine, true));
 		await saveDrawing(db, made.id, theirs);
 
@@ -2133,11 +2001,8 @@ describe('the editor saving', () => {
 		const copy = rows.find((row) => row.id !== made.id);
 		if (copy === undefined) throw new Error('no copy was kept');
 
-		// The other change keeps the drawing, its path and its id.
 		expect(await rowText(db, made.id)).toBe(theirs);
 		expect((await getDrawing(db, made.id))?.path).toBe(made.path);
-		// The edits are a drawing of their own: a new id, a conflict name and a
-		// title that says what it is, the editor's text otherwise.
 		expect(readDrawingId(copy.text)).toBe(copy.id);
 		expect(copy.title).toMatch(/^Harbor \(conflict \d{4}-\d\d-\d\dT\d\d-\d\d\)$/);
 		expect(copy.path).toMatch(/^harbor \(conflict \d{4}-\d\d-\d\dT\d\d-\d\d\)\.svg$/);
@@ -2148,7 +2013,6 @@ describe('the editor saving', () => {
 			expect.objectContaining({ op: 'write', path: copy.path }),
 		]);
 
-		// And nothing of the edits is saved over the change after the pause.
 		await new Promise((resolve) => setTimeout(resolve, AUTOSAVE_DEBOUNCE_MS + 100));
 		expect(await rowText(db, made.id)).toBe(theirs);
 	});
@@ -2161,7 +2025,6 @@ describe('the editor saving', () => {
 		db.drawings.hook('updating', refuse);
 		try {
 			act(() => lastOpened().edit(made.text.replace('</svg>', '<g id="layer-2"/></svg>')));
-			// Past the pause, and the first start's close.
 			await pastTheSave();
 
 			expect(asksBeforeLeaving()).toBe(true);
@@ -2178,8 +2041,6 @@ describe('the editor saving', () => {
 		act(() => document.pending(encoding.promise));
 
 		view.unmount();
-		// Closed with the stroke still being encoded, as an editor whose settle
-		// ran out of time is: the fake document's settle does not wait for it.
 		await waitFor(() => expect(flushEditors()).toHaveLength(0));
 		expect(asksBeforeLeaving()).toBe(true);
 		act(() => {
@@ -2199,8 +2060,6 @@ describe('the editor saving', () => {
 		};
 		db.drawings.hook('updating', refuse);
 		const document = lastOpened();
-		// The save the editor closes with, held past its time, then the try
-		// once more, held too.
 		const sending = Promise.withResolvers<void>();
 		const retrying = Promise.withResolvers<void>();
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -2233,7 +2092,6 @@ describe('the editor saving', () => {
 		const document = lastOpened();
 		view.unmount();
 		await waitFor(() => expect(flushEditors()).toHaveLength(0));
-		// Another stroke, still being encoded as the save starts.
 		const encoding = Promise.withResolvers<void>();
 		const settle = vi.spyOn(document, 'settle').mockReturnValueOnce(encoding.promise);
 
@@ -2253,10 +2111,8 @@ describe('the editor saving', () => {
 		const document = lastOpened();
 		view.unmount();
 		await waitFor(() => expect(flushEditors()).toHaveLength(0));
-		// The change, which no live query brings the closed editor.
 		await saveDrawing(db, made.id, theirs);
 		const before = fake.open.mock.calls.length;
-		// The save's own settle, then the copy's, which the test holds.
 		const copying = Promise.withResolvers<void>();
 		const settle = vi
 			.spyOn(document, 'settle')
@@ -2271,7 +2127,6 @@ describe('the editor saving', () => {
 		await waitFor(async () => expect(await liveRows(db)).toHaveLength(2));
 		expect(await rowText(db, made.id)).toBe(theirs);
 		await waitFor(() => expect(leavingHeld()).toBe(false));
-		// The change is not parsed for a document nothing shows.
 		expect(fake.open.mock.calls.length).toBe(before);
 	});
 
@@ -2280,9 +2135,7 @@ describe('the editor saving', () => {
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
-		// Edited, the save waiting on the pause.
 		act(() => document.edit(mine));
-		// The closing settle held on raster work, while the change comes.
 		const landing = Promise.withResolvers<void>();
 		vi.spyOn(document, 'settle').mockReturnValueOnce(landing.promise);
 		const before = fake.open.mock.calls.length;
@@ -2308,12 +2161,10 @@ describe('the editor saving', () => {
 		};
 		db.drawings.hook('creating', refuse);
 		try {
-			// Edited, and not yet saved: the save would come after the pause.
 			act(() => lastOpened().edit(mine, true));
 			await saveDrawing(db, made.id, theirs);
 			await pastTheSave();
 
-			// No copy, and the edits still open, unsaved.
 			expect(await liveRows(db)).toHaveLength(1);
 			expect(asksBeforeLeaving()).toBe(true);
 		} finally {
@@ -2327,7 +2178,6 @@ describe('the editor saving', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		act(() => lastOpened().edit(mine));
 		await waitFor(async () => expect(await rowText(db, made.id)).toBe(mine));
-		// An edit back to what is saved, its pause pending: nothing to lose.
 		act(() => lastOpened().edit(mine));
 
 		await saveDrawing(db, made.id, theirs);
@@ -2346,7 +2196,6 @@ describe('the editor saving', () => {
 		act(() => lastOpened().edit(mine));
 		expect(asksBeforeLeaving()).toBe(true);
 
-		// Before the pause: the change keeps the drawing, and the edits a copy.
 		await saveDrawing(db, made.id, theirs);
 
 		await screen.findByText(/your edits were kept in a copy/);
@@ -2367,8 +2216,6 @@ describe('the editor saving', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
 		act(() => document.edit(mine, true));
-		// The copy is written from the text after the first settle; an edit
-		// lands in the second, after the copy is in the store.
 		const settle = vi
 			.spyOn(document, 'settle')
 			.mockImplementationOnce(() => Promise.resolve())
@@ -2391,13 +2238,7 @@ describe('the editor saving', () => {
 	});
 });
 
-/**
- * The drawing open in another source than the one showing (#18): an id names
- * a drawing only inside its source, and another source may hold one by the
- * same id, so the editor keeps to the source it opened the drawing in.
- */
 describe('the drawing open as another source comes to show', () => {
-	/** The editor open on a drawing of the device's own pile, with a source `c1` holding another drawing by its id. */
 	const openBesideAnother = async () => {
 		const opened = await renderEditor('expanded');
 		const { db, made } = opened;
@@ -2408,7 +2249,6 @@ describe('the drawing open as another source comes to show', () => {
 		return { ...opened, theirs };
 	};
 
-	/** The drawing's row in the source `connectionId`. */
 	const rowIn = async (db: DrawDatabase, id: string, connectionId: string) =>
 		(await getDrawing(db, id, { connectionId }))?.text;
 
@@ -2428,7 +2268,6 @@ describe('the drawing open as another source comes to show', () => {
 			}
 		);
 		expect(await rowIn(db, made.id, 'c1')).toBe(theirs);
-		// Nothing kept as a copy: the other source's row was never taken for a change.
 		await pastTheSave();
 		expect(await liveRows(db)).toHaveLength(2);
 		expect(screen.queryByText(/changed elsewhere/)).toBeNull();
@@ -2439,7 +2278,6 @@ describe('the drawing open as another source comes to show', () => {
 
 		await showConnection(db, 'c1');
 		await pastTheSave();
-		// Still the drawing it opened, not the other source's.
 		expect(lastOpened().text()).toBe(made.text);
 		expect(screen.getByRole('heading', { name: 'Harbor' })).toBeDefined();
 
@@ -2480,7 +2318,6 @@ describe('the drawing open as another source comes to show', () => {
 
 		await waitFor(() => expect(onElsewhere).toHaveBeenCalledExactlyOnceWith(made.id));
 		expect(onBack).not.toHaveBeenCalled();
-		// Not found in the source now showing, and not said so: the editor is going.
 		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
 	});
 
@@ -2553,7 +2390,6 @@ describe('a link to a drawing that is not here', () => {
 		await pastTheSave();
 		expect((await liveRows(db)).length).toBe(0);
 		expect(onReplaced).not.toHaveBeenCalled();
-		// Nothing was kept, so nothing holds the page.
 		expect(leavingHeld()).toBe(false);
 	});
 
@@ -2577,9 +2413,7 @@ describe('the drawing open deleted under unsaved edits', () => {
 	it('elsewhere: keeps the edits as a new drawing in its place, and moves to it', async () => {
 		const { db, made, onReplaced } = await renderEditor('expanded', 'Harbor', 'Work');
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
-		// Edited, and not yet saved: the save would come after the pause.
 		act(() => lastOpened().edit(mine, true));
-		// Another tab's delete, as it would make it.
 		await deleteDrawing(db, made.id);
 
 		const notice = await screen.findByText(/This drawing was deleted elsewhere/);
@@ -2589,9 +2423,6 @@ describe('the drawing open deleted under unsaved edits', () => {
 		if (kept === undefined) throw new Error('nothing was kept');
 		expect(onReplaced).toHaveBeenCalledExactlyOnceWith(kept.id);
 
-		// A drawing of its own, where the deleted one was: a new id, since the
-		// old one now means deleted; the same folder, connection and title, and
-		// a name by the folder's usual rule, which nothing else holds now.
 		expect(kept.id).not.toBe(made.id);
 		expect((await getDrawing(db, made.id))?.deletedLocally).toBe(1);
 		expect(readDrawingId(kept.text)).toBe(kept.id);
@@ -2604,7 +2435,6 @@ describe('the drawing open deleted under unsaved edits', () => {
 		]);
 		expect(notice.textContent).toContain('“Harbor”');
 
-		// The editor is on it, and nothing more is kept, however long it waits.
 		await waitFor(() =>
 			expect(fake.open).toHaveBeenLastCalledWith(kept.text, expect.any(Function))
 		);
@@ -2618,7 +2448,6 @@ describe('the drawing open deleted under unsaved edits', () => {
 		const { db, made, onReplaced } = await renderEditor('expanded');
 		const stroke = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
 		const document = lastOpened();
-		// The stroke's command lands when its encoding settles, after the delete.
 		vi.spyOn(document, 'settle').mockImplementationOnce(() => {
 			document.edit(stroke, true);
 			return Promise.resolve();
@@ -2636,7 +2465,6 @@ describe('the drawing open deleted under unsaved edits', () => {
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
 		const document = lastOpened();
 		act(() => document.edit(mine, true));
-		// The delete lands while the copy is being written.
 		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
 			await deleteDrawing(db, made.id);
 			await waitFor(() =>
@@ -2656,8 +2484,6 @@ describe('the drawing open deleted under unsaved edits', () => {
 		const user = userEvent.setup();
 		const { db, made, onBack, onReplaced } = await renderEditor('expanded');
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
-		// Edited, with the save waiting on the pause, and a stroke still being
-		// encoded, which never lands.
 		act(() => {
 			lastOpened().edit(mine);
 			lastOpened().pending(new Promise<void>(() => undefined));
@@ -2670,10 +2496,7 @@ describe('the drawing open deleted under unsaved edits', () => {
 		);
 
 		await waitFor(() => expect(onBack).toHaveBeenCalled());
-		// The editor stays here, as it might for a moment before the route
-		// moves: the row's going is the user's, and says not found.
 		expect(await screen.findByText(/This drawing is not on this device/)).toBeDefined();
-		// Nothing is left to lose, so the page goes without asking.
 		await waitFor(() => {
 			expect(asksBeforeLeaving()).toBe(false);
 			expect(leavingHeld()).toBe(false);
@@ -2687,7 +2510,6 @@ describe('the drawing open deleted under unsaved edits', () => {
 	});
 });
 
-/** Back at the origin, the document is clean again. */
 const toTheOpened = {
 	back: 'to the text it opened with',
 	undone: (opened: string) => opened,
@@ -2699,13 +2521,6 @@ const toAnEarlierSave = {
 	dirty: true,
 };
 
-/**
- * An undo back to an earlier text, under a later save of this session's: the
- * row holds the later one, so the undo is unsaved until its own save goes in,
- * though the text was in the row once (#13). The store refuses the undo's
- * save here, and takes everything else; a quiet undo is one whose save is
- * still waiting on the pause.
- */
 describe.each([
 	{ ...toTheOpened, quietly: false, save: 'refused' },
 	{ ...toTheOpened, quietly: true, save: 'pending' },
@@ -2714,7 +2529,6 @@ describe.each([
 ])(
 	'an undo $back, its save $save, under a later save the store took',
 	({ undone: undoneOf, dirty, quietly }) => {
-		/** The editor open on a drawing saved twice, and undone, its save not in. */
 		const undoneUnderALaterSave = async () => {
 			const opened = await renderEditor('expanded');
 			const { db, made } = opened;
@@ -2743,8 +2557,6 @@ describe.each([
 		it('is unsaved while the store refuses it: named when settling, asked about, and written once it is taken', async () => {
 			const { db, made, undone, allow } = await undoneUnderALaterSave();
 			try {
-				// Told of, as every edit is, and so held, which a quiet one is not:
-				// settled before its pause is out.
 				act(() => lastOpened().edit(undone, false, dirty));
 				expect(await settleEditors()).toEqual({ failing: [drawingRef(made)], rejected: 0 });
 				expect(asksBeforeLeaving()).toBe(true);
@@ -2887,7 +2699,6 @@ describe('Move to folder… under More', () => {
 		await user.click(screen.getByRole('button', { name: 'More' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
-		// The folder made after the editor opened reaches the dialog through the live list: wait for it before reading the choices.
 		await within(dialog).findByRole('radio', { name: 'Sketches' });
 		const choices = within(dialog)
 			.getAllByRole('radio')
@@ -2921,7 +2732,6 @@ describe('Move to folder… under More', () => {
 		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Move “Harbor”' });
 		const sketches = await within(dialog).findByRole('radio', { name: 'Sketches' });
-		// Chosen without a press: the only place it can go.
 		expect(sketches).toHaveProperty('checked', true);
 		expect(within(dialog).queryByRole('radio', { name: 'Top level' })).toBeNull();
 		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
@@ -2957,7 +2767,6 @@ describe('the Image operations under More', () => {
 		vi.restoreAllMocks();
 	});
 
-	/** What More lists, by name, a rule between its groups as `—`. */
 	const moreEntries = async (user: ReturnType<typeof userEvent.setup>) => {
 		await user.click(screen.getByRole('button', { name: 'More' }));
 		const menu = await screen.findByRole('menu');
@@ -3013,7 +2822,6 @@ describe('the Image operations under More', () => {
 			'1600'
 		);
 		await user.click(within(sheet).getByRole('button', { name: 'Apply' }));
-		// Under the frame's indicator, which puts itself in place two frames first.
 		await waitFor(() =>
 			expect(image.resizeImage).toHaveBeenCalledWith(lastOpened(), {
 				width: 1600,
@@ -3046,7 +2854,6 @@ describe('the Image operations under More', () => {
 			command.apply(document.root);
 			document.edit('<svg/>');
 		});
-		// 736 × 536 of room inside the margin: 1600 × 1000 is fitted by its width.
 		expect(await screen.findByRole('button', { name: '46%' })).toBeDefined();
 		await user.click(screen.getByRole('button', { name: 'More' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Canvas size…' }));
@@ -3064,7 +2871,6 @@ describe('the Image operations under More', () => {
 			{ width: 1000, height: 1600 },
 			'center'
 		);
-		// 1000 × 1600 is fitted by its height.
 		expect(await screen.findByRole('button', { name: '34%' })).toBeDefined();
 	});
 
@@ -3088,7 +2894,6 @@ describe('the Image operations under More', () => {
 });
 
 describe("the user's own delete, offered back", () => {
-	/** Delete, from the More menu, confirmed. */
 	const deleteIt = async (user: ReturnType<typeof userEvent.setup>) => {
 		await user.click(screen.getByRole('button', { name: 'More' }));
 		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
@@ -3109,7 +2914,6 @@ describe("the user's own delete, offered back", () => {
 		expect(onBack).toHaveBeenCalled();
 		const offered = onDeleted.mock.calls[0]?.[0];
 		expect(offered?.text).toBe(mine);
-		// Kept in the tombstone, which stays one.
 		expect((await getDrawing(db, made.id))?.deletedLocally).toBe(1);
 		expect(await rowText(db, made.id)).toBe(mine);
 		if (offered === undefined) throw new Error('nothing offered');
@@ -3132,7 +2936,6 @@ describe("the user's own delete, offered back", () => {
 		expect(onDeleted).not.toHaveBeenCalled();
 		view.unmount();
 		const landing = performance.now();
-		// The stroke lands after the editor has gone.
 		act(() => {
 			document.edit(stroke);
 			encoding.resolve();
@@ -3140,8 +2943,6 @@ describe("the user's own delete, offered back", () => {
 
 		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
 		expect(onDeleted.mock.calls[0]?.[0].text).toBe(stroke);
-		// Told when the delete was made, not when the stroke landed: a notice
-		// of a delete made meanwhile is not taken over by this one.
 		expect(onDeleted.mock.calls[0]?.[1]).toBeGreaterThanOrEqual(pressed);
 		expect(onDeleted.mock.calls[0]?.[1]).toBeLessThan(landing);
 		expect(await rowText(db, made.id)).toBe(stroke);

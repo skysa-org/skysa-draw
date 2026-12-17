@@ -12,14 +12,6 @@ import {
 import { serializeDrawing } from '../../src/drawing/document/serialize.js';
 import { drawingFixture as fixture } from '../fixtures/drawing/fixtures.js';
 
-/**
- * What the sanitizer takes out of a drawing and what it keeps
- * (docs/ARCHITECTURE.md §9, "SVG is script's way in"; §7, "The editor"). This
- * file is the list §9 points at: every way script gets into a page through an
- * SVG is here and must go, and everything a drawing from this app, Inkscape or
- * Illustrator needs is here and must stay.
- */
-
 const INKSCAPE = 'http://www.inkscape.org/namespaces/inkscape';
 const SODIPODI = 'http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd';
 
@@ -38,7 +30,6 @@ const parsed = (text: string): XMLDocument => {
 	return document;
 };
 
-/** The root of `body` in a drawing that declares the usual namespaces, sanitized. */
 const sanitized = (body: string, rootAttributes = ''): Element => {
 	const document = parsed(`<svg ${DECLARATIONS} ${rootAttributes}>${body}</svg>`);
 	sanitizeDrawing(document);
@@ -47,13 +38,11 @@ const sanitized = (body: string, rootAttributes = ''): Element => {
 
 const serialize = (node: Node): string => new XMLSerializer().serializeToString(node);
 
-/** The text nodes under `node` that are only whitespace. */
 const spacesIn = (node: Node): readonly Text[] =>
 	[...node.childNodes].flatMap((child) =>
 		child instanceof Text ? (child.data.trim() === '' ? [child] : []) : spacesIn(child)
 	);
 
-/** The text with its whitespace-only text nodes gone, so a removed line's indentation does not count. */
 const withoutSpacing = (text: string): string => {
 	const document = parsed(text);
 	spacesIn(document.documentElement).forEach((space) => space.remove());
@@ -66,7 +55,6 @@ const sanitizedText = (text: string): string => {
 	return serialize(document.documentElement);
 };
 
-/** Sanitized and written as the editor writes a drawing, for opening again. */
 const sanitizedDrawing = (text: string): string => {
 	const document = parsed(text);
 	sanitizeDrawing(document);

@@ -1,12 +1,3 @@
-/**
- * The commands module to the contract the vector tools rely on: a command
- * whose `apply` runs the mutation on the layer found by id, and a loose
- * element wrapped in `layer-9`. A test mocks the module with it, as
- * `vi.mock('…/document/commands.js', () => import('./support/commandsMock.js'))`;
- * the `vi.mock` stays in the test, which Vitest hoists file by file. It imports
- * nothing of the app's, so the mock never waits on the module it stands for.
- */
-
 export const editLayer = (
 	id: string,
 	label: string,

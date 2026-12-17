@@ -12,12 +12,6 @@ import {
 	type ToolContext,
 } from '../../src/drawing/tools/types.js';
 
-/**
- * The crop (docs/decisions/0004-the-interface.md: "Crop C: the canvas's
- * `viewBox`"): the box's arithmetic, the command that sets the canvas, and
- * the tool that drags a box and applies it with Enter or a double-click.
- */
-
 afterEach(() => {
 	window.document.body.replaceChildren();
 });
@@ -105,7 +99,6 @@ describe('the crop command', () => {
 		expect(document.root.getAttribute('viewBox')).toBe('10 20 105 148.5');
 		expect(document.root.getAttribute('width')).toBe('105mm');
 		expect(document.root.getAttribute('height')).toBe('148.5mm');
-		// The canvas the tools and the viewport size things by follows it.
 		expect(document.size).toEqual({ width: 105, height: 148.5 });
 		expect(document.snapshot().size).toEqual({ width: 105, height: 148.5 });
 		document.undo();
@@ -135,7 +128,6 @@ describe('the crop command', () => {
 	});
 });
 
-/** A context as the viewport makes one, at a scale of one screen pixel per unit. */
 const contextFor = (
 	document: EditorDocument,
 	constrain = false
@@ -262,20 +254,17 @@ describe('the crop tool', () => {
 		expect(document.snapshot().canUndo).toBe(false);
 
 		drag(crop, context, [50, 60], [150, 260]);
-		// The viewport empties the overlay when the tool changes.
 		context.overlay.replaceChildren();
 		press('Enter');
 		expect(document.snapshot().canUndo).toBe(false);
 
 		drag(crop, context, [50, 60], [150, 260]);
-		// Told once the stroke is over, as the viewport may when the tool is put down.
 		crop.cancel(context);
 		expect(context.overlay.querySelector('.crop-overlay')).toBeNull();
 
 		drag(crop, context, [50, 60], [50, 60]);
 		expect(context.overlay.querySelector('.crop-overlay')).toBeNull();
 
-		// A click outside a box drawn before keeps it.
 		drag(crop, context, [50, 60], [150, 260]);
 		drag(crop, context, [190, 20], [190, 20]);
 		expect(context.overlay.querySelector('.crop-frame')?.getAttribute('x')).toBe('50');

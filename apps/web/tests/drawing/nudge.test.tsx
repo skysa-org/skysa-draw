@@ -26,21 +26,8 @@ import { t } from '../../src/i18n/t.js';
 import { installFakeCanvas, uninstallFakeCanvas } from './fakeCanvas.js';
 import { noop, openDrawing } from './support/tools.js';
 
-/**
- * The arrows with the move tool on one layer (docs/ARCHITECTURE.md §7, "The
- * editor"), past an area's pixels, which `moveArea.test.ts` nudges, and the
- * layers chosen, which `layersMove.test.ts` does: the elements selected on a
- * vector layer moved by their own `transform`s, along the drawing's axes
- * whatever the layer's placement, and with nothing selected the layer whole,
- * as Photoshop's move tool moves it. Against a real document; jsdom lays
- * nothing out and has no SVG geometry, so the view is the identity and an
- * element's box is read from its attributes.
- */
-
-/** A picture's bytes, never decoded: the nudge writes the layer's `<g>`, not its pixels. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
-/** Bottom to top: a raster layer, a vector one of two rectangles, and a vector one turned 30°. */
 const LAYERS = [
 	`<g id="layer-1" draw:kind="raster"><image href="${PICTURE}" x="0" y="0" width="10" height="10" preserveAspectRatio="none"/></g>`,
 	'<g id="layer-2" draw:kind="vector"><rect id="card" x="60" y="60" width="20" height="20"/><rect id="chip" x="10" y="10" width="5" height="5"/></g>',
@@ -58,7 +45,6 @@ const elementOf = (editor: EditorDocument, id: string): Element => {
 const transformOf = (editor: EditorDocument, id: string): string | null =>
 	elementOf(editor, id).getAttribute('transform');
 
-/** The viewport's context for an active layer, the elements selected and an area, with what it tells the user kept. */
 const contextFor = (
 	editor: EditorDocument,
 	active: string,
@@ -88,7 +74,6 @@ const contextFor = (
 	return { context, notify, selection };
 };
 
-/** Where a point of an element is drawn in the drawing: its own `transform`, then its layer's. */
 const drawnAt = (editor: EditorDocument, id: string, point: Point): Point => {
 	const element = elementOf(editor, id);
 	const { outOf } = layerSpace(element.parentElement ?? undefined);
@@ -121,7 +106,6 @@ describe('the arrows on the elements selected on a vector layer', () => {
 		expect(editor.text()).toBe(original);
 		editor.redo();
 		expect(transformOf(editor, 'card')).toBe('matrix(1 0 0 1 1 0)');
-		// The same nodes through the undos and the redo: what was selected still is, and the next key moves it again.
 		expect([elementOf(editor, 'card'), elementOf(editor, 'chip')]).toEqual([card, chip]);
 		expect(elementOf(editor, 'card')).toBe(card);
 		expect(nudgeWith(context, [1, 0], false)).toBe(true);
@@ -344,7 +328,6 @@ describe('the move of elements by their transforms', () => {
 		const layerEdit = editLayer('layer-1', 'tools.select', () => undefined);
 		layerEdit.apply(editor.root);
 		expect(nudge.bytes).toBeLessThan(100);
-		// The layer edit a nudge was before: the layer copied twice, some 440 kB of the history's 256 MB a key.
 		expect(layerEdit.bytes).toBeGreaterThan(400_000);
 	});
 
@@ -401,7 +384,6 @@ describe('the arrows in the viewport, with the move tool', () => {
 		uninstallFakeCanvas();
 	});
 
-	/** The drawing in the viewport, the move tool in hand on `layerId`. */
 	const mount = (layerId: string) => {
 		const editor = open();
 		const selection = createViewportSelection();
@@ -446,7 +428,6 @@ describe('the arrows in the viewport, with the move tool', () => {
 			editor.undo();
 		});
 		expect(transformOf(editor, 'card')).toBe('matrix(1 0 0 1 1 0)');
-		// Still selected, its box where it went back to; the redo and the next key move it.
 		expect(selection.elements.get()).toEqual([elementOf(editor, 'card')]);
 		expect(boxes()).toEqual(['61 60 20 20']);
 		act(() => {
@@ -481,7 +462,6 @@ describe('the arrows in the viewport, with the move tool', () => {
 
 	it('nudges the layer whole with nothing selected on it', () => {
 		const { editor, region } = mount('layer-2');
-		// A click on nothing: nothing is selected.
 		fire(region, pointer('pointerdown', 40, 40));
 		fire(region, pointer('pointerup', 40, 40));
 		fire(window, arrow('ArrowLeft'));

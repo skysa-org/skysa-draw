@@ -39,34 +39,18 @@ import {
 } from './fakeCanvas.js';
 import { noop, openDrawing } from './support/tools.js';
 
-/**
- * The move tool's Auto-Select (docs/decisions/0004-the-interface.md), as
- * Photoshop's in its Layer mode: a press picks the topmost layer with
- * something under it, more than half opaque as seen, the viewport makes it
- * the active one, and the press goes on as the move tool's on that layer.
- * Against a real document, the real select tool and the compositing fake
- * canvas (`fakeCanvas.ts`), which draws an `<image>` by its `href`. jsdom
- * lays nothing out and has no SVG geometry, so the view is the identity, a
- * screen point is a user point, every layer is in the root's units, one
- * pixel to a unit, and an element's box is read from its attributes.
- */
-
 type Rgba = readonly [number, number, number, number];
 
 const RED: Rgba = [255, 0, 0, 255];
 const CLEAR: Rgba = [0, 0, 0, 0];
 
-/** A picture the size of the canvas, opaque red where x < 50 and clear elsewhere. */
 const leftHalf = (): string => registerPicture(100, 100, (x) => (x < 50 ? RED : CLEAR));
 
-/** A picture the size of the canvas, every pixel black at `alpha`. */
 const atAlpha = (alpha: number): string => registerPicture(100, 100, () => [0, 0, 0, alpha]);
 
-/** An `<image>` filling `width` × `height` from the origin, as the app writes a raster layer's. */
 const image = (href: string, width = 100, height = 100): string =>
 	`<image href="${href}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
 
-/** A drawing of these layers, bottom to top, on a canvas of 100 × 100. */
 const open = (layers: string): EditorDocument => openDrawing(layers, { width: 100, height: 100 });
 
 const pressAt = (x: number, y: number, init: Partial<PointerSample> = {}): PointerSample => ({
@@ -87,14 +71,12 @@ const ON: ToolOptions = { ...DEFAULT_TOOL_OPTIONS, autoSelect: true };
 
 type ContextSetup = Readonly<{
 	active?: string;
-	/** The layers chosen in the panel, outermost, as the viewport gives them. */
 	chosen?: readonly string[];
 	options?: ToolOptions;
 	scale?: number;
 	selected?: readonly Element[];
 }>;
 
-/** The viewport's own context, for a document and an active layer. */
 const contextFor = (editor: EditorDocument, setup: ContextSetup = {}): ToolContext =>
 	createToolContext({
 		document: editor,
@@ -114,7 +96,6 @@ const contextFor = (editor: EditorDocument, setup: ContextSetup = {}): ToolConte
 		notify: noop,
 	});
 
-/** Auto-Select's pick, with the boxes read from the attributes. */
 const pick = autoSelect(attributeBox);
 
 const pickedAt = (
@@ -125,10 +106,8 @@ const pickedAt = (
 	init: Partial<PointerSample> = {}
 ): string | undefined => pick(contextFor(editor, setup), pressAt(x, y, init))?.id;
 
-/** The fake canvas's spy on `getContext`: spied again, the spy there already. */
 const getContext = () => vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
 
-/** Every canvas a 2D context was asked of since `from`, by its size. */
 const canvasesSince = (from: number): readonly string[] =>
 	getContext()
 		.mock.contexts.slice(from)
@@ -181,7 +160,6 @@ describe('Auto-Select’s pick', () => {
 		const editor = twoRects();
 		expect(pickedAt(editor, 63, 50)).toBe('layer-2');
 		expect(pickedAt(editor, 65, 50)).toBeUndefined();
-		// At twice the size, 4 CSS px are 2 units.
 		expect(pickedAt(editor, 63, 50, { scale: 2 })).toBeUndefined();
 		expect(pickedAt(editor, 61.5, 50, { scale: 2 })).toBe('layer-2');
 	});
@@ -197,7 +175,6 @@ describe('Auto-Select’s pick', () => {
 		const halves = layers(leftHalf());
 		expect(pickedAt(halves, 20, 20)).toBe('layer-2');
 		expect(pickedAt(halves, 70, 20)).toBe('layer-1');
-		// Photoshop's line: more than half opaque.
 		expect(pickedAt(layers(atAlpha(128)), 20, 20)).toBe('layer-2');
 		expect(pickedAt(layers(atAlpha(127)), 20, 20)).toBe('layer-1');
 	});
@@ -216,7 +193,6 @@ describe('Auto-Select’s pick', () => {
 		const surface = surfaceFor(contextFor(editor));
 		if (surface === undefined) throw new Error('a raster layer has a surface');
 		await surface.ready;
-		// A stroke at (70, 20), composited and not yet written.
 		fakeOf(surface.canvas)
 			.pixels()
 			.set(RED, (20 * 100 + 70) * 4);
@@ -285,7 +261,6 @@ describe('Auto-Select’s pick', () => {
 		const ground =
 			'<g id="layer-1" draw:kind="vector"><rect x="0" y="0" width="100" height="100"/></g>';
 		expect(pickedAt(lockedOnTop(ground), 20, 20)).toBe('layer-1');
-		// Nothing under it but the locked layer: nothing is picked, and the active layer is kept.
 		expect(
 			pickedAt(lockedOnTop('<g id="layer-1" draw:kind="vector"/>'), 20, 20)
 		).toBeUndefined();
@@ -318,8 +293,6 @@ describe('Auto-Select’s pick', () => {
 	});
 
 	it('finds a layer of a run clipped to the layer under the run where that one has paint', () => {
-		// As a Photoshop file's clipping group is imported: each clipped to the
-		// base, so the top one shows where the one under it has none.
 		const editor = open(
 			[
 				'<defs><mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1"/></mask>',
@@ -387,21 +360,14 @@ describe('Auto-Select’s pick', () => {
 		);
 		const small = editor.root.querySelector('#small');
 		if (small === null) throw new Error('the drawing has its rect');
-		// The south-east corner of the selection's box.
 		expect(pickedAt(editor, 30, 30, { selected: [small] })).toBeUndefined();
 		expect(pickedAt(editor, 30, 30)).toBe('layer-2');
 	});
 });
 
-/** Auto-select on, in Photoshop's Group mode. */
 const GROUP_ON: ToolOptions = { ...ON, autoSelectMode: 'group' };
 
 describe('Auto-Select’s pick in Group mode', () => {
-	/**
-	 * A ground at the root, a group in a group over it, the inner one holding
-	 * a square, and a card at the root on top; `outer` and `inner` are the
-	 * groups' attributes, and `more` and `moreInner` what else each holds.
-	 */
 	const nested = (
 		setup: Readonly<{ outer?: string; inner?: string; more?: string; moreInner?: string }> = {}
 	) =>
@@ -426,7 +392,6 @@ describe('Auto-Select’s pick in Group mode', () => {
 		expect(DEFAULT_TOOL_OPTIONS.autoSelectMode).toBe('layer');
 		expect(pickedAt(editor, 20, 20)).toBe('layer-4');
 		expect(pickedAt(editor, 20, 20, group)).toBe('layer-2');
-		// The group active already is picked too, and the viewport keeps it.
 		expect(pickedAt(editor, 20, 20, { ...group, active: 'layer-2' })).toBe('layer-2');
 		expect(pickedAt(editor, 20, 20, { ...group, active: 'layer-4' })).toBe('layer-2');
 	});
@@ -460,7 +425,6 @@ describe('Auto-Select’s pick in Group mode', () => {
 		const locked = '<g id="layer-6" draw:kind="vector" draw:locked="true"/>';
 		expect(pickedAt(nested({ more: locked }), 20, 20, group)).toBe('layer-3');
 		expect(pickedAt(nested({ moreInner: locked }), 20, 20, group)).toBe('layer-4');
-		// A hidden layer moves with its group, and does not keep it.
 		const hidden = '<g id="layer-6" draw:kind="vector" display="none"/>';
 		expect(pickedAt(nested({ more: hidden }), 20, 20, group)).toBe('layer-2');
 	});
@@ -471,7 +435,6 @@ describe('Auto-Select’s pick in Group mode', () => {
 		expect(pickedAt(editor, 20, 20, chosen(['layer-4', 'layer-5']))).toBe('layer-4');
 		expect(pickedAt(editor, 20, 20, chosen(['layer-3', 'layer-5']))).toBe('layer-4');
 		expect(pickedAt(editor, 20, 20, chosen(['layer-2', 'layer-5']))).toBe('layer-4');
-		// Chosen without it, or chosen alone, which is no choice to keep: the group.
 		expect(pickedAt(editor, 20, 20, chosen(['layer-1', 'layer-5']))).toBe('layer-2');
 		expect(pickedAt(editor, 20, 20, chosen(['layer-4']))).toBe('layer-2');
 	});
@@ -488,20 +451,12 @@ describe('Auto-Select’s pick in Group mode', () => {
 		const small = editor.root.querySelector('#small');
 		if (small === null) throw new Error('the drawing has its rect');
 		const selected = { ...group, active: 'layer-2', selected: [small] };
-		// The south-east corner of the selection's box.
 		expect(pickedAt(editor, 30, 30, selected)).toBeUndefined();
 		expect(pickedAt(editor, 30, 30, group)).toBe('layer-3');
-		// Inside the box, on what is selected: its group, which moves whole.
 		expect(pickedAt(editor, 20, 20, selected)).toBe('layer-1');
 	});
 });
 
-/**
- * The viewport in a frame of its own, which makes active the layer it is
- * asked to and puts in hand the tool. The layers chosen are `chosen`, top
- * first, or the active one alone, until the viewport makes a layer active,
- * which chooses it alone, as the frame's reducer does.
- */
 const Frame = ({
 	editor,
 	options,
@@ -547,7 +502,6 @@ const Frame = ({
 
 type PointerType = 'pointerdown' | 'pointermove' | 'pointerup';
 
-/** A mouse's event at a point, at a time; `primary` holds Ctrl and ⌘ both, so it reads the same anywhere. */
 const pointer = (
 	type: PointerType,
 	clientX: number,
@@ -577,11 +531,6 @@ const fire = (target: EventTarget, event: Event): void => {
 	});
 };
 
-/**
- * A drag from one point to another, in user units, the view being the
- * identity. The select tool writes an element's move as a `matrix()`, and a
- * raster layer's as a `translate()`.
- */
 const drag = (
 	target: EventTarget,
 	from: readonly [number, number],
@@ -593,11 +542,6 @@ const drag = (
 	fire(target, pointer('pointerup', ...to, init));
 };
 
-/**
- * Three layers, bottom to top: a vector ground that leaves a strip clear at
- * the foot, a raster picture opaque in its left half, and a vector card with
- * a word above it.
- */
 const SCENE = (picture: string, rasterAttributes = '') =>
 	[
 		'<g id="layer-1" draw:kind="vector"><rect id="ground" x="0" y="0" width="100" height="90"/></g>',
@@ -647,7 +591,6 @@ describe('Auto-Select in the viewport', () => {
 		expect(element('card').getAttribute('transform')).toBe('matrix(1 0 0 1 5 2)');
 		expect(element('ground').hasAttribute('transform')).toBe(false);
 		expect(selection.elements.get()).toEqual([element('card')]);
-		// Activating is not a step of the history; the move is one, and undoes to the bytes.
 		act(() => {
 			editor.undo();
 		});
@@ -689,7 +632,6 @@ describe('Auto-Select in the viewport', () => {
 		expect(onActivate.mock.calls).toEqual([['layer-2']]);
 		expect(element('layer-2').hasAttribute('transform')).toBe(false);
 		expect(href()).not.toBe(before);
-		// The red half of the area moved 5 across, leaving clear where it was.
 		expect(pictureAt(href(), 52, 20)).toEqual([...RED]);
 		expect(pictureAt(href(), 42, 20)).toEqual([...CLEAR]);
 		expect(pictureAt(href(), 20, 20)).toEqual([...RED]);
@@ -718,7 +660,6 @@ describe('Auto-Select in the viewport', () => {
 		const { onActivate, region, element, editor } = setup({ initial: 'layer-2' });
 		drag(region, [90, 97], [95, 99]);
 		expect(onActivate).not.toHaveBeenCalled();
-		// The move tool on the raster layer still active moves it whole.
 		expect(element('layer-2').getAttribute('transform')).toBe('translate(5 2)');
 		expect(editor.snapshot().canUndo).toBe(true);
 	});
@@ -768,7 +709,6 @@ describe('Auto-Select in the viewport', () => {
 		expect(editor.root.querySelector('#layer-1')?.getAttribute('transform')).toBe(
 			'translate(2 0)'
 		);
-		// The rectangle, two units over with its group.
 		drag(region, [21, 20], [24, 20], { at: 1000 });
 		expect(onActivate.mock.calls).toEqual([['layer-2']]);
 		expect(editor.root.querySelector('#inside')?.getAttribute('transform')).toBe(
@@ -824,10 +764,6 @@ describe('Auto-Select in the viewport', () => {
 	});
 });
 
-/**
- * Two groups, one in the other, the inner holding a square and the outer a
- * second one beside it, over a ground, and a card at the root on top.
- */
 const NESTED = (more = '') =>
 	[
 		'<g id="layer-1" draw:kind="vector"><rect id="ground" x="0" y="0" width="100" height="90"/></g>',
@@ -884,13 +820,11 @@ describe('Auto-Select in Group mode in the viewport', () => {
 			null,
 		]);
 		expect(onNotify).not.toHaveBeenCalled();
-		// One step of the history, which undoes to the bytes.
 		act(() => {
 			editor.undo();
 		});
 		expect(editor.snapshot().canUndo).toBe(false);
 		expect(editor.text()).toBe(original);
-		// The group active now: a press on its other layer moves it again, and makes nothing else active.
 		drag(region, [45, 15], [47, 15], { at: 1000 });
 		expect(onActivate.mock.calls).toEqual([['layer-2']]);
 		expect(transformOf('layer-2')).toBe('translate(2 0)');
@@ -914,7 +848,6 @@ describe('Auto-Select in Group mode in the viewport', () => {
 	});
 
 	it('keeps the layers chosen where the press is on one of them inside a group, and moves them all', () => {
-		// The card's layer active, and the square's chosen with it.
 		const { onActivate, region, transformOf } = grouped({
 			initial: 'layer-6',
 			chosen: ['layer-6', 'layer-4'],
@@ -946,7 +879,6 @@ describe('Auto-Select in Group mode in the viewport', () => {
 		act(() => {
 			selection.elements.set([inner]);
 		});
-		// From the south-east corner of the box, outward.
 		drag(region, [30, 30], [40, 40]);
 		expect(onActivate).not.toHaveBeenCalled();
 		expect(transformOf('layer-2')).toBeNull();
@@ -955,7 +887,6 @@ describe('Auto-Select in Group mode in the viewport', () => {
 	});
 });
 
-/** The selection's boxes on the overlay, each as `x y width height`. */
 const boxesIn = (container: HTMLElement): readonly string[] =>
 	[
 		...container.querySelectorAll(
@@ -963,7 +894,6 @@ const boxesIn = (container: HTMLElement): readonly string[] =>
 		),
 	].map((rect) => ['x', 'y', 'width', 'height'].map((name) => rect.getAttribute(name)).join(' '));
 
-/** A mouse moving over the canvas with no button down. */
 const hoverAt = (target: EventTarget, clientX: number, clientY: number): void => {
 	fire(
 		target,
@@ -980,13 +910,11 @@ const hoverAt = (target: EventTarget, clientX: number, clientY: number): void =>
 	);
 };
 
-/** An area, which is the canvas's: a change of layer leaves it as it is. */
 const AREA: Region = { path: 'M 90 0 L 100 0 L 100 10 L 90 10 Z', inverted: false, feather: 0 };
 
 describe('A selection on a layer no longer active', () => {
 	it('moves to what an Auto-select press on another vector layer is on, which the same drag moves', () => {
 		const { selection, onActivate, region, element, container } = setup({ initial: 'layer-3' });
-		// The ground, through the raster layer's clear half.
 		fire(region, pointer('pointerdown', 90, 40, { at: 0 }));
 		fire(region, pointer('pointerup', 90, 40, { at: 50 }));
 		expect(selection.elements.get()).toEqual([element('ground')]);
@@ -1008,10 +936,8 @@ describe('A selection on a layer no longer active', () => {
 		act(() => {
 			selection.region.set(AREA);
 		});
-		// The picture's opaque half.
 		fire(region, pointer('pointerdown', 20, 50, { at: 1000 }));
 		expect(onActivate.mock.calls).toEqual([['layer-2']]);
-		// Gone as the press begins, not only once it ends; the area is the canvas's, and stays.
 		expect(selection.elements.get()).toEqual([]);
 		expect(boxesIn(container)).toEqual([]);
 		expect(selection.region.get()).toBe(AREA);
@@ -1023,11 +949,6 @@ describe('A selection on a layer no longer active', () => {
 	});
 });
 
-/**
- * The viewport with the move tool and Auto-select off, on the scene, for a
- * frame that makes `layerId` active and may make another so (`activate`), as
- * a press on a row of the layers panel does.
- */
 const mount = (layerId: string, scene: string = SCENE(leftHalf())) => {
 	const editor = open(scene);
 	const selection = createViewportSelection();
@@ -1078,7 +999,6 @@ describe('A selection when the frame makes another layer active', () => {
 		hoverAt(region, 70, 70);
 		expect(boxesIn(container)).toEqual([]);
 		expect(selection.region.get()).toBe(AREA);
-		// Its own layer made active again does not bring it back.
 		activate('layer-3');
 		hoverAt(region, 72, 72);
 		expect(selection.elements.get()).toEqual([]);
@@ -1086,7 +1006,6 @@ describe('A selection when the frame makes another layer active', () => {
 	});
 });
 
-/** Ctrl and ⌘ A, read as select-all whichever the platform's primary key is. */
 const selectAllKey = (): KeyboardEvent =>
 	new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, metaKey: true, bubbles: true });
 
@@ -1111,7 +1030,6 @@ describe('A selection on a hidden layer', () => {
 		hoverAt(region, 72, 72);
 		expect(selection.elements.get()).toEqual([element('card')]);
 		expect(boxesIn(container)).toEqual(['60 60 20 20']);
-		// An undo hides it again, and a redo shows it.
 		act(() => {
 			editor.undo();
 		});
@@ -1162,12 +1080,10 @@ describe('A selection on a hidden layer', () => {
 		);
 		const small = editor.root.querySelector('#small');
 		if (small === null) throw new Error('the drawing has its rect');
-		// The south-east corner of the box the hidden selection would have.
 		expect(pickedAt(editor, 30, 30, { selected: [small] })).toBe('layer-2');
 	});
 });
 
-/** The selected elements' outlines on the overlay, which mark them with no handles. */
 const outlinesIn = (container: HTMLElement): number =>
 	container.querySelectorAll('.viewport-overlay [data-draw-region-outline] > *').length;
 
@@ -1182,7 +1098,6 @@ describe('The move tool with several layers chosen', () => {
 		scene?: string;
 	}>;
 
-	/** The scene in the viewport, `chosen` chosen, `initial` active among them. */
 	const choose = ({ initial, chosen, options, scene }: Chosen) => {
 		const editor = open(scene ?? SCENE(leftHalf()));
 		const original = editor.text();
@@ -1229,7 +1144,6 @@ describe('The move tool with several layers chosen', () => {
 			selection.region.set(AREA);
 		});
 		expect(region.style.cursor).toBe('default');
-		// On the raster layer's picture, where its area does not reach.
 		drag(region, [20, 50], [26, 47]);
 		expect(onActivate).not.toHaveBeenCalled();
 		expect(transformOf('layer-2')).toBe('translate(6 -3)');
@@ -1249,13 +1163,11 @@ describe('The move tool with several layers chosen', () => {
 			chosen: ['layer-3', 'layer-1'],
 			options: ON,
 		});
-		// The card, on the chosen layer that is not the active one.
 		drag(region, [70, 70], [75, 72]);
 		expect(onActivate).not.toHaveBeenCalled();
 		expect(transformOf('layer-1')).toBe('translate(5 2)');
 		expect(transformOf('layer-3')).toBe('translate(5 2)');
 		expect(transformOf('card')).toBeNull();
-		// The picture, on a layer not chosen: it is made active, chosen alone, and moved alone.
 		drag(region, [20, 50], [26, 47], { at: 1000 });
 		expect(onActivate.mock.calls).toEqual([['layer-2']]);
 		expect(transformOf('layer-2')).toBe('translate(6 -3)');
@@ -1357,7 +1269,6 @@ describe('The move tool with several layers chosen', () => {
 		expect(selection.elements.get()).toHaveLength(2);
 		expect(boxesIn(container)).toEqual([]);
 		expect(outlinesIn(container)).toBe(2);
-		// Where the box's corner handle would be.
 		drag(region, [80, 80], [83, 80]);
 		expect(transformOf('layer-3')).toBe('translate(3 0)');
 		expect(selection.elements.get()).toEqual([]);

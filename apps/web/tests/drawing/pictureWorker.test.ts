@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The worker's entry, loaded here as a worker loads it: it listens on `self`,
-// and says it does through `self.postMessage`, which jsdom's window would
-// refuse without a target origin, so that is caught before it loads.
 const posted = vi.hoisted(() => {
 	const calls: unknown[][] = [];
 	Object.defineProperty(self, 'postMessage', {
@@ -28,21 +25,8 @@ import {
 } from '../../src/drawing/pictures/index.js';
 import type { PictureReply, PictureRequest } from '../../src/drawing/pictures/protocol.js';
 
-/**
- * Picture work off the page's thread (`src/drawing/pictures/`): the worker's
- * side, which decodes a picture from its own bytes, shrinks it and encodes
- * it, and encodes a layer's pixels, each as a PNG `data:` URL; and the page's
- * side, which starts one worker, posts once it listens, matches each reply to
- * its request by id, and says at once where there is no worker to ask, so
- * the work is done on the page's thread as before. jsdom has none of
- * `Worker`, `OffscreenCanvas`, `createImageBitmap` or `FileReaderSync`, so
- * fakes stand in for them: a bitmap is its size, and a PNG the size it was
- * encoded at.
- */
-
 type FakeBitmap = { width: number; height: number; closed: number; close: () => void };
 
-/** A bitmap of a size; closing it, or transferring it away, leaves it 0 × 0, as a real one is. */
 const bitmapOf = (width: number, height: number): FakeBitmap => {
 	const bitmap: FakeBitmap = {
 		width,
@@ -57,14 +41,12 @@ const bitmapOf = (width: number, height: number): FakeBitmap => {
 	return bitmap;
 };
 
-/** A fake bitmap is an `ImageBitmap` by its shape: its size, and `close`. */
 const asBitmap = (bitmap: FakeBitmap): ImageBitmap => bitmap;
 
 type Made = { width: number; height: number; drawn: unknown[][]; types: (string | undefined)[] };
 
 const offscreen = { made: [] as Made[], fails: false };
 
-/** `OffscreenCanvas`: records what is drawn, and encodes a PNG of its size, or fails to when told. */
 class FakeOffscreenCanvas {
 	constructor(width: number, height: number) {
 		const made: Made = { width, height, drawn: [], types: [] };
@@ -91,7 +73,6 @@ class FakeOffscreenCanvas {
 	}
 }
 
-/** `FileReaderSync`, reading a blob into a `data:` URL of its text. */
 class FakeFileReaderSync {
 	readonly readAsDataURL = (blob: Blob): string =>
 		`data:${blob.type};base64,${btoa(String(blob.size))}`;
@@ -100,7 +81,6 @@ class FakeFileReaderSync {
 const pngOf = (width: number, height: number): string =>
 	`data:image/png;base64,${btoa(String(`pixels ${String(width)}x${String(height)}`.length))}`;
 
-/** What `createImageBitmap` decodes a picture's blob to, and what it was asked. */
 const decoding = { size: { width: 4000, height: 3000 }, fails: false };
 
 const createImageBitmapFake = vi.fn(
@@ -162,7 +142,6 @@ describe('the worker’s answers', () => {
 		expect(offscreen.made).toEqual([
 			{ width: 256, height: 192, drawn: [[expect.anything(), 0, 0]], types: ['image/png'] },
 		]);
-		// Both bitmaps let go of: the whole picture and its stand-in.
 		const bitmaps = await Promise.all(
 			createImageBitmapFake.mock.results.map((result) => result.value as Promise<FakeBitmap>)
 		);
@@ -246,7 +225,6 @@ type FakeWorker = EventTarget & {
 	terminate: () => void;
 };
 
-/** A worker that posts nothing until it is told to; a transferred bitmap is left 0 × 0 here. */
 const fakeWorker = (): FakeWorker => {
 	const worker: FakeWorker = Object.assign(new EventTarget(), {
 		posted: [] as Posted[],
@@ -276,7 +254,6 @@ const fail = (worker: FakeWorker, message: string): void => {
 	worker.dispatchEvent(new ErrorEvent('error', { message }));
 };
 
-/** Picture work over fake workers, each one kept to be driven by hand. */
 const workOver = () => {
 	const workers: FakeWorker[] = [];
 	const start = vi.fn(() => {
@@ -294,7 +271,6 @@ const canvasOf = (width: number, height: number): HTMLCanvasElement => {
 	return canvas;
 };
 
-/** An encoding on this thread, which says what it was given. */
 const hereFake = () =>
 	vi.fn((canvas: HTMLCanvasElement) =>
 		Promise.resolve(`here:${String(canvas.width)}x${String(canvas.height)}`)
@@ -306,7 +282,6 @@ describe('the page’s side', () => {
 		expect(work.shrink(PHOTO, 256)).toBeUndefined();
 		expect(work.encode(canvasOf(4, 4), hereFake())).toBeUndefined();
 		expect(start).not.toHaveBeenCalled();
-		// jsdom, as the app runs in it: no `Worker`, so every caller works on its own thread.
 		stubBrowser();
 		expect(shrinkInWorker(PHOTO, 256)).toBeUndefined();
 		expect(encodeInWorker(canvasOf(4, 4), hereFake())).toBeUndefined();
@@ -408,7 +383,6 @@ describe('the page’s side', () => {
 		await expect(encoding).resolves.toBe('here:40x30');
 		expect(drawn).toEqual([[back, 0, 0]]);
 		expect(back.closed).toBe(1);
-		// The canvas it was drawn on is let go of once it is encoded.
 		expect(here.mock.calls[0]?.[0].width).toBe(0);
 	});
 
@@ -445,7 +419,6 @@ describe('the page’s side', () => {
 		hello(worker);
 		await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
 		fail(worker, 'crashed');
-		// The snapshot went with the worker: the canvas as it is now is encoded instead.
 		await expect(encoding).resolves.toBe('here:40x30');
 		expect(here).toHaveBeenCalledWith(canvas);
 		expect(worker.terminated).toBe(1);
@@ -508,7 +481,6 @@ describe('a worker that stops answering', () => {
 		reply(worker, { id: 1, href: 'data:too-late' });
 		await vi.advanceTimersByTimeAsync(0);
 		expect(settled).toHaveBeenCalledTimes(1);
-		// The next request starts a fresh worker, which answers.
 		const again = work.shrink(PHOTO, 256);
 		expect(start).toHaveBeenCalledTimes(2);
 		const next = workers[1];
@@ -584,7 +556,6 @@ describe('a worker that stops answering', () => {
 		await vi.advanceTimersByTimeAsync(encodePatience(40 * 30));
 		await expect(first).resolves.toBe('here:40x30');
 		await expect(second).resolves.toBe('here:20x10');
-		// Drawn from the snapshots, which were never posted.
 		expect(drawn.map(([bitmap]) => (bitmap as FakeBitmap).closed)).toEqual([1, 1]);
 		expect(worker.posted).toEqual([]);
 		expect(worker.terminated).toBe(1);

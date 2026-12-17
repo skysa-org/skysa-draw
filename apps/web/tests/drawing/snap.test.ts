@@ -27,16 +27,8 @@ import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
 import { layerInfo, noop, openDrawing } from './support/tools.js';
 
-/**
- * Snapping, as Photoshop's View › Snap (docs/ARCHITECTURE.md §7, "The
- * editor"): the pure math of the offset and its guides, the layers a drag may
- * snap to, the guides on the overlay, and one drag's snapping against a
- * measure given in the browser's place, since jsdom measures nothing.
- */
-
 const MOVING: Box = { x: 0, y: 0, width: 10, height: 10 };
 
-/** Lines 50 apart, ten times the moving box's, so only one pair is ever in reach. */
 const TARGET: Box = { x: 100, y: 300, width: 100, height: 100 };
 
 const LINES = [
@@ -49,7 +41,6 @@ const PAIRS = LINES.flatMap(([own, ownAt]) =>
 	LINES.map(([target, targetAt]) => [own, target, ownAt, targetAt] as const)
 );
 
-/** A box as wide as a point, whose three lines are one. */
 const point = (x: number, y: number): Box => ({ x, y, width: 0, height: 0 });
 
 describe('the snapped offset', () => {
@@ -107,7 +98,6 @@ describe('the snapped offset', () => {
 
 	it('takes the smallest pull of every pair in reach', () => {
 		const wide = { x: 0, y: 0, width: 30, height: 30 };
-		// Own lines at 96, 111 and 126: the one at 100 pulls by 4, the one at 93 by -3.
 		const { offset, guides } = snapOffset(wide, [96, 0], [point(100, 300), point(93, 300)], 6);
 		expect(offset).toEqual([93, 0]);
 		expect(guides).toEqual([{ axis: 'x', at: 93, from: 0, to: 300 }]);
@@ -122,7 +112,6 @@ describe('the snapped offset', () => {
 	});
 
 	it('shows a guide for each line of the box that meets one where it snapped', () => {
-		// Its left edge pulled onto one box's left puts its right edge on the other's.
 		const left = { x: 50, y: 100, width: 100, height: 10 };
 		const right = { x: 30, y: -50, width: 30, height: 10 };
 		const { offset, guides } = snapOffset(MOVING, [48, 0], [left, right], 6);
@@ -168,7 +157,6 @@ describe('the snapped offset', () => {
 	});
 });
 
-/** A layer one deep where it is in a group. */
 const layerIn = (id: string, overrides: Partial<LayerInfo> = {}): LayerInfo =>
 	layerInfo(id, { depth: overrides.parentId === undefined ? 0 : 1, ...overrides });
 
@@ -216,7 +204,6 @@ describe('the layers a drag may snap to', () => {
 
 const newOverlay = (): SVGSVGElement => document.createElementNS(SVG_NAMESPACE, 'svg');
 
-/** The guides on the overlay, as lines. */
 const linesOn = (overlay: SVGSVGElement): Record<string, string | null>[] =>
 	[...overlay.querySelectorAll('.snap-guide')].map((line) => ({
 		x1: line.getAttribute('x1'),
@@ -274,14 +261,12 @@ describe('the guides on the overlay', () => {
 	});
 });
 
-/** Bottom to top: what moves, a layer to snap to, and a hidden one that would pull nearer. */
 const LAYERS = [
 	'<g id="layer-1" draw:kind="vector"><rect x="20" y="20" width="10" height="10"/></g>',
 	'<g id="layer-2" draw:kind="vector"><rect x="120" y="60" width="40" height="20"/></g>',
 	'<g id="layer-3" draw:kind="vector" display="none"><rect x="119" y="0" width="1" height="1"/></g>',
 ].join('\n');
 
-/** What each layer paints, as a measure would say it as the drag began. */
 const BOXES: Readonly<Record<string, Box>> = {
 	'layer-1': { x: 20, y: 20, width: 10, height: 10 },
 	'layer-2': { x: 120, y: 60, width: 40, height: 20 },
@@ -325,21 +310,14 @@ const contextFor = (
 		notify: noop,
 	});
 
-/** A macrotask, past every measure that has resolved. */
 const settle = (): Promise<void> =>
 	new Promise((resolve) => {
 		setTimeout(resolve, 0);
 	});
 
-/** `box` moved by `offset`. */
 const shifted = (box: Box | undefined, [dx, dy]: Offset): Box | undefined =>
 	box === undefined ? undefined : { ...box, x: box.x + dx, y: box.y + dy };
 
-/**
- * A measure that answers from `boxes` as it is asked, with layer 1 where
- * `live()` has it then, as the browser's reads a layer the drag moved live;
- * each asked for is kept in `asked`.
- */
 const measured = (
 	boxes: Readonly<Record<string, Box>> = BOXES,
 	live: () => Offset = () => [0, 0]
@@ -352,11 +330,6 @@ const measured = (
 	return { asked, extentOf };
 };
 
-/**
- * A measure that answers when `release` is called, with layer 1 where
- * `offset()` has it then, as a measure of a layer moved live does, and the
- * others where they are.
- */
 const held = (offset: () => Offset) => {
 	const gate: { open?: () => void } = {};
 	const opened = new Promise<void>((resolve) => {
@@ -371,7 +344,6 @@ const held = (offset: () => Offset) => {
 };
 
 describe('one drag’s snapping', () => {
-	// Layer 1's right edge, at 118 after a move of 88, is 2 short of layer 2's left.
 	const NEAR: Offset = [88, 0];
 	const SNAPPED: Offset = [90, 0];
 
@@ -385,7 +357,6 @@ describe('one drag’s snapping', () => {
 		expect(applied.current).toEqual(NEAR);
 		expect(linesOn(context.overlay)).toEqual([]);
 		await settle();
-		// Asked again, since the drag moved before the first answer.
 		expect(asked).toEqual(['layer-1', 'layer-2', 'layer-1']);
 		expect(snap.move(context, at(), NEAR)).toEqual(SNAPPED);
 		expect(linesOn(context.overlay)).toEqual([{ x1: '120', y1: '20', x2: '120', y2: '80' }]);
@@ -407,7 +378,6 @@ describe('one drag’s snapping', () => {
 		const context = contextFor(open());
 		snap.beginLayers(context, ['layer-1']);
 		await settle();
-		// Its center, at 102, between the canvas's at 100 and layer 2's left edge at 104.
 		expect(snap.move(context, at(), [77, 0])).toEqual([75, 0]);
 	});
 
@@ -438,7 +408,6 @@ describe('one drag’s snapping', () => {
 		const { extentOf } = measured();
 		const snap = createDragSnap(extentOf);
 		const context = contextFor(open(), { scale: 2 });
-		// Its center 1 short of the canvas's, well in reach.
 		const box = { x: 94, y: 20, width: 10, height: 10 };
 		snap.beginBox(context, box, 'layer-1', []);
 		await settle();
@@ -451,7 +420,6 @@ describe('one drag’s snapping', () => {
 		expect(snap.end(context, at(), [1, 1])).toEqual([1, 1]);
 		snap.beginBox(context, box, 'layer-1', []);
 		await settle();
-		// 1.5 user units at twice the size: 3 pixels away, and snapping from then on.
 		expect(snap.move(context, at(), [1.5, 0])).toEqual([1, 0]);
 		expect(snap.move(context, at(), [0.5, 0])).toEqual([1, 0]);
 		expect(snap.end(context, at(), [0, 0])).toEqual([1, 0]);
@@ -469,7 +437,6 @@ describe('one drag’s snapping', () => {
 		const out = contextFor(open(), { scale: 0.5 });
 		snap.beginLayers(out, ['layer-1']);
 		await settle();
-		// Its bottom edge, at 40, 10 short of the canvas's middle.
 		expect(snap.move(out, at(), [-100, 10])).toEqual([-100, 20]);
 	});
 
@@ -504,7 +471,6 @@ describe('one drag’s snapping', () => {
 	it('goes on without snapping where the drag keeps moving before what moves is measured', async () => {
 		const applied = { current: [0, 0] as Offset };
 		const asked: string[] = [];
-		// Each answer a macrotask after it is asked, and a step of the drag before it.
 		const extentOf: ExtentOf = () => (id) => {
 			asked.push(id);
 			return new Promise((resolve) => {
@@ -532,8 +498,6 @@ describe('one drag’s snapping', () => {
 		snap.beginLayers(context, ['layer-1', 'nothing', 'layer-2']);
 		expect(asked).toEqual(['layer-1', 'nothing', 'layer-2']);
 		await settle();
-		// The box around both, 20 to 160 across, its center at 102, 2 past the
-		// canvas's; and 20 to 80 down, its middle on the canvas's already.
 		expect(snap.move(context, at(), [12, 0])).toEqual([10, 0]);
 		expect(linesOn(context.overlay)).toEqual([
 			{ x1: '100', y1: '0', x2: '100', y2: '100' },
@@ -542,7 +506,6 @@ describe('one drag’s snapping', () => {
 	});
 
 	it('takes what moves where it was as the drag began, though measured after the drag moved it', async () => {
-		// The measure reads the layer where the drag last put it, live.
 		const applied = { current: [0, 0] as Offset };
 		const slow = held(() => applied.current);
 		const snap = createDragSnap(slow.extentOf);
@@ -563,10 +526,8 @@ describe('one drag’s snapping', () => {
 		expect(asked).toEqual(['layer-2']);
 		expect(snap.move(context, at(), [38, 0])).toEqual([38, 0]);
 		await settle();
-		// Its left edge, at 38, 2 short of the box beside it.
 		expect(snap.move(context, at(), [38, 0])).toEqual([40, 0]);
 		expect(linesOn(context.overlay)).toEqual([{ x1: '40', y1: '0', x2: '40', y2: '40' }]);
-		// Its right edge, at 118, 2 short of layer 2's left.
 		expect(snap.move(context, at(), [108, 0])).toEqual([110, 0]);
 	});
 

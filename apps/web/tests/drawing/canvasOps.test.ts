@@ -29,15 +29,6 @@ import {
 } from '../../src/drawing/geometry.js';
 import type { LayerExtent } from '../../src/drawing/tools/common/align.js';
 
-/**
- * The Image operations (`document/canvasOps.ts`): the fixed turns and flips,
- * Arbitrary…, Canvas Size, Image Size with and without resampling, Trim and
- * Reveal All. Each over a real document, each one step that undoes to the
- * very bytes, and each checked by where things are drawn afterward, every
- * layer and every clip, rather than by the text alone. jsdom has no canvas,
- * so the pictures made again and the drawing rendered are answered here.
- */
-
 const XLINK = 'http://www.w3.org/1999/xlink';
 
 const PICTURE = 'data:image/png;base64,AAAA';
@@ -49,7 +40,6 @@ ${body}
 </svg>
 `;
 
-/** A raster layer, a moved vector layer clipped to by the one above it, a loose rect and an empty layer. */
 const LAYERED = svg(
 	'viewBox="0 0 1600 1000" width="1600" height="1000"',
 	`  <defs>
@@ -74,7 +64,6 @@ const byId = (document: EditorDocument, id: string): Element => {
 	return found;
 };
 
-/** Where an element's user units are in the root's, from the transforms written down to it. */
 const placeIn = (root: Element, element: Element | null): Mat =>
 	element === null || element === root
 		? IDENTITY
@@ -86,11 +75,6 @@ const placeIn = (root: Element, element: Element | null): Mat =>
 const placeOfId = (document: EditorDocument, id: string): Mat =>
 	placeIn(document.root, byId(document, id));
 
-/**
- * Where the clip of the layer `id` draws the layer it names: the clipped
- * layer's user units, then the `<use>`'s `transform` and its `x` and `y`,
- * then the named layer's own `transform`, as SVG draws a `<use>`.
- */
 const clipPlace = (document: EditorDocument, id: string): Mat => {
 	const layer = byId(document, id);
 	const maskId = /#([^)]+)\)/.exec(layer.getAttribute('mask') ?? '')?.[1] ?? '';
@@ -115,11 +99,6 @@ const expectMatrix = (actual: Mat, expected: Mat): void => {
 	});
 };
 
-/**
- * The command run on a document that has a step behind it already, so its
- * undo is measured against serialized text and not the opened text the
- * document gives back at its origin; and redo, which must make the same.
- */
 const undoesExactly = (document: EditorDocument, command: (live: SVGSVGElement) => Command) => {
 	document.execute(renameLayer('layer-1', 'Before'));
 	const before = document.text();
@@ -152,10 +131,7 @@ describe('the fixed turns and flips', () => {
 		Object.entries(before).forEach(([id, place]) => {
 			expectMatrix(placeOfId(document, id), multiply(turn, place));
 		});
-		// The clip shows the layer below where that layer is now drawn, its use
-		// the inverse of the clipped layer's new transform (`clip.ts`).
 		expectMatrix(clipPlace(document, 'layer-3'), placeOfId(document, 'layer-2'));
-		// The raster layer's picture is untouched: nothing is resampled.
 		expect(byId(document, 'layer-1').querySelector('image')?.getAttribute('href')).toBe(
 			PICTURE
 		);
@@ -380,13 +356,11 @@ describe('Arbitrary', () => {
 		const command = rotateCanvas(document.root, document.size, 30);
 		expect(command.label).toBe('image.undo.rotate');
 		document.execute(command);
-		// 1600 cos 30° + 1000 sin 30° = 1885.6, and 1600 sin 30° + 1000 cos 30° = 1666.03.
 		expect(document.root.getAttribute('viewBox')).toBe('0 0 1886 1667');
 		expect(document.root.getAttribute('width')).toBe('1886');
 		const turn = multiply(translate(943 - 800, 833.5 - 500), rotate(30, { x: 800, y: 500 }));
 		expectMatrix(placeOfId(document, 'layer-2'), multiply(turn, before));
 		expectMatrix(clipPlace(document, 'layer-3'), placeOfId(document, 'layer-2'));
-		// The old canvas's corners land inside the new one, its center at the new center.
 		const center = apply(turn, { x: 800, y: 500 });
 		expect(center.x).toBeCloseTo(943, 6);
 		expect(center.y).toBeCloseTo(833.5, 6);
@@ -488,7 +462,6 @@ describe('Canvas Size', () => {
 
 type Made = { href: string; width: number; height: number };
 
-/** A resampler that says each picture is `natural` pixels and records what it is asked to make. */
 const fakeResampler =
 	(natural: Readonly<{ width: number; height: number }>, made: Made[] = []): Resampler =>
 	(href) =>
@@ -506,7 +479,6 @@ const imageOfLayer = (document: EditorDocument, id: string): Element => {
 	return image;
 };
 
-/** The corners of a picture's box, in the root's user units. */
 const pictureCorners = (
 	document: EditorDocument,
 	id: string
@@ -576,7 +548,6 @@ describe('Image Size', () => {
 			[2400, 1500],
 			[2400, 1500],
 		]);
-		// At the root the layer needs no transform: its box is its pixels again.
 		expect(byId(document, 'layer-1').hasAttribute('transform')).toBe(false);
 		const image = imageOfLayer(document, 'layer-1');
 		expect(['x', 'y', 'width', 'height'].map((name) => image.getAttribute(name))).toEqual([
@@ -610,7 +581,6 @@ describe('Image Size', () => {
 			{ width: 800, height: 300, resample: true },
 			fakeResampler({ width: 300, height: 400 }, made)
 		);
-		// The picture's across is the drawing's down, which keeps its size.
 		expect(made.map(({ width, height }) => [width, height])).toEqual([[300, 800]]);
 	});
 
@@ -665,7 +635,6 @@ describe('Image Size', () => {
 			)
 		).toBe('unrenderable');
 		expect(failing.snapshot().dirty).toBe(false);
-		// jsdom decodes nothing, which the browser's resampler says the same way.
 		const browser = open(LAYERED);
 		expect(await resizeImage(browser, { width: 800, height: 500, resample: true })).toBe(
 			'unrenderable'
@@ -699,7 +668,6 @@ describe('Image Size', () => {
 	});
 });
 
-/** An extent that answers from a table, and records what it was asked. */
 const extentFrom =
 	(boxes: Readonly<Record<string, Box>>, asked: string[] = []): LayerExtent =>
 	(id) => {
@@ -772,7 +740,6 @@ describe('Trim', () => {
 		);
 	});
 
-	/** A rendered drawing of 16 × 10 pixels of `background`, with a block of red at 3, 2 to 5, 6. */
 	const blockComposite =
 		(background: readonly number[], asked: unknown[] = []): Composite =>
 		(_document, box, width, height) => {
@@ -815,7 +782,6 @@ describe('Trim', () => {
 
 	it('reads the bottom right’s color for that basis', async () => {
 		const document = open(SMALL);
-		// The top left pixel differs from the rest, so only the bottom right's color trims to the block and it.
 		expect(
 			await trimCanvas(
 				document,
@@ -909,7 +875,6 @@ describe('Reveal All', () => {
 });
 
 describe('the clip of a layer the Image operations move', () => {
-	/** A shape, and a picture moved over it and clipped to it, its use undoing the move. */
 	const CLIPPED = svg(
 		'viewBox="0 0 400 300" width="400" height="300"',
 		`  <defs><mask id="clip-layer-2" style="mask-type:alpha"><use href="#layer-1" transform="translate(-40 -10)"/></mask></defs>

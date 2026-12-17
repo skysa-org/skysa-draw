@@ -35,21 +35,8 @@ import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
 import { noop, openDrawing } from './support/tools.js';
 
-/**
- * The move tool on layers whole (docs/ARCHITECTURE.md §7, "The editor"): the
- * layers chosen, or a group active alone, moved together by their own
- * `transform`s, live during the drag and as one command at its end, and
- * nudged by the arrows the same way. Against a real document; jsdom has no
- * SVG geometry, so every layer's parent is read as in the root's units.
- */
-
-/** A picture's bytes, never decoded: the move writes the layer's `<g>`, not its pixels. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
-/**
- * Bottom to top: a vector layer, a raster one moved already, and a group of
- * two vector layers, every one of them with something in it.
- */
 const LAYERS = [
 	'<g id="layer-1" draw:kind="vector"><rect id="ground" x="0" y="0" width="100" height="90"/></g>',
 	`<g id="layer-2" draw:kind="raster" transform="translate(5 0) rotate(10)"><image href="${PICTURE}" x="0" y="0" width="10" height="10" preserveAspectRatio="none"/></g>`,
@@ -81,7 +68,6 @@ type Setup = Readonly<{
 	options?: Partial<ToolOptions>;
 }>;
 
-/** The viewport's context for an active layer and the layers chosen, with what it tells the user kept. */
 const contextFor = (editor: EditorDocument, setup: Setup) => {
 	const notify = vi.fn<(message: string) => void>();
 	const selection = observable<readonly Element[]>(setup.selected ?? []);
@@ -147,7 +133,6 @@ describe('moving the layers chosen', () => {
 		expect(transformOf(editor, 'layer-1')).toBe('translate(2.5 0)');
 		expect(transformOf(editor, 'layer-2')).toBe('translate(7.5 0) rotate(10)');
 		expect(transformOf(editor, 'layer-3')).toBe('translate(2.5 0)');
-		// The group's layers are drawn where it puts them, and keep their own.
 		expect(transformOf(editor, 'layer-4')).toBeNull();
 		editor.undo();
 		expect(editor.snapshot().canUndo).toBe(false);
@@ -260,17 +245,14 @@ describe('moving the layers chosen', () => {
 	it('folds a move into the translation the transform begins with', () => {
 		expect(translated('translate(10 20)', 1.5, -2)).toBe('translate(11.5 18)');
 		expect(translated('translate(0 36.8)', -448.59, 0)).toBe('translate(-448.59 36.8)');
-		// One number is an x, with a y of 0.
 		expect(translated('translate(7)', 1, 2)).toBe('translate(8 2)');
 		expect(translated('translate(0.1 0.2)', 0.2, 0.1)).toBe('translate(0.3 0.3)');
-		// Only the first is folded: a translation after another transform is in other units.
 		expect(translated('translate(1 2) translate(3 4)', 1, 1)).toBe(
 			'translate(2 3) translate(3 4)'
 		);
 		expect(translated('scale(2) translate(5 5)', 1, 1)).toBe(
 			'translate(1 1) scale(2) translate(5 5)'
 		);
-		// Not a translation: a name that only begins like one is left behind its move.
 		expect(translated('translateX(1)', 1, 0)).toBe('translate(1 0) translateX(1)');
 	});
 
@@ -367,11 +349,6 @@ describe('the layers that move with the chosen', () => {
 	});
 });
 
-/**
- * Bottom to top: a square, a hidden speck that would pull nearer than
- * anything, and a group of a vector square and a raster one, which paint
- * 50 to 80 each way together.
- */
 const SNAP_SCENE = [
 	'<g id="layer-1" draw:kind="vector"><rect x="10" y="10" width="20" height="20"/></g>',
 	'<g id="layer-2" draw:kind="vector" display="none"><rect x="97" y="40" width="1" height="1"/></g>',
@@ -381,7 +358,6 @@ const SNAP_SCENE = [
 	'</g>',
 ].join('\n');
 
-/** What each layer that is not a group paints, in its own units. */
 const PAINTED: Readonly<Record<string, Box>> = {
 	'layer-1': { x: 10, y: 10, width: 20, height: 20 },
 	'layer-2': { x: 97, y: 40, width: 1, height: 1 },
@@ -389,7 +365,6 @@ const PAINTED: Readonly<Record<string, Box>> = {
 	'layer-5': { x: 70, y: 70, width: 10, height: 10 },
 };
 
-/** Where the user units of `element` are in the root's: its `transform` after every one above it. */
 const placementOf = (element: Element | null): Mat =>
 	element === null || element.localName === 'svg'
 		? IDENTITY
@@ -398,11 +373,6 @@ const placementOf = (element: Element | null): Mat =>
 				parseTransform(element.getAttribute('transform'))
 			);
 
-/**
- * A measure in the browser's place: what each layer paints, placed where its
- * `transform` and its groups' put it when the measure answers, once `gate`
- * opens, and a group by the layers in it; each asked for is kept in `asked`.
- */
 const liveExtent =
 	(asked: string[] = [], gate: Promise<void> = Promise.resolve()): ExtentOf =>
 	(editor) => {
@@ -420,7 +390,6 @@ const liveExtent =
 		};
 	};
 
-/** A macrotask, past every measure that has answered. */
 const settle = (): Promise<void> =>
 	new Promise((resolve) => {
 		setTimeout(resolve, 0);
@@ -435,7 +404,6 @@ const guidesOn = (context: ToolContext): Record<string, string | null>[] =>
 	}));
 
 describe('snapping the layers as they drag', () => {
-	// The group's right edge at 98, 2 short of the canvas's; its top at 53, 3 past the canvas's middle.
 	const NEAR = [18, 3] as const;
 
 	it('snaps what they paint to the canvas and to the other layers, and the command moves them by as much', async () => {
@@ -444,7 +412,6 @@ describe('snapping the layers as they drag', () => {
 		const asked: string[] = [];
 		const move = createLayersMove(liveExtent(asked));
 		move.begin(context, at(0, 0));
-		// What moves, then what it may snap to: not the hidden layer, nor the group's own.
 		expect(asked).toEqual(['layer-3', 'layer-1']);
 		await settle();
 		move.move(context, at(...NEAR));
@@ -518,7 +485,6 @@ describe('snapping the layers as they drag', () => {
 		move.begin(context, at(0, 0));
 		expect(asked).toEqual(['layer-1', 'layer-4', 'layer-5']);
 		await settle();
-		// The two paint 10 to 60 across: their right edge at 68, 2 short of layer 5's left.
 		move.move(context, at(8, 0));
 		move.end(context, at(8, 0));
 		expect(transformOf(editor, 'layer-1')).toBe('translate(10 0)');
@@ -531,7 +497,6 @@ describe('snapping the layers as they drag', () => {
 		const move = createLayersMove(liveExtent());
 		move.begin(context, at(0, 0));
 		await settle();
-		// The group's left edge at 51, a unit past the canvas's middle.
 		move.move(context, at(1, 0));
 		move.end(context, at(1, 0));
 		expect(transformOf(editor, 'layer-3')).toBe('translate(1 0)');

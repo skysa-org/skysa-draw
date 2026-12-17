@@ -16,15 +16,6 @@ import {
 } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * The tool registry (docs/decisions/0004-the-interface.md): the tools the bar
- * shows, each one tool with one name, and how the viewport finds what one does
- * on a layer. What each tool does on a vector or a raster layer is the
- * business of those modules and their tests; here they are stand-ins, one
- * behavior per tool and kind, so the registry is seen to put each where it
- * belongs. The hand and the zoom are the registry's own, and real.
- */
-
 const doubles = vi.hoisted(() => {
 	const behavior = () => ({
 		begin: () => undefined,
@@ -35,8 +26,6 @@ const doubles = vi.hoisted(() => {
 	const both = ['select', 'pencil', 'brush', 'eraser', 'fill', 'eyedropper', 'rectangle'];
 	const table = (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, behavior()]));
 	return {
-		// Each kind lacks one the other has, as the node tool is vector's alone
-		// and the smudge raster's.
 		vector: table([...both, 'ellipse', 'node']),
 		raster: table([...both, 'line', 'smudge']),
 	};

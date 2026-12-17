@@ -12,14 +12,6 @@ import { useDocumentSnapshot } from '../../src/drawing/document/useDocument.js';
 import { AdjustmentsPanel } from '../../src/drawing/panels/AdjustmentsPanel.js';
 import { PropertiesPanel } from '../../src/drawing/panels/PropertiesPanel.js';
 
-/**
- * Adjustments (docs/decisions/0003-layers.md): SVG's own filter primitives
- * in a `<filter id="adjust-…">` the layer names, each carrying the app's
- * `draw:adjust` and its parameters, so the panel reads back what was set. A
- * change is one step to undo, a drag of a slider only a preview until it is
- * let go, and a filter from another tool is left alone.
- */
-
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
 const open = (text = emptyDrawing({ id: DRAWING_ID })): EditorDocument => {
@@ -65,7 +57,6 @@ describe('adjustments in the file', () => {
 			'<g id="layer-1" draw:kind="vector" filter="url(#adjust-layer-1)"/>'
 		);
 
-		// Through the sanitizer and back: the same adjustments.
 		const again = open(text);
 		expect(again.snapshot().layers[0]?.adjustments).toEqual({
 			own: true,
@@ -141,7 +132,6 @@ describe('adjustments in the file', () => {
 	});
 });
 
-/** The properties as the dock shows them, for the drawing's one layer. */
 const Harness = ({
 	document,
 	activeLayerId = 'layer-1',
@@ -180,7 +170,6 @@ describe('the adjustments panel', () => {
 		const before = document.text();
 
 		fireEvent.input(slider, { target: { value: '30' } });
-		// Shown in the drawing, and not yet a change.
 		expect(
 			document.root
 				.querySelector('feComponentTransfer')

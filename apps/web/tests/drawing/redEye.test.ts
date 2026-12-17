@@ -38,18 +38,6 @@ import {
 	viewportAt,
 } from './support/tools.js';
 
-/**
- * The red eye tool (docs/decisions/0004-the-interface.md): the correction
- * itself, `fixRedEye`, on pixels in memory, and the tool on a raster layer
- * against a real document and the compositing fake canvas (`fakeCanvas.ts`),
- * so what is checked is the pixels written into the layer's picture. What
- * this cannot show is how a corrected pupil looks in a real photograph, which
- * only a browser and a picture with a flash's red in it can.
- *
- * jsdom has no SVG transforms, so where a layer's `transform` is read here it
- * is read from the attribute, as a browser reads one on a layer at the root.
- */
-
 vi.mock('../../src/drawing/tools/raster/space.js', async (importOriginal) => {
 	const geometry = await vi.importActual<typeof Geometry>('../../src/drawing/geometry.js');
 	return {
@@ -71,7 +59,6 @@ vi.mock('../../src/drawing/tools/raster/space.js', async (importOriginal) => {
 
 type Rgba = readonly [number, number, number, number];
 
-/** A flash's red in a pupil, its pink rim, and what is around them. */
 const RED: Rgba = [200, 40, 40, 255];
 const RIM: Rgba = [190, 100, 105, 255];
 const GLINT: Rgba = [250, 250, 250, 255];
@@ -80,7 +67,6 @@ const SCLERA: Rgba = [235, 230, 225, 255];
 const SKIN: Rgba = [224, 172, 140, 255];
 const CLEAR: Rgba = [0, 0, 0, 0];
 
-/** Skin, and the colors near an eye that are warm without being a pupil's red. */
 const WARM: readonly (readonly [string, Rgba])[] = [
 	['light skin', [240, 200, 175, 255]],
 	['skin', SKIN],
@@ -93,7 +79,6 @@ const WARM: readonly (readonly [string, Rgba])[] = [
 	['an orange', [255, 160, 60, 255]],
 ];
 
-/** What a pixel of an eye is, by its center's distance from the eye's. */
 type Part = 'glint' | 'pupil' | 'rim' | 'iris' | 'sclera' | 'around';
 
 const partAt = (cx: number, cy: number, x: number, y: number): Part => {
@@ -115,7 +100,6 @@ const COLORS: Readonly<Record<Part, Rgba>> = {
 	around: SKIN,
 };
 
-/** An eye at `(cx, cy)` with a red pupil, a catchlight in it and a pink rim around it, on skin. */
 const eyeAt =
 	(cx: number, cy: number) =>
 	(x: number, y: number): Rgba =>
@@ -132,7 +116,6 @@ const pixelsOf = (width: number, height: number, paint: (x: number, y: number) =
 const pixelAt = (data: Uint8ClampedArray, width: number, x: number, y: number): number[] =>
 	Array.from(data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4));
 
-/** The eye at the middle of 40 × 40 pixels. */
 const EYE = pixelsOf(40, 40, eyeAt(20, 20));
 
 const fix = (pixels: Pixels, change: Partial<RedEyeRequest> = {}) =>
@@ -145,13 +128,11 @@ const fix = (pixels: Pixels, change: Partial<RedEyeRequest> = {}) =>
 		...change,
 	});
 
-/** Every pixel that differs between two pictures of the same size, by its index. */
 const changedOf = (before: Uint8ClampedArray, after: Uint8ClampedArray): number[] =>
 	Array.from({ length: before.length / 4 }, (_, i) => i).filter((i) =>
 		[0, 1, 2, 3].some((c) => before[i * 4 + c] !== after[i * 4 + c])
 	);
 
-/** A pixel of the pupil, of its rim, and one of each thing around it. */
 const PUPIL_PX = [17, 20] as const;
 const RIM_PX = [14, 20] as const;
 
@@ -160,7 +141,6 @@ describe('rednessOf', () => {
 		expect(rednessOf(200, 40, 40)).toBeCloseTo(160 / 280);
 		expect(rednessOf(100, 20, 20)).toBeCloseTo(rednessOf(200, 40, 40));
 		expect(rednessOf(200, 40, 40)).toBeGreaterThan(SEED_REDNESS);
-		// A pink rim keeps enough red to be taken at the largest pupil size.
 		expect(rednessOf(200, 110, 120)).toBeGreaterThan(PUPIL_FLOOR);
 		expect(rednessOf(RIM[0], RIM[1], RIM[2])).toBeGreaterThan(PUPIL_FLOOR);
 		expect(rednessOf(RIM[0], RIM[1], RIM[2])).toBeLessThan(SEED_REDNESS);
@@ -198,7 +178,6 @@ describe('fixRedEye', () => {
 		expect(pixelAt(fix(EYE, { pupilSize: 0.5 }).data, 40, x, y)).toEqual([...RIM]);
 		const large = fix(EYE, { pupilSize: 1, darken: 0.5 });
 		const [r, g, b, a] = pixelAt(large.data, 40, x, y);
-		// The neutral the pupil goes to is (100 + 105) / 2 × 0.5, about 51.
 		expect(r).toBeLessThan(RIM[0]);
 		expect(r).toBeGreaterThan(60);
 		expect(g).toBeLessThanOrEqual(RIM[1]);
@@ -208,7 +187,6 @@ describe('fixRedEye', () => {
 	});
 
 	it('takes only the reddest core at a Pupil size of 0, and the rest of the red as it grows', () => {
-		// A pupil brighter in the middle than at its edge.
 		const graded = pixelsOf(30, 30, (x, y) => {
 			const d = Math.hypot(x + 0.5 - 15, y + 0.5 - 15);
 			if (d < 2.5) return [230, 30, 30, 255];
@@ -261,7 +239,6 @@ describe('fixRedEye', () => {
 		expect(away.data).toEqual(EYE.data);
 		const off = fix(EYE, { search: { x: -20, y: -20, width: 10, height: 10 } });
 		expect(off.outcome).toBe('notFound');
-		// A search partly off the pixels is kept to them.
 		const partly = fix(EYE, { search: { x: 10, y: -30, width: 20, height: 60 } });
 		expect(partly.outcome).toBe('corrected');
 	});
@@ -293,7 +270,6 @@ describe('fixRedEye', () => {
 		changedOf(EYE.data, left.data).forEach((i) => expect(i % 40).toBeLessThan(20));
 		expect(pixelAt(left.data, 40, 22, 20)).toEqual([...RED]);
 		const [x, y] = PUPIL_PX;
-		// Half covered, halfway: 200 + (20 − 200) × 128 / 255 is 109.6.
 		const half = fix(EYE, { coverage: coverage(() => 128) });
 		expect(pixelAt(half.data, 40, x, y)).toEqual([110, 30, 30, 255]);
 		const none = fix(EYE, { coverage: coverage(() => 0) });
@@ -325,9 +301,6 @@ describe('fixRedEye', () => {
 	});
 });
 
-// ---- The tool on a raster layer ---------------------------------------------
-
-/** The eye on the layer, in its pixels: one pixel a unit, unless the layer moves it. */
 const EYE_AT = [40, 60] as const;
 
 type Fake = Readonly<{
@@ -347,7 +320,6 @@ type Setup = Readonly<{
 
 const createFake = (setup: Setup = {}): Fake => {
 	const picture = registerPicture(160, 120, eyeAt(EYE_AT[0], EYE_AT[1]));
-	// The canvas is 160 × 120; `layer-2` is a raster layer with a picture the canvas's size.
 	const { document: editor, labels } = openRecording(
 		rasterDrawing({
 			picture,
@@ -390,7 +362,6 @@ const click = (tool: ToolBehavior, context: ToolContext, x: number, y: number): 
 	tool.end(context, sample(x, y));
 };
 
-/** A pixel of the pupil on the layer, left of the catchlight, and its catchlight. */
 const PUPIL_ON_LAYER = [EYE_AT[0] - 3, EYE_AT[1]] as const;
 const DARK = [20, 20, 20, 255];
 
@@ -420,7 +391,6 @@ describe('the red eye tool on a raster layer', () => {
 	});
 
 	it(`looks for the pupil in a square ${CLICK_SEARCH_PX} px across on the screen around a click`, async () => {
-		// 45 units right of the eye: inside 50 at a scale of 1, outside 25 at a scale of 2.
 		const near = createFake({ scale: 1 });
 		click(redEyeBehavior(), near.context, 85.5, 60.5);
 		await near.document.settle();
@@ -460,7 +430,6 @@ describe('the red eye tool on a raster layer', () => {
 		await fake.document.settle();
 		expect(fake.at(...PUPIL_ON_LAYER)).toEqual(DARK);
 
-		// A box away from the eye, though a click there would reach it.
 		const away = createFake();
 		away.context.overlay.replaceChildren();
 		tool.begin(away.context, sample(60, 40));
