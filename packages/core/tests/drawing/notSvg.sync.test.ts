@@ -5,9 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { DRAW_FORMAT } from '../../src/drawing/format.js';
 import { svg } from '../support/drawings.js';
 
-// The kit's simulation kit has these of its own (`remoteAt` and `editHere`,
-// in its `packages/sync/tests/kit/remote.ts` and `userActions.ts`), but
-// `@skysa/sync/testing` does not export them; once it does, these go.
 type World = ReturnType<typeof syncWorld>['world'];
 const remoteAt = (provider: World['provider'], path: string) =>
 	provider.snapshot().find((entry) => entry.path === path);
@@ -16,15 +13,6 @@ const editHere = (store: World['store'], drawing: SyncDrawing, content: string):
 	store.queue({ op: 'write', noteId: drawing.id, path: drawing.path });
 };
 
-/**
- * A `.svg` that decodes as UTF-8 and is not an SVG document: a file misnamed,
- * or one some tool wrote that is not one. skysa-notes took any text in a `.md`
- * for a note; here the name is not enough, and such a file is answered as one
- * that will not decode is (docs/ARCHITECTURE.md §3): left alone, listed,
- * never rewritten (`DRAW_FORMAT.isDocumentText`). The cases of a file
- * that is not UTF-8 are the kit's (`packages/sync/tests/engine/files.test.ts`); these are the same cases met
- * through the other half of the rule.
- */
 const { world, remoteFile, noteAt: drawingAt, pulledNote: pulledDrawing } = syncWorld(DRAW_FORMAT);
 
 const NOT_SVG = new TextEncoder().encode('# a note, misnamed\n');
@@ -33,7 +21,6 @@ const COPY = 'a (conflict 2026-09-15T14-32).svg';
 const holders = (remoteId: string): SyncDrawing[] =>
 	world.store.notes().filter((drawing) => drawing.remoteId === remoteId);
 
-/** What the engine has asked the provider to change. */
 const sent = (): string[] =>
 	world.provider
 		.callLog()

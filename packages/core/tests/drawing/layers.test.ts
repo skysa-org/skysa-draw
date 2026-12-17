@@ -48,7 +48,6 @@ describe('BLEND_MODES', () => {
 		expect(BLEND_MODES).toHaveLength(17);
 		expect(new Set(BLEND_MODES).size).toBe(17);
 		expect(BLEND_MODES[0]).toBe('normal');
-		// Photoshop's Linear Dodge (Add), after Color Dodge as Photoshop lists it.
 		expect(BLEND_MODES.indexOf('plus-lighter')).toBe(BLEND_MODES.indexOf('color-dodge') + 1);
 	});
 

@@ -2,12 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import worker from '../src/worker.js';
 
-/**
- * The Worker entry with the relay turned on but no binding for it in
- * wrangler.toml, which `parseEnv` cannot see. A file of its own, since the
- * entry builds its app once per isolate and keeps it.
- */
-
 const env = {
 	APP_ORIGIN: 'https://draw.example.com',
 	SECRETS_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',

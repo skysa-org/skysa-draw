@@ -8,11 +8,6 @@ import {
 	THUMB_BOX,
 } from '../../src/files/pictures.js';
 
-/**
- * Pictures built byte by byte, as much of each as its header: enough to say
- * what `imageInfo` reads, and where each thing it reads sits.
- */
-
 type Part = string | readonly number[];
 
 const bytes = (...parts: Part[]): Uint8Array =>
@@ -28,13 +23,10 @@ const le16 = (n: number) => [n & 0xff, (n >>> 8) & 0xff];
 const le24 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff];
 const le32 = (n: number) => [...le16(n & 0xffff), ...le16((n >>> 16) & 0xffff)];
 
-// ---- PNG ----
-
 const chunk = (type: string, data: readonly number[] = []): number[] => [
 	...be32(data.length),
 	...[...type].map((char) => char.charCodeAt(0)),
 	...data,
-	// Its CRC, which nothing here checks.
 	0,
 	0,
 	0,
@@ -51,12 +43,9 @@ const png = (
 		chunk('IHDR', [...be32(width), ...be32(height), 8, colorType, 0, 0, 0]),
 		...before,
 		chunk('IDAT', [0]),
-		// A chunk after the data is not one of those that say what the picture is.
 		chunk('acTL', [...be32(4), ...be32(0)]),
 		chunk('IEND')
 	);
-
-// ---- JPEG ----
 
 const segment = (marker: number, data: readonly number[]): number[] => [
 	0xff,
@@ -65,7 +54,6 @@ const segment = (marker: number, data: readonly number[]): number[] => [
 	...data,
 ];
 
-/** EXIF holding one orientation, in either byte order. */
 const exif = (orientation: number, little: boolean, sixth = 0): number[] => {
 	const u16 = little ? le16 : be16;
 	const u32 = little ? le32 : be32;
@@ -75,7 +63,6 @@ const exif = (orientation: number, little: boolean, sixth = 0): number[] => {
 		...[...(little ? 'II' : 'MM')].map((char) => char.charCodeAt(0)),
 		...u16(42),
 		...u32(8),
-		// One entry: a resolution, which is not looked for, then the orientation.
 		...u16(2),
 		...u16(0x011a),
 		...u16(5),
@@ -114,12 +101,6 @@ const jpeg = (...segments: number[][]): Uint8Array =>
 		[0x12, 0x34, 0xff, 0xd9]
 	);
 
-// ---- GIF ----
-
-/**
- * A frame: its control block, if any, its descriptor, with the box it is
- * drawn in on the screen, and its data in sub-blocks of `blockSize`.
- */
 const frame = ({
 	transparent = false,
 	control = true,
@@ -131,7 +112,6 @@ const frame = ({
 	0x2c,
 	...box.flatMap(le16),
 	0x00,
-	// The code size, then the data.
 	2,
 	...Array.from({ length: Math.ceil(data / blockSize) }, (_, index) => {
 		const size = Math.min(blockSize, data - index * blockSize);
@@ -145,16 +125,12 @@ const gif = (width: number, height: number, ...frames: number[][]): Uint8Array =
 		'GIF89a',
 		le16(width),
 		le16(height),
-		// A global table of two colors.
 		[0x80, 0, 0],
 		[0, 0, 0, 255, 255, 255],
-		// A looping block before the frames, as an animated GIF usually has.
 		[0x21, 0xff, 11, ...[...'NETSCAPE2.0'].map((char) => char.charCodeAt(0)), 3, 1, 0, 0, 0],
 		...frames,
 		[0x3b]
 	);
-
-// ---- WebP ----
 
 const riff = (...chunks: Part[]): Uint8Array => {
 	const body = bytes('WEBP', ...chunks);
@@ -180,8 +156,6 @@ const vp8l = (width: number, height: number, alpha: boolean) =>
 		[0x2f],
 		le32(((width - 1) | ((height - 1) << 14) | ((alpha ? 1 : 0) << 28)) >>> 0)
 	);
-
-// ---- BMP ----
 
 const bmp = (width: number, height: number, bits: number) =>
 	bytes(
@@ -246,7 +220,6 @@ describe('imageInfo', () => {
 				alpha: false,
 				orientation: 1,
 			});
-			// Progressive, and with tables before the frame.
 			const tables = segment(
 				0xdb,
 				Array.from({ length: 65 }, () => 1)
@@ -280,7 +253,6 @@ describe('imageInfo', () => {
 			expect(imageInfo(jpeg())).toBeUndefined();
 			const whole = jpeg(exif(6, true), sof(4032, 3024));
 			expect(imageInfo(whole.subarray(0, whole.length - 30))).toBeUndefined();
-			// Past its frame's header, but not yet at its data: an EXIF could still come.
 			expect(imageInfo(whole.subarray(0, whole.length - 14))).toBeUndefined();
 		});
 
@@ -295,8 +267,6 @@ describe('imageInfo', () => {
 		});
 
 		it('reads no more of its EXIF than the segment holds, whatever its count says', () => {
-			// A directory that says 65,535 entries and holds one, then a segment
-			// whose bytes would read as an orientation entry, were it read on into.
 			const tiff = [...'II'].map((char) => char.charCodeAt(0));
 			const greedy = segment(0xe1, [
 				...[...'Exif\0\0'].map((char) => char.charCodeAt(0)),
@@ -319,7 +289,6 @@ describe('imageInfo', () => {
 				0,
 			]);
 			expect(imageInfo(jpeg(greedy, after, sof(40, 30)))?.orientation).toBe(1);
-			// A whole file of such segments is read quickly.
 			const many = jpeg(...Array.from({ length: 4000 }, () => greedy), sof(40, 30));
 			const started = performance.now();
 			expect(imageInfo(many)?.width).toBe(40);
@@ -341,8 +310,6 @@ describe('imageInfo', () => {
 
 		it('moves with a second frame, found past every block of the first', () => {
 			expect(imageInfo(gif(320, 240, frame(), frame()))?.animated).toBe(true);
-			// About 1.3 MB of first frame, in five thousand blocks: walked
-			// without running out of stack.
 			const big = gif(1920, 1080, frame({ data: 255 * 5000 }), frame());
 			expect(imageInfo(big)?.animated).toBe(true);
 		});
@@ -465,7 +432,6 @@ describe('pictureVariant', () => {
 		});
 		expect(pictureVariant(photo, { width: 0 })?.variant).toBe('w960');
 		expect(pictureVariant(photo, { width: 1920 })?.variant).toBe('w1920');
-		// Wider than any: the widest.
 		expect(pictureVariant({ ...photo, width: 8000, height: 6000 }, { width: 5120 })).toEqual({
 			variant: 'w2560',
 			width: 2560,
@@ -500,7 +466,6 @@ describe('pictureVariant', () => {
 	});
 
 	it('makes no copy of more pixels than iOS can draw it with', () => {
-		// A long screenshot, copied for its width alone, would be over the cap.
 		const long = pictureVariant(
 			{ width: 3000, height: 30_000, animated: false },
 			{ width: 1280 }

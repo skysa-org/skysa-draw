@@ -75,6 +75,7 @@ What the app writes on "new drawing" (`emptyDrawing`): the root with its namespa
   Where a file binds it under two, the id is the one under the first.
 - `<title>`, the first child of the root, is the drawing's title, which other tools show.
   It is SVG's `title`, under whatever prefix binds SVG's namespace, after any whitespace, comments or processing instructions; a `title` in no namespace, as 0.1.0 wrote under an `svg:svg` root, is read too, and a rename makes it SVG's.
+  Where SVG is the root's default namespace, a title under a prefix is written back as a bare `title`, since the editor's sanitizer takes prefixed elements away and would lose it at the first edit.
   A title that could end in two places, as one whose first `</title>` a comment in it holds, is not read: a rename puts a new title ahead of it and takes nothing away.
   One that could is read nonetheless, up to its first `</title>`: one in which an element is left open before it, as `<title>a<b></title>c</b></title>`, which an HTML parser ends at the second and no XML parser reads at all; a rename leaves `c</b></title>` after the new title.
   The filename is the title's slug (`drawingFilename`), kept unique in its folder (`uniqueFilename`); where a file has no title, its name is its filename's stem (`titleFromFilename`).
@@ -84,6 +85,7 @@ What the app writes on "new drawing" (`emptyDrawing`): the root with its namespa
   A later shape of the metadata is a new namespace, and an old build can tell it does not know it.
 
 Core reads and writes all of this without a DOM (`packages/core/src/drawing/document.ts`): a scanner over the prolog and the root's start tag, and the first `<title>` after them, so it runs in Workers and Node, and reads only the start of a file however large the drawing is.
+It reads with `indexOf` in one loop (`skipped`), never a pattern that backtracks or a recursion, so a file another tool left half written is read in time to its length, and millions of attributes or thousands of comments run it out of no stack.
 `withDrawingId` and `withDrawingTitle` rewrite the one tag or element they are about and keep every other byte, so a file given its id twice is the same bytes, and a file from Inkscape keeps its comments and its doctype.
 `readDrawingProlog` is everything before the root tag, which the editor keeps in front of what it serializes (§7, "The editor").
 The layer vocabulary, the attribute names, the kinds, the blend modes and the raster limits, is core's too (`packages/core/src/drawing/layers.ts`), so the editor and the tests name them from one place.
@@ -522,7 +524,7 @@ Behind a drawing, in the editor and as an image, is Photoshop's transparency gri
 In the editor its squares are 8 CSS px on screen at every zoom: the paper is in the stage the view scales, so its tile is set in user units, 16 px over the scale (`checkerSize`).
 
 **After a commit.**
-The editor's work that follows a change goes where its cause is (§7, "Effects and timers"; `decisions/0011-hardening.md`).
+The editor's work that follows a change goes where its cause is (§7, "Effects, timers and comments"; `decisions/0011-hardening.md`).
 What a render can work out is worked out in it, as state adjusted during render where it must be remembered, as the library drawer and the panels' disclosure are reset for another drawing.
 What a press, a key or a drop causes is done in that handler, and a listener on the window or the document goes through `useListener`.
 Work bound to an element's life, the drawing's root in the mount's shadow, the canvas sized to its region, the wheel and the canvas menu on the region, goes in that element's ref callback and its cleanup.
@@ -633,7 +635,7 @@ The view holds itself, in its own setter (`viewport/heldView.ts`), so a wheel, a
 Keys on every size, since a tablet may have a keyboard: a letter per tool and the editing keys users know, in one map (`drawing/keys.ts`).
 `prefers-color-scheme` and `prefers-reduced-motion` are honored through the tokens (`styles/tokens.css`); safe areas through `env(safe-area-inset-*)`; the canvas draws at `devicePixelRatio`.
 
-### Effects and timers
+### Effects, timers and comments
 
 Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening.md).
 Product code sets no timer and runs no effect of its own.
@@ -695,6 +697,7 @@ What follows is this app's own.
 **Brand.**
 What the app is called and how it looks come from a `brand.json` at build time: the default brand in `apps/web/brand/` ("Draw", in gray, the pen-stroke icons drawn by `brand/icons.mjs`), or a deployment's own, pointed at with `DRAW_BRAND`.
 The default is the app's, handed to the build (`DEFAULT_BRAND` in `pwaApp.ts`), and `tests/brand.app.test.ts` holds it to what is said here.
+Its favicons are a rounded tile with a transparent corner, and every other icon a full square, which the platforms round or crop themselves; the maskable one keeps the stroke inside the central 80%.
 Name, short name, description, colors for both themes, six icons, optional fonts; the kit reads and checks it, stopping a build with a brand that would install without its icon, and its JSON Schema is the kit's (`@skysa/pwa/brand.schema.json`).
 The brand is never data identity: the app folder, the marker, the database and the cookie names stay whatever it says.
 
@@ -784,7 +787,9 @@ eslint.config.js  the kit's lint, skysa() from @skysa/eslint-config, with this a
 Layers, enforced by ESLint's `no-restricted-imports`: core uses of the kit only `@skysa/protocol` and `@skysa/storage`, and in it `names/` sits below `drawing/`; in the web app, `lib/` imports nothing of the app, `store/` imports neither the UI nor the sync layer nor the editor, `errors/` and `hooks/` import neither the store nor the sync layer nor the UI, `sync/` never imports the UI, and `drawing/` (the editor) never imports routes or the sync layer.
 Below the sync layer, the kit's client (`@skysa/client`, which holds the scheduler, the API client and the relay) gives only its emitter and store, and what each layer names besides.
 The test doubles are the kit's (`@skysa/storage/testing`, `@skysa/sync/testing`, `@skysa/client/testing`), and nothing the app ships may import them.
+Core's entry, `packages/core/src/index.ts`, names only what something in `apps/` imports and what an operator's policy is written against, and `tests/exports.test.ts` lists each value and type, so a name added or taken away shows in review.
 The lint's shared rules, the compiler's settings and Prettier's are the kit's, `@skysa/eslint-config`; `eslint.config.js` hands its `skysa()` this app's own blocks: the layers above, core's bans on Node, on `apps/*` and on the browser's globals, the Worker entry's rules (no Node, no `cloudflare:*`, `process` and `console` in `worker.ts` alone; §6), the app's words (§7) and the canvas's carve-out; `tsconfig.base.json` and `.prettierrc.json` name the kit's.
+A later block's `no-restricted-imports` or `no-restricted-syntax` replaces, and does not add to, an earlier block's list for the files both match, which is how ESLint's flat config merges a rule; so a block that sets one repeats the lists it must keep, as the `.tsx` block and `apps/api/src`'s repeat the shared syntax bans, and `apps/api/src`'s sets no `no-restricted-imports`, so that the Worker's bans on `node:*` and `cloudflare:*` hold.
 
 ## 12. Carried over from skysa-notes
 
@@ -819,3 +824,6 @@ The kit's `@skysa/*` packages are the one exception: AGPL-3.0-only like this rep
 ## 15. GitHub setup
 
 As skysa-notes: `main` protected, CI required (`verify`, the changeset check, generated files, the size budget, the minimum Node version), the CLA check on pull requests, Dependabot for the workspace, `CODEOWNERS` at the root.
+CI also runs the three packages' suites as one with coverage (`pnpm coverage`, `vitest.config.ts`), with a 20 s timeout, since instrumentation on a shared runner makes a run several times slower; each package's thresholds were set at what it had less half a point, and only go up.
+The size budget (`apps/web/scripts/size.mjs`) is in gzipped bytes, set at a build's size plus about five percent, and a pull request that raises a line says why.
+The largest chunk was raised to 410 kB for pdf.js's worker, which reads an Illustrator file, and all scripts to 1200 kB for Photoshop's reader beside it, each a chunk only its own import loads; what the page loads before it runs was held where it was.
