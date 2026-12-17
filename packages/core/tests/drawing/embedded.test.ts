@@ -3,13 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { SVG_NAMESPACE } from '../../src/drawing/document.js';
 import { embeddedPictures, withPictureHrefs } from '../../src/drawing/embedded.js';
 
-/**
- * The pictures in a drawing's own bytes (`embedded.ts`,
- * docs/decisions/0010-the-address-and-thumbnails.md): which `href`s are found,
- * which are left out as read two ways, and the text with some swapped, every
- * other byte as it was.
- */
-
 const svg = (inner: string) => `<svg xmlns="${SVG_NAMESPACE}" viewBox="0 0 10 10">${inner}</svg>`;
 
 const PNG = `data:image/png;base64,${'A'.repeat(200)}`;
@@ -17,7 +10,6 @@ const JPEG = `data:image/jpeg;base64,${'B'.repeat(200)}`;
 const SMALL = 'data:image/png;base64,AAAA';
 const BOX = 'x="0" y="0" width="10" height="10"';
 
-/** How long `work` took, in milliseconds. */
 const timed = (work: () => unknown): number => {
 	const started = performance.now();
 	work();
@@ -106,7 +98,6 @@ describe('embeddedPictures', () => {
 				100
 			)
 		).toEqual([]);
-		// A style on another element cannot reach the picture.
 		expect(embeddedPictures(svg(`<g style="width: 1px">${image}</g>`), 100)).toHaveLength(1);
 	});
 

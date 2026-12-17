@@ -4,11 +4,6 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type * as Core from '../src/index.js';
 import * as core from '../src/index.js';
 
-/**
- * Every value core's main entry offers the apps, in order. Here so a name added
- * to or taken out of `src/index.ts` shows in review as a line in this list: the
- * surface is chosen, not whatever a module exports.
- */
 const SURFACE = [
 	'API_ERROR_CODES',
 	'APP_FOLDER_NAME',
@@ -71,7 +66,6 @@ const SURFACE = [
 	'withPictureHrefs',
 ];
 
-/** Every type the entry offers; see the last test. */
 type Types = [
 	Core.ApiErrorCode,
 	Core.BlendMode,
@@ -98,10 +92,6 @@ describe('core’s main entry', () => {
 	});
 
 	it('offers every value of the kit’s protocol, for an operator’s policy', () => {
-		// Its values, that is: what the kit adds there an operator's Worker entry
-		// may import from here, as `docs/self-hosting.md` has it import the types.
-		// Its schemas and functions are the kit's to use, and only those the
-		// barrel names (`alwaysAllowed`, `neverLimited`) are offered.
 		const isData = (value: unknown): boolean =>
 			typeof value !== 'function' &&
 			(typeof value !== 'object' || value === null || Object.values(value).every(isData));
@@ -113,10 +103,7 @@ describe('core’s main entry', () => {
 		);
 	});
 
-	it('offers these types', () => {
-		// Types leave nothing at run time to list, so these are named instead:
-		// one taken out of the entry fails typecheck here, whether or not an app
-		// uses it — the entitlement types are for an operator's code, not ours.
+	it('offers these types, so one taken out of the entry fails the typecheck here', () => {
 		expectTypeOf<Types>().not.toBeNever();
 	});
 });
