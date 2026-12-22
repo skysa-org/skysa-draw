@@ -102,7 +102,7 @@ const textMeasure =
 		const box = measureOf(element);
 		if (box.width > 0 || box.height > 0) return box;
 		const size = sizeOf(element);
-		const lines = linesIn(element);
+		const lines = linesIn(element, size);
 		return {
 			x: firstNumber(element.getAttribute('x')) ?? 0,
 			y: (firstNumber(element.getAttribute('y')) ?? 0) - size,
@@ -137,13 +137,13 @@ const existingText = (context: ToolContext, layer: Element, text: Element): Open
 		layerSpace(layer).outOf,
 		parseTransform(text.getAttribute('transform'))
 	);
-	const before = linesIn(text).join('\n');
 	const anchor = {
 		x: firstNumber(text.getAttribute('x')) ?? 0,
 		y: firstNumber(text.getAttribute('y')) ?? 0,
 	};
 	const { root } = context.document;
 	const size = fontSizeOf(context, text);
+	const before = linesIn(text, size).join('\n');
 	const color = inkOfText(text, root);
 	const unit = lengthScale(placement);
 	return {

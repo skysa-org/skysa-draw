@@ -1,7 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
 import { XML_NAMESPACE } from '../../document/namespaces.js';
-import { MINUS_NUMBER_SOURCE, rounded } from '../../numbers.js';
+import { MINUS_NUMBER_SOURCE, NUMBER_SOURCE, rounded } from '../../numbers.js';
 
 /** How far apart the lines are, in ems: the field's `line-height` and each line's `dy`. */
 export const LINE_HEIGHT = 1.2;
@@ -74,16 +74,43 @@ const collapsed = (line: string): string =>
 		.replace(/ {2,}/g, ' ')
 		.trim();
 
-const linesMoved = (tspan: Element): number => {
-	const match = /^\s*([\d.]+)em\s*$/.exec(tspan.getAttribute('dy') ?? '');
-	const value = match === null ? Number.NaN : Number(match[1]);
-	return Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value / LINE_HEIGHT)) : 1;
+const LENGTH = new RegExp(`^\\s*(${NUMBER_SOURCE})(em|px)?(?=[\\s,]|$)`, 'i');
+
+const UNREAD_EMS = LINE_HEIGHT;
+
+const SHIFT_EMS = 0.5;
+
+const emsOf = (length: string, size: number): number => {
+	const [, number, unit] = LENGTH.exec(length) ?? [];
+	if (number === undefined) return UNREAD_EMS;
+	return unit?.toLowerCase() === 'em' ? Number(number) : Number(number) / size;
 };
 
-const breaksBefore = (node: Element, started: boolean): number => {
-	if (node.localName !== 'tspan') return 0;
-	if (node.hasAttribute('dy')) return linesMoved(node);
-	return started && (node.hasAttribute('x') || node.hasAttribute('y')) ? 1 : 0;
+type Baselines = Readonly<{ line: number; now: number }>;
+
+type Read = Readonly<{ lines: readonly string[]; at: Baselines }>;
+
+const baselineOf = (element: Element, before: number, size: number): number => {
+	const y = element.getAttribute('y');
+	const dy = element.getAttribute('dy');
+	return (y === null ? before : emsOf(y, size)) + (dy === null ? 0 : emsOf(dy, size));
+};
+
+const linesOver = (tspan: Element, moved: number): number => {
+	const inEms = !tspan.hasAttribute('y') && /em\s*$/i.test(tspan.getAttribute('dy') ?? '');
+	return inEms ? Math.max(1, Math.round(moved / LINE_HEIGHT)) : 1;
+};
+
+const breaksBefore = (tspan: Element, moved: number, started: boolean): number => {
+	if (!started) {
+		const down = tspan.hasAttribute('y') ? 0 : moved;
+		return down > SHIFT_EMS ? linesOver(tspan, down) : 0;
+	}
+	if (tspan.hasAttribute('x') && tspan.hasAttribute('dy') && moved > 0) {
+		return linesOver(tspan, moved);
+	}
+	const placed = tspan.hasAttribute('x') || tspan.hasAttribute('y');
+	return (placed ? Math.abs(moved) : moved) > SHIFT_EMS ? linesOver(tspan, moved) : 0;
 };
 
 const appended = (lines: readonly string[], breaks: number, words: string): readonly string[] => {
@@ -91,18 +118,32 @@ const appended = (lines: readonly string[], breaks: number, words: string): read
 	return [...opened.slice(0, -1), `${opened.at(-1) ?? ''}${words}`];
 };
 
-/** The text's words as lines, for the field to start from. */
-export const linesIn = (text: Element): readonly string[] => {
-	const lines = [...text.childNodes].reduce<readonly string[]>(
+/**
+ * The text's words as lines, for the field to start from. A `<tspan>` starts a
+ * line where it moves the baseline by a line and not where it stays on it, as
+ * a run kerned apart does, or shifts it a little, as a superscript does.
+ * `size` is the text's own, which a move in user units is told by.
+ */
+export const linesIn = (text: Element, size = 16): readonly string[] => {
+	const start = baselineOf(text, 0, size);
+	const { lines } = [...text.childNodes].reduce<Read>(
 		(so, node) => {
 			if (node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE) {
-				return appended(so, 0, node.textContent ?? '');
+				return { ...so, lines: appended(so.lines, 0, node.textContent ?? '') };
 			}
 			if (!(node instanceof Element) || NOT_WORDS.has(node.localName)) return so;
-			const started = so.some((line) => line.trim() !== '');
-			return appended(so, breaksBefore(node, started), node.textContent);
+			if (node.localName !== 'tspan') {
+				return { ...so, lines: appended(so.lines, 0, node.textContent) };
+			}
+			const started = so.lines.some((line) => line.trim() !== '');
+			const now = baselineOf(node, so.at.now, size);
+			const breaks = breaksBefore(node, now - so.at.line, started);
+			return {
+				lines: appended(so.lines, breaks, node.textContent),
+				at: { line: breaks > 0 || !started ? now : so.at.line, now },
+			};
 		},
-		['']
+		{ lines: [''], at: { line: start, now: start } }
 	);
 	return withoutTrailing(keepsSpaces(text) ? lines : lines.map(collapsed));
 };

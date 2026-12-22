@@ -409,6 +409,76 @@ describe('the text tool on a vector layer', () => {
 		expect(openField(host).value).toBe('first line\nbold second');
 	});
 
+	it.each([
+		[
+			'a first tspan that moves nothing',
+			'<tspan x="40" dy="0">a</tspan><tspan x="40" dy="1.2em">b</tspan>',
+			'a\nb',
+		],
+		[
+			'a first tspan’s 0em, and its small shift',
+			'<tspan x="40" dy="0em">a</tspan><tspan x="40" dy="24">b</tspan>',
+			'a\nb',
+		],
+		[
+			'the small shift a chart centers by',
+			'<tspan x="40" y="60" dy="0.35em">a</tspan><tspan x="40" y="60" dy="1.45em">b</tspan>',
+			'a\nb',
+		],
+		[
+			'blank lines first, as the editor writes them',
+			'<tspan x="40" dy="2.4em">a</tspan><tspan x="40" dy="1.2em">b</tspan>',
+			'\n\na\nb',
+		],
+		['a first line moved down in user units', '<tspan x="40" dy="24px">a</tspan>', '\na'],
+		[
+			'lines by y, as Illustrator writes them, a kerned run on its line',
+			'<tspan x="0" y="60">a</tspan><tspan x="9" y="60">b</tspan><tspan x="0" y="84">c</tspan>',
+			'ab\nc',
+		],
+		[
+			'lines by y with none between, whatever the size',
+			'<tspan x="0" y="60">a</tspan><tspan x="0" y="180">b</tspan>',
+			'a\nb',
+		],
+		[
+			'lines written from the bottom up',
+			'<tspan x="0" y="60">a</tspan><tspan x="0" y="36">b</tspan>',
+			'a\nb',
+		],
+		[
+			'a superscript and the way back',
+			'a<tspan dy="-0.6em">2</tspan><tspan dy="0.6em">b</tspan><tspan x="40" dy="1.2em">c</tspan>',
+			'a2b\nc',
+		],
+		[
+			'a superscript in user units',
+			'a<tspan dy="-12">2</tspan><tspan dy="12">b</tspan>',
+			'a2b',
+		],
+		['a run moved along the line', 'a <tspan dx="4" dy="0">b</tspan>', 'a b'],
+		['tight leading', 'a<tspan x="40" dy="0.4em">b</tspan>', 'a\nb'],
+		['a unit it does not read', 'a<tspan x="40" dy="5%">b</tspan>', 'a\nb'],
+	])('reads the lines where the baseline moves: %s', (_, words, lines) => {
+		const { root } = createDrawing(`<text x="40" y="60" font-size="20">${words}</text>`);
+		const { context, host } = createFake(root);
+		click(createText(), context, 41, 60);
+		expect(openField(host).value).toBe(lines);
+	});
+
+	it('writes the first line back on the text’s own baseline after a first dy of 0', () => {
+		const { root, layer } = createDrawing(
+			'<text x="40" y="60" font-size="20"><tspan x="40" dy="0">a</tspan><tspan x="40" dy="24">b</tspan></text>'
+		);
+		const { context, host } = createFake(root);
+		click(createText(), context, 41, 55);
+		type(openField(host), 'a\nc');
+		fireEvent.keyDown(openField(host), { key: 'Escape' });
+		expect(textsIn(layer)[0]?.innerHTML).toBe(
+			'a<tspan xmlns="http://www.w3.org/2000/svg" x="40" dy="1.2em">c</tspan>'
+		);
+	});
+
 	it('writes nothing for an edit that changed nothing', () => {
 		const { root } = createDrawing('<text x="40" y="60" font-size="20">same</text>');
 		const { context, host, labels } = createFake(root);
