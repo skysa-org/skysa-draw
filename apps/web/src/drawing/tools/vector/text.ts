@@ -102,7 +102,7 @@ const textMeasure =
 		const box = measureOf(element);
 		if (box.width > 0 || box.height > 0) return box;
 		const size = sizeOf(element);
-		const lines = linesIn(element, size);
+		const lines = linesIn(element, sizeOf);
 		return {
 			x: firstNumber(element.getAttribute('x')) ?? 0,
 			y: (firstNumber(element.getAttribute('y')) ?? 0) - size,
@@ -143,7 +143,7 @@ const existingText = (context: ToolContext, layer: Element, text: Element): Open
 	};
 	const { root } = context.document;
 	const size = fontSizeOf(context, text);
-	const before = linesIn(text, size).join('\n');
+	const before = linesIn(text, (each) => fontSizeOf(context, each)).join('\n');
 	const color = inkOfText(text, root);
 	const unit = lengthScale(placement);
 	return {

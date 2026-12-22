@@ -74,43 +74,99 @@ const collapsed = (line: string): string =>
 		.replace(/ {2,}/g, ' ')
 		.trim();
 
-const LENGTH = new RegExp(`^\\s*(${NUMBER_SOURCE})(em|px)?(?=[\\s,]|$)`, 'i');
+const LENGTH = new RegExp(`^\\s*(${NUMBER_SOURCE})(em|px|pt|pc|mm|cm|in)?(?=[\\s,]|$)`, 'i');
 
-const UNREAD_EMS = LINE_HEIGHT;
-
-const SHIFT_EMS = 0.5;
-
-const emsOf = (length: string, size: number): number => {
-	const [, number, unit] = LENGTH.exec(length) ?? [];
-	if (number === undefined) return UNREAD_EMS;
-	return unit?.toLowerCase() === 'em' ? Number(number) : Number(number) / size;
+// https://www.w3.org/TR/css-values-4/#absolute-lengths
+const UNITS: Readonly<Record<string, number>> = {
+	px: 1,
+	pt: 96 / 72,
+	pc: 16,
+	mm: 96 / 25.4,
+	cm: 96 / 2.54,
+	in: 96,
 };
 
-type Baselines = Readonly<{ line: number; now: number }>;
+type SizeOf = (element: Element) => number;
 
-type Read = Readonly<{ lines: readonly string[]; at: Baselines }>;
-
-const baselineOf = (element: Element, before: number, size: number): number => {
-	const y = element.getAttribute('y');
-	const dy = element.getAttribute('dy');
-	return (y === null ? before : emsOf(y, size)) + (dy === null ? 0 : emsOf(dy, size));
+const lengthOf = (
+	element: Element,
+	attribute: 'x' | 'y' | 'dx' | 'dy',
+	size: number
+): number | undefined => {
+	const [, number, unit = 'px'] = LENGTH.exec(element.getAttribute(attribute) ?? '0') ?? [];
+	if (number === undefined) return undefined;
+	const scale = unit.toLowerCase() === 'em' ? size : UNITS[unit.toLowerCase()];
+	return scale === undefined ? undefined : Number(number) * scale;
 };
 
-const linesOver = (tspan: Element, moved: number): number => {
+const plus = (a: number | undefined, b: number | undefined): number | undefined =>
+	a === undefined || b === undefined ? undefined : a + b;
+
+const LINE_SHIFT_EMS = 0.5;
+const RAISE_EMS = 1;
+const GAP_EMS = 0.2;
+const LEVEL_EMS = 0.01;
+
+type Run = Readonly<{ node: Node | undefined; size: number; baseline: number | undefined }>;
+
+type Line = Readonly<{ x: number | undefined; baseline: number | undefined }>;
+
+type Read = Readonly<{ lines: readonly string[]; line: Line; last: Run }>;
+
+const baselineOf = (
+	element: Element,
+	before: number | undefined,
+	size: number
+): number | undefined =>
+	plus(
+		element.hasAttribute('y') ? lengthOf(element, 'y', size) : before,
+		lengthOf(element, 'dy', size)
+	);
+
+const linesOver = (tspan: Element, moved: number, size: number): number => {
 	const inEms = !tspan.hasAttribute('y') && /em\s*$/i.test(tspan.getAttribute('dy') ?? '');
-	return inEms ? Math.max(1, Math.round(moved / LINE_HEIGHT)) : 1;
+	return inEms ? Math.max(1, Math.round(moved / size / LINE_HEIGHT)) : 1;
 };
 
-const breaksBefore = (tspan: Element, moved: number, started: boolean): number => {
-	if (!started) {
-		const down = tspan.hasAttribute('y') ? 0 : moved;
-		return down > SHIFT_EMS ? linesOver(tspan, down) : 0;
-	}
-	if (tspan.hasAttribute('x') && tspan.hasAttribute('dy') && moved > 0) {
-		return linesOver(tspan, moved);
-	}
+const measures = (node: Node | undefined): node is SVGTextContentElement =>
+	node !== undefined && 'getEndPositionOfChar' in node;
+
+const gapAfter = (last: Node | undefined, tspan: Element, size: number): number | undefined => {
+	if (!tspan.hasAttribute('x')) return lengthOf(tspan, 'dx', size);
+	if (!measures(last) || !measures(tspan)) return undefined;
+	const count = last.getNumberOfChars();
+	if (count === 0 || tspan.getNumberOfChars() === 0) return undefined;
+	return tspan.getStartPositionOfChar(0).x - last.getEndPositionOfChar(count - 1).x;
+};
+
+type Joint = Readonly<{ breaks: number; spaced: boolean }>;
+
+const newLines = (breaks: number): Joint => ({ breaks, spaced: false });
+
+const jointBefore = (tspan: Element, so: Read, run: Run): Joint => {
+	const { size } = run;
 	const placed = tspan.hasAttribute('x') || tspan.hasAttribute('y');
-	return (placed ? Math.abs(moved) : moved) > SHIFT_EMS ? linesOver(tspan, moved) : 0;
+	const moved = plus(
+		run.baseline,
+		so.line.baseline === undefined ? undefined : -so.line.baseline
+	);
+	if (!so.lines.some((line) => line.trim() !== '')) {
+		const down = tspan.hasAttribute('y') ? 0 : (moved ?? 0);
+		return newLines(down > LINE_SHIFT_EMS * size ? linesOver(tspan, down, size) : 0);
+	}
+	if (!placed && !tspan.hasAttribute('dy')) return newLines(0);
+	if (moved === undefined) return newLines(1);
+	const larger = Math.max(size, so.last.size);
+	const raise = (placed ? LINE_SHIFT_EMS : RAISE_EMS) * larger;
+	const starts = tspan.hasAttribute('x') && lengthOf(tspan, 'x', size) === so.line.x;
+	if (moved > LINE_SHIFT_EMS * larger || moved < -raise || (starts && moved !== 0)) {
+		return newLines(linesOver(tspan, moved, size));
+	}
+	const smaller = Math.min(size, so.last.size);
+	const gap = gapAfter(so.last.node, tspan, size);
+	if (gap === undefined || gap < -GAP_EMS * smaller) return newLines(1);
+	if (gap <= GAP_EMS * smaller) return newLines(0);
+	return Math.abs(moved) <= LEVEL_EMS * smaller ? { breaks: 0, spaced: true } : newLines(1);
 };
 
 const appended = (lines: readonly string[], breaks: number, words: string): readonly string[] => {
@@ -118,32 +174,58 @@ const appended = (lines: readonly string[], breaks: number, words: string): read
 	return [...opened.slice(0, -1), `${opened.at(-1) ?? ''}${words}`];
 };
 
+const isTextNode = (node: Node): boolean =>
+	node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE;
+
+const joined = (lines: readonly string[], joint: Joint, words: string): readonly string[] => {
+	const apart = joint.spaced && !/\s$/.test(lines.at(-1) ?? '') && !/^\s/.test(words);
+	return appended(lines, joint.breaks, apart ? ` ${words}` : words);
+};
+
+const withText = (so: Read, node: Node, size: number): Read => {
+	const words = node.textContent ?? '';
+	const lines = appended(so.lines, 0, words);
+	return words.trim() === ''
+		? { ...so, lines }
+		: { ...so, lines, last: { ...so.last, node, size } };
+};
+
+const withTspan = (so: Read, tspan: Element, size: number): Read => {
+	const run = { node: tspan, size, baseline: baselineOf(tspan, so.last.baseline, size) };
+	const joint = jointBefore(tspan, so, run);
+	const starts = joint.breaks > 0 || so.lines.every((line) => line.trim() === '');
+	const x = tspan.hasAttribute('x') ? lengthOf(tspan, 'x', size) : so.line.x;
+	return {
+		lines: joined(so.lines, joint, tspan.textContent),
+		line: starts ? { x, baseline: run.baseline } : so.line,
+		last: run,
+	};
+};
+
 /**
- * The text's words as lines, for the field to start from. A `<tspan>` starts a
- * line where it moves the baseline by a line and not where it stays on it, as
- * a run kerned apart does, or shifts it a little, as a superscript does.
- * `size` is the text's own, which a move in user units is told by.
+ * The text's words as lines, for the field to start from. A `<tspan>` placed
+ * by `x`, `y` or `dy` starts a line, but for one that carries on the run
+ * before it: on its baseline or shifted a little, as a superscript is, and
+ * from where it ends. One further along the same baseline is on the line too,
+ * after a space. Where the browser cannot say where a run ends, the two are
+ * lines, so no words run together. `sizeOf` is an element's font size.
  */
-export const linesIn = (text: Element, size = 16): readonly string[] => {
-	const start = baselineOf(text, 0, size);
+export const linesIn = (text: Element, sizeOf: SizeOf = () => 16): readonly string[] => {
+	const size = sizeOf(text);
+	const baseline = baselineOf(text, 0, size);
 	const { lines } = [...text.childNodes].reduce<Read>(
 		(so, node) => {
-			if (node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE) {
-				return { ...so, lines: appended(so.lines, 0, node.textContent ?? '') };
-			}
+			if (isTextNode(node)) return withText(so, node, size);
 			if (!(node instanceof Element) || NOT_WORDS.has(node.localName)) return so;
-			if (node.localName !== 'tspan') {
-				return { ...so, lines: appended(so.lines, 0, node.textContent) };
-			}
-			const started = so.lines.some((line) => line.trim() !== '');
-			const now = baselineOf(node, so.at.now, size);
-			const breaks = breaksBefore(node, now - so.at.line, started);
-			return {
-				lines: appended(so.lines, breaks, node.textContent),
-				at: { line: breaks > 0 || !started ? now : so.at.line, now },
-			};
+			return node.localName === 'tspan'
+				? withTspan(so, node, sizeOf(node))
+				: withText(so, node, sizeOf(node));
 		},
-		{ lines: [''], at: { line: start, now: start } }
+		{
+			lines: [''],
+			line: { x: lengthOf(text, 'x', size), baseline },
+			last: { node: undefined, size, baseline },
+		}
 	);
 	return withoutTrailing(keepsSpaces(text) ? lines : lines.map(collapsed));
 };

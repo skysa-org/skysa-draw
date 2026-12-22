@@ -432,11 +432,6 @@ describe('the text tool on a vector layer', () => {
 		],
 		['a first line moved down in user units', '<tspan x="40" dy="24px">a</tspan>', '\na'],
 		[
-			'lines by y, as Illustrator writes them, a kerned run on its line',
-			'<tspan x="0" y="60">a</tspan><tspan x="9" y="60">b</tspan><tspan x="0" y="84">c</tspan>',
-			'ab\nc',
-		],
-		[
 			'lines by y with none between, whatever the size',
 			'<tspan x="0" y="60">a</tspan><tspan x="0" y="180">b</tspan>',
 			'a\nb',
@@ -463,6 +458,122 @@ describe('the text tool on a vector layer', () => {
 		const { root } = createDrawing(`<text x="40" y="60" font-size="20">${words}</text>`);
 		const { context, host } = createFake(root);
 		click(createText(), context, 41, 60);
+		expect(openField(host).value).toBe(lines);
+	});
+
+	it.each([
+		[
+			'small type a text says nothing of',
+			'x="40" y="100"',
+			'<tspan x="40" y="100" font-size="4px">One</tspan><tspan x="40" y="105" font-size="4px">Two</tspan>',
+		],
+		[
+			'small type under a heading',
+			'x="40" y="100" font-size="40"',
+			'<tspan x="40" y="100">One</tspan><tspan x="40" y="119" font-size="14">Two</tspan>',
+		],
+		[
+			'lines under half their size apart',
+			'x="40" y="100" font-size="20"',
+			'<tspan x="40" y="100">One</tspan><tspan x="40" y="109">Two</tspan>',
+		],
+		[
+			'lines placed in millimetres',
+			'font-size="20"',
+			'<tspan x="10mm" y="20mm">One</tspan><tspan x="10mm" y="27mm">Two</tspan>',
+		],
+		[
+			'lines placed in a unit it does not read',
+			'x="40" y="100" font-size="20"',
+			'<tspan x="40" y="20%">One</tspan><tspan x="40" y="25%">Two</tspan>',
+		],
+		[
+			'small type moved down and not back',
+			'x="40" y="100"',
+			'<tspan font-size="4px">One</tspan><tspan font-size="4px" dy="5">Two</tspan>',
+		],
+		[
+			'runs apart where nothing measures them',
+			'x="40" y="100" font-size="20"',
+			'<tspan x="40">One</tspan><tspan x="140">Two</tspan>',
+		],
+	])('keeps lines apart in the file through an edit: %s', (_, attributes, words) => {
+		const { root, layer } = createDrawing(`<text ${attributes}>${words}</text>`);
+		const { context, host } = createFake(root);
+		const [text] = textsIn(layer);
+		if (text === undefined) throw new Error('the drawing has a text');
+		behaviorOf(createText()).edit(context, { element: text, at: { x: 0, y: 0 } });
+		expect(openField(host).value).toBe('One\nTwo');
+		type(openField(host), 'One\nTwoz');
+		fireEvent.keyDown(openField(host), { key: 'Escape' });
+		expect(text.childNodes).toHaveLength(2);
+		expect([...text.childNodes].map((node) => node.textContent)).toEqual(['One', 'Twoz']);
+	});
+
+	const measured = (text: Element, advance: number): void => {
+		text.querySelectorAll('tspan').forEach((tspan) => {
+			const from = Number(tspan.getAttribute('x'));
+			Object.assign(tspan, {
+				getNumberOfChars: () => tspan.textContent.length,
+				getStartPositionOfChar: (index: number) => new DOMPoint(from + index * advance),
+				getEndPositionOfChar: (index: number) => new DOMPoint(from + (index + 1) * advance),
+			});
+		});
+	};
+
+	it.each([
+		[
+			'a kerned run, which is one with the last',
+			'<tspan x="0" y="60">T</tspan><tspan x="9" y="60">oday</tspan><tspan x="0" y="84">c</tspan>',
+			'Today\nc',
+		],
+		[
+			'a superscript set by x and y',
+			'<tspan x="0" y="60">mc</tspan><tspan x="20" y="52" font-size="12">2</tspan><tspan x="30" y="60">b</tspan>',
+			'mc2b',
+		],
+		[
+			'a table’s cells, by x alone',
+			'<tspan x="0">Name</tspan><tspan x="100">Age</tspan><tspan x="200">City</tspan>',
+			'Name Age City',
+		],
+		[
+			'words set apart by x',
+			'<tspan x="0" y="60">To</tspan><tspan x="28" y="60">day is</tspan>',
+			'To day is',
+		],
+		[
+			'words that have their space',
+			'<tspan x="0" y="60">To </tspan><tspan x="40" y="60">day</tspan>',
+			'To day',
+		],
+		[
+			'a run further along and a little lower',
+			'<tspan x="0" y="60">a</tspan><tspan x="60" y="66">b</tspan>',
+			'a\nb',
+		],
+		[
+			'a run back over the last',
+			'<tspan x="50" y="60">ab</tspan><tspan x="0" y="60">c</tspan>',
+			'ab\nc',
+		],
+		[
+			'a narrow line under another',
+			'<tspan x="0" y="60">i</tspan><tspan x="0" y="67">j</tspan>',
+			'i\nj',
+		],
+		[
+			'a run moved along by dx',
+			'<tspan x="0">Name</tspan><tspan dx="50" dy="0">Age</tspan>',
+			'Name Age',
+		],
+	])('reads by where the browser says a run ends: %s', (_, words, lines) => {
+		const { root, layer } = createDrawing(`<text y="60" font-size="20">${words}</text>`);
+		const { context, host } = createFake(root);
+		const [text] = textsIn(layer);
+		if (text === undefined) throw new Error('the drawing has a text');
+		measured(text, 10);
+		behaviorOf(createText()).edit(context, { element: text, at: { x: 0, y: 0 } });
 		expect(openField(host).value).toBe(lines);
 	});
 
