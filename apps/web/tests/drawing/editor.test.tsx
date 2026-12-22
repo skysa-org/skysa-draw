@@ -27,6 +27,7 @@ import {
 } from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import {
+	ACTIVE_CONNECTION_KEY,
 	createDatabase,
 	type DrawDatabase,
 	drawingKey,
@@ -35,7 +36,13 @@ import {
 	LOCAL_CONNECTION_ID,
 } from '../../src/store/db.js';
 import type * as drawings from '../../src/store/drawings.js';
-import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
+import {
+	createDrawing,
+	deleteDrawing,
+	getDrawing,
+	keepInDeleted,
+	saveDrawing,
+} from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
 import {
 	editorsRegistered,
@@ -43,6 +50,7 @@ import {
 	flushEditors,
 	settleEditors,
 } from '../../src/store/heldEdits.js';
+import { keptElsewhere } from '../../src/store/keptElsewhere.js';
 import { leavingHeld } from '../../src/store/leaving.js';
 import { movedRows } from '../../src/store/movedRows.js';
 import { getPins } from '../../src/store/pins.js';
@@ -139,7 +147,13 @@ vi.mock('../../src/drawing/tools/common/align.js', async (importOriginal) => {
 
 vi.mock('../../src/store/drawings.js', async (importOriginal) => {
 	const real = await importOriginal<typeof drawings>();
-	return { ...real, saveDrawing: vi.fn(real.saveDrawing) };
+	return {
+		...real,
+		createDrawing: vi.fn(real.createDrawing),
+		getDrawing: vi.fn(real.getDrawing),
+		keepInDeleted: vi.fn(real.keepInDeleted),
+		saveDrawing: vi.fn(real.saveDrawing),
+	};
 });
 
 const sent = (id: string): readonly string[] =>
@@ -2539,6 +2553,25 @@ describe('a link to a drawing that is not here', () => {
 	});
 });
 
+afterEach(() => {
+	keptElsewhere.clear();
+});
+
+const strokeAsShowingIsRead = (db: DrawDatabase, stroke: () => void) => {
+	const read = db.prefs.get.bind(db.prefs);
+	const state = { written: false, drawn: false };
+	vi.spyOn(db.prefs, 'get').mockImplementation(((key: string) => {
+		if (key === ACTIVE_CONNECTION_KEY && state.written && !state.drawn) {
+			state.drawn = true;
+			stroke();
+		}
+		return read(key);
+	}) as typeof db.prefs.get);
+	return state;
+};
+
+const realDrawings = () => vi.importActual<typeof drawings>('../../src/store/drawings.js');
+
 describe('the drawing open as another tab moves it to another source', () => {
 	const DETACHED = { connectionId: 'c-old', provider: 'dropbox', accountId: 'ada' } as const;
 	const RESUMED = { ...DETACHED, connectionId: 'c-new' } as const;
@@ -2583,6 +2616,7 @@ describe('the drawing open as another tab moves it to another source', () => {
 			[RESUMED.connectionId, made.id],
 		]);
 		expect(onReplaced).not.toHaveBeenCalled();
+		expect(keptElsewhere.get()).toEqual([]);
 		expect(screen.queryByText(/deleted elsewhere/)).toBeNull();
 	});
 
@@ -2801,6 +2835,63 @@ describe('the drawing open as another tab moves it to another source', () => {
 		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
 	});
 
+	it('puts a stroke that lands as the source showing is read into the row it became', async () => {
+		const { db, other, made, mine, onBack } = await openInDetached();
+		const more = mine.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const stroke = strokeAsShowingIsRead(db, () => document.edit(more));
+		const { saveDrawing: save } = await realDrawings();
+		vi.mocked(saveDrawing).mockImplementationOnce(async (...args) => {
+			const outcome = await save(...args);
+			stroke.written = true;
+			return outcome;
+		});
+
+		await bindConnection(other, RESUMED);
+
+		await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+		await settleEditors();
+		expect(stroke.drawn).toBe(true);
+		expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(more);
+		expect(await db.drawings.count()).toBe(1);
+	});
+
+	it.each(['opened', 'saved'] as const)(
+		'takes an undo back to the text as %s into the row it became, though it lands late',
+		async (kind) => {
+			const { db, other, made, mine, onBack } = await openInDetached();
+			const document = lastOpened();
+			const saved = made.text.replace('</svg>', '<g id="layer-7"/></svg>');
+			const back = kind === 'opened' ? made.text : saved;
+			if (kind === 'saved') {
+				act(() => document.edit(saved));
+				await waitFor(async () => expect(await rowText(db, made.id)).toBe(saved), {
+					timeout: AUTOSAVE_DEBOUNCE_MS * 6,
+				});
+			}
+			act(() => document.edit(mine, true));
+			const { saveDrawing: save } = await realDrawings();
+			const stroke = strokeAsShowingIsRead(db, () =>
+				document.edit(back, false, kind === 'saved')
+			);
+			vi.mocked(saveDrawing).mockImplementationOnce(async (...args) => {
+				const outcome = await save(...args);
+				stroke.written = true;
+				return outcome;
+			});
+
+			await bindConnection(other, RESUMED);
+
+			await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+			await settleEditors();
+			expect(stroke.drawn).toBe(true);
+			expect(
+				(await db.drawings.toArray()).map((row) => [row.connectionId, row.text])
+			).toEqual([[RESUMED.connectionId, back]]);
+		}
+	);
+
 	it('leaves for the library where the source it left is still the one showing', async () => {
 		const { db, other, made, mine, onBack } = await openInDetached();
 		act(() => lastOpened().edit(mine, true));
@@ -2816,6 +2907,9 @@ describe('the drawing open as another tab moves it to another source', () => {
 			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
 		);
 		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+		expect(keptElsewhere.get()).toEqual([
+			{ title: 'Harbor', connectionId: RESUMED.connectionId },
+		]);
 	});
 });
 
@@ -2856,7 +2950,7 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 		const [kept] = await db.drawings.toArray();
 		expect(kept).toMatchObject({ connectionId: ADA.connectionId, dirty: 1, title: 'Harbor' });
 		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
-		expect(await connectedSources(db)).toEqual([{ ...ADA, active: false, detached: true }]);
+		expect(await connectedSources(db)).toEqual([{ ...ADA, active: true, detached: true }]);
 		expect((await db.syncState.get(ADA.connectionId))?.detached?.reason).toBe('interrupted');
 		expect((await unsyncedIn(db, ADA.connectionId)).drawings.map((row) => row.id)).toEqual([
 			kept?.id,
@@ -2977,9 +3071,226 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 			{ connectionId: LOCAL_CONNECTION_ID, active: true },
 		]);
 		expect(onReplaced).not.toHaveBeenCalled();
+		expect(keptElsewhere.get()).toEqual([{ title: 'Harbor', connectionId: ADA.connectionId }]);
 		expect((await createDrawing(other, { title: 'Next' })).connectionId).toBe(
 			LOCAL_CONNECTION_ID
 		);
+	});
+
+	const more = (text: string) => text.replace('</svg>', '<g id="layer-3"/></svg>');
+
+	it('keeps a stroke that lands as the drawing is read again beside its copy, in the same copy', async () => {
+		const { db, other, made, mine } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const document = lastOpened();
+		const { createDrawing: create, getDrawing: get } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			vi.mocked(getDrawing).mockImplementationOnce(async (...asked) => {
+				const row = await get(...asked);
+				document.edit(more(mine));
+				return row;
+			});
+			return copy;
+		});
+		act(() => document.edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(lastOpened()).not.toBe(document));
+		await settleEditors();
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.id === made.id)?.text).toBe(theirs);
+		const copy = rows.find((row) => row.id !== made.id);
+		expect(copy?.text).toContain('layer-2');
+		expect(copy?.text).toContain('layer-3');
+	});
+
+	it('tells of a copy already made as the edits in it are undone, and leaves it as they are', async () => {
+		const { db, other, made, mine } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const document = lastOpened();
+		const { createDrawing: create, getDrawing: get } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			vi.mocked(getDrawing).mockImplementationOnce(async (...asked) => {
+				const row = await get(...asked);
+				document.edit(made.text, false, false);
+				return row;
+			});
+			return copy;
+		});
+		act(() => document.edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		expect(await screen.findByText(/your edits were kept in a copy/)).toBeDefined();
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.id !== made.id)?.text).not.toContain('layer-2');
+	});
+
+	it.each(['before', 'after'] as const)(
+		'says where a conflict copy is, where another source came to show %s it was made',
+		async (when) => {
+			const { db, other, made, mine } = await openPushed();
+			await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+			const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+			const toPile = () => showConnection(other, LOCAL_CONNECTION_ID);
+			const { createDrawing: create } = await realDrawings();
+			vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+				if (when === 'before') await toPile();
+				const copy = await create(...args);
+				if (when === 'after') await toPile();
+				return copy;
+			});
+			act(() => lastOpened().edit(mine, true));
+
+			await saveDrawing(other, made.id, theirs, ADA);
+
+			await waitFor(() => expect(keptElsewhere.get()).toHaveLength(1));
+			expect(keptElsewhere.get()[0]?.title).toMatch(/^Harbor \(conflict /);
+			expect(keptElsewhere.get()[0]?.connectionId).toBe(ADA.connectionId);
+			await settleEditors();
+			expect((await db.drawings.get(drawingKey(made)))?.text).toBe(theirs);
+		}
+	);
+
+	it('keeps a stroke that lands as the source showing is read, and says where once', async () => {
+		const { db, other, mine } = await openPushed();
+		await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const stroke = strokeAsShowingIsRead(db, () => document.edit(more(mine)));
+		const { createDrawing: create } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			stroke.written = true;
+			return copy;
+		});
+
+		await detachConnection(other, { connectionId: ADA.connectionId });
+
+		await waitFor(() => expect(keptElsewhere.get()).toHaveLength(1));
+		expect(stroke.drawn).toBe(true);
+		await settleEditors();
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.text.includes('layer-2'))?.text).toContain('layer-3');
+		expect(keptElsewhere.get()).toHaveLength(1);
+	});
+
+	it('does not call the drawing lost as it leaves for the copy', async () => {
+		const { other, made, mine, onReplaced } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			await other.drawings.delete(drawingKey(made));
+			return copy;
+		});
+		const seen = vi.fn();
+		onReplaced.mockImplementation(() => {
+			seen(screen.queryByText(/This drawing is not on this device/));
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(seen).toHaveBeenCalledOnce());
+		expect(seen).toHaveBeenCalledWith(null);
+	});
+
+	it('takes the canvas away with the document, before the page has heard the row went', async () => {
+		const { other, made, mine, onReplaced } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			vi.mocked(getDrawing).mockImplementationOnce(() => Promise.resolve(undefined));
+			return copy;
+		});
+		const seen = vi.fn();
+		onReplaced.mockImplementation(() => {
+			seen(screen.queryByRole('toolbar', { name: 'Tools' }));
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(seen).toHaveBeenCalledOnce());
+		expect(seen).toHaveBeenCalledWith(null);
+	});
+
+	it('names the source the copy is in by now, where its account came back as it was kept', async () => {
+		const { db, other, made, mine } = await openPushed();
+		await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			await bindConnection(other, AGAIN);
+			await showConnection(other, LOCAL_CONNECTION_ID);
+			return copy;
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(keptElsewhere.get()).toHaveLength(1));
+		expect(keptElsewhere.get()[0]?.connectionId).toBe(AGAIN.connectionId);
+	});
+
+	it('leaves for the library, and says where, as the source goes while a copy is being kept', async () => {
+		const { db, other, made, mine, onReplaced } = await openPushed();
+		await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await vi.importActual<typeof drawings>(
+			'../../src/store/drawings.js'
+		);
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			await db.drawings.update(drawingKey(made), { dirty: 0 });
+			await db.opQueue.clear();
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			return create(...args);
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(keptElsewhere.get()).toHaveLength(1));
+		const [said] = keptElsewhere.get();
+		expect(said?.title).toMatch(/^Harbor \(conflict /);
+		expect(said?.connectionId).toBe(ADA.connectionId);
+		await settleEditors();
+		expect(onReplaced).not.toHaveBeenCalled();
+		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+
+	it('opens the copy where the source goes just after it was kept', async () => {
+		const { db, other, made, mine, onReplaced } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await vi.importActual<typeof drawings>(
+			'../../src/store/drawings.js'
+		);
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			await db.drawings.update(drawingKey(made), { dirty: 0 });
+			await db.opQueue.where('drawingId').equals(made.id).delete();
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			return copy;
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(onReplaced).toHaveBeenCalledOnce());
+		const [copy, ...rest] = await liveRows(db);
+		expect(rest).toEqual([]);
+		expect(onReplaced).toHaveBeenCalledWith(copy?.id);
+		expect(copy?.text).toContain('layer-2');
 	});
 
 	it('is made again as whose it is by now, and not as it stood when the drawing was opened', async () => {
@@ -3542,6 +3853,28 @@ describe("the user's own delete, offered back", () => {
 		if (offered === undefined) throw new Error('nothing offered');
 		await undeleteDrawing(db, offered);
 		expect(await liveRows(db)).toEqual([expect.objectContaining({ id: made.id, text: mine })]);
+	});
+
+	it('offers back a stroke that lands as the edits before it are written', async () => {
+		const user = userEvent.setup();
+		const { db, made, onDeleted } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const more = mine.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		const { keepInDeleted: write } = await realDrawings();
+		vi.mocked(keepInDeleted).mockImplementationOnce(async (...args) => {
+			const kept = await write(...args);
+			document.edit(more);
+			return kept;
+		});
+		act(() => document.edit(mine));
+
+		await deleteIt(user);
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		expect(onDeleted.mock.calls[0]?.[0].text).toBe(more);
+		expect(await rowText(db, made.id)).toBe(more);
+		expect(await liveRows(db)).toEqual([]);
 	});
 
 	it('goes at once with a stroke still being encoded, and offers it back once it lands', async () => {

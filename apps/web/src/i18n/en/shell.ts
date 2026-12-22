@@ -33,6 +33,7 @@ export const shell = {
 		waiting:
 			'Waiting for an older window of this app to finish. If this does not go away, close the other windows.',
 	},
+	keptElsewhere: 'Your edits were kept as “{title}”, in {source}.',
 	deleted: {
 		drawing: '“{title}” deleted.',
 		folder: {

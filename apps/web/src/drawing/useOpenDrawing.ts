@@ -10,13 +10,14 @@ import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.j
 import { deleteDrawing, getDrawing, keepInDeleted, saveDrawing } from '../store/drawings.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
 import { useShowing } from '../store/hooks.js';
+import { keptElsewhere } from '../store/keptElsewhere.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
 import { lastPlaceOf } from '../store/movedRows.js';
 import { rememberRecent } from '../store/recentDrawings.js';
 import { foundOf } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 import { openDocument } from './document/openDocument.js';
-import { createEditKeeper, type KeptCopy } from './keepEdits.js';
+import { createEditKeeper, type KeptAt, type KeptCopy } from './keepEdits.js';
 
 /** How long after the last change a save waits for the next one. */
 export const AUTOSAVE_DEBOUNCE_MS = 500;
@@ -27,6 +28,8 @@ const REMEMBERED_SAVES = 4;
 
 /** What the top bar says of the drawing: nothing yet, a save under way, or saved. */
 export type SavingState = 'idle' | 'saving' | 'saved';
+
+type Leave = () => void;
 
 type Found = DrawingRecord | 'loading' | 'missing';
 
@@ -297,70 +300,111 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (!shows(document, current.text)) open(current.text);
 	};
 
-	const moveTo = (replacement: KeptCopy | undefined): void => {
-		if (replacement === undefined) {
-			set({ gone: true });
+	const leaveWhenWritten = async (
+		document: EditorDocument,
+		write: () => Promise<Leave>
+	): Promise<void> => {
+		await document.settle();
+		const before = begun.current;
+		const { version } = document.snapshot();
+		const leave = await write();
+		if (begun.current !== before || document.snapshot().version !== version) {
+			await leaveWhenWritten(document, write);
 			return;
 		}
-		set({ replacement });
+		leave();
+	};
+
+	const owesText = (): boolean => keeper.hasWritten() || hasUnsavedEdits();
+
+	const sayWhere = ({ showing, title, connectionId }: KeptAt): void => {
+		if (!showing) keptElsewhere.add({ title, connectionId });
+	};
+
+	const leaveFor = (at: KeptAt): void => {
+		sayWhere(at);
+		const opens = at.showing && at.connectionId === source && at.id !== id;
+		set({ document: undefined, ...(opens ? { replacement: at } : { moved: true }) });
+	};
+
+	const beginKeeping = (): void => {
+		keeping.current = true;
+		stopTimer();
+	};
+
+	const notKept = (row: DrawingRecord): void => {
+		latest.current ??= row;
+		keeping.current = false;
+	};
+
+	const copyThenLeave = async (document: EditorDocument, row: DrawingRecord): Promise<Leave> => {
+		const copy = await keeper.copyBeside(document, row);
+		await readLatest();
+		const current = latest.current;
+		const at = await keeper.whereIs(copy);
+		if (current !== undefined) {
+			return () => {
+				keeping.current = false;
+				sayWhere(at);
+				open((latest.current ?? current).text);
+				if (at.showing) set({ keptCopy: copy });
+			};
+		}
+		return () => {
+			if (deleting.current) set({ gone: true });
+			else leaveFor(at);
+		};
 	};
 
 	const keepCopy = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
-		keeping.current = true;
-		stopTimer();
+		beginKeeping();
 		try {
-			await settledOnStore(document);
-			await Promise.allSettled([removal.current]);
-			if (deleted.current) {
-				keeping.current = false;
-				set({ gone: true });
-				return;
-			}
-			if (latest.current === undefined && (await movedFrom(row))) {
-				await keepDeleted(document, row);
-				return;
-			}
-			if (!hasUnsavedEdits()) {
-				keeping.current = false;
-				openLatest(document);
-				return;
-			}
-			const copy = await keeper.copyBeside(document, row);
-			const current = latest.current;
-			if (current === undefined) {
-				moveTo(deleting.current ? undefined : copy);
-				return;
-			}
-			keeping.current = false;
-			open(current.text);
-			set({ keptCopy: copy });
+			await leaveWhenWritten(document, async () => {
+				await settledOnStore(document);
+				await Promise.allSettled([removal.current]);
+				if (deleted.current) {
+					return () => {
+						keeping.current = false;
+						set({ gone: true });
+					};
+				}
+				if (latest.current === undefined && (await movedFrom(row)))
+					return placeThenLeave(document, row);
+				if (owesText()) return copyThenLeave(document, row);
+				return () => {
+					keeping.current = false;
+					openLatest(document);
+				};
+			});
 		} catch {
-			latest.current ??= row;
-			keeping.current = false;
+			notKept(row);
 		}
 	};
 
 	const movedFrom = async (row: DrawingRecord): Promise<boolean> =>
 		(await lastPlaceOf(db, row)).connectionId !== row.connectionId;
 
-	const keepDeleted = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
-		keeping.current = true;
-		stopTimer();
-		try {
-			await (queued.current ?? inFlight.current);
-			const place = await lastPlaceOf(db, row);
-			await document.settle();
-			if (deleting.current || !hasUnsavedEdits()) {
+	const placeThenLeave = async (document: EditorDocument, row: DrawingRecord): Promise<Leave> => {
+		await (queued.current ?? inFlight.current);
+		const place = await lastPlaceOf(db, row);
+		await document.settle();
+		if (deleting.current || !owesText()) {
+			return () => {
 				keeping.current = false;
 				const moved = place.moved !== undefined && !deleting.current;
 				set(moved ? { moved } : { gone: true });
-				return;
-			}
-			const replacement = await keeper.place(document, row, place);
-			set(replacement === undefined ? { moved: true } : { replacement });
+			};
+		}
+		const at = await keeper.place(document, row, place);
+		return () => leaveFor(at);
+	};
+
+	const keepDeleted = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
+		beginKeeping();
+		try {
+			await leaveWhenWritten(document, () => placeThenLeave(document, row));
 		} catch {
-			latest.current ??= row;
-			keeping.current = false;
+			notKept(row);
 		}
 	};
 
@@ -490,7 +534,11 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (document === undefined) return deleted;
 		try {
 			await inTime(document.settle(), undefined);
-			return await keepInDeleted(db, deleted, document.text());
+			const before = begun.current;
+			const text = document.text();
+			const kept = await keepInDeleted(db, deleted, text);
+			const same = begun.current === before && document.text() === text;
+			return same ? kept : await keptInDeleted(kept);
 		} catch {
 			return deleted;
 		}
@@ -592,6 +640,7 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 		missing:
 			source !== undefined &&
 			found === 'missing' &&
+			opened.replacement === undefined &&
 			(opened.document === undefined || opened.gone),
 		...opened,
 		connectionId: source,

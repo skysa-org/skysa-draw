@@ -15,10 +15,12 @@ import { type LastPlace, lastPlaceOf } from '../store/movedRows.js';
 import { isLive } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 
-export type KeptCopy = Readonly<{ id: string; title: string }>;
+export type KeptCopy = Readonly<{ id: string; title: string; connectionId: string }>;
 
-type Kept = KeptCopy &
-	Readonly<{ connectionId: string; as: (text: string) => string; written: string }>;
+type Kept = KeptCopy & Readonly<{ as: (text: string) => string; written: string }>;
+
+/** Where kept edits are by now, and whether the source they are in is the one showing. */
+export type KeptAt = KeptCopy & Readonly<{ showing: boolean }>;
 
 interface Session {
 	readonly expected: () => readonly string[];
@@ -31,21 +33,28 @@ export interface EditKeeper {
 	/** The editor has another text open: what was kept for the last one is done with. */
 	readonly forget: () => void;
 	/**
+	 * Whether anything of the text open has been written outside its own row.
+	 * What the document says then is owed there, an undo back to what the row
+	 * had among it.
+	 */
+	readonly hasWritten: () => boolean;
+	/**
 	 * The conflict rule on the device (docs/ARCHITECTURE.md §7): what the editor
 	 * holds as a drawing of its own beside `row`, which keeps what it has.
 	 */
 	readonly copyBeside: (document: EditorDocument, row: DrawingRecord) => Promise<KeptCopy>;
+	/** Where `copy` is by now: it may have moved with its source since it was kept. */
+	readonly whereIs: (copy: KeptCopy) => Promise<KeptAt>;
 	/**
 	 * What the editor holds, where `row`, its drawing's, has gone: into the row
 	 * it became, or beside that where it has been changed since, or a new
-	 * drawing in the source it was last in. Answers the new drawing where that
-	 * is the source the editor is in and it is showing, and nothing elsewhere.
+	 * drawing in the source it was last in. Asked again, it goes on with the same.
 	 */
 	readonly place: (
 		document: EditorDocument,
 		row: DrawingRecord,
 		last: LastPlace
-	) => Promise<KeptCopy | undefined>;
+	) => Promise<KeptAt>;
 }
 
 /**
@@ -62,6 +71,7 @@ export const createEditKeeper = (
 ): EditKeeper => {
 	const madeIn = cell<MadeIn>({ connectionId: source });
 	const partial = cell<Kept | undefined>(undefined);
+	const landedInRow = cell(false);
 
 	const asLeft = async (kept: Kept): Promise<Kept | undefined> => {
 		const { moved } = await lastPlaceOf(db, kept);
@@ -136,31 +146,35 @@ export const createEditKeeper = (
 			return { id, title, connectionId, as, written: text };
 		});
 
-	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
-		const { connectionId } = row;
+	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<KeptCopy> => {
+		const { id, connectionId, title } = row;
 		const text = withDrawingId(document.text(), row.id);
 		const outcome = await saveDrawing(db, row.id, text, {
 			expected: expected(),
 			connectionId,
 		});
 		if (outcome === 'changed') {
-			await copyBeside(document, row);
-			return;
+			return copyBeside(document, row);
 		}
+		landedInRow.current = true;
 		landed(text);
 		await document.settle();
-		if (withDrawingId(document.text(), row.id) !== text) await landIn(document, row);
+		if (withDrawingId(document.text(), row.id) !== text) return landIn(document, row);
+		return { id, title, connectionId };
+	};
+
+	const whereIs: EditKeeper['whereIs'] = async (copy) => {
+		const { id, title, connectionId } = (await lastPlaceOf(db, copy)).moved ?? copy;
+		const showing = (await activeConnectionId(db)) === connectionId;
+		return { id, title, connectionId, showing };
 	};
 
 	const place: EditKeeper['place'] = async (document, row, { moved, connectionId }) => {
 		if (moved === undefined) {
-			const kept = await replace(document, row, connectionId);
-			const shown = kept.connectionId === source && (await activeConnectionId(db)) === source;
-			return shown ? kept : undefined;
+			return whereIs(await replace(document, row, connectionId));
 		}
 		try {
-			await landIn(document, moved);
-			return undefined;
+			return await whereIs(await landIn(document, moved));
 		} catch (error) {
 			const now = await lastPlaceOf(db, row);
 			if (now.moved !== undefined && drawingRef(now.moved) === drawingRef(moved)) throw error;
@@ -180,8 +194,11 @@ export const createEditKeeper = (
 		},
 		forget: () => {
 			partial.current = undefined;
+			landedInRow.current = false;
 		},
+		hasWritten: () => partial.current !== undefined || landedInRow.current,
 		copyBeside,
+		whereIs,
 		place,
 	};
 };
