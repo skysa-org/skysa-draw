@@ -1,13 +1,20 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	createLinkedPictures,
 	LINKED_PICTURES_BLOCKED,
 	type LinkedPictures,
+	RELOAD_WAIT_MS,
 } from '../../src/drawing/linkedPictures.js';
 import { LinkedPicturesNotice } from '../../src/drawing/LinkedPicturesNotice.js';
 import { beforeClosing } from '../../src/store/heldEdits.js';
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+const ORIGIN = 'https://draw.example';
 
 const tab = () => {
 	const kept = new Map<string, string>();
@@ -23,7 +30,12 @@ const tab = () => {
 	const loadPage = () => {
 		const page = document.implementation.createHTMLDocument();
 		const reload = vi.fn();
-		const pictures = createLinkedPictures({ document: page, storage: () => storage, reload });
+		const pictures = createLinkedPictures({
+			document: page,
+			origin: ORIGIN,
+			storage: () => storage,
+			reload,
+		});
 		pictures.start();
 		return {
 			page,
@@ -35,11 +47,17 @@ const tab = () => {
 				),
 		};
 	};
-	return { loadPage };
+	return { loadPage, kept };
 };
 
-const refuse = (page: Document, effectiveDirective = 'img-src') => {
-	page.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { effectiveDirective }));
+const refuse = (
+	page: Document,
+	effectiveDirective = 'img-src',
+	blockedURI = 'https://pictures.example/a.png'
+) => {
+	page.dispatchEvent(
+		Object.assign(new Event('securitypolicyviolation'), { effectiveDirective, blockedURI })
+	);
 };
 
 describe('the pictures a drawing links on other hosts', () => {
@@ -55,7 +73,8 @@ describe('the pictures a drawing links on other hosts', () => {
 	it('are let through in the one page load asked for, for the one drawing, until another opens', () => {
 		const { loadPage } = tab();
 		const first = loadPage();
-		expect(first.pictures.load('a')).toBe(true);
+		first.pictures.opening('a');
+		void first.pictures.load('a');
 		expect(first.reload).toHaveBeenCalledTimes(1);
 
 		const second = loadPage();
@@ -67,11 +86,12 @@ describe('the pictures a drawing links on other hosts', () => {
 		expect(loadPage().policies()).toEqual([LINKED_PICTURES_BLOCKED]);
 	});
 
-	it('are blocked where the tab keeps nothing, and are not asked for', () => {
+	it('are blocked where the tab keeps nothing, and are not asked for', async () => {
 		const page = document.implementation.createHTMLDocument();
 		const reload = vi.fn();
 		const pictures = createLinkedPictures({
 			document: page,
+			origin: ORIGIN,
 			storage: () => {
 				throw new DOMException('no storage', 'SecurityError');
 			},
@@ -79,7 +99,8 @@ describe('the pictures a drawing links on other hosts', () => {
 		});
 		pictures.start();
 		expect(page.head.querySelectorAll('meta')).toHaveLength(1);
-		expect(pictures.load('a')).toBe(false);
+		pictures.opening('a');
+		expect(await pictures.load('a')).toBe('refused');
 		expect(reload).not.toHaveBeenCalled();
 	});
 
@@ -92,24 +113,100 @@ describe('the pictures a drawing links on other hosts', () => {
 		pictures.opening('b');
 		expect(pictures.refused()).toBe(false);
 	});
+
+	it('are not told of again once that is put away, until a drawing is opened', () => {
+		const { page, pictures } = tab().loadPage();
+		pictures.opening('a');
+		refuse(page);
+		pictures.dismiss();
+		refuse(page);
+		expect(pictures.refused()).toBe(false);
+		pictures.opening('a');
+		refuse(page);
+		expect(pictures.refused()).toBe(true);
+	});
+
+	it.each(['cid', 'http://pictures.example/a.png', 'file', 'https'])(
+		'are not offered where loading would not let %s through',
+		(uri) => {
+			const { page, pictures } = tab().loadPage();
+			refuse(page, 'img-src', uri);
+			expect(pictures.refused()).toBe(false);
+		}
+	);
+
+	it('are offered for one this origin redirects to another host', () => {
+		const { page, pictures } = tab().loadPage();
+		refuse(page, 'img-src', `${ORIGIN}/away`);
+		expect(pictures.refused()).toBe(true);
+	});
+
+	it('are not offered again where they are let through and one is refused all the same', () => {
+		const { loadPage } = tab();
+		const first = loadPage();
+		first.pictures.opening('a');
+		void first.pictures.load('a');
+		const second = loadPage();
+		second.pictures.opening('a');
+		refuse(second.page);
+		expect(second.pictures.refused()).toBe(false);
+	});
+
+	it('are not loaded for a drawing no longer open', async () => {
+		const { loadPage, kept } = tab();
+		const { pictures, reload } = loadPage();
+		pictures.opening('a');
+		pictures.opening('b');
+		expect(await pictures.load('a')).toBe('stayed');
+		expect(reload).not.toHaveBeenCalled();
+		expect(kept.size).toBe(0);
+	});
+
+	it('are not let through by a later load where the user kept the page from leaving', async () => {
+		vi.useFakeTimers();
+		const { loadPage, kept } = tab();
+		const { pictures } = loadPage();
+		pictures.opening('a');
+		const answer = pictures.load('a');
+		expect(kept.size).toBe(1);
+		await vi.advanceTimersByTimeAsync(RELOAD_WAIT_MS);
+		expect(await answer).toBe('stayed');
+		expect(kept.size).toBe(0);
+	});
 });
 
 const shown = ({ undoable = false } = {}) => {
 	const { page, pictures } = tab().loadPage();
-	const load = vi.fn<LinkedPictures['load']>(() => true);
+	const load = vi.fn<LinkedPictures['load']>(() => Promise.resolve('stayed'));
 	const onNotify = vi.fn();
-	render(
-		<LinkedPicturesNotice
-			drawing="a"
-			undoable={undoable}
-			onNotify={onNotify}
-			pictures={{ ...pictures, load }}
-		/>
+	const at = (drawing: string) => (
+		<>
+			<div aria-label="Canvas" role="region" tabIndex={-1} />
+			<button type="button">Before</button>
+			<LinkedPicturesNotice
+				drawing={drawing}
+				undoable={undoable}
+				onNotify={onNotify}
+				pictures={{ ...pictures, load }}
+			/>
+		</>
 	);
-	return { refusal: () => act(() => refuse(page)), load, onNotify };
+	pictures.opening('a');
+	const { rerender } = render(at('a'));
+	return {
+		refusal: () => act(() => refuse(page)),
+		leave: () => {
+			act(() => pictures.opening('b'));
+			rerender(at('b'));
+		},
+		load,
+		onNotify,
+	};
 };
 
-const press = () => fireEvent.click(screen.getByRole('button', { name: 'Load linked pictures' }));
+const loadButton = () => screen.getByRole('button', { name: 'Load linked pictures' });
+
+const press = () => fireEvent.click(loadButton());
 
 describe('the notice of them', () => {
 	it('is there only once one was refused, and is put away by its ✕', () => {
@@ -141,6 +238,44 @@ describe('the notice of them', () => {
 		letGo();
 	});
 
+	it('loads nothing where another drawing opened, and was refused one, while the editor wrote', async () => {
+		const { refusal, leave, load, onNotify } = shown();
+		const held = Promise.withResolvers<readonly string[]>();
+		const letGo = beforeClosing(() => held.promise);
+		refusal();
+		press();
+		leave();
+		refusal();
+		await act(async () => {
+			held.resolve([]);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(load).not.toHaveBeenCalled();
+		expect(onNotify).not.toHaveBeenCalled();
+		expect(loadButton().getAttribute('aria-disabled')).toBe('false');
+		letGo();
+	});
+
+	it('gives the focus back where it came from as it is put away, or to the canvas', () => {
+		const { refusal, leave } = shown();
+		const before = screen.getByRole('button', { name: 'Before' });
+		const putAway = () => {
+			const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+			act(() => dismiss.focus());
+			fireEvent.click(dismiss);
+		};
+		refusal();
+		before.focus();
+		putAway();
+		expect(document.activeElement).toBe(before);
+
+		before.blur();
+		leave();
+		refusal();
+		putAway();
+		expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Canvas' }));
+	});
+
 	it('loads nothing where the last changes could not be written, and says so', async () => {
 		const { refusal, load, onNotify } = shown();
 		const letGo = beforeClosing(() => Promise.resolve(['a']));
@@ -148,10 +283,7 @@ describe('the notice of them', () => {
 		press();
 		await waitFor(() => expect(onNotify).toHaveBeenCalledTimes(1));
 		expect(load).not.toHaveBeenCalled();
-		expect(screen.getByRole('button', { name: 'Load linked pictures' })).toHaveProperty(
-			'disabled',
-			false
-		);
+		expect(loadButton().getAttribute('aria-disabled')).toBe('false');
 		letGo();
 	});
 });

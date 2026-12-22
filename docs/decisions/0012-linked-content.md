@@ -16,6 +16,8 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 - **The file is not touched.**
   The DOM keeps the links, so what is serialized does, and a drawing opened is not dirty.
 - **The browser says when it refused one**, with a `securitypolicyviolation` event for `img-src`, and that is what shows the notice; so a drawing that links nothing has none, and one whose link is only reached later has it then.
+  Only a refusal that loading would undo counts, of an `https:` URL or of one on this origin, which may lead elsewhere, and only while the block is on; a link the header refuses anyway, such as `cid:` or `file:`, is never loaded, and nothing is said of it.
+  Put away, the notice stays away until a drawing is opened, though an edit of the layer has its link refused again.
 - **What is drawn through an `<img>` of a `blob:` URL loads nothing**, blocked or not, as browsers draw an SVG picture: the library's thumbnails, the layers panel's previews, the view of a file that cannot be edited, an export, a merge and a rasterize.
 
 ## How it is loaded
@@ -23,6 +25,7 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 - **A policy cannot be lifted from a page, so the page is loaded again.**
   The button has the editor write what it holds (`settleEditors`), and does nothing but say so where a write failed; then it leaves the drawing's name in `sessionStorage` and reloads.
   The new page takes the name out as it starts, and does not add the policy.
+  It does not reload where the drawing was left while the editor wrote, and the name is taken out again where the page is still there after 10 s, as it is when the user keeps it from leaving.
 - **For that one drawing.**
   The policy goes in before any other drawing is put in the page, and a page loaded in any other way has it from the start.
 - **The cost is the undo history**, which is in memory; the notice says so where there is one.
@@ -57,3 +60,6 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 - A raster tool cannot paint on a linked picture, blocked or loaded, since a canvas that another host's picture was drawn on cannot be read back; it says so and writes nothing, as before.
 - An export as a picture leaves a linked picture out, blocked or loaded, and its dialog says so; an SVG export keeps the link.
 - Once loaded, a change to the same drawing that sync brings is loaded with it.
+- A link in a drawing, `<a href>`, is not followed by a press, but it can be by Tab and Enter, or by a middle click with the hand tool.
+- It was tested in Chromium alone.
+  Firefox and Safari are expected to enforce a policy a script adds to the head, as HTML and CSP ask and as their sources read, but neither was run: <https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy>, <https://w3c.github.io/webappsec-csp/#meta-element>.

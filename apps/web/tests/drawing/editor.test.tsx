@@ -292,6 +292,7 @@ describe('a drawing with linked pictures', () => {
 			document.dispatchEvent(
 				Object.assign(new Event('securitypolicyviolation'), {
 					effectiveDirective: 'img-src',
+					blockedURI: 'https://pictures.example/a.png',
 				})
 			);
 		});

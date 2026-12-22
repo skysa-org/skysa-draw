@@ -1,3 +1,4 @@
+import { sleep } from '@skysa/client';
 import { cell } from '@skysa/storage';
 
 /** What the page may show as pictures until the user loads a drawing's linked ones: its own, and nothing of another host. */
@@ -5,8 +6,12 @@ export const LINKED_PICTURES_BLOCKED = "img-src 'self' data: blob:";
 
 const LOAD_NEXT_KEY = 'draw-load-linked-pictures';
 
+/** How long a page told to load again is waited for before it is taken to stay, as when the user cancels the leaving. */
+export const RELOAD_WAIT_MS = 10_000;
+
 type Page = Readonly<{
 	document: Document;
+	origin: string;
 	storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 	reload: () => void;
 }>;
@@ -16,12 +21,17 @@ export type LinkedPictures = Readonly<{
 	start: () => void;
 	/** A drawing's text is about to be put in the page: the block, unless it is the one the user loaded pictures for. */
 	opening: (drawing: string) => void;
-	/** Load the page again with this one drawing's linked pictures let through; false where the page cannot be told to. */
-	load: (drawing: string) => boolean;
-	/** The notice put away until a drawing is opened again. */
+	/**
+	 * Load the page again with this one drawing's linked pictures let through.
+	 * Answers only where the page is still here: `refused` where it could not
+	 * be told to, `stayed` where it did not go or the drawing is no longer the
+	 * open one, and then the next load has the block.
+	 */
+	load: (drawing: string) => Promise<'refused' | 'stayed'>;
+	/** The notice put away until a drawing is opened again, whatever is refused meanwhile. */
 	dismiss: () => void;
 	subscribe: (listener: () => void) => () => void;
-	/** Whether the browser refused a picture of the open drawing. */
+	/** Whether the block refused a picture of the open drawing that loading would let through, and the user has not put that away. */
 	refused: () => boolean;
 }>;
 
@@ -37,6 +47,8 @@ export const createLinkedPictures = (page: Page): LinkedPictures => {
 	const blocked = cell(false);
 	const allowed = cell<string | undefined>(undefined);
 	const refused = cell(false);
+	const dismissed = cell(false);
+	const open = cell<string | undefined>(undefined);
 	const listeners = new Set<() => void>();
 
 	const setRefused = (next: boolean): void => {
@@ -54,6 +66,17 @@ export const createLinkedPictures = (page: Page): LinkedPictures => {
 		blocked.current = true;
 	};
 
+	const forgetAsked = (): void => {
+		try {
+			page.storage().removeItem(LOAD_NEXT_KEY);
+		} catch {
+			return;
+		}
+	};
+
+	const loadable = (uri: string): boolean =>
+		uri.startsWith('https://') || uri.startsWith(`${page.origin}/`);
+
 	const takeAsked = (): string | undefined => {
 		try {
 			const asked = page.storage().getItem(LOAD_NEXT_KEY) ?? undefined;
@@ -65,7 +88,9 @@ export const createLinkedPictures = (page: Page): LinkedPictures => {
 	};
 
 	page.document.addEventListener('securitypolicyviolation', (event) => {
-		if (event.effectiveDirective === 'img-src') setRefused(true);
+		const ours =
+			blocked.current && event.effectiveDirective === 'img-src' && loadable(event.blockedURI);
+		if (ours && !dismissed.current) setRefused(true);
 	});
 
 	return {
@@ -75,18 +100,26 @@ export const createLinkedPictures = (page: Page): LinkedPictures => {
 		},
 		opening: (drawing) => {
 			if (allowed.current !== drawing) block();
+			open.current = drawing;
+			dismissed.current = false;
 			setRefused(false);
 		},
-		load: (drawing) => {
+		load: async (drawing) => {
+			if (open.current !== drawing) return 'stayed';
 			try {
 				page.storage().setItem(LOAD_NEXT_KEY, drawing);
 			} catch {
-				return false;
+				return 'refused';
 			}
 			page.reload();
-			return true;
+			await sleep(RELOAD_WAIT_MS);
+			forgetAsked();
+			return 'stayed';
 		},
-		dismiss: () => setRefused(false),
+		dismiss: () => {
+			dismissed.current = true;
+			setRefused(false);
+		},
 		subscribe: (listener) => {
 			listeners.add(listener);
 			return () => {
@@ -100,6 +133,7 @@ export const createLinkedPictures = (page: Page): LinkedPictures => {
 /** This page's. */
 export const linkedPictures = createLinkedPictures({
 	document,
+	origin: window.location.origin,
 	storage: () => window.sessionStorage,
 	reload: () => {
 		window.location.reload();
