@@ -409,6 +409,8 @@ describe('the viewport', () => {
 			.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
 			.join(' ');
 		expect(rules).toContain(':host');
+		container.style.color = 'white';
+		expect(getComputedStyle(fake.document.root).color).toBe('rgb(0, 0, 0)');
 		expect((shadow as ShadowRoot).querySelector(':scope > style')).toBeNull();
 
 		act(() => {
