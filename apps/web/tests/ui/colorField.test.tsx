@@ -18,6 +18,7 @@ describe('toHex', () => {
 		['RebeccaPurple', '#663399'],
 		['red', '#ff0000'],
 		['grey', '#808080'],
+		['hsl(0 100% 50%)', '#ff0000'],
 	])('writes %s as %s', (color, hex) => {
 		expect(toHex(color)).toBe(hex);
 	});
@@ -32,7 +33,7 @@ describe('toHex', () => {
 		'#aabbccdd',
 		'#ggg',
 		'url(#gradient)',
-		'hsl(0 100% 50%)',
+		'hsl(0 100% 50% / 50%)',
 		'',
 	])('has no #rrggbb for %j', (color) => {
 		expect(toHex(color)).toBeUndefined();

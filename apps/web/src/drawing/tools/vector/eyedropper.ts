@@ -1,4 +1,5 @@
 import { t } from '../../../i18n/t.js';
+import { isClear } from '../../../lib/color.js';
 import type { ToolBehavior } from '../types.js';
 import { activeLayerElement, layerSpace } from './guard.js';
 import { elementsOf, paintedColor, topmostAt } from './hit.js';
@@ -14,7 +15,7 @@ const DEFAULTS = { fill: '#000000', stroke: 'none' } as const;
  * with Alt, its stroke into the stroke color. It only reads, so a locked or a
  * hidden layer is as good a source as any; it needs a layer to read from. A
  * color the element does not set is the one it inherits, from its layer or
- * from any group or the root above it.
+ * from any group or the root above it, and one that shows nothing is `none`.
  */
 export const createEyedropper = (measure: Measure): ToolBehavior => ({
 	begin: (context, sample) => {
@@ -27,7 +28,8 @@ export const createEyedropper = (measure: Measure): ToolBehavior => ({
 		const hit = topmostAt(elementsOf(layer), point, measure, 0, layerSpace(layer).outOf);
 		if (hit === undefined) return;
 		const which = sample.altKey ? 'stroke' : 'fill';
-		context.setColor(which, paintedColor(hit, which, context.document.root, DEFAULTS[which]));
+		const color = paintedColor(hit, which, context.document.root, DEFAULTS[which]);
+		context.setColor(which, isClear(color) ? 'none' : color);
 	},
 	move: nothing,
 	end: nothing,

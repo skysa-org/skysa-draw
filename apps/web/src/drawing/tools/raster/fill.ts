@@ -1,10 +1,11 @@
 import { t } from '../../../i18n/t.js';
+import { parseColor, type Rgba, toCss } from '../../../lib/color.js';
 import { releaseCanvas } from '../../pictures/encode.js';
 import type { ToolBehavior } from '../types.js';
 import { inkOf } from '../vector/svg.js';
 import { type Area, areaMask, areaOf } from './area.js';
 import { guardedSurface, reportFailure } from './guard.js';
-import { floodFill, parseColor, type Rgba, toCss } from './pixels.js';
+import { floodFill } from './pixels.js';
 import { type RasterSurface, type Room, surfaceFor } from './surface.js';
 
 const BLACK: Rgba = [0, 0, 0, 255];

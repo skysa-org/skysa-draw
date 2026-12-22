@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 
 import { areaPolygons } from '../../src/drawing/tools/raster/area.js';
-import { parseColor, type Rgba } from '../../src/drawing/tools/raster/pixels.js';
+import { parseColor, type Rgba } from '../../src/lib/color.js';
 
 class FakePath2D {
 	constructor(readonly d: string) {}

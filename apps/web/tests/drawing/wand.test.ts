@@ -483,11 +483,12 @@ const vectorFake = (
 		selected?: readonly string[];
 		options?: Partial<ToolOptions>;
 		layerFill?: string;
+		more?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 	}> = {}
 ): VectorFake => {
 	const { root, layer, owner } = vectorDrawing();
 	if (setup.layerFill !== undefined) layer.setAttribute('fill', setup.layerFill);
-	Object.entries(SHAPES).forEach(([id, { tag = 'rect', ...attributes }]) =>
+	Object.entries({ ...SHAPES, ...setup.more }).forEach(([id, { tag = 'rect', ...attributes }]) =>
 		layer.appendChild(svgElement(owner, tag, { id, ...attributes }))
 	);
 	const info = layerInfo('layer-1', setup.layer);
@@ -552,6 +553,39 @@ describe('the magic wand on a vector layer', () => {
 		const red = vectorFake({ layerFill: '#ff0000' });
 		click(tool, red.context, on('red'));
 		expect(red.selected()).toEqual(['red', 'nearRed', 'styled', 'unfilled']);
+	});
+
+	it('matches a color however the file writes it: by name, as hsl() or as the element’s own color', () => {
+		const at = { x: '0', y: '100', width: '10', height: '10' };
+		const fake = vectorFake({
+			options: { tolerance: 0 },
+			more: {
+				named: { ...at, x: '20', fill: 'Red' },
+				hsl: { ...at, x: '40', style: 'fill: hsl(0, 100%, 50%)' },
+				current: { ...at, x: '60', fill: 'currentColor', color: 'red' },
+				currentBlack: { ...at, x: '80', fill: 'currentColor' },
+			},
+		});
+		const found = ['red', 'styled', 'named', 'hsl', 'current'];
+		click(tool, fake.context, on('red'));
+		expect(fake.selected()).toEqual(found);
+		click(tool, fake.context, sample(25, 105));
+		expect(fake.selected()).toEqual(found);
+		click(tool, fake.context, sample(85, 105));
+		expect(fake.selected()).toEqual(['unfilled', 'currentBlack']);
+	});
+
+	it('matches an element whose fill shows nothing by its stroke, as one with none', () => {
+		const at = { y: '100', width: '10', height: '10', stroke: 'red' };
+		const fake = vectorFake({
+			options: { tolerance: 0 },
+			more: {
+				transparent: { ...at, x: '20', fill: 'transparent' },
+				clear: { ...at, x: '40', fill: 'rgba(255, 0, 0, 0)' },
+			},
+		});
+		click(tool, fake.context, sample(25, 105));
+		expect(fake.selected()).toEqual(['redLine', 'line', 'transparent', 'clear']);
 	});
 
 	it('selects a picture alone, which is painted with no color', () => {

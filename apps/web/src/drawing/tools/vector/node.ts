@@ -1,7 +1,9 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { isNone } from '../../../components/ui/color.js';
 import { t } from '../../../i18n/t.js';
+import { isClear } from '../../../lib/color.js';
 import { editLayer } from '../../document/commands.js';
 import {
 	boxContains,
@@ -130,8 +132,8 @@ const asPath = (shape: Element, d: string): Element => {
 };
 
 const isFilled = (element: Element, layer: Element): boolean => {
-	const fill = paintedColor(element, 'fill', layer, '#000000').toLowerCase();
-	return fill !== 'none' && fill !== 'transparent';
+	const fill = paintedColor(element, 'fill', layer, '#000000');
+	return !isNone(fill) && !isClear(fill);
 };
 
 const elementUnder = (

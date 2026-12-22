@@ -1,6 +1,7 @@
 import { cell } from '@skysa/storage';
 
 import { toHex } from '../../../components/ui/color.js';
+import { isClear } from '../../../lib/color.js';
 import { editLayer } from '../../document/commands.js';
 import { apply, lengthScale, multiply, parseTransform, type Point } from '../../geometry.js';
 import { rounded } from '../../numbers.js';
@@ -85,7 +86,8 @@ const familyOf = (context: ToolContext, element: Element): string | undefined =>
 };
 
 const inkOfText = (element: Element, root: Element): string => {
-	const plain = (paint: string): boolean => paint !== 'none' && !paint.startsWith('url(');
+	const plain = (paint: string): boolean =>
+		paint !== 'none' && !isClear(paint) && !paint.startsWith('url(');
 	const fill = paintedColor(element, 'fill', root, DEFAULT_INK);
 	if (plain(fill)) return fill;
 	const stroke = paintedColor(element, 'stroke', root, 'none');

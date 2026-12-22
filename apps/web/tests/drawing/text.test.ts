@@ -862,6 +862,22 @@ describe('the options an edited text shows', () => {
 		expect(textsIn(layer)[0]?.getAttribute('font-size')).toBe('12.345');
 	});
 
+	it('shows the words in a color that is seen: the element’s own for currentColor, and the stroke’s where the fill shows nothing', () => {
+		const { root } = createDrawing(
+			'<text x="40" y="60" font-size="20" fill="currentColor" color="rebeccapurple">Hello</text>' +
+				'<text x="40" y="160" font-size="20" fill="transparent" stroke="red">Outlined</text>'
+		);
+		const fake = createFake(root);
+		const { context, setOptions } = withSetOptions(fake.context);
+		const tool = createText();
+		click(tool, context, 45, 55);
+		expect(setOptions).toHaveBeenLastCalledWith({ fontSize: 20, fill: '#663399' });
+		expect(openField(fake.host).style.color).toBe('rebeccapurple');
+		tool.cancel(context);
+		click(tool, context, 45, 155);
+		expect(openField(fake.host).style.color).toBe('red');
+	});
+
 	it('puts them in the options for a text handed to it too', () => {
 		const { root, layer } = createDrawing('<text x="40" y="60" font-size="18">Hello</text>');
 		const fake = createFake(root);
