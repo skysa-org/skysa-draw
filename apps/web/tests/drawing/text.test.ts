@@ -488,6 +488,16 @@ describe('the text tool on a vector layer', () => {
 			'<tspan x="40" y="20%">One</tspan><tspan x="40" y="25%">Two</tspan>',
 		],
 		[
+			'a run whose characters are each set, the later ones lower',
+			'x="40" y="100" font-size="20"',
+			'One<tspan dy="0 24">Two</tspan>',
+		],
+		[
+			'a run placed inside another, after bare words',
+			'x="40" y="100" font-size="20"',
+			'One<tspan dy="0"><tspan x="40" y="124">Two</tspan></tspan>',
+		],
+		[
 			'small type moved down and not back',
 			'x="40" y="100"',
 			'<tspan font-size="4px">One</tspan><tspan font-size="4px" dy="5">Two</tspan>',
@@ -512,11 +522,14 @@ describe('the text tool on a vector layer', () => {
 
 	const measured = (text: Element, advance: number): void => {
 		text.querySelectorAll('tspan').forEach((tspan) => {
-			const from = Number(tspan.getAttribute('x'));
+			if (!tspan.hasAttribute('x') && tspan.querySelector('[x]') === null) return;
+			const own = (name: 'x' | 'y'): number =>
+				Number((tspan.querySelector(`[${name}]`) ?? tspan).getAttribute(name));
+			const [x, y] = [own('x'), own('y')];
 			Object.assign(tspan, {
 				getNumberOfChars: () => tspan.textContent.length,
-				getStartPositionOfChar: (index: number) => new DOMPoint(from + index * advance),
-				getEndPositionOfChar: (index: number) => new DOMPoint(from + (index + 1) * advance),
+				getStartPositionOfChar: (index: number) => new DOMPoint(x + index * advance, y),
+				getEndPositionOfChar: (index: number) => new DOMPoint(x + (index + 1) * advance, y),
 			});
 		});
 	};
@@ -561,6 +574,16 @@ describe('the text tool on a vector layer', () => {
 			'a narrow line under another',
 			'<tspan x="0" y="60">i</tspan><tspan x="0" y="67">j</tspan>',
 			'i\nj',
+		],
+		[
+			'a run set apart by an x inside it',
+			'<tspan x="60" y="100">A</tspan><tspan y="100"><tspan x="160">B</tspan></tspan>',
+			'A B',
+		],
+		[
+			'a run set lower by a y inside it',
+			'<tspan x="60" y="100">A</tspan><tspan dy="0"><tspan x="70" y="124">B</tspan></tspan>',
+			'A\nB',
 		],
 		[
 			'a run moved along by dx',

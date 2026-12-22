@@ -131,12 +131,24 @@ const linesOver = (tspan: Element, moved: number, size: number): number => {
 const measures = (node: Node | undefined): node is SVGTextContentElement =>
 	node !== undefined && 'getEndPositionOfChar' in node;
 
-const gapAfter = (last: Node | undefined, tspan: Element, size: number): number | undefined => {
-	if (!tspan.hasAttribute('x')) return lengthOf(tspan, 'dx', size);
-	if (!measures(last) || !measures(tspan)) return undefined;
-	const count = last.getNumberOfChars();
-	if (count === 0 || tspan.getNumberOfChars() === 0) return undefined;
-	return tspan.getStartPositionOfChar(0).x - last.getEndPositionOfChar(count - 1).x;
+const setsEachCharacter = (tspan: Element): boolean =>
+	['y', 'dy'].some((name) => /[\s,]/.test(tspan.getAttribute(name)?.trim() ?? ''));
+
+const gapAfter = (last: Run, run: Run, tspan: Element): number | undefined => {
+	if (setsEachCharacter(tspan)) return undefined;
+	const before = last.node;
+	const count = measures(before) ? before.getNumberOfChars() : 0;
+	if (measures(before) && measures(tspan) && count > 0 && tspan.getNumberOfChars() > 0) {
+		const end = before.getEndPositionOfChar(count - 1);
+		const start = tspan.getStartPositionOfChar(0);
+		const said = (run.baseline ?? 0) - (last.baseline ?? 0);
+		const unsaid = Math.abs(start.y - end.y - said);
+		return unsaid > LINE_SHIFT_EMS * Math.max(last.size, run.size)
+			? undefined
+			: start.x - end.x;
+	}
+	const unseen = tspan.hasAttribute('x') || tspan.querySelector('[x], [y], [dx], [dy]') !== null;
+	return unseen ? undefined : lengthOf(tspan, 'dx', run.size);
 };
 
 type Joint = Readonly<{ breaks: number; spaced: boolean }>;
@@ -163,7 +175,7 @@ const jointBefore = (tspan: Element, so: Read, run: Run): Joint => {
 		return newLines(linesOver(tspan, moved, size));
 	}
 	const smaller = Math.min(size, so.last.size);
-	const gap = gapAfter(so.last.node, tspan, size);
+	const gap = gapAfter(so.last, run, tspan);
 	if (gap === undefined || gap < -GAP_EMS * smaller) return newLines(1);
 	if (gap <= GAP_EMS * smaller) return newLines(0);
 	return Math.abs(moved) <= LEVEL_EMS * smaller ? { breaks: 0, spaced: true } : newLines(1);
