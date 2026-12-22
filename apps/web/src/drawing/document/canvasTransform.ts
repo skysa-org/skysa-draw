@@ -17,6 +17,7 @@ import {
 import { isLayerElement, layerKindOf, layersWithin } from './layers.js';
 import type { Command } from './model.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
+import { reached } from './reached.js';
 
 /**
  * Nine places, past which a sine of a right angle is noise, so a layer moved
@@ -194,20 +195,6 @@ const topOf = (root: Element, element: Element): Element | undefined => {
 
 const ancestry = (root: Element, element: Element | null): readonly Element[] =>
 	element === null || element === root ? [] : [element, ...ancestry(root, element.parentElement)];
-
-const reached = (
-	start: Iterable<string>,
-	onward: (id: string) => Iterable<string>
-): ReadonlySet<string> => {
-	const seen = new Set<string>();
-	const visit = (ids: readonly string[]): void => {
-		const fresh = [...new Set(ids)].filter((id) => !seen.has(id));
-		fresh.forEach((id) => seen.add(id));
-		if (fresh.length > 0) visit(fresh.flatMap((id) => [...onward(id)]));
-	};
-	visit([...start]);
-	return seen;
-};
 
 const movesWithDrawing = (
 	root: Element,

@@ -1,6 +1,9 @@
+import { cell } from '@skysa/storage';
+
 import { type Links, linksInCss, linksOf, NO_LINKS } from './cssLinks.js';
 import { isSvgElement } from './dom.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
+import { reached } from './reached.js';
 
 const CSS_ATTRIBUTES: ReadonlySet<string> = new Set([
 	'style',
@@ -38,26 +41,18 @@ const findOutside = (root: Element, layers: readonly Element[]): boolean => {
 			.reverse()
 			.map((element) => [element.getAttribute('id') ?? '', element])
 	);
-	const waiting = new Set<Element>(layers);
-	const reach = (links: Links): void => {
-		links.ids.forEach((id) => {
-			const element = byId.get(id);
-			if (element !== undefined) waiting.add(element);
-		});
+	const outside = cell(false);
+	const follow = (found: readonly Links[]): readonly Element[] => {
+		outside.current ||= found.some((links) => links.outside);
+		return found.flatMap(({ ids }) => ids.flatMap((id) => byId.get(id) ?? []));
 	};
-	const sheets = [...root.querySelectorAll('style')].map((style) =>
-		linksInCss(style.textContent, 'leave')
+	const styled = follow(
+		[...root.querySelectorAll('style')].map((style) => linksInCss(style.textContent, 'leave'))
 	);
-	if (sheets.some(({ outside }) => outside)) return true;
-	sheets.forEach(reach);
-	// eslint-disable-next-line functional/no-loop-statements -- a set read while it grows, each element once: recursion runs out of stack over a chain of thousands
-	for (const element of waiting) {
-		const found = inElement(element);
-		if (found.some(({ outside }) => outside)) return true;
-		found.forEach(reach);
-		[...element.children].forEach((child) => waiting.add(child));
-	}
-	return false;
+	reached([...layers, ...styled], (element) =>
+		outside.current ? [] : [...follow(inElement(element)), ...element.children]
+	);
+	return outside.current;
 };
 
 /**

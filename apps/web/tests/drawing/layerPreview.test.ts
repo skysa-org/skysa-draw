@@ -263,6 +263,36 @@ describe('the definitions a picture keeps', () => {
 		expect([...(built(document, { layerId: 'layer-1' })?.sources ?? [])]).toEqual(['layer-2']);
 	});
 
+	const patterns = (count: number, last: string): string =>
+		`<defs>${Array.from(
+			{ length: count },
+			(_, index) =>
+				`<pattern id="p${String(index)}"><rect fill="url(#${index + 1 < count ? `p${String(index + 1)}` : last})"/></pattern>`
+		).join('')}</defs><g id="layer-1"><rect fill="url(#p0)"/></g>`;
+
+	it('are the whole of a chain of 10,000, in the order of the file', () => {
+		const ids = idsIn(pictureOf(open(patterns(10_000, 'none')), { layerId: 'layer-1' }));
+		expect(ids).toEqual([
+			...Array.from({ length: 10_000 }, (_, index) => `p${String(index)}`),
+			'layer-1',
+		]);
+	});
+
+	it('are each copied once where they refer round in a circle', () => {
+		const picture = pictureOf(open(patterns(3, 'p0')), { layerId: 'layer-1' });
+		expect(idsIn(picture)).toEqual(['p0', 'p1', 'p2', 'layer-1']);
+	});
+
+	it('are copied once with what holds them', () => {
+		const picture = pictureOf(
+			open(
+				'<defs><g id="outer"><rect id="inner"/></g></defs><g id="layer-1"><use href="#inner"/><use href="#outer"/></g>'
+			),
+			{ layerId: 'layer-1' }
+		);
+		expect(idsIn(picture)).toEqual(['outer', 'inner', 'layer-1']);
+	});
+
 	it('never take in the layer itself, or a group it is in', () => {
 		const document = open(
 			'<g id="layer-1" draw:kind="group"><g id="layer-2"><use href="#layer-1"/><use href="#layer-2"/></g></g>'

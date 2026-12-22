@@ -7,6 +7,7 @@ import type { CanvasBox } from './crop.js';
 import { idsReferencedIn, isSvgElement } from './dom.js';
 import { layerElementsOf } from './layers.js';
 import { linksOutside } from './outsideLinks.js';
+import { reached } from './reached.js';
 
 export type RenderedImage = Readonly<{
 	href: string;
@@ -29,13 +30,14 @@ const usedLayers = (
 ): readonly Element[] => {
 	const layers = firstById(layerElementsOf(root));
 	const definitions = firstById([...root.querySelectorAll('defs [id]')]);
-	const waiting = new Set(from.flatMap((element) => [...idsReferencedIn(element)]));
-	// eslint-disable-next-line functional/no-loop-statements -- a set read while it grows, each id once: recursion runs out of stack over a chain of thousands
-	for (const id of waiting) {
-		const source = included.has(id) ? undefined : (layers.get(id) ?? definitions.get(id));
-		if (source !== undefined) idsReferencedIn(source).forEach((next) => waiting.add(next));
-	}
-	return [...waiting].flatMap((id) => {
+	const ids = reached(
+		from.flatMap((element) => [...idsReferencedIn(element)]),
+		(id) => {
+			const source = included.has(id) ? undefined : (layers.get(id) ?? definitions.get(id));
+			return source === undefined ? [] : idsReferencedIn(source);
+		}
+	);
+	return [...ids].flatMap((id) => {
 		const layer = included.has(id) ? undefined : layers.get(id);
 		return layer === undefined ? [] : [layer];
 	});

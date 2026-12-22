@@ -12,6 +12,7 @@ import {
 	writeLayerOpacity,
 } from '../document/layers.js';
 import { XLINK_NAMESPACE } from '../document/namespaces.js';
+import { reached } from '../document/reached.js';
 import { serializeDrawing } from '../document/serialize.js';
 import { layerSpace } from '../tools/vector/guard.js';
 import { elementsOf, placedBox } from '../tools/vector/hit.js';
@@ -223,38 +224,29 @@ const idsInStyles = (styles: readonly Element[]): readonly string[] =>
 		[...style.textContent.matchAll(STYLE_REFERENCE)].map((match) => match[2] ?? '')
 	);
 
-const definitionsFor = (
-	context: PreviewContext,
-	wanted: readonly string[],
-	skip: (element: Element) => boolean,
-	seen: ReadonlySet<string>,
-	found: readonly Element[]
-): readonly Element[] => {
-	const fresh = [...new Set(wanted)].filter((id) => id !== '' && !seen.has(id));
-	if (fresh.length === 0) return found;
-	const more = fresh
-		.map(context.byId)
-		.filter(
-			(element): element is Element =>
-				element !== undefined && !skip(element) && !within(found, element)
-		);
-	return definitionsFor(
-		context,
-		more.flatMap((element) => [...idsReferencedIn(element)]),
-		skip,
-		new Set([...seen, ...fresh]),
-		[...found, ...more]
-	);
+const isInside = (holders: ReadonlySet<Element>, element: Element): boolean => {
+	const parent = element.parentElement;
+	return parent !== null && (holders.has(parent) || isInside(holders, parent));
 };
 
-const outermost = (elements: readonly Element[]): readonly Element[] =>
-	elements
-		.filter((element) =>
-			elements.every((other) => other === element || !other.contains(element))
-		)
-		.sort((one, other) =>
-			one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-		);
+const definitionsFor = (
+	{ root, byId }: PreviewContext,
+	wanted: readonly string[],
+	skip: (element: Element) => boolean
+): readonly Element[] => {
+	const used = (id: string): readonly Element[] => {
+		const element = id === '' ? undefined : byId(id);
+		return element === undefined || skip(element) ? [] : [element];
+	};
+	const ids = reached(wanted, (id) =>
+		used(id).flatMap((element) => [...idsReferencedIn(element)])
+	);
+	const found = new Set([...ids].flatMap(used));
+	if (found.size === 0) return [];
+	return [...root.querySelectorAll('[id]')].filter(
+		(element) => found.has(element) && !isInside(found, element)
+	);
+};
 
 const LONG_VALUE = 1024;
 
@@ -399,7 +391,7 @@ export const buildPreview = (
 	];
 	const skip = (element: Element): boolean =>
 		within(content.whole, element) || element.contains(layer);
-	const definitions = outermost(definitionsFor(context, named, skip, new Set(), []));
+	const definitions = definitionsFor(context, named, skip);
 	const defs = inert.createElementNS(SVG_NAMESPACE, 'defs');
 	defs.append(...definitions.map((element) => inert.importNode(element, true)));
 	const defined = standInFor(defs, context.standIn);

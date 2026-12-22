@@ -498,6 +498,14 @@ describe('rasterize', () => {
 		expect(await rasterizeLayer(opened(chain(image(PNG))), 'layer-2')).toBe('done');
 	});
 
+	it('is done where definitions refer round in a circle', async () => {
+		const circle = layerTwoOf(
+			'<rect fill="url(#one)"/>',
+			'<defs><pattern id="one"><rect fill="url(#two)"/></pattern><pattern id="two"><rect fill="url(#one)"/></pattern></defs>'
+		);
+		expect(await rasterizeLayer(opened(circle), 'layer-2')).toBe('done');
+	});
+
 	it('is refused, and says so, where the links cannot be read', async () => {
 		const document = opened();
 		vi.spyOn(document.root, 'querySelectorAll').mockImplementationOnce(() => {
