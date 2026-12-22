@@ -3,9 +3,10 @@
    of the `<text>` it will make. Where it is, its size, its color and its
    line height are set on it from code, since they follow the view and the
    text; this is the rest. Nothing of a field's own look is left, so the words
-   are seen as they will be drawn: no box, no padding, no wrapping, since an
-   SVG text never wraps, and the face the drawing's text inherits from the
-   page, as the field does here. */
+   are seen as they will be drawn: no box, no wrapping, since an SVG text
+   never wraps, no padding but the room a tall face needs, which is set from
+   code too, and the face the drawing's text inherits from the page, as the
+   field does here. */
 .text-field {
 	position: absolute;
 	box-sizing: content-box;

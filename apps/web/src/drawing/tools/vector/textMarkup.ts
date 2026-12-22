@@ -1,7 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
 import { XML_NAMESPACE } from '../../document/namespaces.js';
-import { MINUS_NUMBER_SOURCE, rounded } from '../../numbers.js';
+import { MINUS_NUMBER_SOURCE, NUMBER_SOURCE, rounded } from '../../numbers.js';
 
 /** How far apart the lines are, in ems: the field's `line-height` and each line's `dy`. */
 export const LINE_HEIGHT = 1.2;
@@ -74,16 +74,111 @@ const collapsed = (line: string): string =>
 		.replace(/ {2,}/g, ' ')
 		.trim();
 
-const linesMoved = (tspan: Element): number => {
-	const match = /^\s*([\d.]+)em\s*$/.exec(tspan.getAttribute('dy') ?? '');
-	const value = match === null ? Number.NaN : Number(match[1]);
-	return Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value / LINE_HEIGHT)) : 1;
+const LENGTH = new RegExp(`^\\s*(${NUMBER_SOURCE})(em|px|pt|pc|mm|cm|in)?(?=[\\s,]|$)`, 'i');
+
+// https://www.w3.org/TR/css-values-4/#absolute-lengths
+const UNITS: Readonly<Record<string, number>> = {
+	px: 1,
+	pt: 96 / 72,
+	pc: 16,
+	mm: 96 / 25.4,
+	cm: 96 / 2.54,
+	in: 96,
 };
 
-const breaksBefore = (node: Element, started: boolean): number => {
-	if (node.localName !== 'tspan') return 0;
-	if (node.hasAttribute('dy')) return linesMoved(node);
-	return started && (node.hasAttribute('x') || node.hasAttribute('y')) ? 1 : 0;
+type SizeOf = (element: Element) => number;
+
+const lengthOf = (
+	element: Element,
+	attribute: 'x' | 'y' | 'dx' | 'dy',
+	size: number
+): number | undefined => {
+	const [, number, unit = 'px'] = LENGTH.exec(element.getAttribute(attribute) ?? '0') ?? [];
+	if (number === undefined) return undefined;
+	const scale = unit.toLowerCase() === 'em' ? size : UNITS[unit.toLowerCase()];
+	return scale === undefined ? undefined : Number(number) * scale;
+};
+
+const plus = (a: number | undefined, b: number | undefined): number | undefined =>
+	a === undefined || b === undefined ? undefined : a + b;
+
+const LINE_SHIFT_EMS = 0.5;
+const RAISE_EMS = 1;
+const GAP_EMS = 0.2;
+const LEVEL_EMS = 0.01;
+
+type Run = Readonly<{ node: Node | undefined; size: number; baseline: number | undefined }>;
+
+type Line = Readonly<{ x: number | undefined; baseline: number | undefined }>;
+
+type Read = Readonly<{ lines: readonly string[]; line: Line; last: Run }>;
+
+const baselineOf = (
+	element: Element,
+	before: number | undefined,
+	size: number
+): number | undefined =>
+	plus(
+		element.hasAttribute('y') ? lengthOf(element, 'y', size) : before,
+		lengthOf(element, 'dy', size)
+	);
+
+const linesOver = (tspan: Element, moved: number, size: number): number => {
+	const inEms = !tspan.hasAttribute('y') && /em\s*$/i.test(tspan.getAttribute('dy') ?? '');
+	return inEms ? Math.max(1, Math.round(moved / size / LINE_HEIGHT)) : 1;
+};
+
+const measures = (node: Node | undefined): node is SVGTextContentElement =>
+	node !== undefined && 'getEndPositionOfChar' in node;
+
+const setsEachCharacter = (tspan: Element): boolean =>
+	['y', 'dy'].some((name) => /[\s,]/.test(tspan.getAttribute(name)?.trim() ?? ''));
+
+const gapAfter = (last: Run, run: Run, tspan: Element): number | undefined => {
+	if (setsEachCharacter(tspan)) return undefined;
+	const before = last.node;
+	const count = measures(before) ? before.getNumberOfChars() : 0;
+	if (measures(before) && measures(tspan) && count > 0 && tspan.getNumberOfChars() > 0) {
+		const end = before.getEndPositionOfChar(count - 1);
+		const start = tspan.getStartPositionOfChar(0);
+		const said = (run.baseline ?? 0) - (last.baseline ?? 0);
+		const unsaid = Math.abs(start.y - end.y - said);
+		return unsaid > LINE_SHIFT_EMS * Math.max(last.size, run.size)
+			? undefined
+			: start.x - end.x;
+	}
+	const unseen = tspan.hasAttribute('x') || tspan.querySelector('[x], [y], [dx], [dy]') !== null;
+	return unseen ? undefined : lengthOf(tspan, 'dx', run.size);
+};
+
+type Joint = Readonly<{ breaks: number; spaced: boolean }>;
+
+const newLines = (breaks: number): Joint => ({ breaks, spaced: false });
+
+const jointBefore = (tspan: Element, so: Read, run: Run): Joint => {
+	const { size } = run;
+	const placed = tspan.hasAttribute('x') || tspan.hasAttribute('y');
+	const moved = plus(
+		run.baseline,
+		so.line.baseline === undefined ? undefined : -so.line.baseline
+	);
+	if (!so.lines.some((line) => line.trim() !== '')) {
+		const down = tspan.hasAttribute('y') ? 0 : (moved ?? 0);
+		return newLines(down > LINE_SHIFT_EMS * size ? linesOver(tspan, down, size) : 0);
+	}
+	if (!placed && !tspan.hasAttribute('dy')) return newLines(0);
+	if (moved === undefined) return newLines(1);
+	const larger = Math.max(size, so.last.size);
+	const raise = (placed ? LINE_SHIFT_EMS : RAISE_EMS) * larger;
+	const starts = tspan.hasAttribute('x') && lengthOf(tspan, 'x', size) === so.line.x;
+	if (moved > LINE_SHIFT_EMS * larger || moved < -raise || (starts && moved !== 0)) {
+		return newLines(linesOver(tspan, moved, size));
+	}
+	const smaller = Math.min(size, so.last.size);
+	const gap = gapAfter(so.last, run, tspan);
+	if (gap === undefined || gap < -GAP_EMS * smaller) return newLines(1);
+	if (gap <= GAP_EMS * smaller) return newLines(0);
+	return Math.abs(moved) <= LEVEL_EMS * smaller ? { breaks: 0, spaced: true } : newLines(1);
 };
 
 const appended = (lines: readonly string[], breaks: number, words: string): readonly string[] => {
@@ -91,18 +186,58 @@ const appended = (lines: readonly string[], breaks: number, words: string): read
 	return [...opened.slice(0, -1), `${opened.at(-1) ?? ''}${words}`];
 };
 
-/** The text's words as lines, for the field to start from. */
-export const linesIn = (text: Element): readonly string[] => {
-	const lines = [...text.childNodes].reduce<readonly string[]>(
+const isTextNode = (node: Node): boolean =>
+	node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE;
+
+const joined = (lines: readonly string[], joint: Joint, words: string): readonly string[] => {
+	const apart = joint.spaced && !/\s$/.test(lines.at(-1) ?? '') && !/^\s/.test(words);
+	return appended(lines, joint.breaks, apart ? ` ${words}` : words);
+};
+
+const withText = (so: Read, node: Node, size: number): Read => {
+	const words = node.textContent ?? '';
+	const lines = appended(so.lines, 0, words);
+	return words.trim() === ''
+		? { ...so, lines }
+		: { ...so, lines, last: { ...so.last, node, size } };
+};
+
+const withTspan = (so: Read, tspan: Element, size: number): Read => {
+	const run = { node: tspan, size, baseline: baselineOf(tspan, so.last.baseline, size) };
+	const joint = jointBefore(tspan, so, run);
+	const starts = joint.breaks > 0 || so.lines.every((line) => line.trim() === '');
+	const x = tspan.hasAttribute('x') ? lengthOf(tspan, 'x', size) : so.line.x;
+	return {
+		lines: joined(so.lines, joint, tspan.textContent),
+		line: starts ? { x, baseline: run.baseline } : so.line,
+		last: run,
+	};
+};
+
+/**
+ * The text's words as lines, for the field to start from. A `<tspan>` placed
+ * by `x`, `y` or `dy` starts a line, but for one that carries on the run
+ * before it: on its baseline or shifted a little, as a superscript is, and
+ * from where it ends. One further along the same baseline is on the line too,
+ * after a space. Where the browser cannot say where a run ends, the two are
+ * lines, so no words run together. `sizeOf` is an element's font size.
+ */
+export const linesIn = (text: Element, sizeOf: SizeOf = () => 16): readonly string[] => {
+	const size = sizeOf(text);
+	const baseline = baselineOf(text, 0, size);
+	const { lines } = [...text.childNodes].reduce<Read>(
 		(so, node) => {
-			if (node.nodeType === node.TEXT_NODE || node.nodeType === node.CDATA_SECTION_NODE) {
-				return appended(so, 0, node.textContent ?? '');
-			}
+			if (isTextNode(node)) return withText(so, node, size);
 			if (!(node instanceof Element) || NOT_WORDS.has(node.localName)) return so;
-			const started = so.some((line) => line.trim() !== '');
-			return appended(so, breaksBefore(node, started), node.textContent);
+			return node.localName === 'tspan'
+				? withTspan(so, node, sizeOf(node))
+				: withText(so, node, sizeOf(node));
 		},
-		['']
+		{
+			lines: [''],
+			line: { x: lengthOf(text, 'x', size), baseline },
+			last: { node: undefined, size, baseline },
+		}
 	);
 	return withoutTrailing(keepsSpaces(text) ? lines : lines.map(collapsed));
 };

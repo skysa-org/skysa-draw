@@ -1,5 +1,6 @@
+import { parseColor, type Rgba } from '../../../lib/color.js';
 import { areaModeOf } from '../../keys.js';
-import { colorDistance, parseColor, type Rgba } from '../raster/pixels.js';
+import { colorDistance } from '../raster/pixels.js';
 import { onRelease } from '../raster/wand.js';
 import type { ToolBehavior } from '../types.js';
 import { activeLayerElement, guardLayer, layerSpace } from './guard.js';
@@ -11,8 +12,14 @@ type Paint = Readonly<{ by: 'fill' | 'stroke'; color: Rgba }>;
 
 const DEFAULTS = { fill: '#000000', stroke: 'none' } as const;
 
-const colorOf = (element: Element, property: 'fill' | 'stroke', root: Element): Rgba | undefined =>
-	parseColor(paintedColor(element, property, root, DEFAULTS[property]));
+const colorOf = (
+	element: Element,
+	property: 'fill' | 'stroke',
+	root: Element
+): Rgba | undefined => {
+	const color = parseColor(paintedColor(element, property, root, DEFAULTS[property]));
+	return color?.[3] === 0 ? undefined : color;
+};
 
 const paintOf = (element: Element, root: Element): Paint | undefined => {
 	if (element.localName === 'image') return undefined;

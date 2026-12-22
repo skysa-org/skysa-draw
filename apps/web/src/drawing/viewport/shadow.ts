@@ -1,5 +1,5 @@
 const SHADOW_RULES =
-	':host { display: block; width: 100%; height: 100%; } :host > svg { display: block; width: 100%; height: 100%; }';
+	':host { display: block; width: 100%; height: 100%; color: #000; } :host > svg { display: block; width: 100%; height: 100%; }';
 
 const shadowSheet = (): CSSStyleSheet | undefined => {
 	if (typeof CSSStyleSheet !== 'function' || !('replaceSync' in CSSStyleSheet.prototype)) {
@@ -19,6 +19,8 @@ const SHEET = shadowSheet();
  * stylesheet is otherwise the whole page's, and could restyle the app or lay
  * a `position: fixed` element over it. Pointer events still reach the
  * viewport's handlers: they bubble out of the shadow, retargeted to the host.
+ * Its `color` is black and not the page's, so `currentColor` in a drawing that
+ * sets none is what the file shows anywhere else, in either theme.
  */
 export const shadowOf = (host: HTMLElement): ShadowRoot => {
 	if (host.shadowRoot !== null) return host.shadowRoot;

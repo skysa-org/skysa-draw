@@ -1,7 +1,8 @@
+import { parseColor } from '../../../lib/color.js';
 import { type Box, lengthScale, type Mat, transformBox } from '../../geometry.js';
 import type { ScreenCanvas, ToolContext } from '../types.js';
 import { affineOf, type Area, clipToArea, clipToInverse, takeOutline } from './area.js';
-import { parseColor, type Point, stampsAlong, stampSpacing } from './pixels.js';
+import { type Point, stampsAlong, stampSpacing } from './pixels.js';
 import type { RasterSurface } from './surface.js';
 
 /** A brush as a stroke holds it: the radius in user units, and the rest as the options say. */

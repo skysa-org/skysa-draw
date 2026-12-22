@@ -1,5 +1,7 @@
 import { RASTER_MAX_SIDE } from '@skysa/draw-core';
 
+import type { Rgba } from '../../../lib/color.js';
+
 export interface Point {
 	readonly x: number;
 	readonly y: number;
@@ -13,8 +15,7 @@ export interface Bounds {
 	readonly height: number;
 }
 
-/** A color as a canvas holds it: four channels, each 0 to 255. */
-export type Rgba = readonly [number, number, number, number];
+export type { Rgba };
 
 export interface PixelGrid {
 	/** Pixels per user unit: 1 until the longer side would pass `maxSide`, fewer past it. */
@@ -330,54 +331,6 @@ export const floodFill = (
 	if (px < 0 || py < 0 || px >= width || py >= height) return 0;
 	return fillRegion(data, width, height, py * width + px, rgba, Math.max(0, tolerance), cover);
 };
-
-const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-
-const RGB =
-	/^rgba?\(\s*(-?[\d.]+%?)\s*[,\s]\s*(-?[\d.]+%?)\s*[,\s]\s*(-?[\d.]+%?)\s*(?:[,/]\s*(-?[\d.]+%?)\s*)?\)$/i;
-
-const clamp255 = (value: number): number => Math.min(255, Math.max(0, Math.round(value)));
-
-const channelOf = (text: string): number =>
-	text.endsWith('%') ? clamp255((Number(text.slice(0, -1)) * 255) / 100) : clamp255(Number(text));
-
-const alphaOf = (text: string | undefined): number => {
-	if (text === undefined) return 255;
-	return text.endsWith('%')
-		? clamp255((Number(text.slice(0, -1)) * 255) / 100)
-		: clamp255(Number(text) * 255);
-};
-
-const eightDigits = (hex: string): string => {
-	if (hex.length === 6) return `${hex}ff`;
-	if (hex.length === 8) return hex;
-	const doubled = [...hex].map((digit) => `${digit}${digit}`).join('');
-	return hex.length === 3 ? `${doubled}ff` : doubled;
-};
-
-/**
- * A CSS color as the tools write one, `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`,
- * `rgb()` or `rgba()`, as channels; `undefined` for anything else, `'none'`
- * among them. Named colors are not read: the color field never writes one.
- */
-export const parseColor = (css: string): Rgba | undefined => {
-	const text = css.trim();
-	const hex = HEX.exec(text);
-	if (hex?.[1] !== undefined) {
-		const digits = eightDigits(hex[1]);
-		const at = (i: number): number => Number.parseInt(digits.slice(i, i + 2), 16);
-		return [at(0), at(2), at(4), at(6)];
-	}
-	const rgb = RGB.exec(text);
-	if (rgb?.[1] === undefined || rgb[2] === undefined || rgb[3] === undefined) return undefined;
-	return [channelOf(rgb[1]), channelOf(rgb[2]), channelOf(rgb[3]), alphaOf(rgb[4])];
-};
-
-const twoDigits = (value: number): string => clamp255(value).toString(16).padStart(2, '0');
-
-/** A color as the color field shows it, `#rrggbb`; the alpha is dropped, since the field has none. */
-export const toCss = (rgba: Rgba): string =>
-	`#${twoDigits(rgba[0])}${twoDigits(rgba[1])}${twoDigits(rgba[2])}`;
 
 type Size = Readonly<{ width: number; height: number }>;
 

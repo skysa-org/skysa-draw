@@ -55,7 +55,8 @@ export const layerNameOf = (element: Element): string | undefined =>
 
 type Declaration = Readonly<{ property: string; value: string; raw: string }>;
 
-const declarationsOf = (element: Element): readonly Declaration[] =>
+/** What `style` declares, in order, one entry each time a property is set. */
+export const declarationsOf = (element: Element): readonly Declaration[] =>
 	(element.getAttribute('style') ?? '')
 		.split(';')
 		.filter((raw) => raw.trim() !== '')

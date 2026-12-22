@@ -274,6 +274,17 @@ describe('the node tool', () => {
 		expect(layer.querySelector('#line')?.getAttribute('d')).toBe('M 0 60 L 100 50');
 	});
 
+	it.each(['transparent', 'rgba(255, 0, 0, 0)', 'none'])(
+		'does not pick a path by a fill of %s, which shows nothing to press',
+		(fill) => {
+			const { context, node } = setUp([{ d: 'M 0 0 L 100 0 L 100 100 L 0 100 Z', fill }]);
+			click(node, context, 50, 50);
+			expect(anchorsShown(context)).toBe(0);
+			click(node, context, 50, 0);
+			expect(anchorsShown(context)).toBe(4);
+		}
+	);
+
 	it('edits a path where it is drawn, in a moved layer and a group, writing its own units', () => {
 		const { context, layer, owner, node } = setUp([]);
 		layer.setAttribute('transform', 'translate(100 0)');

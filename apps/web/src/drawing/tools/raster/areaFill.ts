@@ -3,6 +3,7 @@ import { cell } from '@skysa/storage';
 
 import type { Args, At } from '../../../i18n/catalog.js';
 import { type English, type MessageKey, t } from '../../../i18n/t.js';
+import { parseColor, type Rgba } from '../../../lib/color.js';
 import { transformBox } from '../../geometry.js';
 import { inpaint } from '../../inpaint/index.js';
 import { releaseCanvas } from '../../pictures/encode.js';
@@ -19,7 +20,6 @@ import {
 } from './area.js';
 import { shiftBox, wholePixels } from './grow.js';
 import { guardedLayer, guardedSurface, reportFailure } from './guard.js';
-import { parseColor, type Rgba } from './pixels.js';
 import {
 	type Grow,
 	type Painter,

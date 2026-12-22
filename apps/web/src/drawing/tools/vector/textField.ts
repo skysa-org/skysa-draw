@@ -6,7 +6,7 @@ import { inToolOptions } from '../optionsRegion.js';
 import type { ToolContext } from '../types.js';
 import { LINE_HEIGHT } from './textMarkup.js';
 
-const BASELINE_EM = 0.95;
+const UNMEASURED_BASELINE_EM = 0.95;
 
 const FIELD_FLOOR_PX = 16;
 
@@ -54,13 +54,67 @@ const fitContent = (field: HTMLTextAreaElement): void => {
 	field.setAttribute('cols', String(Math.max(...lines.map((line) => line.length)) + 2));
 };
 
+type LineMetrics = Readonly<{ baselineBelowTop: number; faceBeyondLine: number }>;
+
+const PROBE_STYLE = {
+	position: 'absolute',
+	visibility: 'hidden',
+	'white-space': 'pre',
+	'line-height': String(LINE_HEIGHT),
+} as const;
+
+const MARK_STYLE = { display: 'inline-block', width: '0', height: '0' } as const;
+
+const styled = (
+	owner: Document,
+	tag: 'div' | 'span',
+	style: Readonly<Record<string, string>>
+): HTMLElement => {
+	const element = owner.createElement(tag);
+	Object.entries(style).forEach(([property, value]) => {
+		element.style.setProperty(property, value);
+	});
+	return element;
+};
+
+// https://www.w3.org/TR/CSS22/visudet.html#leading
+const measuredLine = (
+	field: HTMLTextAreaElement,
+	family: string | undefined,
+	font: number
+): LineMetrics => {
+	const owner = field.ownerDocument;
+	const line = styled(owner, 'div', {
+		...PROBE_STYLE,
+		'font-size': `${font}px`,
+		...(family === undefined ? {} : { 'font-family': family }),
+	});
+	const words = styled(owner, 'span', {});
+	const mark = styled(owner, 'span', MARK_STYLE);
+	words.append(mark);
+	line.append(words);
+	field.after(line);
+	const { top } = line.getBoundingClientRect();
+	const baselineBelowTop = mark.getBoundingClientRect().bottom - top;
+	const faceBeyondLine = Math.max(0, top - words.getBoundingClientRect().top);
+	line.remove();
+	return baselineBelowTop > 0
+		? { baselineBelowTop, faceBeyondLine }
+		: { baselineBelowTop: UNMEASURED_BASELINE_EM * font, faceBeyondLine: 0 };
+};
+
 const place = (context: ToolContext, field: HTMLTextAreaElement, spec: FieldSpec): void => {
 	const px = spec.size * context.viewport.scale;
 	const font = Math.max(px, FIELD_FLOOR_PX);
 	const [sx, sy] = context.screen.toScreen(spec.at.x, spec.at.y);
 	const ratio = context.screen.pixelRatio;
 	field.style.setProperty('left', `${sx / ratio}px`);
-	field.style.setProperty('top', `${sy / ratio - BASELINE_EM * px}px`);
+	const { baselineBelowTop, faceBeyondLine } = measuredLine(field, spec.family, font);
+	field.style.setProperty('padding-block', `${faceBeyondLine}px`);
+	field.style.setProperty(
+		'top',
+		`${sy / ratio - (baselineBelowTop + faceBeyondLine) * (px / font)}px`
+	);
 	field.style.setProperty('font-size', `${font}px`);
 	if (font === px) {
 		field.style.removeProperty('transform');
@@ -201,7 +255,6 @@ export const openTextField = (
 	field.style.setProperty('line-height', String(LINE_HEIGHT));
 	if (spec.family !== undefined) field.style.setProperty('font-family', spec.family);
 	fitContent(field);
-	place(context, field, spec);
 
 	POINTER_EVENTS.forEach((type) => {
 		field.addEventListener(type, (event) => {
@@ -226,6 +279,7 @@ export const openTextField = (
 	const follow = (): void => {
 		place(context, field, shown.current);
 	};
+	const fonts = 'fonts' in owner ? owner.fonts : undefined;
 	const unscroll = (): void => {
 		host.scrollTo({ left: 0, top: 0 });
 	};
@@ -234,6 +288,8 @@ export const openTextField = (
 	host.addEventListener('scroll', unscroll);
 
 	host.append(field);
+	place(context, field, spec);
+	fonts?.addEventListener('loadingdone', follow);
 	field.focus({ preventScroll: true });
 	const caret =
 		(caretAt === undefined ? undefined : caretIndexAt(context, field, caretAt)) ??
@@ -250,6 +306,7 @@ export const openTextField = (
 		remove: () => {
 			live.current = false;
 			unlisten();
+			fonts?.removeEventListener('loadingdone', follow);
 			host.removeEventListener('mousedown', keepFocus);
 			host.removeEventListener('wheel', follow);
 			host.removeEventListener('scroll', unscroll);

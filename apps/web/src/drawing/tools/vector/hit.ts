@@ -105,13 +105,24 @@ export const declaredUp = (
 	return element === stopAt || parent === null ? undefined : declaredUp(parent, property, stopAt);
 };
 
-/** A paint property as the element has it (`declaredUp`), `fill` and `stroke` inheriting; `fallback` where nothing says. */
+const INITIAL_COLOR = '#000000';
+
+/**
+ * A paint property as the element has it (`declaredUp`), `fill` and `stroke`
+ * inheriting; `fallback` where nothing says. `currentColor` is inherited as
+ * the keyword, so it is the element's own `color`, black where nothing says.
+ */
 export const paintedColor = (
 	element: Element,
 	property: 'fill' | 'stroke',
 	stopAt: Element,
 	fallback: string
-): string => declaredUp(element, property, stopAt) ?? fallback;
+): string => {
+	const paint = declaredUp(element, property, stopAt) ?? fallback;
+	return paint.toLowerCase() === 'currentcolor'
+		? (declaredUp(element, 'color', stopAt) ?? INITIAL_COLOR)
+		: paint;
+};
 
 /** `style` without one property, so an attribute set beside it is what shows. */
 export const withoutStyleProperty = (style: string, property: string): string =>

@@ -193,6 +193,14 @@ describe('the text tool on a vector layer', () => {
 		expect(field.style.transform).toBe('scale(0.5)');
 	});
 
+	it('types a new text in the face it is written in', () => {
+		const { root } = createDrawing();
+		const { context, host } = createFake(root);
+		host.style.fontFamily = 'Inter';
+		click(createText(), context, 10, 10);
+		expect(openField(host).style.fontFamily).toBe('sans-serif');
+	});
+
 	it('writes what is typed on Escape as one <text>, at the click, in the options, through one command', () => {
 		const { root, layer } = createDrawing();
 		const { context, host, labels } = createFake(root, {
@@ -399,6 +407,210 @@ describe('the text tool on a vector layer', () => {
 		const { context, host } = createFake(root);
 		click(createText(), context, 45, 55);
 		expect(openField(host).value).toBe('first line\nbold second');
+	});
+
+	it.each([
+		[
+			'a first tspan that moves nothing',
+			'<tspan x="40" dy="0">a</tspan><tspan x="40" dy="1.2em">b</tspan>',
+			'a\nb',
+		],
+		[
+			'a first tspan’s 0em, and its small shift',
+			'<tspan x="40" dy="0em">a</tspan><tspan x="40" dy="24">b</tspan>',
+			'a\nb',
+		],
+		[
+			'the small shift a chart centers by',
+			'<tspan x="40" y="60" dy="0.35em">a</tspan><tspan x="40" y="60" dy="1.45em">b</tspan>',
+			'a\nb',
+		],
+		[
+			'blank lines first, as the editor writes them',
+			'<tspan x="40" dy="2.4em">a</tspan><tspan x="40" dy="1.2em">b</tspan>',
+			'\n\na\nb',
+		],
+		['a first line moved down in user units', '<tspan x="40" dy="24px">a</tspan>', '\na'],
+		[
+			'lines by y with none between, whatever the size',
+			'<tspan x="0" y="60">a</tspan><tspan x="0" y="180">b</tspan>',
+			'a\nb',
+		],
+		[
+			'lines written from the bottom up',
+			'<tspan x="0" y="60">a</tspan><tspan x="0" y="36">b</tspan>',
+			'a\nb',
+		],
+		[
+			'a superscript and the way back',
+			'a<tspan dy="-0.6em">2</tspan><tspan dy="0.6em">b</tspan><tspan x="40" dy="1.2em">c</tspan>',
+			'a2b\nc',
+		],
+		[
+			'a superscript in user units',
+			'a<tspan dy="-12">2</tspan><tspan dy="12">b</tspan>',
+			'a2b',
+		],
+		['a run moved along the line', 'a <tspan dx="4" dy="0">b</tspan>', 'a b'],
+		['tight leading', 'a<tspan x="40" dy="0.4em">b</tspan>', 'a\nb'],
+		['a unit it does not read', 'a<tspan x="40" dy="5%">b</tspan>', 'a\nb'],
+	])('reads the lines where the baseline moves: %s', (_, words, lines) => {
+		const { root } = createDrawing(`<text x="40" y="60" font-size="20">${words}</text>`);
+		const { context, host } = createFake(root);
+		click(createText(), context, 41, 60);
+		expect(openField(host).value).toBe(lines);
+	});
+
+	it.each([
+		[
+			'small type a text says nothing of',
+			'x="40" y="100"',
+			'<tspan x="40" y="100" font-size="4px">One</tspan><tspan x="40" y="105" font-size="4px">Two</tspan>',
+		],
+		[
+			'small type under a heading',
+			'x="40" y="100" font-size="40"',
+			'<tspan x="40" y="100">One</tspan><tspan x="40" y="119" font-size="14">Two</tspan>',
+		],
+		[
+			'lines under half their size apart',
+			'x="40" y="100" font-size="20"',
+			'<tspan x="40" y="100">One</tspan><tspan x="40" y="109">Two</tspan>',
+		],
+		[
+			'lines placed in millimetres',
+			'font-size="20"',
+			'<tspan x="10mm" y="20mm">One</tspan><tspan x="10mm" y="27mm">Two</tspan>',
+		],
+		[
+			'lines placed in a unit it does not read',
+			'x="40" y="100" font-size="20"',
+			'<tspan x="40" y="20%">One</tspan><tspan x="40" y="25%">Two</tspan>',
+		],
+		[
+			'a run whose characters are each set, the later ones lower',
+			'x="40" y="100" font-size="20"',
+			'One<tspan dy="0 24">Two</tspan>',
+		],
+		[
+			'a run placed inside another, after bare words',
+			'x="40" y="100" font-size="20"',
+			'One<tspan dy="0"><tspan x="40" y="124">Two</tspan></tspan>',
+		],
+		[
+			'small type moved down and not back',
+			'x="40" y="100"',
+			'<tspan font-size="4px">One</tspan><tspan font-size="4px" dy="5">Two</tspan>',
+		],
+		[
+			'runs apart where nothing measures them',
+			'x="40" y="100" font-size="20"',
+			'<tspan x="40">One</tspan><tspan x="140">Two</tspan>',
+		],
+	])('keeps lines apart in the file through an edit: %s', (_, attributes, words) => {
+		const { root, layer } = createDrawing(`<text ${attributes}>${words}</text>`);
+		const { context, host } = createFake(root);
+		const [text] = textsIn(layer);
+		if (text === undefined) throw new Error('the drawing has a text');
+		behaviorOf(createText()).edit(context, { element: text, at: { x: 0, y: 0 } });
+		expect(openField(host).value).toBe('One\nTwo');
+		type(openField(host), 'One\nTwoz');
+		fireEvent.keyDown(openField(host), { key: 'Escape' });
+		expect(text.childNodes).toHaveLength(2);
+		expect([...text.childNodes].map((node) => node.textContent)).toEqual(['One', 'Twoz']);
+	});
+
+	const measured = (text: Element, advance: number): void => {
+		text.querySelectorAll('tspan').forEach((tspan) => {
+			if (!tspan.hasAttribute('x') && tspan.querySelector('[x]') === null) return;
+			const own = (name: 'x' | 'y'): number =>
+				Number((tspan.querySelector(`[${name}]`) ?? tspan).getAttribute(name));
+			const [x, y] = [own('x'), own('y')];
+			Object.assign(tspan, {
+				getNumberOfChars: () => tspan.textContent.length,
+				getStartPositionOfChar: (index: number) => new DOMPoint(x + index * advance, y),
+				getEndPositionOfChar: (index: number) => new DOMPoint(x + (index + 1) * advance, y),
+			});
+		});
+	};
+
+	it.each([
+		[
+			'a kerned run, which is one with the last',
+			'<tspan x="0" y="60">T</tspan><tspan x="9" y="60">oday</tspan><tspan x="0" y="84">c</tspan>',
+			'Today\nc',
+		],
+		[
+			'a superscript set by x and y',
+			'<tspan x="0" y="60">mc</tspan><tspan x="20" y="52" font-size="12">2</tspan><tspan x="30" y="60">b</tspan>',
+			'mc2b',
+		],
+		[
+			'a table’s cells, by x alone',
+			'<tspan x="0">Name</tspan><tspan x="100">Age</tspan><tspan x="200">City</tspan>',
+			'Name Age City',
+		],
+		[
+			'words set apart by x',
+			'<tspan x="0" y="60">To</tspan><tspan x="28" y="60">day is</tspan>',
+			'To day is',
+		],
+		[
+			'words that have their space',
+			'<tspan x="0" y="60">To </tspan><tspan x="40" y="60">day</tspan>',
+			'To day',
+		],
+		[
+			'a run further along and a little lower',
+			'<tspan x="0" y="60">a</tspan><tspan x="60" y="66">b</tspan>',
+			'a\nb',
+		],
+		[
+			'a run back over the last',
+			'<tspan x="50" y="60">ab</tspan><tspan x="0" y="60">c</tspan>',
+			'ab\nc',
+		],
+		[
+			'a narrow line under another',
+			'<tspan x="0" y="60">i</tspan><tspan x="0" y="67">j</tspan>',
+			'i\nj',
+		],
+		[
+			'a run set apart by an x inside it',
+			'<tspan x="60" y="100">A</tspan><tspan y="100"><tspan x="160">B</tspan></tspan>',
+			'A B',
+		],
+		[
+			'a run set lower by a y inside it',
+			'<tspan x="60" y="100">A</tspan><tspan dy="0"><tspan x="70" y="124">B</tspan></tspan>',
+			'A\nB',
+		],
+		[
+			'a run moved along by dx',
+			'<tspan x="0">Name</tspan><tspan dx="50" dy="0">Age</tspan>',
+			'Name Age',
+		],
+	])('reads by where the browser says a run ends: %s', (_, words, lines) => {
+		const { root, layer } = createDrawing(`<text y="60" font-size="20">${words}</text>`);
+		const { context, host } = createFake(root);
+		const [text] = textsIn(layer);
+		if (text === undefined) throw new Error('the drawing has a text');
+		measured(text, 10);
+		behaviorOf(createText()).edit(context, { element: text, at: { x: 0, y: 0 } });
+		expect(openField(host).value).toBe(lines);
+	});
+
+	it('writes the first line back on the text’s own baseline after a first dy of 0', () => {
+		const { root, layer } = createDrawing(
+			'<text x="40" y="60" font-size="20"><tspan x="40" dy="0">a</tspan><tspan x="40" dy="24">b</tspan></text>'
+		);
+		const { context, host } = createFake(root);
+		click(createText(), context, 41, 55);
+		type(openField(host), 'a\nc');
+		fireEvent.keyDown(openField(host), { key: 'Escape' });
+		expect(textsIn(layer)[0]?.innerHTML).toBe(
+			'a<tspan xmlns="http://www.w3.org/2000/svg" x="40" dy="1.2em">c</tspan>'
+		);
 	});
 
 	it('writes nothing for an edit that changed nothing', () => {
@@ -802,6 +1014,85 @@ describe('the text tool handed a text to edit', () => {
 	});
 });
 
+describe('the field’s baseline', () => {
+	const layOut = (ascents: Readonly<Record<string, number>>, descent = 0.2) => {
+		const measured: string[] = [];
+		const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+		spy.mockImplementation(() => {
+			const asked = spy.mock.contexts.at(-1) as Element;
+			const line = asked.closest('div[style*="line-height"]');
+			if (!(line instanceof HTMLElement)) return new DOMRect();
+			const { fontFamily, fontSize, lineHeight } = line.style;
+			const ascent = ascents[fontFamily] ?? 0;
+			const size = Number.parseFloat(fontSize);
+			const leading = (Number(lineHeight) - ascent - descent) / 2;
+			if (asked === line) {
+				measured.push(`${fontFamily} ${fontSize}`);
+				return new DOMRect(0, 500, 0, Number(lineHeight) * size);
+			}
+			return asked.children.length > 0
+				? new DOMRect(0, 500 + leading * size, 0, (ascent + descent) * size)
+				: new DOMRect(0, 500 + (leading + ascent) * size, 0, 0);
+		});
+		return measured;
+	};
+
+	const topOf = (field: HTMLElement): number => Number.parseFloat(field.style.top);
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		Reflect.deleteProperty(document, 'fonts');
+	});
+
+	it('is the face’s own, measured with the line’s half-leading, and leaves nothing behind', () => {
+		const measured = layOut({ 'sans-serif': 0.7 });
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 20 } });
+		click(createText(), context, 40, 200);
+		const field = openField(host);
+		expect(measured).toEqual(['sans-serif 20px']);
+		expect(topOf(field)).toBeCloseTo(200 - (0.15 + 0.7) * 20);
+		expect(field.style.paddingBlock).toBe('0px');
+		expect([...host.children]).toEqual([field]);
+	});
+
+	it('gives a face taller than the line the room it needs, so the field clips none of it', () => {
+		layOut({ 'sans-serif': 1.6 });
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 20 } });
+		click(createText(), context, 40, 200);
+		const field = openField(host);
+		expect(Number.parseFloat(field.style.paddingBlock)).toBeCloseTo(0.3 * 20);
+		expect(topOf(field)).toBeCloseTo(200 - 1.6 * 20);
+	});
+
+	it('is measured at the size the field is set at, and scaled down with a small text', () => {
+		const measured = layOut({ 'sans-serif': 0.7 });
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 8 } });
+		click(createText(), context, 40, 200);
+		expect(measured).toEqual(['sans-serif 16px']);
+		expect(topOf(openField(host))).toBeCloseTo(200 - 0.85 * 8);
+	});
+
+	it('is measured again once a font finishes loading, until the field closes', () => {
+		const fonts = new EventTarget();
+		Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+		const ascents: Record<string, number> = { 'sans-serif': 0.7 };
+		const measured = layOut(ascents);
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 20 } });
+		click(createText(), context, 40, 200);
+		const field = openField(host);
+		ascents['sans-serif'] = 0.9;
+		fonts.dispatchEvent(new Event('loadingdone'));
+		expect(topOf(field)).toBeCloseTo(200 - (0.05 + 0.9) * 20);
+		fireEvent.keyDown(field, { key: 'Escape' });
+		fonts.dispatchEvent(new Event('loadingdone'));
+		expect(measured).toHaveLength(2);
+	});
+});
+
 describe('the options an edited text shows', () => {
 	const withSetOptions = (context: ToolContext) => {
 		const setOptions = vi.fn<NonNullable<ToolContext['setOptions']>>();
@@ -860,6 +1151,22 @@ describe('the options an edited text shows', () => {
 		click(tool, context, 300, 300);
 		expect(setOptions).toHaveBeenCalledOnce();
 		expect(textsIn(layer)[0]?.getAttribute('font-size')).toBe('12.345');
+	});
+
+	it('shows the words in a color that is seen: the element’s own for currentColor, and the stroke’s where the fill shows nothing', () => {
+		const { root } = createDrawing(
+			'<text x="40" y="60" font-size="20" fill="currentColor" color="rebeccapurple">Hello</text>' +
+				'<text x="40" y="160" font-size="20" fill="transparent" stroke="red">Outlined</text>'
+		);
+		const fake = createFake(root);
+		const { context, setOptions } = withSetOptions(fake.context);
+		const tool = createText();
+		click(tool, context, 45, 55);
+		expect(setOptions).toHaveBeenLastCalledWith({ fontSize: 20, fill: '#663399' });
+		expect(openField(fake.host).style.color).toBe('rebeccapurple');
+		tool.cancel(context);
+		click(tool, context, 45, 155);
+		expect(openField(fake.host).style.color).toBe('red');
 	});
 
 	it('puts them in the options for a text handed to it too', () => {

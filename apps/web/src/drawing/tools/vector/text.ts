@@ -1,6 +1,7 @@
 import { cell } from '@skysa/storage';
 
 import { toHex } from '../../../components/ui/color.js';
+import { isClear } from '../../../lib/color.js';
 import { editLayer } from '../../document/commands.js';
 import { apply, lengthScale, multiply, parseTransform, type Point } from '../../geometry.js';
 import { rounded } from '../../numbers.js';
@@ -39,6 +40,8 @@ const DEFAULT_FONT_SIZE = 16;
 
 const DEFAULT_INK = '#000000';
 
+const NEW_FACE = 'sans-serif';
+
 type Target =
 	| Readonly<{ kind: 'new'; at: Point }>
 	| Readonly<{ kind: 'edit'; before: string; size: number; color: string; fill: string }>;
@@ -67,7 +70,7 @@ type Restyle = Readonly<{ size: number | undefined; fill: string | undefined }>;
 
 const nothing = (): undefined => undefined;
 
-const PLAIN_SIZE = /^(\d+\.?\d*|\.\d+)(?:px)?$/;
+const PLAIN_SIZE = /^(\d+(?:\.\d*)?|\.\d+)(?:px)?$/;
 
 const computedOf = (context: ToolContext, element: Element): CSSStyleDeclaration | undefined =>
 	context.host.ownerDocument.defaultView?.getComputedStyle(element);
@@ -85,7 +88,8 @@ const familyOf = (context: ToolContext, element: Element): string | undefined =>
 };
 
 const inkOfText = (element: Element, root: Element): string => {
-	const plain = (paint: string): boolean => paint !== 'none' && !paint.startsWith('url(');
+	const plain = (paint: string): boolean =>
+		paint !== 'none' && !isClear(paint) && !paint.startsWith('url(');
 	const fill = paintedColor(element, 'fill', root, DEFAULT_INK);
 	if (plain(fill)) return fill;
 	const stroke = paintedColor(element, 'stroke', root, 'none');
@@ -98,7 +102,7 @@ const textMeasure =
 		const box = measureOf(element);
 		if (box.width > 0 || box.height > 0) return box;
 		const size = sizeOf(element);
-		const lines = linesIn(element);
+		const lines = linesIn(element, sizeOf);
 		return {
 			x: firstNumber(element.getAttribute('x')) ?? 0,
 			y: (firstNumber(element.getAttribute('y')) ?? 0) - size,
@@ -114,7 +118,7 @@ const textAt = (context: ToolContext, layer: Element, point: Point): Element | u
 	return elementsAt(texts, point, measure, slop, layerSpace(layer).outOf).at(-1);
 };
 
-const newText = (context: ToolContext, layer: Element, at: Point): Opening => ({
+const newText = (context: ToolContext, at: Point): Opening => ({
 	target: { kind: 'new', at },
 	unit: 1,
 	edited: undefined,
@@ -122,7 +126,7 @@ const newText = (context: ToolContext, layer: Element, at: Point): Opening => ({
 		at,
 		size: context.options.fontSize,
 		color: inkOf(context.options, 'fill'),
-		family: familyOf(context, layer),
+		family: NEW_FACE,
 		initial: '',
 	},
 });
@@ -133,13 +137,13 @@ const existingText = (context: ToolContext, layer: Element, text: Element): Open
 		layerSpace(layer).outOf,
 		parseTransform(text.getAttribute('transform'))
 	);
-	const before = linesIn(text).join('\n');
 	const anchor = {
 		x: firstNumber(text.getAttribute('x')) ?? 0,
 		y: firstNumber(text.getAttribute('y')) ?? 0,
 	};
 	const { root } = context.document;
 	const size = fontSizeOf(context, text);
+	const before = linesIn(text, (each) => fontSizeOf(context, each)).join('\n');
 	const color = inkOfText(text, root);
 	const unit = lengthScale(placement);
 	return {
@@ -225,7 +229,7 @@ const writeNew = (context: ToolContext, at: Point, lines: readonly string[]): vo
 		x: rounded(point.x),
 		y: rounded(point.y),
 		'font-size': context.options.fontSize,
-		'font-family': 'sans-serif',
+		'font-family': NEW_FACE,
 		fill: inkOf(context.options, 'fill'),
 		transform,
 	};
@@ -362,7 +366,7 @@ export const createText = (): ToolBehavior => {
 			const at = { x: sample.x, y: sample.y };
 			const hit = textAt(context, layer, at);
 			pressed.current =
-				hit === undefined ? newText(context, layer, at) : existingText(context, layer, hit);
+				hit === undefined ? newText(context, at) : existingText(context, layer, hit);
 		},
 		move: nothing,
 		end: (context) => {

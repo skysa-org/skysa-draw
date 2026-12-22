@@ -648,6 +648,14 @@ describe('the fill', () => {
 		expect(geometryOf(imageOf(fake.layer))).toEqual(WHOLE);
 	});
 
+	it('pours a named color, as the eyedropper reads one from a file', async () => {
+		const fake = createFake({ options: { fill: 'rebeccapurple' } });
+		tool('fill').begin(fake.context, at(100, 100));
+		await Promise.all(fake.pending);
+		const pixels = fakeOf(surfaceOf(fake).canvas).pixels();
+		expect(Array.from(pixels.slice(0, 4))).toEqual([102, 51, 153, 255]);
+	});
+
 	it('writes nothing where no pixel changed', async () => {
 		const fake = createFake({ options: { fill: '#ff0000' } });
 		tool('fill').begin(fake.context, at(100, 100));

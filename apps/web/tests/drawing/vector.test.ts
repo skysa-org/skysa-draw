@@ -624,6 +624,34 @@ describe('the eyedropper', () => {
 		expect(labels).toEqual([]);
 	});
 
+	it('reads currentColor as the color it stands for, and a paint that shows nothing as none', () => {
+		const box = { y: '0', width: '20', height: '20' };
+		const { root, layer } = createDrawing([
+			{ ...box, id: 'a', x: '0', fill: 'currentColor', stroke: 'CURRENTCOLOR' },
+			{ ...box, id: 'b', x: '50', fill: 'currentColor', style: 'color: hsl(9 9% 9%)' },
+			{ ...box, id: 'c', x: '100', fill: 'transparent', stroke: 'rgb(1 2 3 / 0)' },
+			{ ...box, id: 'd', x: '150', fill: 'url(#g)' },
+		]);
+		layer.setAttribute('color', 'rebeccapurple');
+		const info = layerInfo('layer-1');
+		const { context, colors } = createFake(root, [info], info);
+		const eyedropper = tool('eyedropper');
+		eyedropper.begin(context, at(10, 10));
+		eyedropper.begin(context, at(10, 10, { altKey: true }));
+		eyedropper.begin(context, at(60, 10));
+		eyedropper.begin(context, at(110, 10));
+		eyedropper.begin(context, at(110, 10, { altKey: true }));
+		eyedropper.begin(context, at(160, 10));
+		expect(colors).toEqual([
+			['fill', 'rebeccapurple'],
+			['stroke', 'rebeccapurple'],
+			['fill', 'hsl(9 9% 9%)'],
+			['fill', 'none'],
+			['stroke', 'none'],
+			['fill', 'url(#g)'],
+		]);
+	});
+
 	it('reads a color the layer gives its children', () => {
 		const { root, layer } = createDrawing([
 			{ id: 'a', x: '0', y: '0', width: '20', height: '20' },

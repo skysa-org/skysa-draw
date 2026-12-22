@@ -14,7 +14,7 @@ export const rounded = (n: number): number => roundTo(n, 2);
 /** A coordinate as the editor writes one (`rounded`), as text, with no trailing zeros. */
 export const coordinate = (n: number): string => String(rounded(n));
 
-const DIGITS = String.raw`(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`;
+const DIGITS = String.raw`(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
 
 /** The source of a pattern for a number as SVG writes it, signed either way; each user builds its own `RegExp`, with its own flags. */
 export const NUMBER_SOURCE = `[+-]?${DIGITS}`;

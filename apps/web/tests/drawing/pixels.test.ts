@@ -5,14 +5,12 @@ import {
 	dabStrength,
 	floodFill,
 	floodFrom,
-	parseColor,
 	pixelGrid,
 	placePicture,
 	type Rgba,
 	smudgeDab,
 	stampsAlong,
 	stampSpacing,
-	toCss,
 } from '../../src/drawing/tools/raster/pixels.js';
 
 describe('pixelGrid', () => {
@@ -295,43 +293,6 @@ describe('dabStrength', () => {
 		expect(dabStrength(1, 1, 4)).toBe(1);
 		expect(dabStrength(2, 1, 4)).toBe(1);
 		expect(dabStrength(0.5, 1, 0)).toBe(0);
-	});
-});
-
-describe('parseColor', () => {
-	it('reads the hex forms, short and long, with and without alpha', () => {
-		expect(parseColor('#f00')).toEqual([255, 0, 0, 255]);
-		expect(parseColor('#f008')).toEqual([255, 0, 0, 136]);
-		expect(parseColor('#1A2B3C')).toEqual([26, 43, 60, 255]);
-		expect(parseColor('#ff000080')).toEqual([255, 0, 0, 128]);
-	});
-
-	it('reads rgb() and rgba(), with commas or spaces, numbers or percentages', () => {
-		expect(parseColor('rgb(1, 2, 3)')).toEqual([1, 2, 3, 255]);
-		expect(parseColor('rgba(1, 2, 3, 0.5)')).toEqual([1, 2, 3, 128]);
-		expect(parseColor('rgb(100% 0% 50% / 50%)')).toEqual([255, 0, 128, 128]);
-		expect(parseColor(' rgb(300, -1, 2) ')).toEqual([255, 0, 2, 255]);
-	});
-
-	it('is undefined for none, a name, or nonsense', () => {
-		expect(parseColor('none')).toBeUndefined();
-		expect(parseColor('red')).toBeUndefined();
-		expect(parseColor('#12')).toBeUndefined();
-		expect(parseColor('')).toBeUndefined();
-	});
-});
-
-describe('toCss', () => {
-	it('writes #rrggbb and drops the alpha, since the color field has none', () => {
-		expect(toCss([255, 128, 0, 10])).toBe('#ff8000');
-		expect(toCss([0, 0, 0, 255])).toBe('#000000');
-	});
-
-	it('round-trips with parseColor', () => {
-		const parsed = parseColor('#1a2b3c');
-		expect(parsed).toBeDefined();
-		expect(toCss(parsed ?? [0, 0, 0, 0])).toBe('#1a2b3c');
-		expect(parseColor(toCss([26, 43, 60, 255]))).toEqual([26, 43, 60, 255]);
 	});
 });
 
