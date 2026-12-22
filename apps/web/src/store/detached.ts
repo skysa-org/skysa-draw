@@ -1,4 +1,11 @@
-import { type Detached, type DrawDatabase, refIn, type SyncStateRecord } from './db.js';
+import {
+	type Detached,
+	type DrawDatabase,
+	LOCAL_CONNECTION_ID,
+	refIn,
+	type SyncStateRecord,
+} from './db.js';
+import type { SourceIdentity } from './goneSources.js';
 import type { SettledEditors } from './heldEdits.js';
 import { isLiveSource } from './rowStates.js';
 
@@ -32,6 +39,24 @@ export const detachedFrom = (
 	...(state.resumeUnverified === true ? { resumeUnverified: true } : {}),
 	detached: state.detached ?? { at, reason },
 });
+
+/**
+ * Make a source that has gone from the device again, detached, for writing
+ * that arrives for it after: a drawing under a source with no row is one
+ * nothing lists. `whose` is what the writer knew of it. One still there, or
+ * bound again, is left as it is. Inside the transaction that writes the drawing.
+ */
+export const ensureDetached = async (
+	db: Pick<DrawDatabase, 'syncState'>,
+	connectionId: string,
+	whose: Partial<SourceIdentity>,
+	at: number
+): Promise<void> => {
+	if (connectionId === LOCAL_CONNECTION_ID) return;
+	if ((await db.syncState.get(connectionId)) !== undefined) return;
+	const clientId = whose.clientId ?? crypto.randomUUID();
+	await db.syncState.put(detachedFrom({ ...whose, connectionId, clientId }, 'interrupted', at));
+};
 
 /**
  * Write onto a source's row only while the device still syncs it.

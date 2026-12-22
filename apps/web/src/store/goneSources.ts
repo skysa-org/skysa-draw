@@ -10,8 +10,9 @@ import type { SyncStateRecord } from './db.js';
  * editor in this tab may still be holding text for one of them — typed while the
  * server was being asked, or a save that had been failing — and when that text
  * arrives the drawing is made again under its own source, which has to be made
- * again too (skysa-notes' `ensureDetached`, which has not come across yet:
- * `saveDrawing` refuses a gone row for now). Made from this, the row
+ * again too. The editor's own session keeps whose its source was for that
+ * (`ensureDetached` in `store/detached.ts`), so nothing asks this yet, and
+ * `saveDrawing` refuses a gone row. Made from this, the row
  * says whose it is, so the panel can name it and connecting the same account
  * again takes the drawing home; made from nothing, it is "A source" that can only
  * be downloaded or discarded.

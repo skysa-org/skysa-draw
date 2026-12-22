@@ -14,6 +14,7 @@ import {
 	keepInDeleted,
 	saveDrawing,
 } from '../store/drawings.js';
+import type { SourceIdentity } from '../store/goneSources.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
 import { useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
@@ -75,6 +76,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const listeners = new Set<() => void>();
 	const openedText = cell<string | undefined>(undefined);
 	const latest = cell<DrawingRecord | undefined>(undefined);
+	const whose = cell<Partial<SourceIdentity>>({});
 	const known = cell<string | undefined>(undefined);
 	const keeping = cell(false);
 	const kept = cell<Promise<void> | undefined>(undefined);
@@ -323,7 +325,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				openLatest(document);
 				return;
 			}
-			const copy = await copyBeside(db, document, row);
+			const copy = await copyBeside(db, document, row, whose.current);
 			const current = latest.current;
 			if (current === undefined) {
 				moveTo(deleting.current ? undefined : copy);
@@ -369,6 +371,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				text: keptText(text),
 				folderPath: parentPath(row.path),
 				connectionId,
+				...(connectionId === row.connectionId ? { whose: whose.current } : {}),
 			});
 			await keepUp(db, document, keptId, keptText, text, connectionId);
 			if (connectionId === row.connectionId) moveTo({ id: keptId, title });
@@ -523,6 +526,12 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		window.addEventListener('pagehide', onPageHide);
 		window.document.addEventListener('visibilitychange', onVisibility);
 		const arrived = cell(false);
+		void db.syncState.get(source).then(
+			(state) => {
+				whose.current = state ?? whose.current;
+			},
+			() => undefined
+		);
 		const failed = (error: unknown) => {
 			set({ failed: { error } });
 		};

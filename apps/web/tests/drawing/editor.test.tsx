@@ -17,7 +17,12 @@ import * as align from '../../src/drawing/tools/common/align.js';
 import { rectPath } from '../../src/drawing/tools/raster/area.js';
 import * as areaOps from '../../src/drawing/tools/raster/areaOps.js';
 import { AUTOSAVE_DEBOUNCE_MS } from '../../src/drawing/useOpenDrawing.js';
-import { bindConnection, showConnection } from '../../src/store/connection.js';
+import {
+	bindConnection,
+	connectedSources,
+	detachConnection,
+	showConnection,
+} from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import {
 	createDatabase,
@@ -40,6 +45,7 @@ import { leavingHeld } from '../../src/store/leaving.js';
 import { getPins } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { undeleteDrawing } from '../../src/store/undelete.js';
+import { unsyncedIn } from '../../src/store/unsynced.js';
 import { deleteAfterTest, freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
 import { stubWindowWidth, type Width } from './support/window.js';
@@ -2575,6 +2581,90 @@ describe('the drawing open as another tab moves it to another source', () => {
 			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
 		);
 		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+});
+
+describe('the drawing open as another tab disconnects its source, with nothing in it unsent', () => {
+	const ADA = {
+		connectionId: 'c-ada',
+		provider: 'dropbox',
+		accountId: 'ada',
+		displayName: 'ada@example.com',
+	} as const;
+
+	const openPushed = async () => {
+		stubWindowWidth('expanded');
+		const db = freshDatabase();
+		await db.syncState.put({ ...ADA, clientId: 'client', cursor: 'cursor-1' });
+		await showConnection(db, ADA.connectionId);
+		const made = await createDrawing(db, { title: 'Harbor', folderPath: 'Work' });
+		await db.drawings.update(drawingKey(made), { dirty: 0, remoteId: 'r', remoteVersion: 'v' });
+		await db.folders.update([ADA.connectionId, 'Work'], { remoteId: 'r-work' });
+		await db.opQueue.clear();
+		const view = render(
+			<DatabaseProvider database={db}>
+				<Routed first={made.id} onBack={vi.fn()} onReplaced={vi.fn()} />
+			</DatabaseProvider>
+		);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		const other = createDatabase(db.name);
+		deleteAfterTest(other);
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		return { db, other, made, mine, view };
+	};
+
+	const keptUnderAda = async (db: DrawDatabase, mine: string) => {
+		await waitFor(async () =>
+			expect((await db.drawings.toArray()).map((row) => row.dirty)).toEqual([1])
+		);
+		const [kept] = await db.drawings.toArray();
+		expect(kept).toMatchObject({ connectionId: ADA.connectionId, dirty: 1, title: 'Harbor' });
+		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+		expect(await connectedSources(db)).toEqual([{ ...ADA, active: true, detached: true }]);
+		expect((await db.syncState.get(ADA.connectionId))?.detached?.reason).toBe('interrupted');
+		expect((await unsyncedIn(db, ADA.connectionId)).drawings.map((row) => row.id)).toEqual([
+			kept?.id,
+		]);
+		return kept;
+	};
+
+	it('keeps the edits under the source, listed again as disconnected, and they go home with the account', async () => {
+		const { db, other, mine } = await openPushed();
+		act(() => lastOpened().edit(mine, true));
+
+		await detachConnection(other, { connectionId: ADA.connectionId, reason: 'disconnected' });
+
+		const kept = await keptUnderAda(db, mine);
+		await settleEditors();
+		expect(await db.drawings.count()).toBe(1);
+		await bindConnection(other, { ...ADA, connectionId: 'c-ada-2' });
+		expect((await db.drawings.toArray()).map((row) => [row.connectionId, row.id])).toEqual([
+			['c-ada-2', kept?.id],
+		]);
+	});
+
+	it('keeps them as it closes, though the disconnect never reached it', async () => {
+		const { db, other, mine, view } = await openPushed();
+		const document = lastOpened();
+		act(() => document.edit(mine));
+		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
+			await detachConnection(other, { connectionId: ADA.connectionId });
+		});
+
+		view.unmount();
+
+		await keptUnderAda(db, mine);
+	});
+
+	it('makes no source again where nothing is unsaved', async () => {
+		const { db, other, view } = await openPushed();
+
+		await detachConnection(other, { connectionId: ADA.connectionId });
+		view.unmount();
+		await pastTheSave();
+
+		expect(await db.syncState.count()).toBe(0);
+		expect(await db.drawings.count()).toBe(0);
 	});
 });
 

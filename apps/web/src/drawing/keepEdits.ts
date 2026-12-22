@@ -4,6 +4,7 @@ import { basename, conflictStamp, parentPath } from '@skysa/storage';
 import { t } from '../i18n/t.js';
 import type { DrawDatabase, DrawingRecord } from '../store/db.js';
 import { createDrawing, saveDrawing } from '../store/drawings.js';
+import type { SourceIdentity } from '../store/goneSources.js';
 import type { EditorDocument } from './document/model.js';
 
 export type KeptCopy = Readonly<{ id: string; title: string }>;
@@ -31,7 +32,8 @@ export const keepUp = async (
 export const copyBeside = async (
 	db: DrawDatabase,
 	document: EditorDocument,
-	row: DrawingRecord
+	row: DrawingRecord,
+	whose?: Partial<SourceIdentity>
 ): Promise<KeptCopy> => {
 	const text = document.text();
 	const at = new Date();
@@ -48,6 +50,7 @@ export const copyBeside = async (
 		folderPath: parentPath(row.path),
 		connectionId: row.connectionId,
 		filename: (names) => basename(conflictPath(row.path, at, names)),
+		whose,
 	});
 	await keepUp(db, document, copyId, copyText, text, row.connectionId);
 	return { id: copyId, title };

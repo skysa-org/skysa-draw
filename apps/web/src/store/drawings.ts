@@ -28,8 +28,10 @@ import {
 	type DrawingRecord,
 } from './db.js';
 import { deletedHere } from './deletedHere.js';
+import { ensureDetached } from './detached.js';
 import { digestText } from './digest.js';
 import { ensureFolder, storedSpelling } from './folders.js';
+import type { SourceIdentity } from './goneSources.js';
 import { foldPath, freeName } from './naming.js';
 import { queueDelete, queueMove, queueWrite } from './queue.js';
 import { rowsOf } from './rows.js';
@@ -91,6 +93,12 @@ export interface NewDrawing {
 	 * from (`conflictPath`, docs/ARCHITECTURE.md §7, "Conflict rule").
 	 */
 	filename?: (taken: readonly string[]) => string;
+	/**
+	 * For writing the user had under way as its source was let go: whose the
+	 * source was, so that it is made again, detached, to hold it where it has
+	 * gone (`ensureDetached`).
+	 */
+	whose?: Partial<SourceIdentity>;
 	now?: () => number;
 }
 
@@ -113,6 +121,7 @@ export const createDrawing = async (
 		text,
 		id = crypto.randomUUID(),
 		filename,
+		whose,
 		now = Date.now,
 	}: NewDrawing = {}
 ): Promise<DrawingRecord> => {
@@ -132,7 +141,13 @@ export const createDrawing = async (
 	return placeDrawing(
 		db,
 		{ id: ownId, title: named, text: content, hash },
-		{ folderPath, ...(connectionId === undefined ? {} : { connectionId }), filename, now }
+		{
+			folderPath,
+			...(connectionId === undefined ? {} : { connectionId }),
+			filename,
+			whose,
+			now,
+		}
 	);
 };
 
@@ -156,14 +171,16 @@ export const placeDrawing = (
 		folderPath = ROOT,
 		connectionId,
 		filename,
+		whose,
 		now = Date.now,
-	}: Pick<NewDrawing, 'folderPath' | 'connectionId' | 'filename' | 'now'>
+	}: Pick<NewDrawing, 'folderPath' | 'connectionId' | 'filename' | 'whose' | 'now'>
 ): Promise<DrawingRecord> =>
 	db.transaction('rw', writerTables(db), async () => {
 		const source = connectionId ?? (await activeConnectionId(db));
 		const taken = await takenNamesIn(db, source, folderPath);
 		const path = joinPath(folderPath, filename?.(taken) ?? uniqueFilename(title, taken));
 		const at = now();
+		if (whose !== undefined) await ensureDetached(db, source, whose, at);
 		const record: DrawingRecord = {
 			id,
 			connectionId: source,
