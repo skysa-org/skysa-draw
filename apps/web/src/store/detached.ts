@@ -95,8 +95,8 @@ const sameAccountLive = async (
  * else into that source made again detached, since a drawing under a source
  * with no row is one nothing lists. Never into another account's or the
  * device's own pile, which the next account connected would take. A source made
- * again comes to show only over an empty pile, which nothing lists, and a first import written into is no longer one
- * a cancel may throw away. Inside the transaction that writes the drawing.
+ * again comes to show only over an empty pile, which nothing lists, and a first
+ * import written into is no longer one a cancel may throw away. Inside the transaction that writes the drawing.
  */
 export const sourceToHold = async (
 	db: Pick<DrawDatabase, 'syncState' | 'prefs' | 'drawings' | 'folders'>,

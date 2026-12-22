@@ -127,7 +127,7 @@ const Home = () => {
 				{screen}
 				<ConnectNotice notice={connectNotice} onDismiss={dismissConnect} />
 				{undoing.notice === undefined ? (
-					<KeptNotice />
+					d === undefined && <KeptNotice />
 				) : (
 					<DeletedNotice
 						key={undoing.notice.key}

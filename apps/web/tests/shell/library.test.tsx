@@ -13,6 +13,7 @@ import { DatabaseProvider } from '../../src/store/database.js';
 import { activeConnectionId, type DrawDatabase, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
+import { keptElsewhere } from '../../src/store/keptElsewhere.js';
 import { rememberFolder } from '../../src/store/lastOpen.js';
 import { stubWindowWidth, type Width } from '../drawing/support/window.js';
 import { holdCredential } from '../support/connection.js';
@@ -342,6 +343,21 @@ describe('the library on a compact or medium window', () => {
 });
 
 describe('the library in the editor', () => {
+	it('says what was kept elsewhere over the library alone, and keeps it for the way back', async () => {
+		const db = await twoSources();
+		const [pile] = await db.drawings.where({ connectionId: LOCAL_CONNECTION_ID }).toArray();
+		const router = renderApp('compact', `/#${LOCAL_CONNECTION_ID}/${pile?.id ?? ''}`, db);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		act(() => keptElsewhere.add({ title: 'Harbor', connectionId: 'c1' }));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		expect(screen.queryByText(/Your edits were kept as/)).toBeNull();
+
+		await act(() => router.navigate({ to: '/', hash: `${LOCAL_CONNECTION_ID}/` }));
+
+		expect(await screen.findByText(/Your edits were kept as “Harbor”/)).toBeDefined();
+		act(() => keptElsewhere.clear());
+	});
+
 	it('opens its drawer with the cursor in the search at Mod+Shift+F', async () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();

@@ -36,7 +36,13 @@ import {
 	LOCAL_CONNECTION_ID,
 } from '../../src/store/db.js';
 import type * as drawings from '../../src/store/drawings.js';
-import { createDrawing, deleteDrawing, getDrawing, saveDrawing } from '../../src/store/drawings.js';
+import {
+	createDrawing,
+	deleteDrawing,
+	getDrawing,
+	keepInDeleted,
+	saveDrawing,
+} from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
 import {
 	editorsRegistered,
@@ -145,6 +151,7 @@ vi.mock('../../src/store/drawings.js', async (importOriginal) => {
 		...real,
 		createDrawing: vi.fn(real.createDrawing),
 		getDrawing: vi.fn(real.getDrawing),
+		keepInDeleted: vi.fn(real.keepInDeleted),
 		saveDrawing: vi.fn(real.saveDrawing),
 	};
 });
@@ -2850,6 +2857,41 @@ describe('the drawing open as another tab moves it to another source', () => {
 		expect(await db.drawings.count()).toBe(1);
 	});
 
+	it.each(['opened', 'saved'] as const)(
+		'takes an undo back to the text as %s into the row it became, though it lands late',
+		async (kind) => {
+			const { db, other, made, mine, onBack } = await openInDetached();
+			const document = lastOpened();
+			const saved = made.text.replace('</svg>', '<g id="layer-7"/></svg>');
+			const back = kind === 'opened' ? made.text : saved;
+			if (kind === 'saved') {
+				act(() => document.edit(saved));
+				await waitFor(async () => expect(await rowText(db, made.id)).toBe(saved), {
+					timeout: AUTOSAVE_DEBOUNCE_MS * 6,
+				});
+			}
+			act(() => document.edit(mine, true));
+			const { saveDrawing: save } = await realDrawings();
+			const stroke = strokeAsShowingIsRead(db, () =>
+				document.edit(back, false, kind === 'saved')
+			);
+			vi.mocked(saveDrawing).mockImplementationOnce(async (...args) => {
+				const outcome = await save(...args);
+				stroke.written = true;
+				return outcome;
+			});
+
+			await bindConnection(other, RESUMED);
+
+			await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+			await settleEditors();
+			expect(stroke.drawn).toBe(true);
+			expect(
+				(await db.drawings.toArray()).map((row) => [row.connectionId, row.text])
+			).toEqual([[RESUMED.connectionId, back]]);
+		}
+	);
+
 	it('leaves for the library where the source it left is still the one showing', async () => {
 		const { db, other, made, mine, onBack } = await openInDetached();
 		act(() => lastOpened().edit(mine, true));
@@ -3064,6 +3106,56 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 		expect(copy?.text).toContain('layer-2');
 		expect(copy?.text).toContain('layer-3');
 	});
+
+	it('tells of a copy already made as the edits in it are undone, and leaves it as they are', async () => {
+		const { db, other, made, mine } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const document = lastOpened();
+		const { createDrawing: create, getDrawing: get } = await realDrawings();
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			vi.mocked(getDrawing).mockImplementationOnce(async (...asked) => {
+				const row = await get(...asked);
+				document.edit(made.text, false, false);
+				return row;
+			});
+			return copy;
+		});
+		act(() => document.edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		expect(await screen.findByText(/your edits were kept in a copy/)).toBeDefined();
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.id !== made.id)?.text).not.toContain('layer-2');
+	});
+
+	it.each(['before', 'after'] as const)(
+		'says where a conflict copy is, where another source came to show %s it was made',
+		async (when) => {
+			const { db, other, made, mine } = await openPushed();
+			await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+			const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+			const toPile = () => showConnection(other, LOCAL_CONNECTION_ID);
+			const { createDrawing: create } = await realDrawings();
+			vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+				if (when === 'before') await toPile();
+				const copy = await create(...args);
+				if (when === 'after') await toPile();
+				return copy;
+			});
+			act(() => lastOpened().edit(mine, true));
+
+			await saveDrawing(other, made.id, theirs, ADA);
+
+			await waitFor(() => expect(keptElsewhere.get()).toHaveLength(1));
+			expect(keptElsewhere.get()[0]?.title).toMatch(/^Harbor \(conflict /);
+			expect(keptElsewhere.get()[0]?.connectionId).toBe(ADA.connectionId);
+			await settleEditors();
+			expect((await db.drawings.get(drawingKey(made)))?.text).toBe(theirs);
+		}
+	);
 
 	it('keeps a stroke that lands as the source showing is read, and says where once', async () => {
 		const { db, other, mine } = await openPushed();
@@ -3761,6 +3853,28 @@ describe("the user's own delete, offered back", () => {
 		if (offered === undefined) throw new Error('nothing offered');
 		await undeleteDrawing(db, offered);
 		expect(await liveRows(db)).toEqual([expect.objectContaining({ id: made.id, text: mine })]);
+	});
+
+	it('offers back a stroke that lands as the edits before it are written', async () => {
+		const user = userEvent.setup();
+		const { db, made, onDeleted } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const more = mine.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		const { keepInDeleted: write } = await realDrawings();
+		vi.mocked(keepInDeleted).mockImplementationOnce(async (...args) => {
+			const kept = await write(...args);
+			document.edit(more);
+			return kept;
+		});
+		act(() => document.edit(mine));
+
+		await deleteIt(user);
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		expect(onDeleted.mock.calls[0]?.[0].text).toBe(more);
+		expect(await rowText(db, made.id)).toBe(more);
+		expect(await liveRows(db)).toEqual([]);
 	});
 
 	it('goes at once with a stroke still being encoded, and offers it back once it lands', async () => {

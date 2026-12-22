@@ -33,6 +33,12 @@ export interface EditKeeper {
 	/** The editor has another text open: what was kept for the last one is done with. */
 	readonly forget: () => void;
 	/**
+	 * Whether anything of the text open has been written outside its own row.
+	 * What the document says then is owed there, an undo back to what the row
+	 * had among it.
+	 */
+	readonly hasWritten: () => boolean;
+	/**
 	 * The conflict rule on the device (docs/ARCHITECTURE.md §7): what the editor
 	 * holds as a drawing of its own beside `row`, which keeps what it has.
 	 */
@@ -65,6 +71,7 @@ export const createEditKeeper = (
 ): EditKeeper => {
 	const madeIn = cell<MadeIn>({ connectionId: source });
 	const partial = cell<Kept | undefined>(undefined);
+	const landedInRow = cell(false);
 
 	const asLeft = async (kept: Kept): Promise<Kept | undefined> => {
 		const { moved } = await lastPlaceOf(db, kept);
@@ -149,6 +156,7 @@ export const createEditKeeper = (
 		if (outcome === 'changed') {
 			return copyBeside(document, row);
 		}
+		landedInRow.current = true;
 		landed(text);
 		await document.settle();
 		if (withDrawingId(document.text(), row.id) !== text) return landIn(document, row);
@@ -186,7 +194,9 @@ export const createEditKeeper = (
 		},
 		forget: () => {
 			partial.current = undefined;
+			landedInRow.current = false;
 		},
+		hasWritten: () => partial.current !== undefined || landedInRow.current,
 		copyBeside,
 		whereIs,
 		place,

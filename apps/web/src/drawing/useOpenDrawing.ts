@@ -315,9 +315,15 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		leave();
 	};
 
-	const leaveFor = ({ showing, ...at }: KeptAt): void => {
-		if (!showing) keptElsewhere.add({ title: at.title, connectionId: at.connectionId });
-		const opens = showing && at.connectionId === source && at.id !== id;
+	const owesText = (): boolean => keeper.hasWritten() || hasUnsavedEdits();
+
+	const sayWhere = ({ showing, title, connectionId }: KeptAt): void => {
+		if (!showing) keptElsewhere.add({ title, connectionId });
+	};
+
+	const leaveFor = (at: KeptAt): void => {
+		sayWhere(at);
+		const opens = at.showing && at.connectionId === source && at.id !== id;
 		set({ document: undefined, ...(opens ? { replacement: at } : { moved: true }) });
 	};
 
@@ -335,14 +341,15 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		const copy = await keeper.copyBeside(document, row);
 		await readLatest();
 		const current = latest.current;
+		const at = await keeper.whereIs(copy);
 		if (current !== undefined) {
 			return () => {
 				keeping.current = false;
-				open(current.text);
-				set({ keptCopy: copy });
+				sayWhere(at);
+				open((latest.current ?? current).text);
+				if (at.showing) set({ keptCopy: copy });
 			};
 		}
-		const at = await keeper.whereIs(copy);
 		return () => {
 			if (deleting.current) set({ gone: true });
 			else leaveFor(at);
@@ -363,7 +370,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				}
 				if (latest.current === undefined && (await movedFrom(row)))
 					return placeThenLeave(document, row);
-				if (hasUnsavedEdits()) return copyThenLeave(document, row);
+				if (owesText()) return copyThenLeave(document, row);
 				return () => {
 					keeping.current = false;
 					openLatest(document);
@@ -381,7 +388,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		await (queued.current ?? inFlight.current);
 		const place = await lastPlaceOf(db, row);
 		await document.settle();
-		if (deleting.current || !hasUnsavedEdits()) {
+		if (deleting.current || !owesText()) {
 			return () => {
 				keeping.current = false;
 				const moved = place.moved !== undefined && !deleting.current;
@@ -527,7 +534,11 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (document === undefined) return deleted;
 		try {
 			await inTime(document.settle(), undefined);
-			return await keepInDeleted(db, deleted, document.text());
+			const before = begun.current;
+			const text = document.text();
+			const kept = await keepInDeleted(db, deleted, text);
+			const same = begun.current === before && document.text() === text;
+			return same ? kept : await keptInDeleted(kept);
 		} catch {
 			return deleted;
 		}
