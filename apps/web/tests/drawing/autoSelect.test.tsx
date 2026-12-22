@@ -8,7 +8,6 @@ import { clipToBelow } from '../../src/drawing/document/clip.js';
 import { setLayerHidden } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
-import { boxContains, type Point } from '../../src/drawing/geometry.js';
 import type { LayerSelection } from '../../src/drawing/layerSelection.js';
 import { autoSelect } from '../../src/drawing/tools/common/autoSelect.js';
 import { toolById } from '../../src/drawing/tools/index.js';
@@ -36,6 +35,7 @@ import { drawingText as importedText, type ImportedLayer } from '../../src/impor
 import {
 	fakeOf,
 	installFakeCanvas,
+	leaveUndecoded,
 	pictureAt,
 	registerPicture,
 	uninstallFakeCanvas,
@@ -405,25 +405,6 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 			return [grey, grey, grey, 255];
 		});
 
-	beforeEach(() => {
-		const inBox = vi.fn((point: Point): boolean =>
-			boxContains(attributeBox(inBox.mock.contexts.at(-1) as Element), point)
-		);
-		Object.defineProperty(SVGElement.prototype, 'isPointInFill', {
-			configurable: true,
-			value: inBox,
-		});
-		Object.defineProperty(SVGElement.prototype, 'isPointInStroke', {
-			configurable: true,
-			value: () => false,
-		});
-	});
-
-	afterEach(() => {
-		Reflect.deleteProperty(SVGElement.prototype, 'isPointInFill');
-		Reflect.deleteProperty(SVGElement.prototype, 'isPointInStroke');
-	});
-
 	it('falls through where a layer’s mask hides it to the layer below', () => {
 		const mask = '<mask id="m"><rect x="0" y="0" width="50" height="100" fill="#fff"/></mask>';
 		expect(picks(over('mask="url(#m)"', mask), [20, 20], [70, 20])).toEqual(['top', 'below']);
@@ -464,27 +445,19 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 		expect(picks(over('mask="url(#m)" opacity="0.6"', grey), [20, 20])).toEqual(['below']);
 	});
 
-	it('paints what is in a mask in order, passing over what is not displayed', () => {
+	it('paints what is in a mask in order', () => {
 		const editor = over(
 			'mask="url(#m)"',
-			`<mask id="m"><rect x="0" y="0" width="100" height="100" fill="#fff"/><g opacity="1"><rect x="50" y="0" width="50" height="100" fill="#000"/></g><rect x="0" y="0" width="100" height="100" fill="#000" style="display:none"/></mask>`
+			`<mask id="m"><rect x="0" y="0" width="100" height="100" fill="#fff"/><g><rect x="50" y="0" width="50" height="100" fill="#000"/></g><defs><rect x="0" y="0" width="100" height="100"/></defs></mask>`
 		);
 		expect(picks(editor, [20, 20], [70, 20])).toEqual(['top', 'below']);
 	});
 
-	it('places a mask by its units, its region and the transforms on the layer and inside it', () => {
+	it('places a mask by its region and the transforms on the layer and inside it', () => {
 		const white = 'fill="#fff"';
-		const boxed = open(
-			[
-				`<defs><mask id="m" maskContentUnits="objectBoundingBox"><rect x="0" y="0" width="0.5" height="1" ${white}/></mask></defs>`,
-				BELOW,
-				`<rect id="top" x="20" y="0" width="80" height="100" mask="url(#m)"/>`,
-			].join('\n')
-		);
-		expect(picks(boxed, [40, 20], [80, 20])).toEqual(['top', 'below']);
 		const region = over(
 			'mask="url(#r)"',
-			`<mask id="r" maskUnits="userSpaceOnUse" x="0" y="50%" width="100" height="50"><rect x="0" y="0" width="100" height="100" ${white}/></mask>`
+			`<mask id="r" maskUnits="userSpaceOnUse" x="0" y="50" width="100" height="50"><rect x="0" y="0" width="100" height="100" ${white}/></mask>`
 		);
 		expect(picks(region, [20, 20], [20, 70])).toEqual(['below', 'top']);
 		const moved = over(
@@ -499,24 +472,204 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 		]);
 	});
 
-	it('leaves a layer to be picked by its paint where its mask cannot be read', () => {
-		const missing = over('mask="url(#gone)" clip-path="url(#lost)"', '');
-		expect(picks(missing, [20, 20])).toEqual(['top']);
-		const gradient = over(
+	const WHOLE = 'x="0" y="0" width="100" height="100"';
+	const SMALL = '<rect x="90" y="90" width="5" height="5" fill="#fff"/>';
+	const DARK = `<rect ${WHOLE} fill="#000"/>`;
+
+	it.each([
+		['missing', 'mask="url(#gone)" clip-path="url(#lost)"', ''],
+		[
+			'of units of its own',
 			'mask="url(#m)"',
-			'<linearGradient id="g"/><mask id="m"><rect x="0" y="0" width="50" height="100" fill="url(#g)"/></mask>'
-		);
-		expect(picks(gradient, [20, 20], [70, 20])).toEqual(['top', 'below']);
-		const undecoded = over(
+			`<mask id="m" maskUnits="userSpaceOnUse" x="0mm" y="0" width="10mm" height="1mm"><rect ${WHOLE} fill="#fff"/></mask>`,
+		],
+		[
+			'of a box’s units',
 			'mask="url(#m)"',
-			`<mask id="m">${image('data:image/png;base64,AAAA')}</mask>`
-		);
-		expect(picks(undecoded, [20, 20])).toEqual(['top']);
-		const itself = over(
+			'<mask id="m" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="#fff"/></mask>',
+		],
+		[
+			'of a gradient',
 			'mask="url(#m)"',
-			`<mask id="m" mask="url(#m)"><rect x="0" y="0" width="100" height="100" fill="#fff"/><use href="#u"/></mask><g id="u"><use href="#u"/></g>`
+			`<linearGradient id="g"/><mask id="m"><rect x="80" y="80" width="9" height="9" fill="url(#g)"/></mask>`,
+		],
+		[
+			'of what a use inherits',
+			'mask="url(#m)"',
+			`<rect id="r" ${WHOLE}/><mask id="m" fill="white"><use href="#r"/></mask>`,
+		],
+		[
+			'painted by the mask around it',
+			'mask="url(#m)"',
+			`<mask id="m" fill="white"><rect ${WHOLE}/></mask>`,
+		],
+		[
+			'painted by a group around it',
+			'mask="url(#m)"',
+			`<g fill="white"><mask id="m"><rect ${WHOLE}/></mask></g>`,
+		],
+		[
+			'ruled by a group around it',
+			'clip-path="url(#c)"',
+			`<g clip-rule="nonzero"><clipPath id="c">${SMALL}</clipPath></g>`,
+		],
+		['not displayed', 'mask="url(#m)"', `<mask id="m" display="none">${DARK}</mask>`],
+		[
+			'in what is not displayed',
+			'mask="url(#m)"',
+			`<g display="none"><mask id="m">${DARK}</mask></g>`,
+		],
+		[
+			'moved by its style',
+			'clip-path="url(#c)"',
+			'<clipPath id="c"><rect x="90" y="90" width="5" height="5" style="transform:translate(-80px,-80px)"/></clipPath>',
+		],
+		[
+			'turned about an origin',
+			'mask="url(#m)"',
+			`<mask id="m"><g transform="rotate(180)" transform-origin="50 50">${SMALL}</g></mask>`,
+		],
+		[
+			'with a marker',
+			'mask="url(#m)"',
+			'<mask id="m"><path d="M90 90 L95 95" fill="#fff" marker-end="url(#k)"/></mask>',
+		],
+		[
+			'with a stroke',
+			'mask="url(#m)"',
+			'<mask id="m"><path d="M0 0 L95 95" fill="none" stroke="#fff" stroke-width="50"/></mask>',
+		],
+		[
+			'with a text',
+			'mask="url(#m)"',
+			'<mask id="m"><text x="0" y="50" fill="#fff">Words</text></mask>',
+		],
+		['with a filter', 'mask="url(#m)"', `<mask id="m"><g filter="url(#f)">${SMALL}</g></mask>`],
+		[
+			'whose id another element took first',
+			'mask="url(#m)"',
+			`<g id="m"/><mask id="m">${DARK}</mask>`,
+		],
+		[
+			'that masks itself',
+			'mask="url(#m)"',
+			`<mask id="m"><g mask="url(#m)">${DARK}</g></mask>`,
+		],
+		[
+			'of a rounded box',
+			'mask="url(#m)"',
+			`<mask id="m"><rect ${WHOLE} fill="#fff"/><rect ${WHOLE} rx="50" fill="#000"/></mask>`,
+		],
+		[
+			'of a picture that is broken',
+			'mask="url(#m)"',
+			`<mask id="m">${image('data:image/png;base64,AAAA')}</mask>`,
+		],
+		[
+			'of a picture fitted in its box',
+			'mask="url(#m)"',
+			`<mask id="m"><image ${WHOLE} href="data:image/png;base64,AAAA"/></mask>`,
+		],
+		[
+			'3,000 groups deep',
+			'mask="url(#m)"',
+			`<mask id="m">${'<g>'.repeat(3000)}${DARK}${'</g>'.repeat(3000)}</mask>`,
+		],
+		[
+			'3,000 clip paths long',
+			'clip-path="url(#c2999)"',
+			Array.from(
+				{ length: 3000 },
+				(_, i) =>
+					`<clipPath id="c${i}" clip-path="${i === 0 ? 'none' : `url(#c${i - 1})`}">${SMALL}</clipPath>`
+			).join(''),
+		],
+		[
+			'longer than a press reads',
+			'clip-path="url(#c)"',
+			`<clipPath id="c"><path d="M90 90 L95 90 L95 95${' L95 95'.repeat(500_000)} Z"/></clipPath>`,
+		],
+	])('lets everything show through a definition %s', (_, attributes, defs) => {
+		expect(picks(over(attributes, defs), [20, 20])).toEqual(['top']);
+	});
+
+	it('reads no definition of a drawing with a style sheet, whose rules could change any', () => {
+		const mask = `<mask id="m">${DARK}</mask>`;
+		expect(picks(over('mask="url(#m)"', mask), [20, 20])).toEqual(['below']);
+		expect(
+			picks(
+				over('mask="url(#m)"', `<style>rect{fill:white!important}</style>${mask}`),
+				[20, 20]
+			)
+		).toEqual(['top']);
+	});
+
+	it('takes the first element with an id, as the browser does', () => {
+		const editor = over(
+			'mask="url(#m)"',
+			`<mask id="m">${DARK}</mask><mask id="m"><rect ${WHOLE} fill="#fff"/></mask>`
 		);
-		expect(picks(itself, [20, 20])).toEqual(['top']);
+		expect(picks(editor, [20, 20])).toEqual(['below']);
+	});
+
+	it('lets everything show through a mask picture not decoded yet, and picks a layer’s by its box', () => {
+		const clear = registerPicture(100, 100, () => CLEAR);
+		const editor = open(
+			`<defs><mask id="m">${image(clear)}</mask></defs>\n${BELOW}\n<g id="top" draw:kind="raster">${image(atAlpha(255)).replace('/>', ' mask="url(#m)"/>')}</g>`
+		);
+		expect(picks(editor, [20, 20])).toEqual(['below']);
+		const [inMask, own] = [...editor.root.querySelectorAll('image')];
+		if (inMask === undefined || own === undefined) throw new Error('two pictures');
+		leaveUndecoded(inMask);
+		expect(picks(editor, [20, 20])).toEqual(['top']);
+		leaveUndecoded(own);
+		expect(picks(editor, [20, 20])).toEqual(['top']);
+	});
+
+	it('reads a mask picture in a box of one unit at its own pixels', () => {
+		const unit = `<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"><image href="${greys(0, 255)}" width="1" height="1" preserveAspectRatio="none"/></mask>`;
+		const editor = over(
+			'',
+			unit,
+			'<path d="M0 0 L1 0 L1 1 L0 1 Z" transform="scale(100)" mask="url(#m)"/>'
+		);
+		expect(picks(editor, [30, 20], [70, 20])).toEqual(['below', 'top']);
+	});
+
+	it('looks the definitions up once a press, however many elements are clipped', () => {
+		const editor = over(
+			'',
+			`<clipPath id="c">${SMALL}</clipPath>`,
+			`<g clip-path="url(#c)">${FULL}</g>`.repeat(200)
+		);
+		const lookups = vi.spyOn(editor.root, 'querySelectorAll');
+		expect(picks(editor, [20, 20])).toEqual(['below']);
+		expect(lookups.mock.calls.filter(([selector]) => selector === '[id]')).toHaveLength(1);
+	});
+
+	it('keeps the 4 px off an edge round a clip path, so a thin line clipped to its box is as easy to hit', () => {
+		const line = (body: string) =>
+			over(
+				'',
+				'<clipPath id="c"><rect x="0" y="49" width="100" height="2"/></clipPath>',
+				body
+			);
+		const clipped = '<g clip-path="url(#c)"><line x1="0" y1="50" x2="100" y2="50"/></g>';
+		const thin = '<line x1="0" y1="50" x2="100" y2="50" clip-path="url(#c)"/>';
+		expect(picks(line(thin), [50, 50], [50, 53.5], [50, 60])).toEqual(['top', 'top', 'below']);
+		expect(picks(line(clipped), [50, 50], [50, 54], [50, 60])).toEqual(['top', 'top', 'below']);
+	});
+
+	it('is on the element it picked the layer by, not on one over it that a clip hides there', () => {
+		const editor = over(
+			'',
+			`<clipPath id="c">${SMALL}</clipPath>`,
+			`<rect id="seen" x="0" y="0" width="50" height="50"/><rect id="cut" ${WHOLE} clip-path="url(#c)"/>`
+		);
+		const context = contextFor(editor, { active: 'top' });
+		toolById('select')?.behaviors.vector?.begin(context, pressAt(20, 20));
+		expect(picks(editor, [20, 20], [70, 70])).toEqual(['top', 'below']);
+		expect(context.selection.elements.map((element) => element.id)).toEqual(['seen']);
 	});
 
 	it('reads what a Photoshop file’s masks were written as, on a picture and on a group', () => {
@@ -529,7 +682,9 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 			image: { href: greys(0, 255), x: 20, y: 0, width: 60, height: 100 },
 			outside: 1,
 		};
-		const clipPath = { paths: [{ d: 'M0 0H100V50H0z', rule: 'nonzero' as const }] };
+		const clipPath = {
+			paths: [{ d: 'M0 0 L100 0 L100 50 L0 50 Z', rule: 'nonzero' as const }],
+		};
 		const onPicture = layers({
 			kind: 'raster',
 			image: picture(solid),
@@ -571,10 +726,10 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 			'',
 			'',
 			[
-				'<clipPath id="a"><path d="M0 0H50V100H0z"/></clipPath>',
-				'<clipPath id="b" clip-path="url(#a)"><path d="M0 0H100V50H0z" transform="translate(0 10)"/></clipPath>',
-				'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" mask-type="alpha"><path d="M10 0H100V100H10z"/></mask>',
-				`<g clip-path="url(#b)"><g mask="url(#m)"><path d="M0 0H100V100H0z"/></g></g>`,
+				'<clipPath id="a"><path d="M0 0 L50 0 L50 100 L0 100 Z"/></clipPath>',
+				'<clipPath id="b" clip-path="url(#a)"><path d="M0 0 L100 0 L100 50 L0 50 Z" transform="translate(0 10)"/></clipPath>',
+				'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" mask-type="alpha"><path d="M10 0 L100 0 L100 100 L10 100 Z"/></mask>',
+				`<g clip-path="url(#b)"><g mask="url(#m)"><path d="M0 0 L100 0 L100 100 L0 100 Z"/></g></g>`,
 			].join('')
 		);
 		expect(picks(editor, [20, 20], [70, 20], [20, 5], [20, 70], [5, 20])).toEqual([

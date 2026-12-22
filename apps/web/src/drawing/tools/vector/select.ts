@@ -5,6 +5,7 @@ import { setTransform } from '../../document/dom.js';
 import { transformElements } from '../../document/elements.js';
 import {
 	type Box,
+	boxContains,
 	formatTransform,
 	type Mat,
 	multiply,
@@ -17,6 +18,7 @@ import {
 import { layerExtentIn } from '../../viewport/layerExtent.js';
 import { pointOf } from '../../viewport/pointer.js';
 import type { Offset } from '../common/align.js';
+import { type MaskReader, masksIn, SEEN } from '../common/maskAt.js';
 import { createDragSnap, type ExtentOf, raiseGuides } from '../common/snap.js';
 import type { Handover, PointerSample, ToolBehavior, ToolContext, ToolId } from '../types.js';
 import { isDoublePress, near, type Press, pressOf } from './doublePress.js';
@@ -27,14 +29,7 @@ import {
 	layerSpace,
 	targetLayer,
 } from './guard.js';
-import {
-	elementsAt,
-	elementsAtPositions,
-	elementsIn,
-	elementsOf,
-	placedBox,
-	positionsIn,
-} from './hit.js';
+import { elementsAtPositions, elementsIn, elementsOf, placedBox, positionsIn } from './hit.js';
 import type { Measure } from './measure.js';
 import { hasNodes, pointsElementAt } from './node.js';
 import {
@@ -50,7 +45,8 @@ import {
 } from './selection.js';
 import { CHROME_STYLE, createSvg, setAttributes } from './svg.js';
 
-const HIT_SLOP_PX = 4;
+/** How far off an element's box a press still is on it, in screen pixels. */
+export const HIT_SLOP_PX = 4;
 
 type Item = Readonly<{ element: Element; position: number; attribute: string | null; matrix: Mat }>;
 
@@ -66,27 +62,60 @@ type TransformDrag = Exclude<Drag, { kind: 'marquee' }>;
 
 type Handing = Readonly<{ id: ToolId; handover: Handover }>;
 
+/** An element a press is on. */
+export type Hit = Readonly<{
+	element: Element;
+	/** The press, or the nearest point of the element's box to one just off it. */
+	at: Point;
+	/** How far its masks and clip paths let it show there, 0 to 1 (`MaskReader`). */
+	shown: () => number;
+}>;
+
+const nearestIn = (box: Box, point: Point): Point => ({
+	x: Math.min(box.x + box.width, Math.max(box.x, point.x)),
+	y: Math.min(box.y + box.height, Math.max(box.y, point.y)),
+});
+
 /**
  * Every element of `layer` a press at `point`, in the drawing's units, is on,
  * bottom to top: those whose box, grown by `HIT_SLOP_PX` on the screen, holds
- * it. The select tool's own hit, of which it takes the topmost, and which its
- * Auto-Select reads too (`tools/common/autoSelect.ts`). `scale` is screen
- * pixels per user unit.
+ * it. The select tool's own hit, which its Auto-Select reads too
+ * (`tools/common/autoSelect.ts`): both take the topmost that shows, so a
+ * press that picks a layer by an element is on that element. `scale` is
+ * screen pixels per user unit.
  */
-export const elementsUnder = (
+export const hitsAt = (
 	measure: Measure,
 	layer: Element,
 	point: Point,
-	scale: number
-): readonly Element[] =>
-	elementsAt(elementsOf(layer), point, measure, HIT_SLOP_PX / scale, layerSpace(layer).outOf);
+	scale: number,
+	masks: MaskReader
+): readonly Hit[] => {
+	const slop = HIT_SLOP_PX / scale;
+	const { outOf } = layerSpace(layer);
+	return elementsOf(layer)
+		.map((element) => ({ element, box: placedBox(measure, element, outOf) }))
+		.filter(({ box }) => boxContains(box, point, slop))
+		.map(({ element, box }) => {
+			const at = nearestIn(box, point);
+			return {
+				element,
+				at,
+				shown: () => (element === layer ? 1 : masks.within(element, at, slop)),
+			};
+		});
+};
 
 const elementAt = (
 	measure: Measure,
+	context: ToolContext,
 	layer: Element,
-	point: Point,
-	scale: number
-): Element | undefined => elementsUnder(measure, layer, point, scale).at(-1);
+	point: Point
+): Element | undefined => {
+	const { scale } = context.viewport;
+	const hits = hitsAt(measure, layer, point, scale, masksIn(context.document.root, scale));
+	return (hits.findLast((hit) => hit.shown() > SEEN) ?? hits.at(-1))?.element;
+};
 
 const itemsOf = (layer: Element, elements: readonly Element[]): readonly Item[] => {
 	const own = elementsOf(layer);
@@ -383,7 +412,7 @@ export const createSelect = (
 			if (layer === undefined) return;
 			const space = layerSpace(layer);
 			const point = pointOf(sample);
-			const hit = elementAt(measure, layer, point, context.viewport.scale);
+			const hit = elementAt(measure, context, layer, point);
 			if (doublePressed(context, sample, layer, hit)) return;
 			const selected = selectedOn(layer, context);
 			const box = boxOf(selected, space);

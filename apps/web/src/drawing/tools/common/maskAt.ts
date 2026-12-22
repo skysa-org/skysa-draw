@@ -1,383 +1,398 @@
-import { isGraphicsElement, SVG_NAMESPACE } from '@skysa/draw-core';
-import { type Cell, cell } from '@skysa/storage';
+import { SVG_NAMESPACE } from '@skysa/draw-core';
+import { cell } from '@skysa/storage';
 
-import { canvasBoxOf } from '../../document/crop.js';
-import { definitionById, soleReference } from '../../document/dom.js';
-import type { EditorDocument } from '../../document/model.js';
+import { isPlainTransform } from '../../document/canvasTransform.js';
+import { soleReference } from '../../document/dom.js';
+import { styleNames, styleValue } from '../../document/layers.js';
 import {
-	apply,
-	type Box,
-	boxContains,
-	invert,
+	IDENTITY,
+	lengthScale,
+	type Mat,
+	multiply,
 	parseTransform,
 	type Point,
 } from '../../geometry.js';
+import { NUMBER_SOURCE } from '../../numbers.js';
 import { parseColor } from '../raster/pixels.js';
-import { colorOfPicture } from '../raster/probe.js';
+import { isDecoded } from '../raster/probe.js';
 import { hrefOf } from '../raster/surface.js';
-import { declaredUp } from '../vector/hit.js';
-import type { Measure } from '../vector/measure.js';
 
-type PremultipliedInk = readonly [number, number, number, number];
+/** Above this much of a layer under a press, it is picked: half, as in Photoshop. */
+export const SEEN = 0.5;
 
-type Read<T> = T | undefined;
+const WORK = 250_000;
 
-type Reading = Readonly<{
-	root: Element;
-	canvas: Box;
-	measure: Measure;
-	left: Cell<number>;
-	depth: number;
-}>;
+const ELEMENT_WORK = 10;
 
-const CLEAR: PremultipliedInk = [0, 0, 0, 0];
+const DEEPEST = 32;
 
-const MOST_ELEMENTS = 20_000;
+const NUMBER = new RegExp(`^\\s*${NUMBER_SOURCE}\\s*$`, 'i');
 
-const MOST_REFERENCES_DEEP = 32;
+const NAMED: Readonly<Record<string, string>> = { white: '#ffffff', black: '#000000' };
 
-const SHAPES: ReadonlySet<string> = new Set([
-	'path',
-	'rect',
-	'circle',
-	'ellipse',
-	'line',
-	'polyline',
-	'polygon',
+const cssOf = (value: string): string => NAMED[value] ?? value;
+
+const oneOf =
+	(...values: readonly string[]) =>
+	(value: string): boolean =>
+		values.includes(value);
+
+const anything = (): boolean => true;
+
+const isNumber = (value: string): boolean => NUMBER.test(value);
+
+const isSize = (value: string): boolean => isNumber(value) && Number(value) >= 0;
+
+const isRule = oneOf('nonzero', 'evenodd');
+
+const isReference = (value: string): boolean =>
+	value === 'none' || soleReference(value) !== undefined;
+
+const READS: Readonly<Record<string, (value: string) => boolean>> = {
+	id: anything,
+	class: anything,
+	d: anything,
+	points: anything,
+	x: isNumber,
+	y: isNumber,
+	cx: isNumber,
+	cy: isNumber,
+	width: isSize,
+	height: isSize,
+	r: isSize,
+	opacity: isSize,
+	'fill-opacity': isSize,
+	fill: (value) => value === 'none' || parseColor(cssOf(value)) !== undefined,
+	stroke: oneOf('none'),
+	'fill-rule': isRule,
+	'clip-rule': isRule,
+	transform: isPlainTransform,
+	'clip-path': isReference,
+	'mask-type': oneOf('alpha', 'luminance'),
+	maskUnits: oneOf('userSpaceOnUse'),
+	maskContentUnits: oneOf('userSpaceOnUse'),
+	clipPathUnits: oneOf('userSpaceOnUse'),
+	preserveAspectRatio: oneOf('none'),
+	href: anything,
+};
+
+const setOf = (names: string): ReadonlySet<string> => new Set(names.split(' '));
+
+const BOX = ['x', 'y', 'width', 'height'];
+const PAINT = setOf('opacity fill fill-opacity fill-rule clip-rule stroke');
+const STYLED = new Set([...PAINT, ...setOf('clip-path mask mask-type')]);
+
+const CLIPPING = setOf('path rect circle polygon');
+const MASKING = new Set([...CLIPPING, 'g', 'image']);
+const HOLDERS = setOf('g mask clipPath');
+const LABELS = setOf('title desc metadata');
+const INERT = new Set([
+	...LABELS,
+	...setOf('defs mask clipPath linearGradient radialGradient pattern filter'),
 ]);
 
-const RULED: ReadonlySet<string> = new Set(['path', 'polyline', 'polygon']);
+const AROUND = setOf(
+	'id class x y width height opacity transform clip-path mask filter mask-type maskUnits maskContentUnits clipPathUnits viewBox version baseProfile preserveAspectRatio mix-blend-mode isolation'
+);
+const PLACED_STYLE = new Set([
+	...STYLED,
+	...setOf('filter display visibility mix-blend-mode isolation'),
+]);
 
-const CONTAINERS: ReadonlySet<string> = new Set(['g', 'a']);
+const PNG = /^data:image\/png[;,]/i;
 
-const LUMA = [0.2125, 0.7154, 0.0721] as const;
+const said = (element: Element, name: string): string | undefined =>
+	(
+		(STYLED.has(name) ? styleValue(element, name) : undefined) ?? element.getAttribute(name)
+	)?.trim();
 
-const exhausted = (reading: Reading): boolean => {
-	reading.left.current -= 1;
-	return reading.left.current < 0 || reading.depth < 0;
-};
+const numberSaid = (element: Element, name: string, fallback = 0): number =>
+	Number(said(element, name) ?? fallback);
 
-const deeper = (reading: Reading): Reading => ({ ...reading, depth: reading.depth - 1 });
+const shareSaid = (element: Element, name: string): number =>
+	Math.min(1, numberSaid(element, name, 1));
 
-const styled = (element: Element, property: string, stopAt = element): string => {
-	const computed = getComputedStyle(element).getPropertyValue(property).trim();
-	return computed === '' ? (declaredUp(element, property, stopAt) ?? '') : computed;
-};
+const says = (element: Element, name: 'mask' | 'clip-path'): boolean =>
+	!['none', undefined].includes(said(element, name));
 
-const numberOr = (text: string, fallback: number): number => {
-	const value = Number.parseFloat(text);
-	return Number.isFinite(value) ? value : fallback;
-};
+const attributeNames = (element: Element): readonly string[] =>
+	[...element.attributes]
+		.filter((attribute) => attribute.namespaceURI === null && attribute.name !== 'style')
+		.map((attribute) => attribute.name);
 
-const isShown = (element: Element, reading: Reading): boolean =>
-	!['hidden', 'collapse'].includes(styled(element, 'visibility', reading.root));
-
-const inOwnUnits = (element: Element, point: Point): Read<Point> => {
-	const matrix = parseTransform(element.getAttribute('transform'));
-	return matrix[0] * matrix[3] === matrix[1] * matrix[2]
-		? undefined
-		: apply(invert(matrix), point);
-};
-
-const inUnitsOf = (root: Element, element: Element, point: Point): Read<Point> => {
-	const parent = element.parentElement;
-	const outer = parent === null || parent === root ? point : inUnitsOf(root, parent, point);
-	return outer === undefined ? undefined : inOwnUnits(element, outer);
-};
-
-const scaled = ([r, g, b, a]: PremultipliedInk, by: number): PremultipliedInk => [
-	r * by,
-	g * by,
-	b * by,
-	a * by,
-];
-
-const over = (
-	under: Read<PremultipliedInk>,
-	top: Read<PremultipliedInk>
-): Read<PremultipliedInk> => {
-	if (top === undefined || top[3] === 1) return top;
-	if (under === undefined) return undefined;
-	const [r, g, b, a] = scaled(under, 1 - top[3]);
-	return [r + top[0], g + top[1], b + top[2], a + top[3]];
-};
-
-const inkOf = (rgba: readonly [number, number, number, number], opacity = 1): PremultipliedInk => {
-	const a = (rgba[3] / 255) * opacity;
-	return [(rgba[0] / 255) * a, (rgba[1] / 255) * a, (rgba[2] / 255) * a, a];
-};
-
-const boxOf = (reading: Reading, element: Element): Read<Box> => {
-	const box = reading.measure(element);
-	return box.width > 0 && box.height > 0 ? box : undefined;
-};
-
-const inFill = (element: Element, point: Point): Read<boolean> => {
-	try {
-		return (element as SVGGeometryElement).isPointInFill(point);
-	} catch {
-		return undefined;
-	}
-};
-
-const inStroke = (element: Element, point: Point): Read<boolean> => {
-	try {
-		return (element as SVGGeometryElement).isPointInStroke(point);
-	} catch {
-		return undefined;
-	}
-};
-
-const outlineOf = (element: Element): string =>
-	element.localName === 'path'
-		? (element.getAttribute('d') ?? '')
-		: `M${element.getAttribute('points') ?? ''}`;
-
-const inOutline = (element: Element, point: Point, rule: CanvasFillRule): Read<boolean> => {
-	const canvas = document.createElement('canvas');
-	canvas.width = 1;
-	canvas.height = 1;
-	try {
-		return canvas
-			.getContext('2d')
-			?.isPointInPath(new Path2D(outlineOf(element)), point.x, point.y, rule);
-	} catch {
-		return undefined;
-	}
-};
-
-const inClipShape = (element: Element, point: Point, reading: Reading): Read<boolean> => {
-	const ruleOf = (property: string): CanvasFillRule =>
-		styled(element, property, reading.root) === 'evenodd' ? 'evenodd' : 'nonzero';
-	const rule = ruleOf('clip-rule');
-	return RULED.has(element.localName) && rule !== ruleOf('fill-rule')
-		? inOutline(element, point, rule)
-		: inFill(element, point);
-};
-
-const usedBy = (use: Element, root: Element): Element | undefined => {
-	const id = /^#(.+)$/.exec(hrefOf(use) ?? '')?.[1];
-	return id === undefined
-		? undefined
-		: [...root.querySelectorAll('[id]')].find((each) => each.getAttribute('id') === id);
-};
-
-const inUsed = (use: Element, point: Point): Point => ({
-	x: point.x - numberOr(use.getAttribute('x') ?? '', 0),
-	y: point.y - numberOr(use.getAttribute('y') ?? '', 0),
-});
-
-const inUnits = (
-	units: string | null,
-	element: Element,
-	point: Point,
-	reading: Reading
-): Read<Point> => {
-	if (units !== 'objectBoundingBox') return point;
-	const box = boxOf(reading, element);
-	return box === undefined
-		? undefined
-		: { x: (point.x - box.x) / box.width, y: (point.y - box.y) / box.height };
-};
-
-const regionOf = (mask: Element, element: Element, reading: Reading): Read<Box> => {
-	const inUser = mask.getAttribute('maskUnits') === 'userSpaceOnUse';
-	const box = inUser ? { x: 0, y: 0, width: 1, height: 1 } : boxOf(reading, element);
-	if (box === undefined) return undefined;
-	const lengthOf = (name: string, fallback: string, whole: number): number => {
-		const text = mask.getAttribute(name) ?? fallback;
-		const value = numberOr(text, numberOr(fallback, 0));
-		return text.trim().endsWith('%') ? (value / 100) * (inUser ? whole : 1) : value;
-	};
-	const { canvas } = reading;
-	return {
-		x: box.x + lengthOf('x', '-10%', canvas.width) * box.width,
-		y: box.y + lengthOf('y', '-10%', canvas.height) * box.height,
-		width: lengthOf('width', '120%', canvas.width) * box.width,
-		height: lengthOf('height', '120%', canvas.height) * box.height,
-	};
-};
-
-const definitionOf = (
-	element: Element,
-	property: 'mask' | 'clip-path',
-	reading: Reading
-): Element | undefined => {
-	const id = soleReference(styled(element, property));
-	return id === undefined
-		? undefined
-		: definitionById(reading.root, id, property === 'mask' ? 'mask' : 'clipPath');
-};
-
-const mayClip = (element: Element, outer: Point, reading: Reading): boolean => {
-	if (exhausted(reading)) return true;
-	if (styled(element, 'display') === 'none' || !isShown(element, reading)) return false;
-	const point = inOwnUnits(element, outer);
-	if (point === undefined) return false;
-	const holds = (): boolean => {
-		if (SHAPES.has(element.localName)) return inClipShape(element, point, reading) !== false;
-		if (element.localName === 'text') return boxContains(reading.measure(element), point);
-		const used = element.localName === 'use' ? usedBy(element, reading.root) : undefined;
-		return used !== undefined && mayClip(used, inUsed(element, point), deeper(reading));
-	};
-	return holds() && clipAt(element, point, reading) > 0;
-};
-
-const clipAt = (element: Element, point: Point, reading: Reading): number => {
-	const clip = definitionOf(element, 'clip-path', reading);
-	if (clip === undefined || exhausted(reading)) return 1;
-	const placed = inOwnUnits(clip, point);
-	if (placed === undefined) return 0;
-	const inside = inUnits(clip.getAttribute('clipPathUnits'), element, placed, reading);
-	if (inside === undefined) return 1;
-	const within = deeper(reading);
-	return [...clip.children].some((child) => mayClip(child, inside, within))
-		? clipAt(clip, placed, within)
-		: 0;
-};
-
-const maskAt = (element: Element, point: Point, reading: Reading): number => {
-	const mask = definitionOf(element, 'mask', reading);
-	if (mask === undefined || exhausted(reading)) return 1;
-	const region = regionOf(mask, element, reading);
-	if (region === undefined) return 1;
-	if (!boxContains(region, point)) return 0;
-	const inside = inUnits(mask.getAttribute('maskContentUnits'), element, point, reading);
-	if (inside === undefined || styled(mask, 'color-interpolation', reading.root) === 'linearRGB')
-		return 1;
-	const within = deeper(reading);
-	const ink = inkOfAll([...mask.children], inside, within);
-	if (ink === undefined) return 1;
-	const [r, g, b, a] = ink;
-	const lets =
-		styled(mask, 'mask-type') === 'alpha' ? a : r * LUMA[0] + g * LUMA[1] + b * LUMA[2];
-	return lets === 0 ? 0 : lets * shownAt(mask, inside, within);
-};
-
-const shownAt = (element: Element, point: Point, reading: Reading): number => {
-	const clip = clipAt(element, point, reading);
-	return clip === 0 ? 0 : clip * maskAt(element, point, reading);
-};
-
-const draws = (element: Element): boolean =>
+const isReadExactly = (element: Element): boolean =>
 	element.namespaceURI === SVG_NAMESPACE &&
-	(CONTAINERS.has(element.localName) || isGraphicsElement(element.localName));
-
-const inkOfAll = (
-	elements: readonly Element[],
-	point: Point,
-	reading: Reading
-): Read<PremultipliedInk> =>
-	elements.reduce<Read<PremultipliedInk>>(
-		(under, each) => over(under, inkAt(each, point, reading)),
-		CLEAR
+	styleNames(element).every((name) => STYLED.has(name)) &&
+	[...attributeNames(element), ...styleNames(element)].every(
+		(name) =>
+			READS[name]?.(said(element, name) ?? '') === true &&
+			!(PAINT.has(name) && HOLDERS.has(element.localName)) &&
+			!(name === 'clip-path' && element.localName === 'mask')
 	);
 
-const shapeInk = (element: Element, point: Point, reading: Reading): Read<PremultipliedInk> => {
-	const painted = (
-		property: 'fill' | 'stroke',
-		fallback: string,
-		holds: (element: Element, point: Point) => Read<boolean>
-	): Read<PremultipliedInk> => {
-		const said = styled(element, property, reading.root);
-		const paint = said === '' ? fallback : said;
-		const inside = paint === 'none' ? false : holds(element, point);
-		if (inside === false) return CLEAR;
-		const color = inside === undefined ? undefined : parseColor(paint);
-		const opacity = numberOr(styled(element, `${property}-opacity`, reading.root), 1);
-		return color === undefined ? undefined : inkOf(color, opacity);
-	};
-	return over(painted('fill', '#000000', inFill), painted('stroke', 'none', inStroke));
+const isPlacedPlainly = (element: Element): boolean =>
+	!element.hasAttribute('transform-origin') &&
+	isPlainTransform(element.getAttribute('transform') ?? '') &&
+	styleNames(element).every((name) => PLACED_STYLE.has(name));
+
+const inheritsNothing = (definition: Element, root: Element): boolean => {
+	const parent = definition.parentElement;
+	return (
+		parent !== null &&
+		attributeNames(parent).every((name) => AROUND.has(name)) &&
+		styleNames(parent).every((name) => AROUND.has(name)) &&
+		(parent === root || inheritsNothing(parent, root))
+	);
 };
 
-const pictureInk = (image: Element, point: Point, reading: Reading): Read<PremultipliedInk> => {
-	const box = boxOf(reading, image);
-	if (box === undefined) return undefined;
-	if (!boxContains(box, point)) return CLEAR;
-	const stretched = image.getAttribute('preserveAspectRatio')?.trim() === 'none';
-	const color = stretched
-		? colorOfPicture(image as SVGImageElement, box, point.x, point.y)
-		: undefined;
-	return color === undefined ? undefined : inkOf(color);
+const ruleSaid = (element: Element, name: 'fill-rule' | 'clip-rule'): CanvasFillRule =>
+	said(element, name) === 'evenodd' ? 'evenodd' : 'nonzero';
+
+const boxOf = (element: Element): readonly number[] => BOX.map((name) => numberSaid(element, name));
+
+const boxOutline = (element: Element): string => {
+	const [x = 0, y = 0, width = 0, height = 0] = boxOf(element);
+	const [right, bottom] = [x + width, y + height];
+	return width === 0 || height === 0
+		? ''
+		: `M${x} ${y}L${right} ${y}L${right} ${bottom}L${x} ${bottom}Z`;
 };
 
-const ownInk = (element: Element, point: Point, reading: Reading): Read<PremultipliedInk> => {
-	const name = element.localName;
-	if (CONTAINERS.has(name)) return inkOfAll([...element.children], point, reading);
-	if (name === 'use') {
-		const used = usedBy(element, reading.root);
-		if (used === undefined) return CLEAR;
-		return draws(used) ? inkAt(used, inUsed(element, point), deeper(reading)) : undefined;
-	}
-	if (!isShown(element, reading)) return CLEAR;
-	if (SHAPES.has(name)) return shapeInk(element, point, reading);
-	if (name === 'image') return pictureInk(element, point, reading);
-	return boxContains(reading.measure(element), point) ? undefined : CLEAR;
+const outlineOf = (shape: Element): string => {
+	if (shape.localName === 'path') return shape.getAttribute('d') ?? '';
+	if (shape.localName === 'polygon') return `M${shape.getAttribute('points') ?? ''}Z`;
+	if (shape.localName === 'rect') return boxOutline(shape);
+	const r = numberSaid(shape, 'r');
+	return `M${numberSaid(shape, 'cx') - r} ${numberSaid(shape, 'cy')}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
 };
 
-const inkAt = (element: Element, outer: Point, reading: Reading): Read<PremultipliedInk> => {
-	if (!draws(element)) return CLEAR;
-	if (exhausted(reading)) return undefined;
-	if (styled(element, 'display') === 'none') return CLEAR;
-	const point = inOwnUnits(element, outer);
-	if (point === undefined) return CLEAR;
-	const alters =
-		!['', 'none'].includes(styled(element, 'filter')) ||
-		!['', 'normal'].includes(styled(element, 'mix-blend-mode'));
-	const ink = alters ? undefined : ownInk(element, point, reading);
-	if (ink?.[3] === 0) return CLEAR;
-	const through = numberOr(styled(element, 'opacity'), 1) * shownAt(element, point, reading);
-	if (through === 0) return CLEAR;
-	return ink === undefined ? undefined : scaled(ink, through);
+const isRegionKnown = (mask: Element): boolean => {
+	const given = ['maskUnits', ...BOX].filter((name) => mask.hasAttribute(name));
+	return given.length === 0 || given.length === BOX.length + 1;
 };
 
-const onlyChildOf = (element: Element): Element | undefined => {
-	const drawn =
-		element.localName === 'g'
-			? [...element.children].filter((child) => isGraphicsElement(child.localName))
-			: [];
-	return drawn.length === 1 ? drawn[0] : undefined;
-};
+const isReadPicture = (image: Element): boolean =>
+	PNG.test(hrefOf(image) ?? '') &&
+	numberSaid(image, 'width') > 0 &&
+	numberSaid(image, 'height') > 0 &&
+	said(image, 'preserveAspectRatio') === 'none';
 
-const throughAt = (element: Element, point: Point, reading: Reading): number => {
-	const own = shownAt(element, point, reading);
-	const child = own === 0 ? undefined : onlyChildOf(element);
-	const inside = child === undefined ? undefined : inOwnUnits(child, point);
-	return child === undefined || inside === undefined
-		? own
-		: own * throughAt(child, inside, reading);
-};
-
-/** How far masks and clip paths let an element show at the press, 0 to 1. */
+/** Reads the masks and clip paths on one press, `scale` screen pixels to a user unit. */
 export type MaskReader = Readonly<{
-	/** By its own `mask` and `clip-path`; `clip-path` alone for a layer whose `mask` is the editor's clip. */
-	layer: (layer: Element, clipped: boolean) => number;
-	/** By its own, and by those of the groups that hold nothing else inside it. */
-	within: (element: Element) => number;
+	/**
+	 * How far an element's own `mask` and `clip-path` let it show at `point`,
+	 * in the drawing's units, 0 to 1; its `clip-path` alone where its `mask` is
+	 * the editor's clip. A clip lets show what is within `slop` of it.
+	 */
+	own: (element: Element, point: Point, slop: number, clipped?: boolean) => number;
+	/** The same, with those of the groups inside it that hold nothing else. */
+	within: (element: Element, point: Point, slop: number) => number;
 }>;
 
 /**
- * Reads what `mask` and `clip-path` let show at `point`, in the drawing's
- * units, for one press: one that cannot be read lets everything show.
+ * A reader for one press on the drawing under `root`. A definition is read
+ * only where everything in it is of a kind read exactly; any other lets
+ * everything show, as do all once a press has read `WORK`.
  */
-export const masksAt = (editor: EditorDocument, measure: Measure, point: Point): MaskReader => {
-	const { root } = editor;
-	const reading: Reading = {
-		root,
-		canvas: canvasBoxOf(root, editor.size),
-		measure,
-		left: cell(MOST_ELEMENTS),
-		depth: MOST_REFERENCES_DEEP,
+export const masksIn = (root: Element, scale: number): MaskReader => {
+	const left = cell(WORK);
+	const spent = (work: number): boolean => {
+		left.current -= work;
+		return left.current < 0;
 	};
-	const read = (
+
+	const found = cell<ReadonlyMap<string, Element> | undefined>(undefined);
+	const elementsById = (): ReadonlyMap<string, Element> => {
+		found.current ??=
+			root.querySelector('style') === null
+				? new Map(
+						[root, ...root.querySelectorAll('[id]')]
+							.reverse()
+							.map((each) => [each.getAttribute('id') ?? '', each])
+					)
+				: new Map();
+		return found.current;
+	};
+
+	const drawing = cell<CanvasRenderingContext2D | null | undefined>(undefined);
+	const contextOf = (): CanvasRenderingContext2D | null => {
+		if (drawing.current === undefined) {
+			const canvas = document.createElement('canvas');
+			canvas.width = 1;
+			canvas.height = 1;
+			drawing.current = canvas.getContext('2d', { willReadFrequently: true });
+		}
+		return drawing.current;
+	};
+
+	const referred = (element: Element, name: 'mask' | 'clip-path'): Element | undefined => {
+		const id = soleReference(said(element, name) ?? null);
+		const definition = id === undefined ? undefined : elementsById().get(id);
+		return definition?.namespaceURI === SVG_NAMESPACE &&
+			definition.localName === (name === 'mask' ? 'mask' : 'clipPath')
+			? definition
+			: undefined;
+	};
+
+	const depths = new Map<Element, number>();
+
+	const contentDepth = (element: Element, kinds: ReadonlySet<string>, room: number): number => {
+		const name = element.localName;
+		if (INERT.has(name)) return 0;
+		if (!kinds.has(name) || room < 0 || spent(ELEMENT_WORK)) return Infinity;
+		if (!isReadExactly(element) || (name === 'image' && !isReadPicture(element))) {
+			return Infinity;
+		}
+		return 1 + insideDepth(element, name === 'g' ? kinds : LABELS, room - 1);
+	};
+
+	const insideDepth = (element: Element, kinds: ReadonlySet<string>, room: number): number =>
+		[...element.children].reduce(
+			(depth, child) => Math.max(depth, contentDepth(child, kinds, room)),
+			says(element, 'clip-path') ? depthOf(referred(element, 'clip-path'), room) : 0
+		);
+
+	const depthOf = (definition: Element | undefined, room: number): number => {
+		if (definition === undefined || room < 0) return Infinity;
+		const known = depths.get(definition);
+		if (known !== undefined) return known <= room ? known : Infinity;
+		depths.set(definition, Infinity);
+		const isMask = definition.localName === 'mask';
+		const depth =
+			isReadExactly(definition) &&
+			inheritsNothing(definition, root) &&
+			(!isMask || isRegionKnown(definition))
+				? 1 + insideDepth(definition, isMask ? MASKING : CLIPPING, room - 1)
+				: Infinity;
+		depths.set(definition, depth);
+		return depth;
+	};
+
+	const holds = (
+		outline: string,
+		at: Mat,
+		point: Point,
+		rule: CanvasFillRule,
+		slop: number
+	): boolean => {
+		const ctx = contextOf();
+		if (ctx === null || typeof Path2D !== 'function' || spent(ELEMENT_WORK + outline.length)) {
+			return true;
+		}
+		const path = new Path2D(outline);
+		ctx.setTransform(...at);
+		if (ctx.isPointInPath(path, point.x, point.y, rule)) {
+			return true;
+		}
+		if (slop === 0) return false;
+		ctx.lineWidth = (2 * slop) / lengthScale(at);
+		return ctx.isPointInStroke(path, point.x, point.y);
+	};
+
+	const placed = (element: Element, above: Mat): Mat =>
+		multiply(above, parseTransform(element.getAttribute('transform')));
+
+	const lets = (element: Element, at: Mat, point: Point, slop = 0): boolean => {
+		const clip = referred(element, 'clip-path');
+		if (clip === undefined) return true;
+		const inside = placed(clip, at);
+		return (
+			[...clip.children].some((child) => {
+				if (INERT.has(child.localName)) return false;
+				const own = placed(child, inside);
+				return (
+					holds(outlineOf(child), own, point, ruleSaid(child, 'clip-rule'), slop) &&
+					lets(child, own, point, slop)
+				);
+			}) && lets(clip, at, point, slop)
+		);
+	};
+
+	const paints = (
 		element: Element,
-		how: (element: Element, point: Point, reading: Reading) => number
-	): number => {
-		const local = inUnitsOf(root, element, point);
-		return local === undefined ? 1 : how(element, local, reading);
+		above: Mat,
+		point: Point,
+		ctx: CanvasRenderingContext2D
+	): boolean => {
+		if (INERT.has(element.localName) || spent(ELEMENT_WORK)) return true;
+		const at = placed(element, above);
+		if (!lets(element, at, point)) return true;
+		if (element.localName === 'g') {
+			return [...element.children].every((child) => paints(child, at, point, ctx));
+		}
+		ctx.setTransform(
+			...multiply([scale, 0, 0, scale, 0.5 - point.x * scale, 0.5 - point.y * scale], at)
+		);
+		ctx.globalAlpha = shareSaid(element, 'opacity');
+		if (element.localName === 'image') {
+			const [x = 0, y = 0, width = 0, height = 0] = boxOf(element);
+			const work = Math.min(WORK / 3, WORK / 50 + (hrefOf(element) ?? '').length / 50);
+			if (spent(work) || !isDecoded(ctx, element as SVGImageElement)) return false;
+			ctx.drawImage(element as SVGImageElement, x, y, width, height);
+			return true;
+		}
+		const outline = outlineOf(element);
+		const fill = said(element, 'fill') ?? 'black';
+		if (fill === 'none' || spent(outline.length)) return true;
+		ctx.globalAlpha *= shareSaid(element, 'fill-opacity');
+		ctx.fillStyle = cssOf(fill);
+		ctx.fill(new Path2D(outline), ruleSaid(element, 'fill-rule'));
+		return true;
 	};
-	return {
-		layer: (layer, clipped) => read(layer, clipped ? clipAt : shownAt),
-		within: (element) => read(element, throughAt),
+
+	const masked = (element: Element, at: Mat, point: Point): number => {
+		const mask = referred(element, 'mask');
+		const ctx = contextOf();
+		if (mask === undefined || ctx === null) return 1;
+		if (mask.hasAttribute('maskUnits') && !holds(boxOutline(mask), at, point, 'nonzero', 0)) {
+			return 0;
+		}
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, 1, 1);
+		if (![...mask.children].every((child) => paints(child, at, point, ctx))) return 1;
+		const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+		const luminance = (0.2125 * r + 0.7154 * g + 0.0721 * b) / 255;
+		return (a / 255) * (said(mask, 'mask-type') === 'alpha' ? 1 : luminance);
 	};
+
+	const placeOf = (element: Element, room = DEEPEST): Mat | undefined => {
+		if (element === root) return IDENTITY;
+		const parent = element.parentElement;
+		if (parent === null || room < 0 || !isPlacedPlainly(element)) return undefined;
+		if (parent !== root && parent.localName !== 'g') return undefined;
+		const above = placeOf(parent, room - 1);
+		return above === undefined ? undefined : placed(element, above);
+	};
+
+	const readable = (element: Element, name: 'mask' | 'clip-path'): boolean =>
+		depthOf(referred(element, name), DEEPEST) <= DEEPEST;
+
+	const own: MaskReader['own'] = (element, point, slop, clipped = false) => {
+		const names = (['clip-path', 'mask'] as const).filter(
+			(name) => !(clipped && name === 'mask') && says(element, name)
+		);
+		if (names.length === 0 || left.current < 0 || element.localName === 'svg') return 1;
+		const at = placeOf(element);
+		if (at === undefined || lengthScale(at) === 0) return 1;
+		const shares = names
+			.filter((name) => readable(element, name))
+			.map((name) =>
+				name === 'mask'
+					? masked(element, at, point)
+					: Number(lets(element, at, point, slop))
+			);
+		return left.current < 0 ? 1 : shares.reduce((a, b) => a * b, 1);
+	};
+
+	const within = (element: Element, point: Point, slop: number, room = DEEPEST): number => {
+		const share = own(element, point, slop);
+		if (share === 0 || element.localName !== 'g' || room === 0) return share;
+		const drawn = [...element.children].filter((child) => !INERT.has(child.localName));
+		const [only] = drawn;
+		return drawn.length === 1 && only !== undefined
+			? share * within(only, point, slop, room - 1)
+			: share;
+	};
+
+	return { own, within };
 };

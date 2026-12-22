@@ -105,6 +105,13 @@ const pictures = new Map<string, Picture>();
 
 let encoded = 0;
 
+const undecoded = new WeakSet<object>();
+
+/** `image` as it is before the browser has decoded it: a canvas draws nothing of it. */
+export const leaveUndecoded = (image: Element): void => {
+	undecoded.add(image);
+};
+
 /** A picture of `width` × `height` whose pixels `paint` gives, under an `href` an `<img>` decodes. */
 export const registerPicture = (
 	width: number,
@@ -274,6 +281,11 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 			current.some((inside) => inside(x, y)) || (drawn.length > 0 && cornered(x, y));
 	};
 
+	const placedPolygons = (shape: FakePath2D): [number, number][][] =>
+		areaPolygons(shape.d).map((polygon) =>
+			polygon.map((p) => apply(state.transform, p.x, p.y))
+		);
+
 	const rectShape = (x: number, y: number, width: number, height: number): Inside => {
 		const corners: [number, number][] = [
 			apply(state.transform, x, y),
@@ -387,8 +399,9 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 			};
 			return gradient;
 		},
-		drawImage: (image: unknown, ...args: number[]) => {
+		drawImage: (image: object, ...args: number[]) => {
 			record('drawImage', [image, ...args]);
+			if (undecoded.has(image)) return;
 			const source = sourcePixels(image);
 			const [sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 1, dh = 1] =
 				args.length === 8
@@ -416,18 +429,30 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 				return [data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0, (data[o + 3] ?? 0) / 255];
 			});
 		},
+		createPattern: (image: object) => {
+			if (undecoded.has(image)) return null;
+			sourcePixels(image);
+			return {};
+		},
 		isPointInPath: (shape: FakePath2D, x: number, y: number, rule?: CanvasFillRule) => {
-			const turns = areaPolygons(shape.d).reduce(
-				(sum, polygon) =>
-					sum +
-					winding(
-						polygon.map((p) => [p.x, p.y] as const),
-						x,
-						y
-					),
+			const turns = placedPolygons(shape).reduce(
+				(sum, polygon) => sum + winding(polygon, x, y),
 				0
 			);
 			return rule === 'evenodd' ? turns % 2 !== 0 : turns !== 0;
+		},
+		isPointInStroke: (shape: FakePath2D, x: number, y: number) => {
+			const [a, b, c, d] = state.transform;
+			const reach = (state.lineWidth / 2) * Math.sqrt(Math.abs(a * d - b * c));
+			return placedPolygons(shape).some((polygon) =>
+				polygon.some(([ax, ay], i) => {
+					const [bx, by] = polygon[(i + 1) % polygon.length] ?? [ax, ay];
+					const [dx, dy] = [bx - ax, by - ay];
+					const along = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1);
+					const t = Math.min(1, Math.max(0, along));
+					return Math.hypot(x - ax - t * dx, y - ay - t * dy) <= reach;
+				})
+			);
 		},
 		getImageData: (x: number, y: number, width: number, height: number) => {
 			record('getImageData', [x, y, width, height]);

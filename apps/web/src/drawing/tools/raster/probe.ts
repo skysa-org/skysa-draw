@@ -1,8 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
 import type { EditorDocument } from '../../document/model.js';
-import type { Box } from '../../geometry.js';
-import { type PixelGrid, pixelGrid, type Rgba } from './pixels.js';
+import { type PixelGrid, pixelGrid } from './pixels.js';
 import { toLocal } from './space.js';
 import { boundsFor, cachedSurface, imageOf, type RasterSurface } from './surface.js';
 
@@ -25,43 +24,37 @@ const alphaOnSurface = (surface: RasterSurface, x: number, y: number): number | 
 	}
 };
 
-const pixelOfPicture = (
+/**
+ * Whether the browser has `image`'s pixels to draw: until it has, a canvas
+ * draws nothing of it, and says so only by making no pattern of it.
+ * https://html.spec.whatwg.org/multipage/canvas.html#check-the-usability-of-the-image-argument
+ */
+export const isDecoded = (ctx: CanvasRenderingContext2D, image: SVGImageElement): boolean => {
+	try {
+		return ctx.createPattern(image, 'no-repeat') !== null;
+	} catch {
+		return false;
+	}
+};
+
+const alphaOfPicture = (
 	image: SVGImageElement,
 	grid: PixelGrid,
 	px: number,
 	py: number
-): Rgba | undefined => {
+): number | undefined => {
 	const canvas = document.createElement('canvas');
 	canvas.width = 1;
 	canvas.height = 1;
 	const ctx = canvas.getContext('2d', { willReadFrequently: true });
 	if (ctx === null) return undefined;
+	if (!isDecoded(ctx, image)) return undefined;
 	try {
 		ctx.drawImage(image, -px, -py, grid.width, grid.height);
-		const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
-		return [r, g, b, a];
+		return alphaOf(ctx.getImageData(0, 0, 1, 1).data);
 	} catch {
 		return undefined;
 	}
-};
-
-const CLEAR: Rgba = [0, 0, 0, 0];
-
-/**
- * The color of `image`, stretched over `bounds`, at `x`, `y` in its own user
- * units: clear outside them, none where its pixels cannot be read.
- */
-export const colorOfPicture = (
-	image: SVGImageElement,
-	bounds: Box,
-	x: number,
-	y: number
-): Rgba | undefined => {
-	const grid = pixelGrid(bounds);
-	const px = Math.floor((x - bounds.x) * grid.ppu);
-	const py = Math.floor((y - bounds.y) * grid.ppu);
-	if (px < 0 || py < 0 || px >= grid.width || py >= grid.height) return CLEAR;
-	return pixelOfPicture(image, grid, px, py);
 };
 
 /**
@@ -83,6 +76,10 @@ export const coverageAt = (
 	const image = layer === undefined ? undefined : imageOf(layer);
 	if (layer === undefined || image === undefined || !isPicture(image)) return 0;
 	const [lx, ly] = toLocal(layer, editor.root, x, y);
-	const color = colorOfPicture(image, boundsFor(editor, image), lx, ly);
-	return color === undefined ? 1 : color[3] / 255;
+	const bounds = boundsFor(editor, image);
+	const grid = pixelGrid(bounds);
+	const px = Math.floor((lx - bounds.x) * grid.ppu);
+	const py = Math.floor((ly - bounds.y) * grid.ppu);
+	if (px < 0 || py < 0 || px >= grid.width || py >= grid.height) return 0;
+	return alphaOfPicture(image, grid, px, py) ?? 1;
 };

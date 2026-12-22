@@ -1,14 +1,15 @@
 import { clipBaseOf } from '../../document/clip.js';
 import type { LayerInfo } from '../../document/model.js';
+import type { Point } from '../../geometry.js';
 import { coverageAt } from '../raster/probe.js';
 import { imageOf } from '../raster/surface.js';
 import type { PointerSample, Tool, ToolContext } from '../types.js';
 import type { Measure } from '../vector/measure.js';
-import { elementsUnder, onSelectionHandle } from '../vector/select.js';
+import { HIT_SLOP_PX, hitsAt, onSelectionHandle } from '../vector/select.js';
 import { movesWith } from './layersMove.js';
-import { masksAt } from './maskAt.js';
+import { masksIn, SEEN } from './maskAt.js';
 
-const SEEN = 0.5;
+type Paint = Readonly<{ shown: number; at: Point; slop: number }>;
 
 const groupPick = (layers: readonly LayerInfo[], found: LayerInfo): LayerInfo => {
 	const byId = new Map(layers.map((layer) => [layer.id, layer]));
@@ -45,46 +46,50 @@ export const autoSelect =
 		const parentOf = (layer: LayerInfo): LayerInfo | undefined =>
 			layer.parentId === undefined ? undefined : byId.get(layer.parentId);
 
+		const UNPAINTED: Paint = { shown: 0, at: point, slop: 0 };
+
 		const elements = new Map<string, SVGGraphicsElement | undefined>();
 		const elementOf = (layer: LayerInfo): SVGGraphicsElement | undefined => {
 			if (!elements.has(layer.id)) elements.set(layer.id, document.layer(layer.id));
 			return elements.get(layer.id);
 		};
 
-		const masks = masksAt(document, measure, point);
+		const { scale } = context.viewport;
+		const masks = masksIn(document.root, scale);
 		const masksRead = new Map<string, number>();
 
-		const maskOf = (layer: LayerInfo): number => {
-			const known = masksRead.get(layer.id);
+		const maskOf = (layer: LayerInfo, { at, slop }: Paint): number => {
+			const key = `${at.x} ${at.y} ${slop} ${layer.id}`;
+			const known = masksRead.get(key);
 			if (known !== undefined) return known;
 			const element = elementOf(layer);
-			const lets = element === undefined ? 1 : masks.layer(element, layer.clipped === true);
-			masksRead.set(layer.id, lets);
+			const lets =
+				element === undefined ? 1 : masks.own(element, at, slop, layer.clipped === true);
+			masksRead.set(key, lets);
 			return lets;
 		};
 
-		const pictureShown = (layer: LayerInfo): number => {
+		const pictureShown = (layer: LayerInfo): Paint => {
 			const alpha = coverageAt(document, layer.id, point.x, point.y);
-			if (alpha <= SEEN || layer.loose) return alpha;
-			const element = elementOf(layer);
+			const element = layer.loose || alpha <= SEEN ? undefined : elementOf(layer);
 			const image = element === undefined ? undefined : imageOf(element);
-			return image === undefined ? alpha : alpha * masks.within(image);
+			const shown = image === undefined ? alpha : alpha * masks.within(image, point, 0);
+			return { shown, at: point, slop: 0 };
 		};
 
-		const elementShown = (layer: LayerInfo): number => {
+		const elementShown = (layer: LayerInfo): Paint => {
 			const element = elementOf(layer);
-			return element === undefined
-				? 0
-				: elementsUnder(measure, element, point, context.viewport.scale).reduceRight(
-						(most, each) =>
-							most === 1
-								? most
-								: Math.max(most, each === element ? 1 : masks.within(each)),
-						0
-					);
+			const hits = element === undefined ? [] : hitsAt(measure, element, point, scale, masks);
+			return hits.reduceRight<Paint>(
+				(most, hit) => {
+					const shown = most.shown === 1 ? 0 : hit.shown();
+					return shown > most.shown ? { ...most, shown, at: hit.at } : most;
+				},
+				{ shown: 0, at: point, slop: HIT_SLOP_PX / scale }
+			);
 		};
 
-		const ownPaint = (layer: LayerInfo): number =>
+		const ownPaint = (layer: LayerInfo): Paint =>
 			layer.kind === 'raster' ? pictureShown(layer) : elementShown(layer);
 
 		const clipOf = (layer: LayerInfo): number => {
@@ -92,22 +97,21 @@ export const autoSelect =
 			const element = elementOf(layer);
 			const base = element === undefined ? undefined : clipBaseOf(document.root, element);
 			const below = byId.get(base?.getAttribute('id') ?? '');
-			return below === undefined ? 0 : paintOf(below);
+			return below === undefined ? 0 : paintOf(below).shown;
 		};
 
-		const paintOf = (layer: LayerInfo): number => {
-			if (layer.hidden) return 0;
-			const own =
-				layer.kind === 'group'
-					? Math.max(
-							0,
-							...layers.filter((each) => each.parentId === layer.id).map(paintOf)
-						)
-					: ownPaint(layer);
-			const faint = own * layer.opacity;
-			if (faint <= SEEN) return faint;
-			const masked = faint * maskOf(layer);
-			return masked <= SEEN ? masked : masked * clipOf(layer);
+		const groupPaint = (group: LayerInfo): Paint =>
+			layers
+				.filter((each) => each.parentId === group.id)
+				.map(paintOf)
+				.reduce((most, each) => (each.shown > most.shown ? each : most), UNPAINTED);
+
+		const paintOf = (layer: LayerInfo): Paint => {
+			if (layer.hidden) return UNPAINTED;
+			const own = layer.kind === 'group' ? groupPaint(layer) : ownPaint(layer);
+			const faint = own.shown * layer.opacity;
+			const masked = faint <= SEEN ? faint : faint * maskOf(layer, own);
+			return { ...own, shown: masked <= SEEN ? masked : masked * clipOf(layer) };
 		};
 
 		const opacityAbove = (layer: LayerInfo): number => {
@@ -121,18 +125,19 @@ export const autoSelect =
 			return layer.locked || (parent !== undefined && isLocked(parent));
 		};
 
-		const clipsAbove = (layer: LayerInfo): number => {
+		const clipsAbove = (layer: LayerInfo, paint: Paint): number => {
 			const parent = parentOf(layer);
 			if (parent === undefined) return 1;
-			const lets = maskOf(parent);
-			return lets <= SEEN ? lets : lets * clipOf(parent) * clipsAbove(parent);
+			const lets = maskOf(parent, paint);
+			return lets <= SEEN ? lets : lets * clipOf(parent) * clipsAbove(parent, paint);
 		};
 
 		const seen = (layer: LayerInfo): number => {
 			const above = opacityAbove(layer);
 			if (layer.opacity * above <= SEEN) return 0;
-			const paint = paintOf(layer) * above;
-			return paint <= SEEN ? paint : paint * clipsAbove(layer);
+			const paint = paintOf(layer);
+			const shown = paint.shown * above;
+			return shown <= SEEN ? shown : shown * clipsAbove(layer, paint);
 		};
 
 		const found = [...layers]

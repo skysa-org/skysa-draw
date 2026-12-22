@@ -73,6 +73,10 @@ const declarationsOf = (element: Element): readonly Declaration[] =>
 					};
 		});
 
+/** The properties `style` sets, as many times as it sets each. */
+export const styleNames = (element: Element): readonly string[] =>
+	declarationsOf(element).map((declaration) => declaration.property);
+
 /** A property's value in `style`, the last one where it is given twice, as CSS has it. */
 export const styleValue = (element: Element, property: string): string | undefined =>
 	declarationsOf(element)
