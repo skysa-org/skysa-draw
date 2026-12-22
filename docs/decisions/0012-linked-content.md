@@ -26,6 +26,7 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
   The button has the editor write what it holds (`settleEditors`), and does nothing but say so where a write failed; then it leaves the drawing's name in `sessionStorage` and reloads.
   The new page takes the name out as it starts, and does not add the policy.
   It does not reload where the drawing was left while the editor wrote, and the name is taken out again where the page is still there after 10 s, as it is when the user keeps it from leaving.
+  A reload that takes longer than that loses the request with it, so the page comes back with the pictures blocked and the notice offers them again.
 - **For that one drawing.**
   The policy goes in before any other drawing is put in the page, and a page loaded in any other way has it from the start.
 - **The cost is the undo history**, which is in memory; the notice says so where there is one.
@@ -36,9 +37,13 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
   Both get their pixels from `renderLayers` (`document/layerPixels.ts`), which asks `linksOutside` (`document/outsideLinks.ts`) first; whatever else is ever to replace layers with pixels goes through it too.
   Before, the link went without a word, and with the picture blocked the user could not see that there had been one.
 - **It counts any link out of the drawing**, in the layers, in what they refer to however far, and in a stylesheet: an `href` or a `url()` that is not a `data:` URL or a `#fragment`, a file beside the drawing among them.
-  A stylesheet's own `url()` counts whichever elements it reaches, and so may refuse a layer it does not style: refusing one too many loses nothing.
+  A stylesheet's own `url()` counts whichever elements it reaches, so a layer it does not style is refused too: that loses none of the drawing, but the layer cannot be drawn as pixels until the rule is out of the file, which the editor has no way to do.
   An `@import` and an `@font-face` in the drawing's own stylesheets do not count, since they stay in it and are never loaded, nor where an `<a>` leads.
+  Of an element's attributes it reads `href`, `style` and the presentation attributes that take a `url()`, and not the root's own, which stay in the file.
   This is the one place that reads CSS for links, and only to refuse; the block does not rest on it.
+- **It is a tokenizer of our own**, one pass forward over strings, comments, escapes, `url()` and at-rules (`document/cssLinks.ts`), and a list of the elements reached, each read once, so a stylesheet of tens of megabytes or one never closed takes time in its length and no stack; where it fails all the same, the answer is that something would be lost.
+  Not patterns, which ran out of stack over an embedded font and took seconds over a rule never closed.
+  Not the browser's own `CSSStyleSheet`, which fetches nothing but crashes Chromium's tab over 5,000 blocks open one in another, leaves the links in a custom property as they are written, and drops what it does not know.
 - The notice says to use Place picture… in the link's place, which puts the picture's own bytes in the drawing.
 - Image size with Resample is refused for a linked picture as it was, since its pixels cannot be read.
 

@@ -411,6 +411,13 @@ describe('rasterize', () => {
 			'a stylesheet of the drawing',
 			layerTwoOf('<rect class="a"/>', `<style>.a{mask-image:url(${FAR})}</style>`),
 		],
+		[
+			'a stylesheet, after an import in a comment',
+			layerTwoOf(
+				'<rect class="a"/>',
+				`<style>/* @import url(x) */.a{mask-image:url(${FAR})}</style>`
+			),
+		],
 		['a font in a stylesheet of its own', layerTwoOf(`<style>@import "${FAR}";</style>`)],
 	])('is refused where it would lose what the layer links as %s', async (_what, text) => {
 		const document = opened(text);
@@ -428,6 +435,20 @@ describe('rasterize', () => {
 				'<rect style="fill:url(&quot;#p&quot;)"/><use xlink:href="#layer-1"/>',
 				`<defs><pattern id="p">${image(PNG)}</pattern></defs>`
 			),
+		],
+		[
+			'words that only look like links',
+			layerTwoOf(
+				`<rect aria-label="see url(${FAR})" data-name="url(a.png)"/><title>url(${FAR})</title>`
+			),
+		],
+		[
+			'a linked background on the root, which stays there',
+			layerTwoOf('<rect/>').replace('<svg ', `<svg style="background:url(${FAR})" `),
+		],
+		[
+			'an address in a comment',
+			layerTwoOf('<rect/>', `<style>/* from url(${FAR}) */.a{fill:red}</style>`),
 		],
 		['a link to follow', layerTwoOf('<a href="https://pictures.example/"><rect/></a>')],
 		['a linked picture in another layer', layerTwoOf('<rect/>').replace(PNG, FAR)],
@@ -451,6 +472,38 @@ describe('rasterize', () => {
 		],
 	])('is done for %s', async (_what, text) => {
 		expect(await rasterizeLayer(opened(text), 'layer-2')).toBe('done');
+	});
+
+	it('is done beside an embedded font of 20 MB, and rules never closed, in time', async () => {
+		const styled = (css: string) => layerTwoOf('<rect/>', `<style>${css}</style>`);
+		const font = `@font-face{font-family:A;src:url(data:font/woff2;base64,${'A'.repeat(20_000_000)})}`;
+		expect(await rasterizeLayer(opened(styled(font)), 'layer-2')).toBe('done');
+		const document = opened(styled('@font-face{'.repeat(22_000)));
+		const began = performance.now();
+		expect(await rasterizeLayer(document, 'layer-2')).toBe('done');
+		expect(performance.now() - began).toBeLessThan(3_000);
+	});
+
+	it('walks a chain of 10,000 definitions, to a link at its end and to none', async () => {
+		const chain = (end: string) =>
+			layerTwoOf(
+				'<rect fill="url(#p0)"/>',
+				`<defs>${Array.from(
+					{ length: 10_000 },
+					(_, index) =>
+						`<pattern id="p${String(index)}"><rect fill="url(#p${String(index + 1)})"/></pattern>`
+				).join('')}<pattern id="p10000">${end}</pattern></defs>`
+			);
+		expect(await rasterizeLayer(opened(chain(image(FAR))), 'layer-2')).toBe('linked');
+		expect(await rasterizeLayer(opened(chain(image(PNG))), 'layer-2')).toBe('done');
+	});
+
+	it('is refused, and says so, where the links cannot be read', async () => {
+		const document = opened();
+		vi.spyOn(document.root, 'querySelectorAll').mockImplementationOnce(() => {
+			throw new RangeError('Maximum call stack size exceeded');
+		});
+		expect(await rasterizeLayer(document, 'layer-2')).toBe('linked');
 	});
 
 	it('is refused as a merge into pixels is, on either layer, and not as a merge of vectors', async () => {

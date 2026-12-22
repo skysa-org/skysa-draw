@@ -5,7 +5,7 @@ import { canvasToPng } from '../pictures/encode.js';
 import { pixelGrid } from '../tools/raster/pixels.js';
 import type { CanvasBox } from './crop.js';
 import { idsReferencedIn, isSvgElement } from './dom.js';
-import { layerById } from './layers.js';
+import { layerElementsOf } from './layers.js';
 import { linksOutside } from './outsideLinks.js';
 
 export type RenderedImage = Readonly<{
@@ -19,34 +19,26 @@ export type RenderedImage = Readonly<{
 const isShared = (element: Element): boolean =>
 	isSvgElement(element, 'defs') || isSvgElement(element, 'style');
 
+const firstById = <T extends Element>(elements: readonly T[]): ReadonlyMap<string, T> =>
+	new Map([...elements].reverse().map((element) => [element.getAttribute('id') ?? '', element]));
+
 const usedLayers = (
 	root: Element,
 	from: readonly Element[],
 	included: ReadonlySet<string>
 ): readonly Element[] => {
-	const step = (
-		pending: readonly string[],
-		seen: ReadonlySet<string>,
-		found: readonly Element[]
-	): readonly Element[] => {
-		const [id, ...rest] = pending;
-		if (id === undefined) return found;
-		if (seen.has(id)) return step(rest, seen, found);
-		const nextSeen = new Set([...seen, id]);
-		const layer = layerById(root, id);
-		const definition =
-			layer === undefined
-				? [...root.querySelectorAll('defs [id]')].find(
-						(each) => each.getAttribute('id') === id
-					)
-				: undefined;
-		const source = layer ?? definition;
-		if (source === undefined) return step(rest, nextSeen, found);
-		const more = [...idsReferencedIn(source)];
-		return step([...rest, ...more], nextSeen, layer === undefined ? found : [...found, layer]);
-	};
-	const start = from.flatMap((element) => [...idsReferencedIn(element)]);
-	return step(start, included, []);
+	const layers = firstById(layerElementsOf(root));
+	const definitions = firstById([...root.querySelectorAll('defs [id]')]);
+	const waiting = new Set(from.flatMap((element) => [...idsReferencedIn(element)]));
+	// eslint-disable-next-line functional/no-loop-statements -- a set read while it grows, each id once: recursion runs out of stack over a chain of thousands
+	for (const id of waiting) {
+		const source = included.has(id) ? undefined : (layers.get(id) ?? definitions.get(id));
+		if (source !== undefined) idsReferencedIn(source).forEach((next) => waiting.add(next));
+	}
+	return [...waiting].flatMap((id) => {
+		const layer = included.has(id) ? undefined : layers.get(id);
+		return layer === undefined ? [] : [layer];
+	});
 };
 
 const layersSvgText = (root: SVGSVGElement, layers: readonly Element[]): string => {

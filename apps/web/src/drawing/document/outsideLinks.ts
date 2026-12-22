@@ -1,81 +1,64 @@
+import { type Links, linksInCss, linksOf, NO_LINKS } from './cssLinks.js';
 import { isSvgElement } from './dom.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
 
-const ESCAPE = /\\(?:([0-9a-f]{1,6})\s?|([^]))/gi;
-const LAST_CODE_POINT = 0x10ffff;
+const CSS_ATTRIBUTES: ReadonlySet<string> = new Set([
+	'style',
+	'fill',
+	'stroke',
+	'filter',
+	'mask',
+	'mask-image',
+	'clip-path',
+	'marker',
+	'marker-start',
+	'marker-mid',
+	'marker-end',
+	'cursor',
+]);
 
-const unescaped = (css: string): string =>
-	css.includes('\\')
-		? css.replace(ESCAPE, (_, hex: string | undefined, character: string | undefined) => {
-				if (hex === undefined) return character ?? '';
-				const code = Number.parseInt(hex, 16);
-				return code > LAST_CODE_POINT ? '\ufffd' : String.fromCodePoint(code);
-			})
-		: css;
-
-const URL_FUNCTION = /(?:url|src)\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)?/gi;
-const NAMESPACE_RULE = /@namespace[^;]*;/gi;
-const IMPORT_RULE =
-	/@import\s*(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*(?:;|$)/gi;
-const IMPORTED_BY_NAME = /@import\s*["']/i;
-const FONT_FACE_RULE = /@font-face\s*\{(?:"[^"]*"|'[^']*'|[^}"'])*\}/gi;
-const OWN_STRING = /type\(\s*(?:"[^"]*"|'[^']*')\s*\)|"\s*data:[^"]*"|'\s*data:[^']*'/gi;
-const IMAGE_SET_BY_NAME = /image-set\([^;{}]*["']/i;
-
-const INSIDE = /^\s*(?:data:|#|$)/i;
-
-type Found = Readonly<{ outside: boolean; ids: readonly string[] }>;
-
-const NOTHING: Found = { outside: false, ids: [] };
-
-const idOf = (link: string): readonly string[] => {
-	const at = link.trim();
-	return at.startsWith('#') && at.length > 1 ? [at.slice(1)] : [];
-};
-
-const inCss = (text: string): Found => {
-	if (!/[(\\@]/.test(text)) return NOTHING;
-	const css = unescaped(text).replace(NAMESPACE_RULE, '');
-	const urls = [...css.matchAll(URL_FUNCTION)].map(
-		([, double, single, bare]) => double ?? single ?? bare ?? ''
-	);
-	const rest = css.replace(URL_FUNCTION, '').replace(OWN_STRING, '');
-	return {
-		outside:
-			urls.some((url) => !INSIDE.test(url)) ||
-			IMAGE_SET_BY_NAME.test(rest) ||
-			IMPORTED_BY_NAME.test(rest),
-		ids: urls.flatMap(idOf),
-	};
-};
-
-const inAttribute = (element: Element, attribute: Attr): Found => {
-	const link =
-		attribute.localName === 'href' &&
-		(attribute.namespaceURI === null || attribute.namespaceURI === XLINK_NAMESPACE);
-	if (link) {
-		if (isSvgElement(element, 'a')) return NOTHING;
-		return { outside: !INSIDE.test(attribute.value), ids: idOf(attribute.value) };
+const inAttribute = (element: Element, attribute: Attr): Links => {
+	const { localName, namespaceURI, value } = attribute;
+	if (localName === 'href' && (namespaceURI === null || namespaceURI === XLINK_NAMESPACE)) {
+		return isSvgElement(element, 'a') ? NO_LINKS : linksOf(value);
 	}
-	return attribute.namespaceURI === null ? inCss(attribute.value) : NOTHING;
+	return namespaceURI === null && CSS_ATTRIBUTES.has(localName)
+		? linksInCss(value, 'count')
+		: NO_LINKS;
 };
 
-const joined = (found: readonly Found[]): Found => ({
-	outside: found.some(({ outside }) => outside),
-	ids: found.flatMap(({ ids }) => ids),
-});
+const inElement = (element: Element): readonly Links[] => [
+	...[...element.attributes].map((attribute) => inAttribute(element, attribute)),
+	...(isSvgElement(element, 'style') ? [linksInCss(element.textContent, 'count')] : []),
+];
 
-const inElement = (element: Element): Found =>
-	joined([
-		...[...element.attributes].map((attribute) => inAttribute(element, attribute)),
-		...(isSvgElement(element, 'style') ? [inCss(element.textContent)] : []),
-	]);
-
-const inTree = (element: Element): Found =>
-	joined([element, ...element.querySelectorAll('*')].map(inElement));
-
-const inStylesheet = (style: Element): Found =>
-	inCss(unescaped(style.textContent).replace(IMPORT_RULE, '').replace(FONT_FACE_RULE, ''));
+const findOutside = (root: Element, layers: readonly Element[]): boolean => {
+	const byId = new Map(
+		[...root.querySelectorAll('[id]')]
+			.reverse()
+			.map((element) => [element.getAttribute('id') ?? '', element])
+	);
+	const waiting = new Set<Element>(layers);
+	const reach = (links: Links): void => {
+		links.ids.forEach((id) => {
+			const element = byId.get(id);
+			if (element !== undefined) waiting.add(element);
+		});
+	};
+	const sheets = [...root.querySelectorAll('style')].map((style) =>
+		linksInCss(style.textContent, 'leave')
+	);
+	if (sheets.some(({ outside }) => outside)) return true;
+	sheets.forEach(reach);
+	// eslint-disable-next-line functional/no-loop-statements -- a set read while it grows, each element once: recursion runs out of stack over a chain of thousands
+	for (const element of waiting) {
+		const found = inElement(element);
+		if (found.some(({ outside }) => outside)) return true;
+		found.forEach(reach);
+		[...element.children].forEach((child) => waiting.add(child));
+	}
+	return false;
+};
 
 /**
  * Whether drawing `layers` as pixels would lose something they link outside
@@ -84,31 +67,13 @@ const inStylesheet = (style: Element): Found =>
  * to under `root`, or in a stylesheet, which may reach them. A `data:` URL
  * and a `#fragment` are the drawing's own. A stylesheet's `@import` and
  * `@font-face` stay in the drawing and are never loaded, so they count only
- * inside a layer; where an `<a>` leads is not part of what is drawn.
+ * inside a layer; where an `<a>` leads is not part of what is drawn, and the
+ * root's own attributes stay with it. True where it cannot be told.
  */
 export const linksOutside = (root: Element, layers: readonly Element[]): boolean => {
-	const byId = new Map(
-		[...root.querySelectorAll('[id]')].map((element) => [
-			element.getAttribute('id') ?? '',
-			element,
-		])
-	);
-	const reaches = (found: Found, seen: ReadonlySet<string>): boolean => {
-		if (found.outside) return true;
-		const fresh = [...new Set(found.ids)].filter((id) => !seen.has(id));
-		if (fresh.length === 0) return false;
-		const next = fresh.flatMap((id) => {
-			const element = byId.get(id);
-			return element === undefined ? [] : [inTree(element)];
-		});
-		return reaches(joined(next), new Set([...seen, ...fresh]));
-	};
-	return reaches(
-		joined([
-			inElement(root),
-			...layers.map(inTree),
-			...[...root.querySelectorAll('style')].map(inStylesheet),
-		]),
-		new Set()
-	);
+	try {
+		return findOutside(root, layers);
+	} catch {
+		return true;
+	}
 };
