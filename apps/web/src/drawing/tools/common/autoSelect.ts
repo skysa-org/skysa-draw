@@ -99,8 +99,17 @@ export const autoSelect =
 		const ownPaint = (layer: LayerInfo): Paint =>
 			layer.kind === 'raster' ? pictureShown(layer) : elementShown(layer);
 
+		const clipsRead = new Map<string, number>();
 		const clipOf = (layer: LayerInfo): number => {
 			if (layer.clipped !== true) return 1;
+			const known = clipsRead.get(layer.id);
+			if (known !== undefined) return known;
+			const lets = baseShown(layer);
+			clipsRead.set(layer.id, lets);
+			return lets;
+		};
+
+		const baseShown = (layer: LayerInfo): number => {
 			const element = elementOf(layer);
 			const base = element === undefined ? undefined : clipBaseOf(document.root, element);
 			const below = byId.get(base?.getAttribute('id') ?? '');
@@ -113,7 +122,16 @@ export const autoSelect =
 				.map(paintOf)
 				.reduce((most, each) => (each.shown > most.shown ? each : most), UNPAINTED);
 
+		const paintsRead = new Map<string, Paint>();
 		const paintOf = (layer: LayerInfo): Paint => {
+			const known = paintsRead.get(layer.id);
+			if (known !== undefined) return known;
+			const paint = paintHere(layer);
+			paintsRead.set(layer.id, paint);
+			return paint;
+		};
+
+		const paintHere = (layer: LayerInfo): Paint => {
 			if (layer.hidden) return UNPAINTED;
 			const own = layer.kind === 'group' ? groupPaint(layer) : ownPaint(layer);
 			const faint = own.shown * layer.opacity;

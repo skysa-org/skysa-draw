@@ -674,6 +674,65 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 		expect(lookups.mock.calls.filter(([selector]) => selector === '[id]')).toHaveLength(1);
 	});
 
+	it.each([
+		['clip path', 'clip-path', `<clipPath id="c">${'<desc/>'.repeat(1000)}${SMALL}</clipPath>`],
+		['mask', 'mask', `<mask id="c">${'<desc/>'.repeat(1000)}${DARK}</mask>`],
+	])('reads what draws nothing in a %s once a press, however many use it', (_, name, defs) => {
+		const users = `<g ${name}="url(#c)">${FULL}</g>`.repeat(200);
+		const editor = over('', defs, users);
+		const inert = new Set<Element>(editor.root.querySelectorAll('desc'));
+		const reads = vi.spyOn(Element.prototype, 'localName', 'get');
+		expect(picks(editor, [20, 20])).toEqual(['below']);
+		const read = reads.mock.contexts.filter((each) => inert.has(each as Element));
+		expect(inert.size).toBe(1000);
+		expect(read.length).toBeLessThan(10 * inert.size);
+	});
+
+	it('reads each layer once a press, however deep the groups that others are clipped to', () => {
+		const nested = Array.from({ length: 12 }).reduce<string>(
+			(inside, _, i) =>
+				`<g id="g${i}" draw:kind="group">${inside}<g id="on${i}" draw:kind="vector" mask="url(#clip-${i})">${FULL}</g></g>`,
+			`<g id="base" draw:kind="vector">${FULL}</g>`
+		);
+		const clips = Array.from(
+			{ length: 12 },
+			(_, i) =>
+				`<mask id="clip-${i}" style="mask-type:alpha"><use href="#${i === 0 ? 'base' : `g${i - 1}`}"/></mask>`
+		).join('');
+		const editor = open(`<defs>${clips}</defs>${nested}`);
+		const measured = vi.fn(measure);
+		const found = autoSelect(measured)(contextFor(editor), pressAt(20, 20));
+		expect(editor.snapshot().layers.filter((layer) => layer.clipped)).toHaveLength(12);
+		expect(found?.id).toBe('on11');
+		expect(measured.mock.calls.length).toBeLessThan(100);
+	});
+
+	it('ends a press at its limit however the clip paths multiply, and shows the rest', () => {
+		const doubling = Array.from({ length: 30 }, (_, i) => {
+			const inside =
+				i === 0 ? SMALL : `<rect ${WHOLE} clip-path="url(#c${i - 1})"/>`.repeat(2);
+			return `<clipPath id="c${i}">${inside}</clipPath>`;
+		}).join('');
+		const editor = over('clip-path="url(#c29)"', doubling);
+		expect(picks(editor, [20, 20])).toEqual(['top']);
+		expect(picks(over('clip-path="url(#c3)"', doubling), [20, 20])).toEqual(['below']);
+	});
+
+	it.each([
+		['an open parenthesis', 'fill:rgb(;clip-path:url(#c)'],
+		['a closed one too many', 'fill:red);clip-path:url(#c)'],
+		['a string', 'fill:url("x;clip-path:url(#c);fill:")'],
+		['a comment', 'fill:red/*;clip-path:url(#c);fill:*/'],
+		['braces', 'fill:{;clip-path:url(#c);fill:}'],
+		['an escape', 'fill:\\;clip-path:url(#c)'],
+		['brackets', 'fill:[;clip-path:url(#c);fill:]'],
+	])('reads no clip path from a style with %s, which may hold it as text', (_, style) => {
+		const defs = `<clipPath id="c">${SMALL}</clipPath>`;
+		const styled = (text: string) => over(`style='${text}'`, defs);
+		expect(picks(styled('fill:rgb(0,0,0);clip-path:url(#c)'), [20, 20])).toEqual(['below']);
+		expect(picks(styled(style), [20, 20])).toEqual(['top']);
+	});
+
 	it('keeps the 4 px off an edge round a clip path, so a thin line clipped to its box is as easy to hit', () => {
 		const line = (body: string) =>
 			over(
