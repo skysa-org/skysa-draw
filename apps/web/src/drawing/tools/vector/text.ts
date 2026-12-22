@@ -70,7 +70,7 @@ type Restyle = Readonly<{ size: number | undefined; fill: string | undefined }>;
 
 const nothing = (): undefined => undefined;
 
-const PLAIN_SIZE = /^(\d+\.?\d*|\.\d+)(?:px)?$/;
+const PLAIN_SIZE = /^(\d+(?:\.\d*)?|\.\d+)(?:px)?$/;
 
 const computedOf = (context: ToolContext, element: Element): CSSStyleDeclaration | undefined =>
 	context.host.ownerDocument.defaultView?.getComputedStyle(element);

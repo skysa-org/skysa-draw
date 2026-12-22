@@ -34,6 +34,30 @@ describe('parseColor', () => {
 		expect(parseColor('hsl(40 0% 100%)')).toEqual([255, 255, 255, 255]);
 	});
 
+	it('reads the modern form of either function, its numbers bare or percentages, and exponents', () => {
+		expect(parseColor('rgb(1e2 0 50% / .5)')).toEqual([100, 0, 128, 128]);
+		expect(parseColor('hsl(120 100 25)')).toEqual([0, 128, 0, 255]);
+	});
+
+	it('reads a value in time that grows with its length, so a hostile file cannot hold the tab', () => {
+		const timeOf = (length: number): number => {
+			const digits = '1'.repeat(length);
+			const spaces = ' '.repeat(length);
+			const hostile = [
+				`rgb(${digits}`,
+				`rgb(${digits}x, 0, 0)`,
+				`rgb(0.${digits}x 0 0)`,
+				`hsl(${digits}e x x)`,
+				`rgb(1${spaces}2${spaces}x)`,
+				`#${digits}`,
+			];
+			const from = performance.now();
+			expect(hostile.map(parseColor).every((read) => read === undefined)).toBe(true);
+			return performance.now() - from;
+		};
+		expect(timeOf(400_000)).toBeLessThan(5000);
+	});
+
 	it.each([
 		'none',
 		'currentColor',
@@ -45,6 +69,19 @@ describe('parseColor', () => {
 		'rgb(1, 2)',
 		'hsl(0, 100%)',
 		'constructor',
+		'rgb(1, 2 3)',
+		'rgb(1 2, 3)',
+		'rgb(1, 2, 3 / 0.5)',
+		'rgb(1 2 3, 0.5)',
+		'rgb(1 2 3 4)',
+		'rgb(1 2 3 / 0.5 / 0.5)',
+		'rgb(1 2 3 / half)',
+		'rgb(1, 2, 3,)',
+		'rgb(1, 2%, 3)',
+		'rgb(1deg 2 3)',
+		'hsl(1, 2, 3)',
+		'hsl(1% 2% 3%)',
+		'hsl(1e999 2% 3%)',
 		'',
 	])('is undefined for %j, which says no color of its own', (css) => {
 		expect(parseColor(css)).toBeUndefined();

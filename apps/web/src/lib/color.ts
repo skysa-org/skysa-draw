@@ -46,19 +46,9 @@ const CLEAR: Rgba = [0, 0, 0, 0];
 
 const HEX = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)`;
-const BETWEEN = String.raw`(?:\s*,\s*|\s+)`;
-const ALPHA = String.raw`(?:\s*[,/]\s*(${NUMBER}%?))?`;
+const CALL = /^(rgb|hsl)a?\(([^()]*)\)$/;
 
-const RGB = new RegExp(
-	String.raw`^rgba?\(\s*(${NUMBER}%?)${BETWEEN}(${NUMBER}%?)${BETWEEN}(${NUMBER}%?)${ALPHA}\s*\)$`,
-	'i'
-);
-
-const HSL = new RegExp(
-	String.raw`^hsla?\(\s*(${NUMBER})(deg|grad|rad|turn)?${BETWEEN}(${NUMBER})%?${BETWEEN}(${NUMBER})%?${ALPHA}\s*\)$`,
-	'i'
-);
+const VALUE = /^([+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?)(%|deg|grad|rad|turn)?$/;
 
 const DEGREES: Readonly<Record<string, number>> = {
 	deg: 1,
@@ -69,13 +59,15 @@ const DEGREES: Readonly<Record<string, number>> = {
 
 const clamp255 = (value: number): number => Math.min(255, Math.max(0, Math.round(value)));
 
-const channelOf = (text: string): number =>
-	text.endsWith('%') ? clamp255((Number(text.slice(0, -1)) * 255) / 100) : clamp255(Number(text));
+type Value = Readonly<{ number: number; unit: string }>;
 
-const alphaOf = (text: string | undefined): number => {
-	if (text === undefined) return 255;
-	return text.endsWith('%') ? channelOf(text) : clamp255(Number(text) * 255);
-};
+type Triple = readonly [Value, Value, Value];
+
+const channelOf = ({ number, unit }: Value): number =>
+	clamp255(unit === '%' ? (number * 255) / 100 : number);
+
+const alphaOf = ({ number, unit }: Value): number =>
+	clamp255((unit === '%' ? number / 100 : number) * 255);
 
 const eightDigits = (hex: string): string => {
 	if (hex.length === 6) return `${hex}ff`;
@@ -90,7 +82,7 @@ const fromHex = (hex: string): Rgba => {
 	return [at(0), at(2), at(4), at(6)];
 };
 
-const fraction = (percent: string): number => Math.min(1, Math.max(0, Number(percent) / 100));
+const fraction = (percent: number): number => Math.min(1, Math.max(0, percent / 100));
 
 // https://www.w3.org/TR/css-color-4/#hsl-to-rgb
 const fromHsl = (hue: number, saturation: number, lightness: number, alpha: number): Rgba => {
@@ -101,6 +93,37 @@ const fromHsl = (hue: number, saturation: number, lightness: number, alpha: numb
 		return clamp255(255 * (lightness - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
 	};
 	return [at(0), at(8), at(4), alpha];
+};
+
+const OPAQUE: Value = { number: 1, unit: '' };
+
+const valueOf = (text: string): Value | undefined => {
+	const [, number, unit = ''] = VALUE.exec(text.trim()) ?? [];
+	return Number.isFinite(Number(number)) ? { number: Number(number), unit } : undefined;
+};
+
+// https://www.w3.org/TR/css-color-4/#color-syntax
+const argumentsOf = (text: string): readonly string[] => {
+	if (text.includes(',')) return text.split(',');
+	const [channels = '', ...alpha] = text.split('/');
+	const three = channels.trim().split(/\s+/);
+	return three.length === 3 ? [...three, ...alpha] : [];
+};
+
+const isPlain = ({ unit }: Value): boolean => unit === '' || unit === '%';
+
+const rgbOf = ([r, g, b]: Triple, legacy: boolean, alpha: number): Rgba | undefined => {
+	if (![r, g, b].every(isPlain)) return undefined;
+	if (legacy && (r.unit !== g.unit || g.unit !== b.unit)) return undefined;
+	return [channelOf(r), channelOf(g), channelOf(b), alpha];
+};
+
+const hslOf = ([h, s, l]: Triple, legacy: boolean, alpha: number): Rgba | undefined => {
+	if (h.unit === '%' || ![s, l].every(legacy ? ({ unit }) => unit === '%' : isPlain)) {
+		return undefined;
+	}
+	const degrees = h.number * (DEGREES[h.unit] ?? 1);
+	return fromHsl(degrees, fraction(s.number), fraction(l.number), alpha);
 };
 
 /**
@@ -114,18 +137,15 @@ export const parseColor = (css: string): Rgba | undefined => {
 	if (text === 'transparent') return CLEAR;
 	const hex = HEX.exec(text)?.[1] ?? NAMED.get(text);
 	if (hex !== undefined) return fromHex(hex);
-	const [, r, g, b, over] = RGB.exec(text) ?? [];
-	if (r !== undefined && g !== undefined && b !== undefined) {
-		return [channelOf(r), channelOf(g), channelOf(b), alphaOf(over)];
-	}
-	const [, h, unit, s, l, alpha] = HSL.exec(text) ?? [];
-	if (h === undefined || s === undefined || l === undefined) return undefined;
-	return fromHsl(
-		Number(h) * (DEGREES[unit ?? 'deg'] ?? 1),
-		fraction(s),
-		fraction(l),
-		alphaOf(alpha)
-	);
+	const [, kind, inside] = CALL.exec(text) ?? [];
+	if (inside === undefined) return undefined;
+	const given = argumentsOf(inside).map(valueOf);
+	const values = given.filter((value) => value !== undefined);
+	const [first, second, third, alpha = OPAQUE] = values;
+	if (first === undefined || second === undefined || third === undefined) return undefined;
+	if (values.length < given.length || given.length > 4 || !isPlain(alpha)) return undefined;
+	const read = kind === 'rgb' ? rgbOf : hslOf;
+	return read([first, second, third], inside.includes(','), alphaOf(alpha));
 };
 
 /** A color that shows nothing, `transparent` or any with no alpha, which paints as `none` does. */
