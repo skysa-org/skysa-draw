@@ -1,5 +1,5 @@
 import { slugify } from '@skysa/draw-core';
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 
 import { ColorField } from '../../components/ui/ColorField.js';
 import { DialogForm } from '../../components/ui/DialogForm.js';
@@ -9,7 +9,9 @@ import { useSizeClass } from '../../components/ui/sizeClass.js';
 import { download } from '../../files/download.js';
 import { type MessageKey, t } from '../../i18n/t.js';
 import { canvasBoxOf } from '../document/crop.js';
+import { layerElementsOf } from '../document/layers.js';
 import type { EditorDocument } from '../document/model.js';
+import { linksOutside } from '../document/outsideLinks.js';
 import { fileName, REVOKE_AFTER_MS } from './download.js';
 import {
 	DEFAULT_BACKGROUND,
@@ -72,6 +74,11 @@ const ExportForm = ({
 	const { format, scale, background } = choices;
 	const size = exportSize(canvasBoxOf(document.root, document.size), Number(scale));
 
+	const leavesOut = useMemo(
+		() => linksOutside(document.root, layerElementsOf(document.root)),
+		[document]
+	);
+
 	const finish = (blob: Blob | undefined) => {
 		if (form.current === null) return;
 		setBusy(false);
@@ -125,6 +132,7 @@ const ExportForm = ({
 							{t('exporting.capped', { max: EXPORT_MAX_SIDE })}
 						</p>
 					)}
+					{leavesOut && <p className="export-note">{t('exporting.linked')}</p>}
 				</>
 			)}
 			{format === 'jpeg' && (

@@ -6,6 +6,7 @@ import { pixelGrid } from '../tools/raster/pixels.js';
 import type { CanvasBox } from './crop.js';
 import { idsReferencedIn, isSvgElement } from './dom.js';
 import { layerById } from './layers.js';
+import { linksOutside } from './outsideLinks.js';
 
 export type RenderedImage = Readonly<{
 	href: string;
@@ -62,13 +63,16 @@ const layersSvgText = (root: SVGSVGElement, layers: readonly Element[]): string 
 /**
  * The layers rendered over the canvas and encoded as a PNG `data:` URL, with
  * the canvas as the picture's place; nothing where the browser cannot render
- * (jsdom) or would not encode.
+ * (jsdom) or would not encode, and `linked` where the picture would lack what
+ * the layers link outside the drawing. Whatever puts pixels in the place of
+ * layers gets them here, so it cannot lose such a link.
  */
 export const renderLayers = async (
 	root: SVGSVGElement,
 	layers: readonly Element[],
 	box: CanvasBox
-): Promise<RenderedImage | undefined> => {
+): Promise<RenderedImage | 'linked' | undefined> => {
+	if (linksOutside(root, layers)) return 'linked';
 	const grid = pixelGrid(box);
 	const canvas = await renderSvg(layersSvgText(root, layers), box, grid.width, grid.height);
 	if (canvas === undefined) return undefined;

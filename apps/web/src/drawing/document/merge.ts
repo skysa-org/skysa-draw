@@ -29,7 +29,7 @@ import type { Command, EditorDocument } from './model.js';
 import { XLINK_NAMESPACE, XMLNS_NAMESPACE } from './namespaces.js';
 
 /** What became of a merge or a rasterize, for the panel to tell the user. */
-export type LayerJob = 'done' | 'unrenderable' | 'changed' | 'nothing';
+export type LayerJob = 'done' | 'unrenderable' | 'linked' | 'changed' | 'nothing';
 
 type MergeProblem = 'bottom' | 'hidden' | 'locked';
 
@@ -302,6 +302,7 @@ const afterRender = (
 	const box = canvasBoxOf(document.root, document.size);
 	const job = renderLayers(document.root, layers, box).then((image): LayerJob => {
 		if (image === undefined) return 'unrenderable';
+		if (image === 'linked') return 'linked';
 		if (document.snapshot().version !== version) return 'changed';
 		document.execute(command(image));
 		return 'done';

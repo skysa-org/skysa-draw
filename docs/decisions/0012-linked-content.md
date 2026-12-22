@@ -12,7 +12,7 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
   `linkedPictures.start()` (`apps/web/src/drawing/linkedPictures.ts`) puts `<meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:">` in the page's head, as the app starts and before anything is shown; a session does it again before it puts a drawing in the page, which changes nothing where it is there.
   A second policy only tightens the header's, so `img-src https:` in `public/_headers` is what a drawing may load once asked, and `default-src`, `style-src`, `font-src` and `connect-src` refuse a linked stylesheet, font or anything else always.
 - **It covers every way a drawing names a picture**, since it is the request that is refused: `<image>`, `<feImage>`, `mask`, `clip-path`, `fill`, `stroke`, `marker-*`, `cursor`, and in CSS `background`, `border-image`, `list-style`, `content`, `image-set()`, `shape-outside`, a custom property and a keyframe, whatever escapes they are written with, and one that a later edit, undo, paste or sync puts there.
-  Nothing in the app reads CSS to find them.
+  The block reads no CSS to find them.
 - **The file is not touched.**
   The DOM keeps the links, so what is serialized does, and a drawing opened is not dirty.
 - **The browser says when it refused one**, with a `securitypolicyviolation` event for `img-src`, and that is what shows the notice; so a drawing that links nothing has none, and one whose link is only reached later has it then.
@@ -26,6 +26,18 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 - **For that one drawing.**
   The policy goes in before any other drawing is put in the page, and a page loaded in any other way has it from the start.
 - **The cost is the undo history**, which is in memory; the notice says so where there is one.
+
+## Where a layer becomes pixels
+
+- **Rasterize, and a merge that involves pixels, are refused where they would lose a link**, blocked or loaded, since the render draws nothing linked and what is put in the layer's place would hold neither the picture nor its link.
+  Both get their pixels from `renderLayers` (`document/layerPixels.ts`), which asks `linksOutside` (`document/outsideLinks.ts`) first; whatever else is ever to replace layers with pixels goes through it too.
+  Before, the link went without a word, and with the picture blocked the user could not see that there had been one.
+- **It counts any link out of the drawing**, in the layers, in what they refer to however far, and in a stylesheet: an `href` or a `url()` that is not a `data:` URL or a `#fragment`, a file beside the drawing among them.
+  A stylesheet's own `url()` counts whichever elements it reaches, and so may refuse a layer it does not style: refusing one too many loses nothing.
+  An `@import` and an `@font-face` in the drawing's own stylesheets do not count, since they stay in it and are never loaded, nor where an `<a>` leads.
+  This is the one place that reads CSS for links, and only to refuse; the block does not rest on it.
+- The notice says to use Place picture… in the link's place, which puts the picture's own bytes in the drawing.
+- Image size with Resample is refused for a linked picture as it was, since its pixels cannot be read.
 
 ## Rejected
 
@@ -43,5 +55,5 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 ## What it does not do
 
 - A raster tool cannot paint on a linked picture, blocked or loaded, since a canvas that another host's picture was drawn on cannot be read back; it says so and writes nothing, as before.
-- An export as a picture, a merge that involves pixels and a rasterize leave a linked picture out, as they did, blocked or loaded.
+- An export as a picture leaves a linked picture out, blocked or loaded, and its dialog says so; an SVG export keeps the link.
 - Once loaded, a change to the same drawing that sync brings is loaded with it.
