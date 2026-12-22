@@ -20,7 +20,9 @@ import { AUTOSAVE_DEBOUNCE_MS } from '../../src/drawing/useOpenDrawing.js';
 import { bindConnection, showConnection } from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import {
+	createDatabase,
 	type DrawDatabase,
+	drawingKey,
 	type DrawingRecord,
 	drawingRef,
 	LOCAL_CONNECTION_ID,
@@ -38,7 +40,7 @@ import { leavingHeld } from '../../src/store/leaving.js';
 import { getPins } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { undeleteDrawing } from '../../src/store/undelete.js';
-import { freshDatabase } from '../support/db.js';
+import { deleteAfterTest, freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
 import { stubWindowWidth, type Width } from './support/window.js';
 
@@ -1678,6 +1680,40 @@ describe('the editor saving', () => {
 
 		expect(await settleEditors()).toEqual({ failing: [drawingRef(made)], rejected: 0 });
 		db.drawings.hook('creating').unsubscribe(refuse);
+	});
+
+	it('keeps the edits in its place at the next settle, deleted in another tab while the store refused them', async () => {
+		const { db, made, onReplaced } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const refuse = vi.fn(() => {
+			throw new Error('the store refused');
+		});
+		db.drawings.hook('updating', refuse);
+		db.drawings.hook('creating', refuse);
+		act(() => lastOpened().edit(mine));
+		expect(await settleEditors()).toEqual({ failing: [drawingRef(made)], rejected: 0 });
+		const other = createDatabase(db.name);
+		deleteAfterTest(other);
+		refuse.mockClear();
+
+		await deleteDrawing(other, made.id);
+		await other.opQueue.clear();
+		await other.drawings.delete(drawingKey(made));
+		await waitFor(() => expect(refuse).toHaveBeenCalled());
+		db.drawings.hook('updating').unsubscribe(refuse);
+		db.drawings.hook('creating').unsubscribe(refuse);
+
+		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(1);
+		const [kept] = rows;
+		expect(kept?.id).not.toBe(made.id);
+		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+		await screen.findByText(/This drawing was deleted elsewhere/);
+		expect(onReplaced).toHaveBeenCalledExactlyOnceWith(kept?.id);
+		expect((await other.opQueue.toArray()).map((op) => [op.op, op.drawingId])).toEqual([
+			['write', kept?.id],
+		]);
 	});
 
 	it('saves an edit made on a drawing reopened on a change from elsewhere, though a stroke then lands on the one it replaced', async () => {

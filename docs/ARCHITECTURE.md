@@ -715,6 +715,7 @@ What follows is this app's own.
   It waits for a copy it is keeping, or one that save set off, and tries once more an edit a save before left behind.
   It answers with the drawing's `drawingRef` while the store has still not taken the edits, so a source let go keeps that drawing's rows and an export says it is incomplete.
   Edits held for a drawing deleted elsewhere, with no new drawing taken in its place, are named by the drawing as it was, so that its own source counts them and no other does.
+  Where the store refused that new drawing, the next settle, the one as the editor closes included, tries it again.
 - A newer build in another window asks for the database: this one writes what the editor holds, closes for good (`store/staleTab.ts`), and says so over the page (`components/shell/StaleTabGate.tsx`, in `AppFoot` beside the router, so that the error screen has it too).
   The notice covers the window in the top layer, on the cover work under way has (`components/ui/Cover.tsx`), and everything else in the page is inert behind it, the sheets and drawers in their portals with it, and hears no key pressed, paste or drop (`components/ui/blockPage.ts`); its answer is Reload.
   Where a new build's worker is waiting, as one is when another window loaded the new build past it by a hard reload, Reload is the new build's bar's, offered while it waits, put aside or not (`components/shell/updateWaiting.ts`): the page's own reload would be served the old build again by the worker in control, and go out of date at once.

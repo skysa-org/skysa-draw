@@ -355,6 +355,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			open(current.text);
 			set({ keptCopy: { id: copyId, title } });
 		} catch {
+			latest.current ??= row;
 			keeping.current = false;
 		}
 	};
@@ -384,6 +385,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			await keepUp(document, keptId, keptText, text);
 			moveTo({ id: keptId, title });
 		} catch {
+			latest.current ??= row;
 			keeping.current = false;
 		}
 	};
