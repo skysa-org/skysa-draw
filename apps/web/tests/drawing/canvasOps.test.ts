@@ -257,6 +257,21 @@ describe('the fixed turns and flips', () => {
 		);
 	});
 
+	it('moves a clone that names its layer by an encoded id as one that does not', () => {
+		const turned = (link: string) => {
+			const document = open(
+				svg(
+					'viewBox="0 0 400 300"',
+					`  <g id="cé" draw:kind="vector"><rect width="20" height="20"/></g>
+  <use id="layer-3" href="#${link}" x="5"/>`
+				)
+			);
+			document.execute(turnCanvas(document.root, document.size, 'rotate90cw'));
+			return byId(document, 'layer-3').getAttribute('transform');
+		};
+		expect(turned('c%C3%A9')).toBe(turned('cé'));
+	});
+
 	it('leaves the clip of a raster layer with no picture following the layer below', () => {
 		const text = svg(
 			'viewBox="0 0 400 300"',
@@ -292,6 +307,32 @@ describe('the fixed turns and flips', () => {
 			false
 		);
 	});
+
+	it.each([
+		['at the end of a chain of 10,000 definitions', 10_000, 'none'],
+		['in definitions that refer round in a circle', 3, 'p0'],
+	])(
+		'moves a use %s',
+		(_where, count, last) => {
+			const patterns = Array.from(
+				{ length: count },
+				(_, index) =>
+					`<pattern id="p${String(index)}" href="#${index + 1 < count ? `p${String(index + 1)}` : last}">${index + 1 < count ? '' : '<use href="#layer-1"/>'}</pattern>`
+			).join('');
+			const document = open(
+				svg(
+					'viewBox="0 0 400 300"',
+					`  <defs>${patterns}</defs>
+  <g id="layer-1" draw:kind="vector"><rect width="4" height="4" fill="url(#p0)"/></g>`
+				)
+			);
+			document.execute(turnCanvas(document.root, document.size, 'rotate180'));
+			expect(document.root.querySelector('use')?.getAttribute('transform')).toBe(
+				'matrix(-1 0 0 -1 400 300)'
+			);
+		},
+		30_000
+	);
 
 	it('keeps a transform it cannot read as written, the turn in front of it', () => {
 		const text = svg(

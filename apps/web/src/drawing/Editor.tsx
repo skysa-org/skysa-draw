@@ -25,7 +25,7 @@ import {
 import { ToolBar } from '../components/ui/ToolBar.js';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
-import type { DrawingRecord } from '../store/db.js';
+import { type DrawingRecord, drawingRef } from '../store/db.js';
 import { getDrawing, renameDrawing } from '../store/drawings.js';
 import { canvasBoxOf } from './document/crop.js';
 import type { DocumentSnapshot, EditorDocument } from './document/model.js';
@@ -45,6 +45,7 @@ import {
 } from './editorState.js';
 import { ExportDialog } from './export/ExportDialog.js';
 import { shortcutFor } from './keys.js';
+import { LinkedPicturesNotice } from './LinkedPicturesNotice.js';
 import { ColorPanel } from './panels/ColorPanel.js';
 import { FillDialog } from './panels/FillDialog.js';
 import { useImageMenu } from './panels/imageMenu.js';
@@ -152,6 +153,7 @@ const FramePanels = ({
 
 type FrameProps = Readonly<{
 	sizeClass: SizeClass;
+	drawing: string;
 	document: EditorDocument;
 	snapshot: DocumentSnapshot;
 	tool: Tool;
@@ -167,6 +169,7 @@ type FrameProps = Readonly<{
 
 const Frame = ({
 	sizeClass,
+	drawing,
 	document,
 	snapshot,
 	tool,
@@ -304,6 +307,11 @@ const Frame = ({
 					onFill={() => setFilling(selection.region.get())}
 					onTool={(toolId) => dispatch({ type: 'setTool', toolId })}
 					onOptions={(change) => dispatch({ type: 'setOptions', change })}
+				/>
+				<LinkedPicturesNotice
+					drawing={drawing}
+					undoable={snapshot.canUndo || snapshot.canRedo}
+					onNotify={notify}
 				/>
 				<Notice message={notice} />
 			</div>
@@ -626,6 +634,7 @@ const EditorScreen = (props: EditorProps) => {
 		<>
 			<Frame
 				sizeClass={sizeClass}
+				drawing={drawingRef(row)}
 				document={document}
 				snapshot={snapshot}
 				tool={tool}

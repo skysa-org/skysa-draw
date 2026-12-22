@@ -433,6 +433,27 @@ describe('the viewport', () => {
 		expect(calls[0]?.sample).toMatchObject({ x: 30, y: 40 });
 	});
 
+	it('follows no link in the drawing, by a key, a press or the middle button, nor lets Tab reach one, and leaves it as it is', () => {
+		const { behavior } = recorder();
+		const fake = fakeDocument();
+		const link = document.createElementNS(SVG_NS, 'a');
+		link.setAttribute('href', 'https://elsewhere.example/');
+		link.append(document.createElementNS(SVG_NS, 'rect'));
+		fake.document.root.append(link);
+		const before = new XMLSerializer().serializeToString(fake.document.root);
+		const { container } = setup(fakeTool('pencil', { vector: behavior }), {
+			document: fake.document,
+		});
+		const clicked = (type: string, button: number) =>
+			!link.dispatchEvent(
+				new MouseEvent(type, { bubbles: true, composed: true, cancelable: true, button })
+			);
+		expect(clicked('click', 0)).toBe(true);
+		expect(clicked('auxclick', 1)).toBe(true);
+		expect(container.querySelector('.viewport-mount')?.getAttribute('tabindex')).toBe('-1');
+		expect(new XMLSerializer().serializeToString(fake.document.root)).toBe(before);
+	});
+
 	it('mounts the next document in the same shadow, and takes the last one out', () => {
 		const { behavior } = recorder();
 		const first = fakeDocument();

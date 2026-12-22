@@ -71,6 +71,8 @@ export const layers = {
 	clipForeign:
 		'This layer already has a mask from another tool, so it cannot be clipped as well.',
 	renderFailed: 'This browser could not draw the layer as pixels, so nothing was changed.',
+	renderLinked:
+		'This links to a picture outside the drawing, which would be lost, so nothing was changed. Use “Place picture…” in its place first.',
 	renderChanged:
 		'The drawing changed while the layer was being drawn as pixels, so nothing was changed. Try again.',
 	locked: '“{name}” is locked.',
