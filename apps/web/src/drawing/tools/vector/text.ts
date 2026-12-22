@@ -40,6 +40,8 @@ const DEFAULT_FONT_SIZE = 16;
 
 const DEFAULT_INK = '#000000';
 
+const NEW_FACE = 'sans-serif';
+
 type Target =
 	| Readonly<{ kind: 'new'; at: Point }>
 	| Readonly<{ kind: 'edit'; before: string; size: number; color: string; fill: string }>;
@@ -116,7 +118,7 @@ const textAt = (context: ToolContext, layer: Element, point: Point): Element | u
 	return elementsAt(texts, point, measure, slop, layerSpace(layer).outOf).at(-1);
 };
 
-const newText = (context: ToolContext, layer: Element, at: Point): Opening => ({
+const newText = (context: ToolContext, at: Point): Opening => ({
 	target: { kind: 'new', at },
 	unit: 1,
 	edited: undefined,
@@ -124,7 +126,7 @@ const newText = (context: ToolContext, layer: Element, at: Point): Opening => ({
 		at,
 		size: context.options.fontSize,
 		color: inkOf(context.options, 'fill'),
-		family: familyOf(context, layer),
+		family: NEW_FACE,
 		initial: '',
 	},
 });
@@ -227,7 +229,7 @@ const writeNew = (context: ToolContext, at: Point, lines: readonly string[]): vo
 		x: rounded(point.x),
 		y: rounded(point.y),
 		'font-size': context.options.fontSize,
-		'font-family': 'sans-serif',
+		'font-family': NEW_FACE,
 		fill: inkOf(context.options, 'fill'),
 		transform,
 	};
@@ -364,7 +366,7 @@ export const createText = (): ToolBehavior => {
 			const at = { x: sample.x, y: sample.y };
 			const hit = textAt(context, layer, at);
 			pressed.current =
-				hit === undefined ? newText(context, layer, at) : existingText(context, layer, hit);
+				hit === undefined ? newText(context, at) : existingText(context, layer, hit);
 		},
 		move: nothing,
 		end: (context) => {

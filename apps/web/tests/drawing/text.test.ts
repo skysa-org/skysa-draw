@@ -193,6 +193,14 @@ describe('the text tool on a vector layer', () => {
 		expect(field.style.transform).toBe('scale(0.5)');
 	});
 
+	it('types a new text in the face it is written in', () => {
+		const { root } = createDrawing();
+		const { context, host } = createFake(root);
+		host.style.fontFamily = 'Inter';
+		click(createText(), context, 10, 10);
+		expect(openField(host).style.fontFamily).toBe('sans-serif');
+	});
+
 	it('writes what is typed on Escape as one <text>, at the click, in the options, through one command', () => {
 		const { root, layer } = createDrawing();
 		const { context, host, labels } = createFake(root, {
@@ -799,6 +807,85 @@ describe('the text tool handed a text to edit', () => {
 		root.appendChild(stray);
 		edit(context, { element: stray, at: { x: 5, y: 5 } });
 		expect(fieldIn(host)).toBeNull();
+	});
+});
+
+describe('the field’s baseline', () => {
+	const layOut = (ascents: Readonly<Record<string, number>>, descent = 0.2) => {
+		const measured: string[] = [];
+		const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+		spy.mockImplementation(() => {
+			const asked = spy.mock.contexts.at(-1) as Element;
+			const line = asked.closest('div[style*="line-height"]');
+			if (!(line instanceof HTMLElement)) return new DOMRect();
+			const { fontFamily, fontSize, lineHeight } = line.style;
+			const ascent = ascents[fontFamily] ?? 0;
+			const size = Number.parseFloat(fontSize);
+			const leading = (Number(lineHeight) - ascent - descent) / 2;
+			if (asked === line) {
+				measured.push(`${fontFamily} ${fontSize}`);
+				return new DOMRect(0, 500, 0, Number(lineHeight) * size);
+			}
+			return asked.children.length > 0
+				? new DOMRect(0, 500 + leading * size, 0, (ascent + descent) * size)
+				: new DOMRect(0, 500 + (leading + ascent) * size, 0, 0);
+		});
+		return measured;
+	};
+
+	const topOf = (field: HTMLElement): number => Number.parseFloat(field.style.top);
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		Reflect.deleteProperty(document, 'fonts');
+	});
+
+	it('is the face’s own, measured with the line’s half-leading, and leaves nothing behind', () => {
+		const measured = layOut({ 'sans-serif': 0.7 });
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 20 } });
+		click(createText(), context, 40, 200);
+		const field = openField(host);
+		expect(measured).toEqual(['sans-serif 20px']);
+		expect(topOf(field)).toBeCloseTo(200 - (0.15 + 0.7) * 20);
+		expect(field.style.paddingBlock).toBe('0px');
+		expect([...host.children]).toEqual([field]);
+	});
+
+	it('gives a face taller than the line the room it needs, so the field clips none of it', () => {
+		layOut({ 'sans-serif': 1.6 });
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 20 } });
+		click(createText(), context, 40, 200);
+		const field = openField(host);
+		expect(Number.parseFloat(field.style.paddingBlock)).toBeCloseTo(0.3 * 20);
+		expect(topOf(field)).toBeCloseTo(200 - 1.6 * 20);
+	});
+
+	it('is measured at the size the field is set at, and scaled down with a small text', () => {
+		const measured = layOut({ 'sans-serif': 0.7 });
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 8 } });
+		click(createText(), context, 40, 200);
+		expect(measured).toEqual(['sans-serif 16px']);
+		expect(topOf(openField(host))).toBeCloseTo(200 - 0.85 * 8);
+	});
+
+	it('is measured again once a font finishes loading, until the field closes', () => {
+		const fonts = new EventTarget();
+		Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+		const ascents: Record<string, number> = { 'sans-serif': 0.7 };
+		const measured = layOut(ascents);
+		const { root } = createDrawing();
+		const { context, host } = createFake(root, { options: { fontSize: 20 } });
+		click(createText(), context, 40, 200);
+		const field = openField(host);
+		ascents['sans-serif'] = 0.9;
+		fonts.dispatchEvent(new Event('loadingdone'));
+		expect(topOf(field)).toBeCloseTo(200 - (0.05 + 0.9) * 20);
+		fireEvent.keyDown(field, { key: 'Escape' });
+		fonts.dispatchEvent(new Event('loadingdone'));
+		expect(measured).toHaveLength(2);
 	});
 });
 
