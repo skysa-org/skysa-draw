@@ -348,6 +348,11 @@ A serializer that writes the root as `<svg:svg>`, as the DOM Parsing spec does f
 What the sanitizer removed is therefore gone from a file the user edits, and that is on purpose; a file the user only looks at is untouched.
 The namespaces are a module of their own (`document/namespaces.ts`), so the layers and the commands name them without loading the sanitizer, which builds its DOMPurify instance as it loads.
 
+**Linked pictures.**
+What a drawing links on another host, as a picture, a mask, a clip, a paint, a marker, a cursor or in its CSS, is not loaded when it opens, and the browser enforces it (§9; `decisions/0012-linked-content.md`), so the links stay in the DOM and in the text as they are, and the drawing is not dirty.
+The browser says when it refused one, and a notice over the canvas then offers "Load linked pictures" (`LinkedPicturesNotice.tsx`), which writes what the editor holds and loads the page again with that one drawing's let through; the undo history ends with it, and the notice says so where there is one.
+The block is back once another drawing opens or the page is loaded again.
+
 **Commands and history.**
 Every change is a command with an inverse, executed through the document, which tells the React tree (`useSyncExternalStore`); a command that changed nothing is not recorded (`document/commands.ts`).
 A vector command keeps deep clones of the layer before and after, not its markup: once the root is in the page, `outerHTML` is HTML serialization, which XML cannot always read back.
@@ -772,7 +777,10 @@ Carried over; the SVG-specific lines are new.
   Only a text of 256 K characters or less is stored, so the table never holds a second copy of a drawing heavy in vectors; and a file whose stylesheets could size an `<image>` has none of its pictures swapped (`embeddedPictures`), so what the `<img>` draws is the drawing as it is, only smaller.
   The layers panel's previews are `<img>`s of `blob:` URLs too, each a standalone SVG copied from the sanitized root (`panels/layerPreviews.ts`), so nothing of the drawing enters the panel's DOM; a raster picture's stand-in is decoded in a worker from its own `data:` URL's bytes, read there without a `fetch`, which `connect-src` refuses, or by an `<img>` that never enters the page, and drawn on a canvas the picture cannot taint.
   The sanitized drawing is mounted in a shadow root, so its `<style>` cannot restyle the app or lay a `position: fixed` box over it (§7, "The editor").
-  `connect-src` and `img-src` say where an `<image>` may load from; a drawing from elsewhere may name any `https:` picture, as SVG does.
+- **A drawing contacts no other host when it is opened** (`decisions/0012-linked-content.md`).
+  A drawing from elsewhere may link any picture, as SVG does, and loading one tells its host who opened the drawing and when, so the browser refuses them all until the user asks for them.
+  The refusal is a second policy, `img-src 'self' data: blob:`, put in the page's head before anything is shown (`drawing/linkedPictures.ts`), since the header's `img-src` allows `https:` for a drawing whose pictures the user loaded; a stylesheet, a font and anything else a drawing links are refused by the header always.
+  Nothing else in the app needs `https:` in `img-src`.
 - The page's workers, Content-Aware's (`inpaint.worker.ts`), the pictures' (`pictures.worker.ts`) and the hash's (`digest.worker.ts`), are module files of the app's own origin, which `worker-src 'self'` allows, so nothing is added to the policy; none of them fetches anything.
 - `connect-src` lists this origin and the provider hosts the browser syncs with directly, and nothing else; `tests/csp.test.ts` runs each adapter and checks every host it asks.
 - `Strict-Transport-Security` for two years on this host alone; `frame-ancestors 'none'`; `form-action 'self'`.

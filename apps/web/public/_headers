@@ -13,8 +13,11 @@
 #   turns the probe off before any schema is built.
 # - style-src 'unsafe-inline': the editor sets element styles, and an SVG from
 #   another tool can carry a <style> element. Neither can run script.
-# - img-src https: a drawing can show an image from anywhere, as SVG does;
-#   blob: is how the app shows a drawing (`DrawingView`).
+# - img-src https: a drawing can link a picture on any host, as SVG does, and
+#   the user can load it. Until then the page refuses every other host's, by a
+#   policy of its own that only tightens this one (`linkedPictures.ts`,
+#   docs/decisions/0012-linked-content.md); no other part of the app needs
+#   https: here. blob: is how the app shows a drawing (`DrawingView`).
 # - connect-src: this origin (the API) and the provider hosts the browser
 #   syncs with directly. A provider's hosts arrive with its adapter.
 #   Dropbox: *.dropboxapi.com (api. for metadata, content. for bytes).

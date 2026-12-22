@@ -281,6 +281,24 @@ const colorsSaid = () =>
 const rowText = async (db: DrawDatabase, id: string) => (await getDrawing(db, id))?.text;
 const liveRows = async (db: DrawDatabase) => (await db.drawings.toArray()).filter(isLive);
 
+describe('a drawing with linked pictures', () => {
+	it('is put in a page that refuses them, and says so over the canvas', async () => {
+		const blocks = () =>
+			document.head.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length;
+		await renderEditor('expanded');
+		expect(blocks()).toBe(1);
+		expect(screen.queryByRole('button', { name: 'Load linked pictures' })).toBeNull();
+		act(() => {
+			document.dispatchEvent(
+				Object.assign(new Event('securitypolicyviolation'), {
+					effectiveDirective: 'img-src',
+				})
+			);
+		});
+		expect(screen.getByRole('button', { name: 'Load linked pictures' })).toBeDefined();
+	});
+});
+
 describe('the editor frame, by size class', () => {
 	beforeEach(() => {
 		fake.undo.mockClear();
