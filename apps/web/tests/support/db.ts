@@ -4,7 +4,6 @@ import { onTestFinished } from 'vitest';
 import { createDatabase, db, type DrawDatabase, watchTab } from '../../src/store/db.js';
 import { deletedHere } from '../../src/store/deletedHere.js';
 import { goneSources } from '../../src/store/goneSources.js';
-import { movedRows } from '../../src/store/movedRows.js';
 
 const opened: Dexie[] = [];
 
@@ -48,7 +47,6 @@ export const deleteFreshDatabases = async (): Promise<void> => {
 export const resetSharedDb = async (): Promise<void> => {
 	deletedHere.clear();
 	goneSources.clear();
-	movedRows.clear();
 	if (!db.isOpen()) return;
 	await Promise.all(db.tables.map((table) => table.clear()));
 };

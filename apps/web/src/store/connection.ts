@@ -269,11 +269,15 @@ const moveRowsTo = async (
 	if (!keep) await db.drawings.bulkDelete(leaving.filter(taking).map(drawingKey));
 	if (drawingsPlaced.length > 0)
 		await db.drawings.bulkAdd(drawingsPlaced.map((placed) => placed.row));
-	leaving
-		.filter((drawing) => taking(drawing) || isTombstone(drawing))
-		.forEach((drawing) => {
-			movedRows.record(drawing, { connectionId: target, id: idNow(drawing.id) });
-		});
+	await movedRows.record(
+		db,
+		leaving
+			.filter((drawing) => taking(drawing) || isTombstone(drawing))
+			.map((drawing) => ({
+				from: drawing,
+				to: { connectionId: target, id: idNow(drawing.id) },
+			}))
+	);
 	await carryRecent(db, {
 		from,
 		target,

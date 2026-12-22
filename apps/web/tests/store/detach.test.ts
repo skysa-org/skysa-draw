@@ -506,11 +506,11 @@ describe('connecting again after a source was detached', () => {
 		expect(copy?.id).not.toBe(edited.id);
 		expect(copy?.remoteId).toBeUndefined();
 		expect(copy?.path).toMatch(/^edited \(conflict .*\)\.svg$/);
-		expect(movedRows.whereNow(edited)).toEqual([AGAIN.connectionId, copy?.id]);
+		expect(await movedRows.whereNow(db, edited)).toEqual([AGAIN.connectionId, copy?.id]);
 		expect(rows).toHaveLength(4);
 		expect(await opsUnder(db, AGAIN.connectionId)).toEqual([`write ${copy?.path ?? ''}`]);
-		expect(movedRows.whereNow(renamed)).toEqual([AGAIN.connectionId, renamed.id]);
-		expect(movedRows.whereNow(doomed)).toEqual([AGAIN.connectionId, doomed.id]);
+		expect(await movedRows.whereNow(db, renamed)).toEqual([AGAIN.connectionId, renamed.id]);
+		expect(await movedRows.whereNow(db, doomed)).toEqual([AGAIN.connectionId, doomed.id]);
 		expect(await db.syncState.get(ADA.connectionId)).toBeUndefined();
 	});
 

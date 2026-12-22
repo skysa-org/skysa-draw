@@ -2445,6 +2445,139 @@ describe('a link to a drawing that is not here', () => {
 	});
 });
 
+describe('the drawing open as another tab moves it to another source', () => {
+	const DETACHED = { connectionId: 'c-old', provider: 'dropbox', accountId: 'ada' } as const;
+	const RESUMED = { ...DETACHED, connectionId: 'c-new' } as const;
+
+	const openInDetached = async () => {
+		stubWindowWidth('expanded');
+		const db = freshDatabase();
+		await db.syncState.put({
+			...DETACHED,
+			clientId: 'client',
+			detached: { at: 1, reason: 'disconnected' },
+		});
+		await showConnection(db, DETACHED.connectionId);
+		const made = await createDrawing(db, { title: 'Harbor' });
+		expect(made.connectionId).toBe(DETACHED.connectionId);
+		const onBack = vi.fn();
+		const onReplaced = vi.fn();
+		const view = render(
+			<DatabaseProvider database={db}>
+				<Routed first={made.id} onBack={onBack} onReplaced={onReplaced} />
+			</DatabaseProvider>
+		);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		const other = createDatabase(db.name);
+		deleteAfterTest(other);
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		return { db, other, made, mine, view, onBack, onReplaced };
+	};
+
+	it('writes the edits not yet saved into the row it became, and goes back to the library', async () => {
+		const { db, other, made, mine, onBack, onReplaced } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+
+		await bindConnection(other, RESUMED);
+
+		await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+		await waitFor(async () =>
+			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
+		);
+		await settleEditors();
+		expect((await db.drawings.toArray()).map((row) => [row.connectionId, row.id])).toEqual([
+			[RESUMED.connectionId, made.id],
+		]);
+		expect(onReplaced).not.toHaveBeenCalled();
+		expect(screen.queryByText(/deleted elsewhere/)).toBeNull();
+	});
+
+	it('finds the row it became as it closes, though the move never reached it', async () => {
+		const { db, other, made, mine, view } = await openInDetached();
+		const document = lastOpened();
+		act(() => document.edit(mine));
+		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
+			await bindConnection(other, RESUMED);
+		});
+
+		view.unmount();
+
+		await waitFor(async () =>
+			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
+		);
+		expect(await db.drawings.count()).toBe(1);
+	});
+
+	it('keeps the edits as a copy beside the row it became, where that was changed since', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		act(() => lastOpened().edit(mine, true));
+
+		await other.transaction('rw', other.tables, async () => {
+			await bindConnection(other, RESUMED);
+			await other.drawings.update([RESUMED.connectionId, made.id], {
+				text: theirs,
+				contentHash: 'theirs',
+			});
+		});
+
+		await waitFor(async () => expect(await db.drawings.count()).toBe(2));
+		await settleEditors();
+		const rows = await db.drawings.toArray();
+		expect(rows.map((row) => row.connectionId)).toEqual([
+			RESUMED.connectionId,
+			RESUMED.connectionId,
+		]);
+		expect(rows.find((row) => row.id === made.id)?.text).toBe(theirs);
+		const copy = rows.find((row) => row.id !== made.id);
+		expect(copy?.title).toMatch(/^Harbor \(conflict /);
+		expect(copy?.text).toContain('layer-2');
+	});
+
+	it('keeps the edits as a new drawing in the source it moved to, where it was deleted since', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+
+		await other.transaction('rw', other.tables, async () => {
+			await bindConnection(other, RESUMED);
+			await deleteDrawing(other, made.id, RESUMED);
+		});
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(1));
+		const [kept] = await liveRows(db);
+		expect(kept?.id).not.toBe(made.id);
+		expect(kept?.connectionId).toBe(RESUMED.connectionId);
+		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+	});
+
+	it('leaves for the library with nothing unsaved, and changes nothing', async () => {
+		const { db, other, made, onBack } = await openInDetached();
+
+		await bindConnection(other, RESUMED);
+
+		await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+		expect((await db.drawings.toArray()).map((row) => row.text)).toEqual([made.text]);
+		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+
+	it('leaves for the library where the source it left is still the one showing', async () => {
+		const { db, other, made, mine, onBack } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+
+		await other.transaction('rw', other.tables, async () => {
+			await bindConnection(other, RESUMED);
+			await other.syncState.put({ ...DETACHED, clientId: 'client' });
+			await showConnection(other, DETACHED.connectionId);
+		});
+
+		await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+		await waitFor(async () =>
+			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
+		);
+		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+});
+
 describe('the drawing open deleted under unsaved edits', () => {
 	it('elsewhere: keeps the edits as a new drawing in its place, and moves to it', async () => {
 		const { db, made, onReplaced } = await renderEditor('expanded', 'Harbor', 'Work');

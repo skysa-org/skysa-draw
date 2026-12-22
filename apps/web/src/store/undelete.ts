@@ -39,7 +39,7 @@ const rowNow = async (
 	db: DrawDatabase,
 	deleted: DrawingRecord
 ): Promise<DrawingRecord | undefined> => {
-	const forwarded = movedRows.whereNow(deleted);
+	const forwarded = await movedRows.whereNow(db, deleted);
 	return (
 		(forwarded === undefined ? undefined : await db.drawings.get(forwarded)) ??
 		db.drawings.get(drawingKey(deleted))
