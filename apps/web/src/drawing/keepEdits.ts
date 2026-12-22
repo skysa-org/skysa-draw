@@ -1,78 +1,175 @@
 import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
-import { basename, conflictStamp, parentPath } from '@skysa/storage';
+import { basename, cell, conflictStamp, parentPath } from '@skysa/storage';
 
 import { t } from '../i18n/t.js';
-import type { DrawDatabase, DrawingRecord } from '../store/db.js';
-import { createDrawing, saveDrawing } from '../store/drawings.js';
-import type { SourceIdentity } from '../store/goneSources.js';
+import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
+import type { MadeIn } from '../store/detached.js';
+import { createDrawing, getDrawing, saveDrawing } from '../store/drawings.js';
+import { type LastPlace, lastPlaceOf } from '../store/movedRows.js';
+import { isLive } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 
 export type KeptCopy = Readonly<{ id: string; title: string }>;
 
-/** What the editor still takes in while `copyId` is written, into it too. */
-export const keepUp = async (
-	db: DrawDatabase,
-	document: EditorDocument,
-	copyId: string,
-	copyText: (text: string) => string,
-	written: string,
-	connectionId: string
-): Promise<void> => {
-	await document.settle();
-	const text = document.text();
-	if (text === written) return;
-	await saveDrawing(db, copyId, copyText(text), { connectionId });
-	await keepUp(db, document, copyId, copyText, text, connectionId);
-};
+type Kept = KeptCopy &
+	Readonly<{ connectionId: string; as: (text: string) => string; written: string }>;
+
+interface Session {
+	readonly expected: () => readonly string[];
+	readonly landed: (text: string) => void;
+}
+
+export interface EditKeeper {
+	/** Learn whose the source is while it is still on the device. */
+	readonly learnSource: () => void;
+	/** The editor has another text open: what was kept for the last one is done with. */
+	readonly forget: () => void;
+	/**
+	 * The conflict rule on the device (docs/ARCHITECTURE.md §7): what the editor
+	 * holds as a drawing of its own beside `row`, which keeps what it has.
+	 */
+	readonly copyBeside: (document: EditorDocument, row: DrawingRecord) => Promise<KeptCopy>;
+	/**
+	 * What the editor holds, where `row`, its drawing's, has gone: into the row
+	 * it became, or beside that where it has been changed since, or a new
+	 * drawing in the source it was last in. Answers the new drawing where that
+	 * is the source the editor is in, and nothing where there is none there.
+	 */
+	readonly place: (
+		document: EditorDocument,
+		row: DrawingRecord,
+		last: LastPlace
+	) => Promise<KeptCopy | undefined>;
+}
 
 /**
- * The conflict rule on the device (docs/ARCHITECTURE.md §7): what the editor
- * holds as a drawing of its own beside `row`, which keeps what it has.
+ * Keeps the edits an editor's session holds as its row changes or goes. A copy
+ * the store took only in part is remembered, and gone on with the next time,
+ * so that trying again leaves one.
+ * `expected` is what the editor's saves are made against, and `landed` hears
+ * what the row the drawing became took of the editor's.
  */
-export const copyBeside = async (
+export const createEditKeeper = (
 	db: DrawDatabase,
-	document: EditorDocument,
-	row: DrawingRecord,
-	whose?: Partial<SourceIdentity>
-): Promise<KeptCopy> => {
-	const text = document.text();
-	const at = new Date();
-	const copyId = crypto.randomUUID();
-	const title = t('editor.conflictTitle', {
-		title: readDrawingTitle(text) ?? row.title,
-		stamp: conflictStamp(at),
-	});
-	const copyText = (from: string) => withDrawingId(withDrawingTitle(from, title), copyId);
-	await createDrawing(db, {
-		id: copyId,
-		title,
-		text: copyText(text),
-		folderPath: parentPath(row.path),
-		connectionId: row.connectionId,
-		filename: (names) => basename(conflictPath(row.path, at, names)),
-		whose,
-	});
-	await keepUp(db, document, copyId, copyText, text, row.connectionId);
-	return { id: copyId, title };
-};
+	source: string,
+	{ expected, landed }: Session
+): EditKeeper => {
+	const madeIn = cell<MadeIn>({ connectionId: source });
+	const partial = cell<Kept | undefined>(undefined);
 
-/**
- * What the editor holds into `row`, which is not the row it opened: over the
- * text the editor had last, or beside it where `row` has been changed since.
- */
-export const landIn = async (
-	db: DrawDatabase,
-	document: EditorDocument,
-	row: DrawingRecord,
-	expected: readonly string[]
-): Promise<void> => {
-	const text = withDrawingId(document.text(), row.id);
-	const { connectionId } = row;
-	const outcome = await saveDrawing(db, row.id, text, { expected, connectionId });
-	if (outcome === 'changed') {
-		await copyBeside(db, document, row);
-		return;
-	}
-	await document.settle();
-	if (withDrawingId(document.text(), row.id) !== text) await landIn(db, document, row, [text]);
+	const asLeft = async ({ id, connectionId, as, written }: Kept): Promise<boolean> => {
+		const row = await getDrawing(db, id, { connectionId });
+		return row !== undefined && isLive(row) && row.text === as(written);
+	};
+
+	const keepUp = async (document: EditorDocument, kept: Kept): Promise<void> => {
+		await document.settle();
+		const text = document.text();
+		if (text === kept.written) return;
+		const { id, connectionId, as, written } = kept;
+		const outcome = await saveDrawing(db, id, as(text), {
+			expected: as(written),
+			connectionId,
+		});
+		if (outcome === 'changed') throw new Error(`The copy ${id} was changed from elsewhere`);
+		const next = { ...kept, written: text };
+		partial.current = next;
+		await keepUp(document, next);
+	};
+
+	const keep = async (
+		document: EditorDocument,
+		begin: (text: string) => Promise<Kept>
+	): Promise<Kept> => {
+		const before = partial.current;
+		const kept =
+			before !== undefined && (await asLeft(before)) ? before : await begin(document.text());
+		partial.current = kept;
+		await keepUp(document, kept);
+		return kept;
+	};
+
+	const copyBeside = (document: EditorDocument, row: DrawingRecord): Promise<Kept> =>
+		keep(document, async (text) => {
+			const at = new Date();
+			const id = crypto.randomUUID();
+			const title = t('editor.conflictTitle', {
+				title: readDrawingTitle(text) ?? row.title,
+				stamp: conflictStamp(at),
+			});
+			const as = (from: string) => withDrawingId(withDrawingTitle(from, title), id);
+			const { connectionId } = await createDrawing(db, {
+				id,
+				title,
+				text: as(text),
+				folderPath: parentPath(row.path),
+				connectionId: row.connectionId,
+				filename: (names) => basename(conflictPath(row.path, at, names)),
+				madeIn: madeIn.current,
+			});
+			return { id, title, connectionId, as, written: text };
+		});
+
+	const replace = (document: EditorDocument, row: DrawingRecord, into: string): Promise<Kept> =>
+		keep(document, async (text) => {
+			const id = crypto.randomUUID();
+			const title = readDrawingTitle(text) ?? row.title;
+			const as = (from: string) => withDrawingId(from, id);
+			const { connectionId } = await createDrawing(db, {
+				id,
+				title,
+				text: as(text),
+				folderPath: parentPath(row.path),
+				connectionId: into,
+				madeIn: madeIn.current,
+			});
+			return { id, title, connectionId, as, written: text };
+		});
+
+	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
+		const { connectionId } = row;
+		const text = withDrawingId(document.text(), row.id);
+		const outcome = await saveDrawing(db, row.id, text, {
+			expected: expected(),
+			connectionId,
+		});
+		if (outcome === 'changed') {
+			await copyBeside(document, row);
+			return;
+		}
+		landed(text);
+		await document.settle();
+		if (withDrawingId(document.text(), row.id) !== text) await landIn(document, row);
+	};
+
+	const place: EditKeeper['place'] = async (document, row, { moved, connectionId }) => {
+		if (moved === undefined) {
+			const kept = await replace(document, row, connectionId);
+			return kept.connectionId === source ? kept : undefined;
+		}
+		try {
+			await landIn(document, moved);
+			return undefined;
+		} catch (error) {
+			const now = await lastPlaceOf(db, row);
+			if (now.moved !== undefined && drawingRef(now.moved) === drawingRef(moved)) throw error;
+			return place(document, row, now);
+		}
+	};
+
+	return {
+		learnSource: () => {
+			void db.syncState.get(source).then(
+				(state) => {
+					madeIn.current = state ?? madeIn.current;
+				},
+				() => undefined
+			);
+		},
+		forget: () => {
+			partial.current = undefined;
+		},
+		copyBeside,
+		place,
+	};
 };

@@ -1,20 +1,13 @@
 import { setTimer } from '@skysa/client';
-import { readDrawingTitle, withDrawingId } from '@skysa/draw-core';
-import { type Cell, cell, parentPath } from '@skysa/storage';
+import { withDrawingId } from '@skysa/draw-core';
+import { type Cell, cell } from '@skysa/storage';
 import { liveQuery } from 'dexie';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { Cancel } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
 import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
-import {
-	createDrawing,
-	deleteDrawing,
-	getDrawing,
-	keepInDeleted,
-	saveDrawing,
-} from '../store/drawings.js';
-import type { SourceIdentity } from '../store/goneSources.js';
+import { deleteDrawing, getDrawing, keepInDeleted, saveDrawing } from '../store/drawings.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
 import { useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
@@ -23,7 +16,7 @@ import { rememberRecent } from '../store/recentDrawings.js';
 import { foundOf } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 import { openDocument } from './document/openDocument.js';
-import { copyBeside, keepUp, type KeptCopy, landIn } from './keepEdits.js';
+import { createEditKeeper, type KeptCopy } from './keepEdits.js';
 
 /** How long after the last change a save waits for the next one. */
 export const AUTOSAVE_DEBOUNCE_MS = 500;
@@ -76,7 +69,6 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const listeners = new Set<() => void>();
 	const openedText = cell<string | undefined>(undefined);
 	const latest = cell<DrawingRecord | undefined>(undefined);
-	const whose = cell<Partial<SourceIdentity>>({});
 	const known = cell<string | undefined>(undefined);
 	const keeping = cell(false);
 	const kept = cell<Promise<void> | undefined>(undefined);
@@ -151,6 +143,13 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		...(openedText.current === undefined ? [] : [openedText.current]),
 		...saved.current,
 	];
+
+	const keeper = createEditKeeper(db, source, {
+		expected: taken,
+		landed: (text) => {
+			saved.current = [...saved.current, text].slice(-REMEMBERED_SAVES);
+		},
+	});
 
 	const send = async (document: EditorDocument): Promise<void> => {
 		await document.settle();
@@ -247,6 +246,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const open = (text: string) => {
 		stopTimer();
 		openedText.current = text;
+		keeper.forget();
 		stored.current = undefined;
 		const count = cell(0);
 		const document = closed.current
@@ -325,7 +325,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				openLatest(document);
 				return;
 			}
-			const copy = await copyBeside(db, document, row, whose.current);
+			const copy = await keeper.copyBeside(document, row);
 			const current = latest.current;
 			if (current === undefined) {
 				moveTo(deleting.current ? undefined : copy);
@@ -348,34 +348,16 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		stopTimer();
 		try {
 			await (queued.current ?? inFlight.current);
-			const { moved, connectionId } = await lastPlaceOf(db, row);
+			const place = await lastPlaceOf(db, row);
 			await document.settle();
-			if (moved !== undefined && !deleting.current) {
-				keeping.current = hasUnsavedEdits();
-				await (keeping.current ? landIn(db, document, moved, taken()) : undefined);
-				set({ moved: true });
-				return;
-			}
 			if (deleting.current || !hasUnsavedEdits()) {
 				keeping.current = false;
-				set({ gone: true });
+				const moved = place.moved !== undefined && !deleting.current;
+				set(moved ? { moved } : { gone: true });
 				return;
 			}
-			const text = document.text();
-			const keptId = crypto.randomUUID();
-			const title = readDrawingTitle(text) ?? row.title;
-			const keptText = (from: string) => withDrawingId(from, keptId);
-			await createDrawing(db, {
-				id: keptId,
-				title,
-				text: keptText(text),
-				folderPath: parentPath(row.path),
-				connectionId,
-				...(connectionId === row.connectionId ? { whose: whose.current } : {}),
-			});
-			await keepUp(db, document, keptId, keptText, text, connectionId);
-			if (connectionId === row.connectionId) moveTo({ id: keptId, title });
-			else set({ moved: true });
+			const replacement = await keeper.place(document, row, place);
+			set(replacement === undefined ? { moved: true } : { replacement });
 		} catch {
 			latest.current ??= row;
 			keeping.current = false;
@@ -526,12 +508,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		window.addEventListener('pagehide', onPageHide);
 		window.document.addEventListener('visibilitychange', onVisibility);
 		const arrived = cell(false);
-		void db.syncState.get(source).then(
-			(state) => {
-				whose.current = state ?? whose.current;
-			},
-			() => undefined
-		);
+		keeper.learnSource();
 		const failed = (error: unknown) => {
 			set({ failed: { error } });
 		};

@@ -1,10 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import Dexie from 'dexie';
+import { describe, expect, it, vi } from 'vitest';
 
-import { bindConnection } from '../../src/store/connection.js';
-import { createDatabase, type DrawDatabase, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
+import { bindConnection, detachConnection } from '../../src/store/connection.js';
+import {
+	createDatabase,
+	type DrawDatabase,
+	type DrawingKey,
+	LOCAL_CONNECTION_ID,
+} from '../../src/store/db.js';
 import { createDrawing, deleteDrawing, getDrawing } from '../../src/store/drawings.js';
 import { lastPlaceOf, movedRows, MOVES_KEPT_MS } from '../../src/store/movedRows.js';
 import { undeleteDrawing } from '../../src/store/undelete.js';
+import { createDexieSyncStore } from '../../src/sync/store.js';
 import { deleteAfterTest, freshDatabase } from '../support/db.js';
 
 const ADA = { connectionId: 'c-old', provider: 'dropbox', accountId: 'ada' } as const;
@@ -98,5 +105,118 @@ describe('movedRows', () => {
 			moved: undefined,
 			connectionId: LOCAL_CONNECTION_ID,
 		});
+	});
+
+	const inBoth = async () => {
+		const db = freshDatabase();
+		await db.syncState.put({ ...AGAIN, clientId: 'client' });
+		const made = await createDrawing(db, {
+			title: 'Plan',
+			connectionId: LOCAL_CONNECTION_ID,
+		});
+		await db.drawings.add({ ...made, connectionId: AGAIN.connectionId });
+		await movedRows.record(db, [{ from: made, to: row(AGAIN.connectionId, made.id) }]);
+		return { db, made };
+	};
+
+	it('is not followed from a drawing still there, or deleted there', async () => {
+		const { db, made } = await inBoth();
+		const stays = { moved: undefined, connectionId: LOCAL_CONNECTION_ID };
+		expect(await lastPlaceOf(db, made)).toEqual(stays);
+
+		await deleteDrawing(db, made.id, { connectionId: LOCAL_CONNECTION_ID });
+		expect(await lastPlaceOf(db, made)).toEqual(stays);
+	});
+
+	it('undoes a delete in the row deleted, not in one that moved from there before', async () => {
+		const { db, made } = await inBoth();
+		await deleteDrawing(db, made.id, { connectionId: LOCAL_CONNECTION_ID });
+
+		const back = await undeleteDrawing(db, made);
+
+		expect(back.connectionId).toBe(LOCAL_CONNECTION_ID);
+		expect((await db.drawings.toArray()).map((each) => each.deletedLocally)).toEqual([0, 0]);
+	});
+
+	it('is forgotten where a drawing is made at the key it left, brought in, pulled or brought back', async () => {
+		const { db, made } = await inBoth();
+		const record = async () => {
+			await db.drawings.delete([LOCAL_CONNECTION_ID, made.id]);
+			await movedRows.record(db, [
+				{ from: made, to: row(AGAIN.connectionId, made.id) },
+				{ from: row(AGAIN.connectionId, 'pulled'), to: row('elsewhere') },
+			]);
+		};
+		await record();
+		await createDrawing(db, { text: made.text, connectionId: LOCAL_CONNECTION_ID });
+		expect(await movedRows.whereNow(db, made)).toBeUndefined();
+
+		await record();
+		await db.drawings.delete([AGAIN.connectionId, made.id]);
+		await undeleteDrawing(db, made);
+		expect(await movedRows.whereNow(db, made)).toBeUndefined();
+
+		await record();
+		await createDexieSyncStore(db, { connectionId: AGAIN.connectionId }).applyChanges({
+			changes: [
+				{
+					kind: 'upsert-note',
+					id: 'pulled',
+					path: 'pulled.svg',
+					content: made.text,
+					syncedHash: 'hash',
+					remote: {
+						remoteId: 'r',
+						path: 'pulled.svg',
+						kind: 'file',
+						version: 'v',
+						modifiedAt: '2026-01-01T00:00:00.000Z',
+						size: 1,
+					},
+				},
+			],
+		});
+		expect(await movedRows.whereNow(db, row(AGAIN.connectionId, 'pulled'))).toBeUndefined();
+	});
+
+	it('is read whole, with a second move made meanwhile seen after it or not at all', async () => {
+		const { db, made } = await detached();
+		await bindConnection(db, AGAIN);
+		const other = otherTab(db);
+		const again = async () => {
+			await detachConnection(other, { connectionId: AGAIN.connectionId });
+			await bindConnection(other, { ...ADA, connectionId: 'c-third' });
+		};
+		const get = db.drawings.get.bind(db.drawings);
+		const second: { move: Promise<void> | undefined } = { move: undefined };
+		vi.spyOn(db.drawings, 'get').mockImplementation(((key: DrawingKey) => {
+			if (key[0] !== AGAIN.connectionId || second.move !== undefined) return get(key);
+			second.move = Dexie.ignoreTransaction(again);
+			const waited = new Promise((resolve) => setTimeout(resolve, 300));
+			return Dexie.Promise.resolve(
+				Dexie.waitFor(Promise.race([second.move, waited])).then(() => get(key))
+			);
+		}) as typeof db.drawings.get);
+
+		const place = await lastPlaceOf(db, made);
+
+		expect(place.moved?.id).toBe(made.id);
+		await second.move;
+		vi.restoreAllMocks();
+		expect((await lastPlaceOf(db, made)).connectionId).toBe('c-third');
+	});
+
+	it('puts writing whose source goes before it is written back in the one it was made in', async () => {
+		const db = freshDatabase();
+		const { connectionId } = await createDrawing(db, {
+			title: 'Kept',
+			connectionId: 'gone',
+			madeIn: { ...ADA, clientId: 'client' },
+		});
+
+		expect(connectionId).toBe(ADA.connectionId);
+		expect(await db.syncState.toArray()).toMatchObject([
+			{ ...ADA, detached: { reason: 'interrupted' } },
+		]);
 	});
 });

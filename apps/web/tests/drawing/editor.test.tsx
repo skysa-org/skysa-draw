@@ -42,6 +42,7 @@ import {
 	settleEditors,
 } from '../../src/store/heldEdits.js';
 import { leavingHeld } from '../../src/store/leaving.js';
+import { movedRows } from '../../src/store/movedRows.js';
 import { getPins } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { undeleteDrawing } from '../../src/store/undelete.js';
@@ -1722,6 +1723,91 @@ describe('the editor saving', () => {
 		]);
 	});
 
+	it('goes on with the new drawing where the store refused the last of the edits, and makes no second', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const more = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const goOn = () => {
+			document.edit(more, true);
+		};
+		const refused = vi.fn();
+		const refuse = (changes: object) => {
+			if (!('text' in changes)) return;
+			refused();
+			throw new Error('the store refused');
+		};
+		db.drawings.hook('creating', goOn);
+		db.drawings.hook('updating', refuse);
+		await deleteDrawing(db, made.id);
+		await waitFor(() => expect(refused).toHaveBeenCalled());
+		db.drawings.hook('creating').unsubscribe(goOn);
+		db.drawings.hook('updating').unsubscribe(refuse);
+
+		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.text).toBe(withDrawingId(more, rows[0]?.id ?? ''));
+	});
+
+	it('makes another where the one kept in part was changed in the meantime, and leaves that as it is', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const more = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const goOn = () => {
+			document.edit(more, true);
+		};
+		const refused = vi.fn();
+		const refuse = (changes: object) => {
+			if (!('text' in changes)) return;
+			refused();
+			throw new Error('the store refused');
+		};
+		db.drawings.hook('creating', goOn);
+		db.drawings.hook('updating', refuse);
+		await deleteDrawing(db, made.id);
+		await waitFor(() => expect(refused).toHaveBeenCalled());
+		db.drawings.hook('creating').unsubscribe(goOn);
+		db.drawings.hook('updating').unsubscribe(refuse);
+		const [part] = await liveRows(db);
+		if (part === undefined) throw new Error('nothing was kept');
+		const theirs = part.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		await saveDrawing(db, part.id, theirs);
+
+		await settleEditors();
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.id === part.id)?.text).toBe(theirs);
+		expect(rows.find((row) => row.id !== part.id)?.text).toContain('layer-3');
+	});
+
+	it('keeps the edits at the next settle, where the store refused a copy beside a change the drawing was then deleted under', async () => {
+		const { db, made } = await renderEditor('expanded');
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const refuse = vi.fn(() => {
+			throw new Error('the store refused');
+		});
+		db.drawings.hook('creating', refuse);
+		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
+			await deleteDrawing(db, made.id);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		});
+		await saveDrawing(db, made.id, theirs);
+		await waitFor(() => expect(refuse).toHaveBeenCalled());
+		db.drawings.hook('creating').unsubscribe(refuse);
+
+		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
+		const rows = await liveRows(db);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.text).toBe(withDrawingId(mine, rows[0]?.id ?? ''));
+	});
+
 	it('saves an edit made on a drawing reopened on a change from elsewhere, though a stroke then lands on the one it replaced', async () => {
 		const { db, made } = await renderEditor('expanded');
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
@@ -2554,6 +2640,125 @@ describe('the drawing open as another tab moves it to another source', () => {
 		expect(kept?.id).not.toBe(made.id);
 		expect(kept?.connectionId).toBe(RESUMED.connectionId);
 		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+	});
+
+	it('takes a drawing deleted where it is for deleted, whatever moved from there before', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+		await db.syncState.put({ ...RESUMED, clientId: 'client' });
+		await db.drawings.add({ ...made, connectionId: RESUMED.connectionId });
+		await movedRows.record(db, [
+			{ from: made, to: { connectionId: RESUMED.connectionId, id: made.id } },
+		]);
+
+		await deleteDrawing(other, made.id, DETACHED);
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(2));
+		expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(made.text);
+		const kept = (await liveRows(db)).find((row) => row.id !== made.id);
+		expect(kept?.connectionId).toBe(DETACHED.connectionId);
+		expect(kept?.text).toContain('layer-2');
+	});
+
+	const heldInItsOwnSource = async (db: DrawDatabase, mine: string) => {
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(1));
+		const [kept] = await liveRows(db);
+		expect(kept?.connectionId).toBe(DETACHED.connectionId);
+		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+		expect(await connectedSources(db)).toMatchObject([{ ...DETACHED, detached: true }]);
+	};
+
+	it('keeps the edits in the source they were made in, made again, where the one it moved to has gone too', async () => {
+		const { db, other, mine } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+
+		await other.transaction('rw', other.tables, async () => {
+			await bindConnection(other, RESUMED);
+			await other.drawings.clear();
+			await other.syncState.delete(RESUMED.connectionId);
+		});
+
+		await heldInItsOwnSource(db, mine);
+	});
+
+	it('keeps them there where an older build moved it, leaving no word of where', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+
+		await other.transaction('rw', other.tables, async () => {
+			await other.drawings.delete(drawingKey(made));
+			await other.syncState.delete(DETACHED.connectionId);
+		});
+
+		await heldInItsOwnSource(db, mine);
+	});
+
+	it('follows it on where it moves again as the edits are put into it', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		act(() => lastOpened().edit(mine, true));
+		const THIRD = { ...DETACHED, connectionId: 'c-third' } as const;
+		const { saveDrawing: save } = await vi.importActual<typeof drawings>(
+			'../../src/store/drawings.js'
+		);
+		vi.mocked(saveDrawing).mockImplementationOnce(async (...args) => {
+			await detachConnection(other, { connectionId: RESUMED.connectionId });
+			await bindConnection(other, THIRD);
+			return save(...args);
+		});
+
+		await bindConnection(other, RESUMED);
+
+		await waitFor(async () =>
+			expect((await db.drawings.get([THIRD.connectionId, made.id]))?.text).toBe(mine)
+		);
+		expect(await db.drawings.count()).toBe(1);
+	});
+
+	it('goes on with the row it became where the store refused the last of the edits', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		const more = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const refused = vi.fn();
+		const refuse = (changes: object) => {
+			if (!('text' in changes)) return;
+			if (String(changes.text).includes('layer-3')) {
+				refused();
+				throw new Error('the store refused');
+			}
+			document.edit(more, true);
+		};
+		db.drawings.hook('updating', refuse);
+
+		await bindConnection(other, RESUMED);
+		await waitFor(() => expect(refused).toHaveBeenCalled());
+		db.drawings.hook('updating').unsubscribe(refuse);
+
+		expect(await settleEditors()).toEqual({ failing: [], rejected: 0 });
+		expect((await db.drawings.toArray()).map((row) => [row.connectionId, row.text])).toEqual([
+			[RESUMED.connectionId, more],
+		]);
+	});
+
+	it('keeps a copy beside the row it became, where it was changed and then moved as the copy was begun', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		vi.spyOn(document, 'settle').mockImplementationOnce(async () => {
+			await bindConnection(other, RESUMED);
+		});
+
+		await saveDrawing(other, made.id, theirs, DETACHED);
+
+		await waitFor(async () => expect(await db.drawings.count()).toBe(2));
+		await settleEditors();
+		const rows = await db.drawings.toArray();
+		expect(new Set(rows.map((row) => row.connectionId))).toEqual(
+			new Set([RESUMED.connectionId])
+		);
+		expect(rows.find((row) => row.id === made.id)?.text).toBe(theirs);
+		expect(rows.find((row) => row.id !== made.id)?.text).toContain('layer-2');
 	});
 
 	it('leaves for the library with nothing unsaved, and changes nothing', async () => {

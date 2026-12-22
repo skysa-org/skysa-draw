@@ -39,11 +39,9 @@ const rowNow = async (
 	db: DrawDatabase,
 	deleted: DrawingRecord
 ): Promise<DrawingRecord | undefined> => {
-	const forwarded = await movedRows.whereNow(db, deleted);
-	return (
-		(forwarded === undefined ? undefined : await db.drawings.get(forwarded)) ??
-		db.drawings.get(drawingKey(deleted))
-	);
+	const own = await db.drawings.get(drawingKey(deleted));
+	const forwarded = own === undefined ? await movedRows.whereNow(db, deleted) : undefined;
+	return forwarded === undefined ? own : db.drawings.get(forwarded);
 };
 
 const makeRoomFor = async (
@@ -117,6 +115,7 @@ const bringBack = async (db: DrawDatabase, deleted: DrawingRecord, at: number): 
 	};
 	if (folder !== ROOT) await ensureFolder(db, folder, { connectionId: source });
 	await db.drawings.put(made);
+	await movedRows.forget(db, made);
 	await queueWrite(db, made);
 	return { row: made, broughtBack: true };
 };

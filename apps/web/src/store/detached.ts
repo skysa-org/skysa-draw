@@ -40,22 +40,35 @@ export const detachedFrom = (
 	detached: state.detached ?? { at, reason },
 });
 
+/** Whether a source is on the device: one with a row, or the device's own pile. */
+export const isSourceHere = async (
+	db: Pick<DrawDatabase, 'syncState'>,
+	connectionId: string
+): Promise<boolean> =>
+	connectionId === LOCAL_CONNECTION_ID || (await db.syncState.get(connectionId)) !== undefined;
+
+/** The source writing was made in, as its writer knew it. */
+export type MadeIn = Partial<SourceIdentity> & Readonly<{ connectionId: string }>;
+
 /**
- * Make a source that has gone from the device again, detached, for writing
- * that arrives for it after: a drawing under a source with no row is one
- * nothing lists. `whose` is what the writer knew of it. One still there, or
- * bound again, is left as it is. Inside the transaction that writes the drawing.
+ * Where writing an editor still held goes: into `connectionId`, or where that
+ * has gone from the device, back to the source it was made in, made again
+ * detached if it has gone too, since a drawing under a source with no row is
+ * one nothing lists. Never into another source or the device's own pile, which
+ * the next account connected would take. Inside the transaction that writes
+ * the drawing.
  */
-export const ensureDetached = async (
+export const sourceToHold = async (
 	db: Pick<DrawDatabase, 'syncState'>,
 	connectionId: string,
-	whose: Partial<SourceIdentity>,
+	madeIn: MadeIn,
 	at: number
-): Promise<void> => {
-	if (connectionId === LOCAL_CONNECTION_ID) return;
-	if ((await db.syncState.get(connectionId)) !== undefined) return;
-	const clientId = whose.clientId ?? crypto.randomUUID();
-	await db.syncState.put(detachedFrom({ ...whose, connectionId, clientId }, 'interrupted', at));
+): Promise<string> => {
+	if (await isSourceHere(db, connectionId)) return connectionId;
+	if (await isSourceHere(db, madeIn.connectionId)) return madeIn.connectionId;
+	const clientId = madeIn.clientId ?? crypto.randomUUID();
+	await db.syncState.put(detachedFrom({ ...madeIn, clientId }, 'interrupted', at));
+	return madeIn.connectionId;
 };
 
 /**

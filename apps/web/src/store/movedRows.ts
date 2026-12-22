@@ -1,12 +1,7 @@
 import { z } from 'zod';
 
-import {
-	type DrawDatabase,
-	type DrawingKey,
-	type DrawingRecord,
-	drawingRef,
-	LOCAL_CONNECTION_ID,
-} from './db.js';
+import { type DrawDatabase, type DrawingKey, type DrawingRecord, drawingRef } from './db.js';
+import { isSourceHere } from './detached.js';
 import { readJson } from './prefs.js';
 import { isLive } from './rowStates.js';
 
@@ -37,7 +32,8 @@ const follow = async (db: Scope, from: Named, hops: number): Promise<DrawingKey 
  * Where a drawing's row went when it moved to another connection, kept in
  * `prefs` and written in the move's own transaction: every tab finds it, one
  * frozen or not open as the move was made too, and a move rolled back leaves
- * none. A hint: whoever asks still looks for the row, which may have gone since.
+ * none. A hint: whoever asks still looks for the row, which may have gone since. A row made anew at the
+ * key has it forgotten: what moved from there was another.
  */
 export const movedRows = {
 	record: async (
@@ -60,27 +56,33 @@ export const movedRows = {
 			}))
 		);
 	},
+	forget: (db: Scope, drawing: Named): Promise<void> => db.prefs.delete(keyOf(drawing)),
 	whereNow: (db: Scope, drawing: Named): Promise<DrawingKey | undefined> =>
 		follow(db, drawing, 8),
 };
 
+/** What became of a drawing (`lastPlaceOf`). */
+export type LastPlace = Readonly<{ moved: DrawingRecord | undefined; connectionId: string }>;
+
 /**
- * What became of a drawing whose row is not where it was: its live row where
- * it moved to, if it has one, and the source it was in last.
+ * What became of a drawing whose row went: its live row where it moved to, if
+ * it has one, and the source it was in last. Its own row is read first, and a
+ * record followed only where there is none: a tombstone there is a delete, and
+ * a drawing made at that key since is no move. One transaction, so a move made
+ * meanwhile is seen whole or not at all.
  */
-export const lastPlaceOf = async (
-	db: Pick<DrawDatabase, 'prefs' | 'drawings' | 'syncState'>,
+export const lastPlaceOf = (
+	db: Pick<DrawDatabase, 'prefs' | 'drawings' | 'syncState' | 'transaction'>,
 	drawing: Named
-): Promise<Readonly<{ moved: DrawingRecord | undefined; connectionId: string }>> => {
-	const key = await movedRows.whereNow(db, drawing);
-	if (key === undefined) return { moved: undefined, connectionId: drawing.connectionId };
-	const [connectionId] = key;
-	const row = await db.drawings.get(key);
-	const there =
-		connectionId === LOCAL_CONNECTION_ID ||
-		(await db.syncState.get(connectionId)) !== undefined;
-	return {
-		moved: isLive(row) ? row : undefined,
-		connectionId: there ? connectionId : drawing.connectionId,
-	};
-};
+): Promise<LastPlace> =>
+	db.transaction('r', db.prefs, db.drawings, db.syncState, async (): Promise<LastPlace> => {
+		const { connectionId } = drawing;
+		const own = await db.drawings.get([connectionId, drawing.id]);
+		const key = own === undefined ? await movedRows.whereNow(db, drawing) : undefined;
+		if (key === undefined) return { moved: undefined, connectionId };
+		const row = await db.drawings.get(key);
+		return {
+			moved: isLive(row) ? row : undefined,
+			connectionId: (await isSourceHere(db, key[0])) ? key[0] : connectionId,
+		};
+	});

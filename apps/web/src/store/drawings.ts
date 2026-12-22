@@ -28,10 +28,10 @@ import {
 	type DrawingRecord,
 } from './db.js';
 import { deletedHere } from './deletedHere.js';
-import { ensureDetached } from './detached.js';
+import { type MadeIn, sourceToHold } from './detached.js';
 import { digestText } from './digest.js';
 import { ensureFolder, storedSpelling } from './folders.js';
-import type { SourceIdentity } from './goneSources.js';
+import { movedRows } from './movedRows.js';
 import { foldPath, freeName } from './naming.js';
 import { queueDelete, queueMove, queueWrite } from './queue.js';
 import { rowsOf } from './rows.js';
@@ -94,11 +94,10 @@ export interface NewDrawing {
 	 */
 	filename?: (taken: readonly string[]) => string;
 	/**
-	 * For writing the user had under way as its source was let go: whose the
-	 * source was, so that it is made again, detached, to hold it where it has
-	 * gone (`ensureDetached`).
+	 * For writing an editor still held as its drawing went: the source it was
+	 * made in, which holds it where `connectionId` has gone (`sourceToHold`).
 	 */
-	whose?: Partial<SourceIdentity>;
+	madeIn?: MadeIn;
 	now?: () => number;
 }
 
@@ -121,7 +120,7 @@ export const createDrawing = async (
 		text,
 		id = crypto.randomUUID(),
 		filename,
-		whose,
+		madeIn,
 		now = Date.now,
 	}: NewDrawing = {}
 ): Promise<DrawingRecord> => {
@@ -145,7 +144,7 @@ export const createDrawing = async (
 			folderPath,
 			...(connectionId === undefined ? {} : { connectionId }),
 			filename,
-			whose,
+			madeIn,
 			now,
 		}
 	);
@@ -171,16 +170,16 @@ export const placeDrawing = (
 		folderPath = ROOT,
 		connectionId,
 		filename,
-		whose,
+		madeIn,
 		now = Date.now,
-	}: Pick<NewDrawing, 'folderPath' | 'connectionId' | 'filename' | 'whose' | 'now'>
+	}: Pick<NewDrawing, 'folderPath' | 'connectionId' | 'filename' | 'madeIn' | 'now'>
 ): Promise<DrawingRecord> =>
 	db.transaction('rw', writerTables(db), async () => {
-		const source = connectionId ?? (await activeConnectionId(db));
+		const at = now();
+		const wanted = connectionId ?? (await activeConnectionId(db));
+		const source = madeIn === undefined ? wanted : await sourceToHold(db, wanted, madeIn, at);
 		const taken = await takenNamesIn(db, source, folderPath);
 		const path = joinPath(folderPath, filename?.(taken) ?? uniqueFilename(title, taken));
-		const at = now();
-		if (whose !== undefined) await ensureDetached(db, source, whose, at);
 		const record: DrawingRecord = {
 			id,
 			connectionId: source,
@@ -195,6 +194,7 @@ export const placeDrawing = (
 		};
 		if (folderPath !== ROOT) await ensureFolder(db, folderPath, { connectionId: source, now });
 		await db.drawings.add(record);
+		await movedRows.forget(db, record);
 		await queueWrite(db, record);
 		return record;
 	});
