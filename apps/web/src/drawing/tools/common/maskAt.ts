@@ -1,6 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { parseColor } from '../../../lib/color.js';
 import { isPlainTransform } from '../../document/canvasTransform.js';
 import { soleReference } from '../../document/dom.js';
 import { styleNames, styleValue } from '../../document/layers.js';
@@ -13,7 +14,6 @@ import {
 	type Point,
 } from '../../geometry.js';
 import { NUMBER_SOURCE } from '../../numbers.js';
-import { parseColor } from '../raster/pixels.js';
 import { isDecoded } from '../raster/probe.js';
 import { hrefOf } from '../raster/surface.js';
 
