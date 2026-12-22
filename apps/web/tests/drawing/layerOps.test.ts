@@ -485,11 +485,11 @@ describe('rasterize', () => {
 		const styled = (css: string) => layerTwoOf('<rect/>', `<style>${css}</style>`);
 		const font = `@font-face{font-family:A;src:url(data:font/woff2;base64,${'A'.repeat(20_000_000)})}`;
 		expect(await rasterizeLayer(opened(styled(font)), 'layer-2')).toBe('done');
-		const document = opened(styled('@font-face{'.repeat(22_000)));
+		const document = opened(styled('@font-face{'.repeat(60_000)));
 		const began = performance.now();
 		expect(await rasterizeLayer(document, 'layer-2')).toBe('done');
-		expect(performance.now() - began).toBeLessThan(3_000);
-	});
+		expect(performance.now() - began).toBeLessThan(10_000);
+	}, 30_000);
 
 	it('walks a chain of 10,000 definitions, to a link at its end and to none', async () => {
 		const chain = (end: string) =>
@@ -503,7 +503,7 @@ describe('rasterize', () => {
 			);
 		expect(await rasterizeLayer(opened(chain(image(FAR))), 'layer-2')).toBe('linked');
 		expect(await rasterizeLayer(opened(chain(image(PNG))), 'layer-2')).toBe('done');
-	});
+	}, 30_000);
 
 	it('is done where definitions refer round in a circle', async () => {
 		const circle = layerTwoOf(

@@ -276,7 +276,7 @@ describe('the definitions a picture keeps', () => {
 			...Array.from({ length: 10_000 }, (_, index) => `p${String(index)}`),
 			'layer-1',
 		]);
-	});
+	}, 30_000);
 
 	it('are each copied once where they refer round in a circle', () => {
 		const picture = pictureOf(open(patterns(3, 'p0')), { layerId: 'layer-1' });

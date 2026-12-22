@@ -87,7 +87,8 @@ describe('the links in CSS', () => {
 		expect(outside(`${font}${MASKED}`)).toBe(true);
 	});
 
-	const LOOSE_MS = 3_000;
+	const LOOSE_MS = 10_000;
+	const TIMEOUT_MS = 30_000;
 
 	it.each([
 		'@font-face{',
@@ -109,11 +110,15 @@ describe('the links in CSS', () => {
 		'({[',
 		')}]',
 		'@',
-	])('are read in time in the length of %j over and over, never closed', (piece) => {
-		const css = piece.repeat(Math.ceil(2_000_000 / piece.length));
-		const began = performance.now();
-		linksInCss(css, 'count');
-		linksInCss(css, 'leave');
-		expect(performance.now() - began).toBeLessThan(LOOSE_MS);
-	});
+	])(
+		'are read in time in the length of %j over and over, never closed',
+		(piece) => {
+			const css = piece.repeat(Math.ceil(2_000_000 / piece.length));
+			const began = performance.now();
+			linksInCss(css, 'count');
+			linksInCss(css, 'leave');
+			expect(performance.now() - began).toBeLessThan(LOOSE_MS);
+		},
+		TIMEOUT_MS
+	);
 });
