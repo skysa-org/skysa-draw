@@ -71,5 +71,5 @@ The link stays in the DOM and in the file as it is; the editor has no way to fol
 - A raster tool cannot paint on a linked picture, blocked or loaded, since a canvas that another host's picture was drawn on cannot be read back; it says so and writes nothing, as before.
 - An export as a picture leaves a linked picture out, blocked or loaded, and its dialog says so; an SVG export keeps the link.
 - Once loaded, a change to the same drawing that sync brings is loaded with it.
-- It was tested in Chromium alone.
-  Firefox and Safari are expected to enforce a policy a script adds to the head, as HTML and CSP ask and as their sources read, but neither was run: <https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy>, <https://w3c.github.io/webappsec-csp/#meta-element>.
+- It was tested in Chromium and in WebKitGTK 2.52, Safari's engine; Safari itself and Firefox were not run.
+  Both are expected to enforce a policy a script adds to the head, as HTML and CSP ask and as their sources read: <https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy>, <https://w3c.github.io/webappsec-csp/#meta-element>.
