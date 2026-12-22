@@ -11,7 +11,6 @@ import {
 import type { MadeIn } from '../store/detached.js';
 import { createDrawing, getDrawing, saveDrawing } from '../store/drawings.js';
 import { identityOf } from '../store/goneSources.js';
-import { keptElsewhere } from '../store/keptElsewhere.js';
 import { type LastPlace, lastPlaceOf } from '../store/movedRows.js';
 import { isLive } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
@@ -20,7 +19,8 @@ export type KeptCopy = Readonly<{ id: string; title: string; connectionId: strin
 
 type Kept = KeptCopy & Readonly<{ as: (text: string) => string; written: string }>;
 
-type Placed = Pick<Kept, 'title' | 'connectionId'>;
+/** Where kept edits are by now, and whether the source they are in is the one showing. */
+export type KeptAt = KeptCopy & Readonly<{ showing: boolean }>;
 
 interface Session {
 	readonly expected: () => readonly string[];
@@ -37,22 +37,18 @@ export interface EditKeeper {
 	 * holds as a drawing of its own beside `row`, which keeps what it has.
 	 */
 	readonly copyBeside: (document: EditorDocument, row: DrawingRecord) => Promise<KeptCopy>;
-	/**
-	 * `copy`, where the editor can open it: it is in the source the editor is
-	 * in, and that is showing. A source not showing is said (`keptElsewhere`).
-	 */
-	readonly openable: (copy: KeptCopy) => Promise<KeptCopy | undefined>;
+	/** Where `copy` is by now: it may have moved with its source since it was kept. */
+	readonly whereIs: (copy: KeptCopy) => Promise<KeptAt>;
 	/**
 	 * What the editor holds, where `row`, its drawing's, has gone: into the row
 	 * it became, or beside that where it has been changed since, or a new
-	 * drawing in the source it was last in. Answers the new drawing where it is
-	 * `openable`.
+	 * drawing in the source it was last in. Asked again, it goes on with the same.
 	 */
 	readonly place: (
 		document: EditorDocument,
 		row: DrawingRecord,
 		last: LastPlace
-	) => Promise<KeptCopy | undefined>;
+	) => Promise<KeptAt>;
 }
 
 /**
@@ -143,8 +139,8 @@ export const createEditKeeper = (
 			return { id, title, connectionId, as, written: text };
 		});
 
-	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<Placed> => {
-		const { connectionId, title } = row;
+	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<KeptCopy> => {
+		const { id, connectionId, title } = row;
 		const text = withDrawingId(document.text(), row.id);
 		const outcome = await saveDrawing(db, row.id, text, {
 			expected: expected(),
@@ -156,25 +152,21 @@ export const createEditKeeper = (
 		landed(text);
 		await document.settle();
 		if (withDrawingId(document.text(), row.id) !== text) return landIn(document, row);
-		return { title, connectionId };
+		return { id, title, connectionId };
 	};
 
-	const isShowing = async ({ title, connectionId }: Placed): Promise<boolean> => {
-		if ((await activeConnectionId(db)) === connectionId) return true;
-		keptElsewhere.add({ title, connectionId });
-		return false;
+	const whereIs: EditKeeper['whereIs'] = async (copy) => {
+		const { id, title, connectionId } = (await lastPlaceOf(db, copy)).moved ?? copy;
+		const showing = (await activeConnectionId(db)) === connectionId;
+		return { id, title, connectionId, showing };
 	};
-
-	const openable: EditKeeper['openable'] = async (copy) =>
-		(await isShowing(copy)) && copy.connectionId === source ? copy : undefined;
 
 	const place: EditKeeper['place'] = async (document, row, { moved, connectionId }) => {
 		if (moved === undefined) {
-			return openable(await replace(document, row, connectionId));
+			return whereIs(await replace(document, row, connectionId));
 		}
 		try {
-			await isShowing(await landIn(document, moved));
-			return undefined;
+			return await whereIs(await landIn(document, moved));
 		} catch (error) {
 			const now = await lastPlaceOf(db, row);
 			if (now.moved !== undefined && drawingRef(now.moved) === drawingRef(moved)) throw error;
@@ -196,7 +188,7 @@ export const createEditKeeper = (
 			partial.current = undefined;
 		},
 		copyBeside,
-		openable,
+		whereIs,
 		place,
 	};
 };
