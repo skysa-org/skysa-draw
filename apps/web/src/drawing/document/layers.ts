@@ -55,7 +55,8 @@ export const layerNameOf = (element: Element): string | undefined =>
 
 type Declaration = Readonly<{ property: string; value: string; raw: string }>;
 
-const declarationsOf = (element: Element): readonly Declaration[] =>
+/** What `style` declares, in order, one entry each time a property is set. */
+export const declarationsOf = (element: Element): readonly Declaration[] =>
 	(element.getAttribute('style') ?? '')
 		.split(';')
 		.filter((raw) => raw.trim() !== '')
@@ -72,10 +73,6 @@ const declarationsOf = (element: Element): readonly Declaration[] =>
 						raw,
 					};
 		});
-
-/** The properties `style` sets, as many times as it sets each. */
-export const styleNames = (element: Element): readonly string[] =>
-	declarationsOf(element).map((declaration) => declaration.property);
 
 /** A property's value in `style`, the last one where it is given twice, as CSS has it. */
 export const styleValue = (element: Element, property: string): string | undefined =>

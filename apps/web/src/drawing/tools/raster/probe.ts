@@ -58,7 +58,7 @@ const alphaOfPicture = (
 };
 
 /**
- * How opaque the raster layer `layerId` is at `x`, `y` in the root's user
+ * How opaque the raster layer `layer` is at `x`, `y` in the root's user
  * units, 0 to 1, by its own pixels, before its opacity: 0 outside its
  * picture, and on a layer with none yet; 1 inside the picture where its
  * pixels cannot be read, so a layer is found by its box rather than not at
@@ -66,15 +66,14 @@ const alphaOfPicture = (
  */
 export const coverageAt = (
 	editor: EditorDocument,
-	layerId: string,
+	layer: SVGGraphicsElement,
 	x: number,
 	y: number
 ): number => {
-	const surface = cachedSurface(editor, layerId);
+	const surface = cachedSurface(editor, layer.getAttribute('id') ?? '');
 	if (surface?.readable() === true) return alphaOnSurface(surface, x, y) ?? 1;
-	const layer = editor.layer(layerId);
-	const image = layer === undefined ? undefined : imageOf(layer);
-	if (layer === undefined || image === undefined || !isPicture(image)) return 0;
+	const image = imageOf(layer);
+	if (image === undefined || !isPicture(image)) return 0;
 	const [lx, ly] = toLocal(layer, editor.root, x, y);
 	const bounds = boundsFor(editor, image);
 	const grid = pixelGrid(bounds);

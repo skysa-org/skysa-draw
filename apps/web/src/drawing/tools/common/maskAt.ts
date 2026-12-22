@@ -4,7 +4,7 @@ import { cell } from '@skysa/storage';
 import { parseColor } from '../../../lib/color.js';
 import { isPlainTransform } from '../../document/canvasTransform.js';
 import { soleReference } from '../../document/dom.js';
-import { styleNames, styleValue } from '../../document/layers.js';
+import { declarationsOf } from '../../document/layers.js';
 import {
 	IDENTITY,
 	lengthScale,
@@ -24,7 +24,11 @@ const WORK = 250_000;
 
 const ELEMENT_WORK = 10;
 
+const ATTRIBUTE_WORK = 5;
+
 const DEEPEST = 32;
+
+const LONGEST = 1000;
 
 const NUMBER = new RegExp(`^\\s*${NUMBER_SOURCE}\\s*$`, 'i');
 
@@ -52,14 +56,10 @@ const READS: Readonly<Record<string, (value: string) => boolean>> = {
 	id: anything,
 	class: anything,
 	d: anything,
-	points: anything,
 	x: isNumber,
 	y: isNumber,
-	cx: isNumber,
-	cy: isNumber,
 	width: isSize,
 	height: isSize,
-	r: isSize,
 	opacity: isSize,
 	'fill-opacity': isSize,
 	fill: (value) => value === 'none' || parseColor(cssOf(value)) !== undefined,
@@ -79,11 +79,11 @@ const READS: Readonly<Record<string, (value: string) => boolean>> = {
 const setOf = (names: string): ReadonlySet<string> => new Set(names.split(' '));
 
 const BOX = ['x', 'y', 'width', 'height'];
+const UNBOUNDED = setOf('id class d href');
 const PAINT = setOf('opacity fill fill-opacity fill-rule clip-rule stroke');
-const STYLED = new Set([...PAINT, ...setOf('clip-path mask mask-type')]);
 
-const CLIPPING = setOf('path rect circle polygon');
-const MASKING = new Set([...CLIPPING, 'g', 'image']);
+const CLIPPING = setOf('path rect');
+const MASKING = setOf('path rect g image');
 const HOLDERS = setOf('g mask clipPath');
 const LABELS = setOf('title desc metadata');
 const INERT = new Set([
@@ -92,19 +92,19 @@ const INERT = new Set([
 ]);
 
 const AROUND = setOf(
-	'id class x y width height opacity transform clip-path mask filter mask-type maskUnits maskContentUnits clipPathUnits viewBox version baseProfile preserveAspectRatio mix-blend-mode isolation'
+	'id class x y width height opacity transform clip-path mask filter mask-type maskUnits maskContentUnits clipPathUnits viewBox version baseProfile preserveAspectRatio'
 );
-const PLACED_STYLE = new Set([
-	...STYLED,
-	...setOf('filter display visibility mix-blend-mode isolation'),
-]);
+const PLACED_STYLE = setOf(
+	'opacity fill fill-opacity fill-rule clip-rule stroke clip-path mask mask-type filter display visibility mix-blend-mode isolation'
+);
+const STYLED_AROUND = setOf('opacity clip-path mask mask-type filter mix-blend-mode isolation');
 
 const PNG = /^data:image\/png[;,]/i;
 
+type Reference = 'mask' | 'clip-path';
+
 const said = (element: Element, name: string): string | undefined =>
-	(
-		(STYLED.has(name) ? styleValue(element, name) : undefined) ?? element.getAttribute(name)
-	)?.trim();
+	element.getAttribute(name)?.trim();
 
 const numberSaid = (element: Element, name: string, fallback = 0): number =>
 	Number(said(element, name) ?? fallback);
@@ -112,37 +112,37 @@ const numberSaid = (element: Element, name: string, fallback = 0): number =>
 const shareSaid = (element: Element, name: string): number =>
 	Math.min(1, numberSaid(element, name, 1));
 
-const says = (element: Element, name: 'mask' | 'clip-path'): boolean =>
-	!['none', undefined].includes(said(element, name));
-
-const attributeNames = (element: Element): readonly string[] =>
-	[...element.attributes]
-		.filter((attribute) => attribute.namespaceURI === null && attribute.name !== 'style')
-		.map((attribute) => attribute.name);
+const attributesOf = (element: Element): readonly Attr[] =>
+	[...element.attributes].filter((attribute) => attribute.namespaceURI === null);
 
 const isReadExactly = (element: Element): boolean =>
 	element.namespaceURI === SVG_NAMESPACE &&
-	styleNames(element).every((name) => STYLED.has(name)) &&
-	[...attributeNames(element), ...styleNames(element)].every(
-		(name) =>
-			READS[name]?.(said(element, name) ?? '') === true &&
+	attributesOf(element).every(
+		({ name, value }) =>
+			(UNBOUNDED.has(name) || value.length <= LONGEST) &&
+			READS[name]?.(value.trim()) === true &&
 			!(PAINT.has(name) && HOLDERS.has(element.localName)) &&
 			!(name === 'clip-path' && element.localName === 'mask')
 	);
 
-const isPlacedPlainly = (element: Element): boolean =>
-	!element.hasAttribute('transform-origin') &&
-	isPlainTransform(element.getAttribute('transform') ?? '') &&
-	styleNames(element).every((name) => PLACED_STYLE.has(name));
+const stylesOnly = (element: Element, names: ReadonlySet<string>): boolean =>
+	declarationsOf(element).every(({ property }) => names.has(property));
 
-const inheritsNothing = (definition: Element, root: Element): boolean => {
-	const parent = definition.parentElement;
+const isPlacedPlainly = (element: Element): boolean => {
+	const transform = element.getAttribute('transform') ?? '';
 	return (
-		parent !== null &&
-		attributeNames(parent).every((name) => AROUND.has(name)) &&
-		styleNames(parent).every((name) => AROUND.has(name)) &&
-		(parent === root || inheritsNothing(parent, root))
+		!element.hasAttribute('transform-origin') &&
+		transform.length <= LONGEST &&
+		isPlainTransform(transform) &&
+		stylesOnly(element, PLACED_STYLE)
 	);
+};
+
+const referenceSaid = (element: Element, name: Reference): string | undefined => {
+	const styled = declarationsOf(element).filter(({ property }) => property === name);
+	return styled.length > 1 || styled.some(({ raw }) => raw.includes('!'))
+		? undefined
+		: soleReference(styled[0]?.value ?? element.getAttribute(name));
 };
 
 const ruleSaid = (element: Element, name: 'fill-rule' | 'clip-rule'): CanvasFillRule =>
@@ -158,13 +158,8 @@ const boxOutline = (element: Element): string => {
 		: `M${x} ${y}L${right} ${y}L${right} ${bottom}L${x} ${bottom}Z`;
 };
 
-const outlineOf = (shape: Element): string => {
-	if (shape.localName === 'path') return shape.getAttribute('d') ?? '';
-	if (shape.localName === 'polygon') return `M${shape.getAttribute('points') ?? ''}Z`;
-	if (shape.localName === 'rect') return boxOutline(shape);
-	const r = numberSaid(shape, 'r');
-	return `M${numberSaid(shape, 'cx') - r} ${numberSaid(shape, 'cy')}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-};
+const outlineOf = (shape: Element): string =>
+	shape.localName === 'path' ? (shape.getAttribute('d') ?? '') : boxOutline(shape);
 
 const isRegionKnown = (mask: Element): boolean => {
 	const given = ['maskUnits', ...BOX].filter((name) => mask.hasAttribute(name));
@@ -225,8 +220,7 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 		return drawing.current;
 	};
 
-	const referred = (element: Element, name: 'mask' | 'clip-path'): Element | undefined => {
-		const id = soleReference(said(element, name) ?? null);
+	const defined = (id: string | undefined, name: Reference): Element | undefined => {
 		const definition = id === undefined ? undefined : elementsById().get(id);
 		return definition?.namespaceURI === SVG_NAMESPACE &&
 			definition.localName === (name === 'mask' ? 'mask' : 'clipPath')
@@ -234,12 +228,30 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 			: undefined;
 	};
 
+	const clipOf = (element: Element): Element | undefined =>
+		defined(soleReference(said(element, 'clip-path') ?? null), 'clip-path');
+
+	const plainAround = new Map<Element, boolean>();
+	const inheritsNothing = (definition: Element): boolean => {
+		const parent = definition.parentElement;
+		if (parent === null) return false;
+		const known = plainAround.get(parent);
+		if (known !== undefined) return known;
+		const plain =
+			attributesOf(parent).every(({ name }) => name === 'style' || AROUND.has(name)) &&
+			stylesOnly(parent, STYLED_AROUND) &&
+			(parent === root || inheritsNothing(parent));
+		plainAround.set(parent, plain);
+		return plain;
+	};
+
 	const depths = new Map<Element, number>();
 
 	const contentDepth = (element: Element, kinds: ReadonlySet<string>, room: number): number => {
 		const name = element.localName;
 		if (INERT.has(name)) return 0;
-		if (!kinds.has(name) || room < 0 || spent(ELEMENT_WORK)) return Infinity;
+		const work = ELEMENT_WORK + ATTRIBUTE_WORK * element.attributes.length;
+		if (!kinds.has(name) || room < 0 || spent(work)) return Infinity;
 		if (!isReadExactly(element) || (name === 'image' && !isReadPicture(element))) {
 			return Infinity;
 		}
@@ -249,7 +261,9 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 	const insideDepth = (element: Element, kinds: ReadonlySet<string>, room: number): number =>
 		[...element.children].reduce(
 			(depth, child) => Math.max(depth, contentDepth(child, kinds, room)),
-			says(element, 'clip-path') ? depthOf(referred(element, 'clip-path'), room) : 0
+			[undefined, 'none'].includes(said(element, 'clip-path'))
+				? 0
+				: depthOf(clipOf(element), room)
 		);
 
 	const depthOf = (definition: Element | undefined, room: number): number => {
@@ -260,7 +274,7 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 		const isMask = definition.localName === 'mask';
 		const depth =
 			isReadExactly(definition) &&
-			inheritsNothing(definition, root) &&
+			inheritsNothing(definition) &&
 			(!isMask || isRegionKnown(definition))
 				? 1 + insideDepth(definition, isMask ? MASKING : CLIPPING, room - 1)
 				: Infinity;
@@ -292,8 +306,7 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 	const placed = (element: Element, above: Mat): Mat =>
 		multiply(above, parseTransform(element.getAttribute('transform')));
 
-	const lets = (element: Element, at: Mat, point: Point, slop = 0): boolean => {
-		const clip = referred(element, 'clip-path');
+	const lets = (clip: Element | undefined, at: Mat, point: Point, slop = 0): boolean => {
 		if (clip === undefined) return true;
 		const inside = placed(clip, at);
 		return (
@@ -302,9 +315,9 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 				const own = placed(child, inside);
 				return (
 					holds(outlineOf(child), own, point, ruleSaid(child, 'clip-rule'), slop) &&
-					lets(child, own, point, slop)
+					lets(clipOf(child), own, point, slop)
 				);
-			}) && lets(clip, at, point, slop)
+			}) && lets(clipOf(clip), at, point, slop)
 		);
 	};
 
@@ -316,7 +329,7 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 	): boolean => {
 		if (INERT.has(element.localName) || spent(ELEMENT_WORK)) return true;
 		const at = placed(element, above);
-		if (!lets(element, at, point)) return true;
+		if (!lets(clipOf(element), at, point)) return true;
 		if (element.localName === 'g') {
 			return [...element.children].every((child) => paints(child, at, point, ctx));
 		}
@@ -340,10 +353,9 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 		return true;
 	};
 
-	const masked = (element: Element, at: Mat, point: Point): number => {
-		const mask = referred(element, 'mask');
+	const masked = (mask: Element, at: Mat, point: Point): number => {
 		const ctx = contextOf();
-		if (mask === undefined || ctx === null) return 1;
+		if (ctx === null) return 1;
 		if (mask.hasAttribute('maskUnits') && !holds(boxOutline(mask), at, point, 'nonzero', 0)) {
 			return 0;
 		}
@@ -355,33 +367,42 @@ export const masksIn = (root: Element, scale: number): MaskReader => {
 		return (a / 255) * (said(mask, 'mask-type') === 'alpha' ? 1 : luminance);
 	};
 
+	const places = new Map<Element, Mat | undefined>([[root, IDENTITY]]);
 	const placeOf = (element: Element, room = DEEPEST): Mat | undefined => {
-		if (element === root) return IDENTITY;
+		if (places.has(element)) return places.get(element);
 		const parent = element.parentElement;
-		if (parent === null || room < 0 || !isPlacedPlainly(element)) return undefined;
-		if (parent !== root && parent.localName !== 'g') return undefined;
-		const above = placeOf(parent, room - 1);
-		return above === undefined ? undefined : placed(element, above);
+		const nested = parent === root || parent?.localName === 'g';
+		const above =
+			parent !== null && nested && room > 0 && isPlacedPlainly(element)
+				? placeOf(parent, room - 1)
+				: undefined;
+		const at = above === undefined ? undefined : placed(element, above);
+		places.set(element, at);
+		return at;
 	};
 
-	const readable = (element: Element, name: 'mask' | 'clip-path'): boolean =>
-		depthOf(referred(element, name), DEEPEST) <= DEEPEST;
+	const definitions = new Map<Element, Readonly<Record<Reference, Element | undefined>>>();
+	const definitionsOf = (element: Element): Readonly<Record<Reference, Element | undefined>> => {
+		const known = definitions.get(element);
+		if (known !== undefined) return known;
+		const readable = (name: Reference): Element | undefined => {
+			const definition = defined(referenceSaid(element, name), name);
+			return depthOf(definition, DEEPEST) <= DEEPEST ? definition : undefined;
+		};
+		const both = { mask: readable('mask'), 'clip-path': readable('clip-path') };
+		definitions.set(element, both);
+		return both;
+	};
 
 	const own: MaskReader['own'] = (element, point, slop, clipped = false) => {
-		const names = (['clip-path', 'mask'] as const).filter(
-			(name) => !(clipped && name === 'mask') && says(element, name)
-		);
-		if (names.length === 0 || left.current < 0 || element.localName === 'svg') return 1;
-		const at = placeOf(element);
+		if (left.current < 0 || element.localName === 'svg') return 1;
+		const { mask, 'clip-path': clip } = definitionsOf(element);
+		const masks = clipped ? undefined : mask;
+		const at = masks === undefined && clip === undefined ? undefined : placeOf(element);
 		if (at === undefined || lengthScale(at) === 0) return 1;
-		const shares = names
-			.filter((name) => readable(element, name))
-			.map((name) =>
-				name === 'mask'
-					? masked(element, at, point)
-					: Number(lets(element, at, point, slop))
-			);
-		return left.current < 0 ? 1 : shares.reduce((a, b) => a * b, 1);
+		const share = lets(clip, at, point, slop) ? 1 : 0;
+		const shown = share === 0 || masks === undefined ? share : masked(masks, at, point);
+		return left.current < 0 ? 1 : shown;
 	};
 
 	const within = (element: Element, point: Point, slop: number, room = DEEPEST): number => {

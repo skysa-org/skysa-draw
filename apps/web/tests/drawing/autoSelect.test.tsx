@@ -430,13 +430,8 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 		const content = '<rect x="0" y="0" width="50" height="100" fill="#000"/>';
 		const luminance = over('mask="url(#m)"', `<mask id="m">${content}</mask>`);
 		const alpha = over('mask="url(#m)"', `<mask id="m" mask-type="alpha">${content}</mask>`);
-		const styled = over(
-			'mask="url(#m)"',
-			`<mask id="m" style="mask-type:alpha">${content}</mask>`
-		);
 		expect(picks(luminance, [20, 20], [70, 20])).toEqual(['below', 'below']);
 		expect(picks(alpha, [20, 20], [70, 20])).toEqual(['top', 'below']);
-		expect(picks(styled, [20, 20], [70, 20])).toEqual(['top', 'below']);
 	});
 
 	it('counts a mask with the layer’s opacity against the half', () => {
@@ -475,6 +470,12 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 	const WHOLE = 'x="0" y="0" width="100" height="100"';
 	const SMALL = '<rect x="90" y="90" width="5" height="5" fill="#fff"/>';
 	const DARK = `<rect ${WHOLE} fill="#000"/>`;
+	const clipChain = (length: number): string =>
+		Array.from(
+			{ length },
+			(_, i) =>
+				`<clipPath id="c${i}" clip-path="${i === 0 ? 'none' : `url(#c${i - 1})`}">${SMALL}</clipPath>`
+		).join('');
 
 	it.each([
 		['missing', 'mask="url(#gone)" clip-path="url(#lost)"', ''],
@@ -571,26 +572,52 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 			`<mask id="m"><image ${WHOLE} href="data:image/png;base64,AAAA"/></mask>`,
 		],
 		[
-			'3,000 groups deep',
+			'deeper than it reads',
 			'mask="url(#m)"',
-			`<mask id="m">${'<g>'.repeat(3000)}${DARK}${'</g>'.repeat(3000)}</mask>`,
+			`<mask id="m">${'<g>'.repeat(40)}${DARK}${'</g>'.repeat(40)}</mask>`,
 		],
-		[
-			'3,000 clip paths long',
-			'clip-path="url(#c2999)"',
-			Array.from(
-				{ length: 3000 },
-				(_, i) =>
-					`<clipPath id="c${i}" clip-path="${i === 0 ? 'none' : `url(#c${i - 1})`}">${SMALL}</clipPath>`
-			).join(''),
-		],
+		['of more clip paths than it reads', 'clip-path="url(#c39)"', clipChain(40)],
 		[
 			'longer than a press reads',
 			'clip-path="url(#c)"',
-			`<clipPath id="c"><path d="M90 90 L95 90 L95 95${' L95 95'.repeat(500_000)} Z"/></clipPath>`,
+			`<clipPath id="c"><path d="M90 90 L95 90 L95 95${' L95 95'.repeat(40_000)} Z"/></clipPath>`,
 		],
+		[
+			'with a style',
+			'mask="url(#m)"',
+			`<mask id="m"><rect ${WHOLE} style="fill:#000"/></mask>`,
+		],
+		[
+			'named by an !important mask among several',
+			'style="mask:url(#w)!important;mask:url(#m)"',
+			`<mask id="m">${DARK}</mask><mask id="w"><rect ${WHOLE} fill="#fff"/></mask>`,
+		],
+		[
+			'named by an !important mask',
+			'style="mask:url(#m)!important"',
+			`<mask id="m">${DARK}</mask>`,
+		],
+		['named twice', 'style="mask:url(#m);mask:url(#m)"', `<mask id="m">${DARK}</mask>`],
 	])('lets everything show through a definition %s', (_, attributes, defs) => {
 		expect(picks(over(attributes, defs), [20, 20])).toEqual(['top']);
+	});
+
+	it('reads groups and clip paths a few deep', () => {
+		const groups = `<mask id="m">${'<g>'.repeat(10)}${DARK}${'</g>'.repeat(10)}</mask>`;
+		expect(picks(over('mask="url(#m)"', groups), [20, 20])).toEqual(['below']);
+		expect(picks(over('clip-path="url(#c9)"', clipChain(10)), [20, 20])).toEqual(['below']);
+	});
+
+	it('reads a long style a few times a press, not once for each thing it declares', () => {
+		const long = Array.from({ length: 500 }, () => 'fill:#000').join(';');
+		const editor = over(
+			`mask="url(#m)" style="${long}"`,
+			`<mask id="n"><rect ${WHOLE} style="${long}"/></mask><mask id="m">${DARK}</mask>`,
+			`<rect ${WHOLE} style="${long}" mask="url(#n)"/>`
+		);
+		const reads = vi.spyOn(Element.prototype, 'getAttribute');
+		expect(picks(editor, [20, 20])).toEqual(['below']);
+		expect(reads.mock.calls.filter(([name]) => name === 'style').length).toBeLessThan(60);
 	});
 
 	it('reads no definition of a drawing with a style sheet, whose rules could change any', () => {
@@ -640,7 +667,7 @@ describe('Auto-Select’s pick through masks and clip paths', () => {
 		const editor = over(
 			'',
 			`<clipPath id="c">${SMALL}</clipPath>`,
-			`<g clip-path="url(#c)">${FULL}</g>`.repeat(200)
+			`<g clip-path="url(#c)">${FULL}</g>`.repeat(20)
 		);
 		const lookups = vi.spyOn(editor.root, 'querySelectorAll');
 		expect(picks(editor, [20, 20])).toEqual(['below']);

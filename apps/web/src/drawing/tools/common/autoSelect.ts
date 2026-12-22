@@ -1,4 +1,5 @@
 import { clipBaseOf } from '../../document/clip.js';
+import { layerElementsOf } from '../../document/layers.js';
 import type { LayerInfo } from '../../document/model.js';
 import type { Point } from '../../geometry.js';
 import { coverageAt } from '../raster/probe.js';
@@ -48,11 +49,13 @@ export const autoSelect =
 
 		const UNPAINTED: Paint = { shown: 0, at: point, slop: 0 };
 
-		const elements = new Map<string, SVGGraphicsElement | undefined>();
-		const elementOf = (layer: LayerInfo): SVGGraphicsElement | undefined => {
-			if (!elements.has(layer.id)) elements.set(layer.id, document.layer(layer.id));
-			return elements.get(layer.id);
-		};
+		const elements = new Map(
+			[...layerElementsOf(document.root)]
+				.reverse()
+				.map((element) => [element.getAttribute('id') ?? '', element])
+		);
+		const elementOf = (layer: LayerInfo): SVGGraphicsElement | undefined =>
+			elements.get(layer.id);
 
 		const { scale } = context.viewport;
 		const masks = masksIn(document.root, scale);
@@ -70,9 +73,13 @@ export const autoSelect =
 		};
 
 		const pictureShown = (layer: LayerInfo): Paint => {
-			const alpha = coverageAt(document, layer.id, point.x, point.y);
-			const element = layer.loose || alpha <= SEEN ? undefined : elementOf(layer);
-			const image = element === undefined ? undefined : imageOf(element);
+			const element = elementOf(layer);
+			const alpha =
+				element === undefined ? 0 : coverageAt(document, element, point.x, point.y);
+			const image =
+				element === undefined || layer.loose || alpha <= SEEN
+					? undefined
+					: imageOf(element);
 			const shown = image === undefined ? alpha : alpha * masks.within(image, point, 0);
 			return { shown, at: point, slop: 0 };
 		};
