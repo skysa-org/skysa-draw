@@ -1,4 +1,5 @@
 import type { ProviderKind } from '@skysa/protocol';
+import type { PromiseExtended } from 'dexie';
 
 import {
 	ACTIVE_CONNECTION_KEY,
@@ -11,6 +12,7 @@ import {
 } from './db.js';
 import type { SourceIdentity } from './goneSources.js';
 import type { SettledEditors } from './heldEdits.js';
+import { rowsOf } from './rows.js';
 import { isLiveSource } from './rowStates.js';
 
 /** One provider account, however many connections it has had. */
@@ -48,6 +50,20 @@ export const detachedFrom = (
 	detached: state.detached ?? { at, reason },
 });
 
+/** Whether the device's own pile holds a drawing or a folder, and so is a source to show. */
+export const pileHolds = (
+	db: Pick<DrawDatabase, 'drawings' | 'folders'>
+): PromiseExtended<boolean> =>
+	rowsOf(db.drawings, LOCAL_CONNECTION_ID)
+		.count()
+		.then((drawings) =>
+			drawings > 0
+				? true
+				: rowsOf(db.folders, LOCAL_CONNECTION_ID)
+						.count()
+						.then((folders) => folders > 0)
+		);
+
 /** Whether a source is on the device: one with a row, or the device's own pile. */
 export const isSourceHere = async (
 	db: Pick<DrawDatabase, 'syncState'>,
@@ -79,11 +95,11 @@ const sameAccountLive = async (
  * else into that source made again detached, since a drawing under a source
  * with no row is one nothing lists. Never into another account's or the
  * device's own pile, which the next account connected would take. A source made
- * again does not come to show, and a first import written into is no longer one
+ * again comes to show only over an empty pile, which nothing lists, and a first import written into is no longer one
  * a cancel may throw away. Inside the transaction that writes the drawing.
  */
 export const sourceToHold = async (
-	db: Pick<DrawDatabase, 'syncState' | 'prefs'>,
+	db: Pick<DrawDatabase, 'syncState' | 'prefs' | 'drawings' | 'folders'>,
 	connectionId: string,
 	madeIn: MadeIn,
 	at: number
@@ -100,7 +116,8 @@ export const sourceToHold = async (
 	const showing = await activeConnectionId(db);
 	const clientId = madeIn.clientId ?? crypto.randomUUID();
 	await db.syncState.put(detachedFrom({ ...madeIn, clientId }, 'interrupted', at));
-	if ((await activeConnectionId(db)) !== showing) {
+	const stays = showing !== LOCAL_CONNECTION_ID || (await pileHolds(db));
+	if (stays && (await activeConnectionId(db)) !== showing) {
 		await db.prefs.put({ key: ACTIVE_CONNECTION_KEY, value: showing });
 	}
 	return madeIn.connectionId;

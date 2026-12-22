@@ -11,6 +11,7 @@ import {
 import type { MadeIn } from '../store/detached.js';
 import { createDrawing, getDrawing, saveDrawing } from '../store/drawings.js';
 import { identityOf } from '../store/goneSources.js';
+import { keptElsewhere } from '../store/keptElsewhere.js';
 import { type LastPlace, lastPlaceOf } from '../store/movedRows.js';
 import { isLive } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
@@ -19,6 +20,8 @@ export type KeptCopy = Readonly<{ id: string; title: string }>;
 
 type Kept = KeptCopy &
 	Readonly<{ connectionId: string; as: (text: string) => string; written: string }>;
+
+type Placed = Pick<Kept, 'title' | 'connectionId'>;
 
 interface Session {
 	readonly expected: () => readonly string[];
@@ -39,7 +42,8 @@ export interface EditKeeper {
 	 * What the editor holds, where `row`, its drawing's, has gone: into the row
 	 * it became, or beside that where it has been changed since, or a new
 	 * drawing in the source it was last in. Answers the new drawing where that
-	 * is the source the editor is in and it is showing, and nothing elsewhere.
+	 * is the source the editor is in and it is showing, and nothing elsewhere:
+	 * a source not showing is said (`keptElsewhere`).
 	 */
 	readonly place: (
 		document: EditorDocument,
@@ -136,30 +140,35 @@ export const createEditKeeper = (
 			return { id, title, connectionId, as, written: text };
 		});
 
-	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
-		const { connectionId } = row;
+	const landIn = async (document: EditorDocument, row: DrawingRecord): Promise<Placed> => {
+		const { connectionId, title } = row;
 		const text = withDrawingId(document.text(), row.id);
 		const outcome = await saveDrawing(db, row.id, text, {
 			expected: expected(),
 			connectionId,
 		});
 		if (outcome === 'changed') {
-			await copyBeside(document, row);
-			return;
+			return copyBeside(document, row);
 		}
 		landed(text);
 		await document.settle();
-		if (withDrawingId(document.text(), row.id) !== text) await landIn(document, row);
+		if (withDrawingId(document.text(), row.id) !== text) return landIn(document, row);
+		return { title, connectionId };
+	};
+
+	const isShowing = async ({ title, connectionId }: Placed): Promise<boolean> => {
+		if ((await activeConnectionId(db)) === connectionId) return true;
+		keptElsewhere.set({ title, connectionId });
+		return false;
 	};
 
 	const place: EditKeeper['place'] = async (document, row, { moved, connectionId }) => {
 		if (moved === undefined) {
 			const kept = await replace(document, row, connectionId);
-			const shown = kept.connectionId === source && (await activeConnectionId(db)) === source;
-			return shown ? kept : undefined;
+			return (await isShowing(kept)) && kept.connectionId === source ? kept : undefined;
 		}
 		try {
-			await landIn(document, moved);
+			await isShowing(await landIn(document, moved));
 			return undefined;
 		} catch (error) {
 			const now = await lastPlaceOf(db, row);

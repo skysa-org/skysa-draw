@@ -9,6 +9,7 @@ import { useSearchKey } from '../components/search/useSearchKey.js';
 import { ConnectNotice } from '../components/shell/ConnectNotice.js';
 import { DeletedNotice } from '../components/shell/DeletedNotice.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
+import { KeptNotice } from '../components/shell/KeptNotice.js';
 import { PlacementProvider } from '../components/ui/placement.js';
 import { useSizeClass } from '../components/ui/sizeClass.js';
 import { Editor } from '../drawing/Editor.js';
@@ -125,7 +126,9 @@ const Home = () => {
 			<PlacementProvider value={sizeClass === 'compact' ? 'sheet' : 'drawer'}>
 				{screen}
 				<ConnectNotice notice={connectNotice} onDismiss={dismissConnect} />
-				{undoing.notice !== undefined && (
+				{undoing.notice === undefined ? (
+					<KeptNotice />
+				) : (
 					<DeletedNotice
 						key={undoing.notice.key}
 						message={undoing.notice.message}

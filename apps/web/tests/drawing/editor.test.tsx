@@ -43,6 +43,7 @@ import {
 	flushEditors,
 	settleEditors,
 } from '../../src/store/heldEdits.js';
+import { keptElsewhere } from '../../src/store/keptElsewhere.js';
 import { leavingHeld } from '../../src/store/leaving.js';
 import { movedRows } from '../../src/store/movedRows.js';
 import { getPins } from '../../src/store/pins.js';
@@ -2539,6 +2540,10 @@ describe('a link to a drawing that is not here', () => {
 	});
 });
 
+afterEach(() => {
+	keptElsewhere.set(undefined);
+});
+
 describe('the drawing open as another tab moves it to another source', () => {
 	const DETACHED = { connectionId: 'c-old', provider: 'dropbox', accountId: 'ada' } as const;
 	const RESUMED = { ...DETACHED, connectionId: 'c-new' } as const;
@@ -2583,6 +2588,7 @@ describe('the drawing open as another tab moves it to another source', () => {
 			[RESUMED.connectionId, made.id],
 		]);
 		expect(onReplaced).not.toHaveBeenCalled();
+		expect(keptElsewhere.get()).toBeUndefined();
 		expect(screen.queryByText(/deleted elsewhere/)).toBeNull();
 	});
 
@@ -2816,6 +2822,10 @@ describe('the drawing open as another tab moves it to another source', () => {
 			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
 		);
 		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+		expect(keptElsewhere.get()).toEqual({
+			title: 'Harbor',
+			connectionId: RESUMED.connectionId,
+		});
 	});
 });
 
@@ -2856,7 +2866,7 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 		const [kept] = await db.drawings.toArray();
 		expect(kept).toMatchObject({ connectionId: ADA.connectionId, dirty: 1, title: 'Harbor' });
 		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
-		expect(await connectedSources(db)).toEqual([{ ...ADA, active: false, detached: true }]);
+		expect(await connectedSources(db)).toEqual([{ ...ADA, active: true, detached: true }]);
 		expect((await db.syncState.get(ADA.connectionId))?.detached?.reason).toBe('interrupted');
 		expect((await unsyncedIn(db, ADA.connectionId)).drawings.map((row) => row.id)).toEqual([
 			kept?.id,
@@ -2977,6 +2987,7 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 			{ connectionId: LOCAL_CONNECTION_ID, active: true },
 		]);
 		expect(onReplaced).not.toHaveBeenCalled();
+		expect(keptElsewhere.get()).toEqual({ title: 'Harbor', connectionId: ADA.connectionId });
 		expect((await createDrawing(other, { title: 'Next' })).connectionId).toBe(
 			LOCAL_CONNECTION_ID
 		);

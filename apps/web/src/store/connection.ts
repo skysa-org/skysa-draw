@@ -27,7 +27,7 @@ import {
 	type OpQueueRecord,
 	type SyncStateRecord,
 } from './db.js';
-import { accountKey, detachedFrom } from './detached.js';
+import { accountKey, detachedFrom, pileHolds } from './detached.js';
 import { fileKey, heldBytesAreCurrent } from './files.js';
 import { goneSources } from './goneSources.js';
 import { movedRows } from './movedRows.js';
@@ -1310,10 +1310,7 @@ export const connectedSources = async (
 	const states = await db.syncState.toArray();
 	const held = states.some(holdsPile);
 	const pile =
-		!held &&
-		(await rowsOf(db.drawings, LOCAL_CONNECTION_ID).count()) +
-			(await rowsOf(db.folders, LOCAL_CONNECTION_ID).count()) >
-			0
+		!held && (await pileHolds(db))
 			? [{ connectionId: LOCAL_CONNECTION_ID, active: active === LOCAL_CONNECTION_ID }]
 			: [];
 	const connected = states.map((state): ConnectedSource => ({
