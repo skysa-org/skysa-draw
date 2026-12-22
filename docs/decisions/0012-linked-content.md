@@ -42,6 +42,12 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 - The notice says to use Place picture… in the link's place, which puts the picture's own bytes in the drawing.
 - Image size with Resample is refused for a linked picture as it was, since its pixels cannot be read.
 
+## A link to follow
+
+An `<a href>` in a drawing asks for nothing by itself, but following it would take the app's page to another site, or open one, from inside a drawing.
+The shadow root the drawing is in refuses what a click does by itself, a key's and a middle button's among them, and its host has `tabindex="-1"`, which keeps Tab out of everything in it (`viewport/shadow.ts`).
+The link stays in the DOM and in the file as it is; the editor has no way to follow it.
+
 ## Rejected
 
 - **Stand-ins in the DOM, the links kept aside and put back as the text is written.**
@@ -60,6 +66,5 @@ The owner decided that this is blocked by default, with "Load linked pictures" a
 - A raster tool cannot paint on a linked picture, blocked or loaded, since a canvas that another host's picture was drawn on cannot be read back; it says so and writes nothing, as before.
 - An export as a picture leaves a linked picture out, blocked or loaded, and its dialog says so; an SVG export keeps the link.
 - Once loaded, a change to the same drawing that sync brings is loaded with it.
-- A link in a drawing, `<a href>`, is not followed by a press, but it can be by Tab and Enter, or by a middle click with the hand tool.
 - It was tested in Chromium alone.
   Firefox and Safari are expected to enforce a policy a script adds to the head, as HTML and CSP ask and as their sources read, but neither was run: <https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy>, <https://w3c.github.io/webappsec-csp/#meta-element>.

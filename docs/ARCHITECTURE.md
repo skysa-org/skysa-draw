@@ -781,6 +781,7 @@ Carried over; the SVG-specific lines are new.
   A drawing from elsewhere may link any picture, as SVG does, and loading one tells its host who opened the drawing and when, so the browser refuses them all until the user asks for them.
   The refusal is a second policy, `img-src 'self' data: blob:`, put in the page's head before anything is shown (`drawing/linkedPictures.ts`), since the header's `img-src` allows `https:` for a drawing whose pictures the user loaded; a stylesheet, a font and anything else a drawing links are refused by the header always.
   Nothing else in the app needs `https:` in `img-src`.
+  Nor can an `<a href>` in a drawing be followed from the editor, by a press, a middle click or a key (`viewport/shadow.ts`).
 - The page's workers, Content-Aware's (`inpaint.worker.ts`), the pictures' (`pictures.worker.ts`) and the hash's (`digest.worker.ts`), are module files of the app's own origin, which `worker-src 'self'` allows, so nothing is added to the policy; none of them fetches anything.
 - `connect-src` lists this origin and the provider hosts the browser syncs with directly, and nothing else; `tests/csp.test.ts` runs each adapter and checks every host it asks.
 - `Strict-Transport-Security` for two years on this host alone; `frame-ancestors 'none'`; `form-action 'self'`.
