@@ -140,7 +140,11 @@ vi.mock('../../src/drawing/tools/common/align.js', async (importOriginal) => {
 
 vi.mock('../../src/store/drawings.js', async (importOriginal) => {
 	const real = await importOriginal<typeof drawings>();
-	return { ...real, saveDrawing: vi.fn(real.saveDrawing) };
+	return {
+		...real,
+		createDrawing: vi.fn(real.createDrawing),
+		saveDrawing: vi.fn(real.saveDrawing),
+	};
 });
 
 const sent = (id: string): readonly string[] =>
@@ -2541,7 +2545,7 @@ describe('a link to a drawing that is not here', () => {
 });
 
 afterEach(() => {
-	keptElsewhere.set(undefined);
+	keptElsewhere.clear();
 });
 
 describe('the drawing open as another tab moves it to another source', () => {
@@ -2588,7 +2592,7 @@ describe('the drawing open as another tab moves it to another source', () => {
 			[RESUMED.connectionId, made.id],
 		]);
 		expect(onReplaced).not.toHaveBeenCalled();
-		expect(keptElsewhere.get()).toBeUndefined();
+		expect(keptElsewhere.get()).toEqual([]);
 		expect(screen.queryByText(/deleted elsewhere/)).toBeNull();
 	});
 
@@ -2822,10 +2826,9 @@ describe('the drawing open as another tab moves it to another source', () => {
 			expect((await db.drawings.get([RESUMED.connectionId, made.id]))?.text).toBe(mine)
 		);
 		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
-		expect(keptElsewhere.get()).toEqual({
-			title: 'Harbor',
-			connectionId: RESUMED.connectionId,
-		});
+		expect(keptElsewhere.get()).toEqual([
+			{ title: 'Harbor', connectionId: RESUMED.connectionId },
+		]);
 	});
 });
 
@@ -2987,10 +2990,60 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 			{ connectionId: LOCAL_CONNECTION_ID, active: true },
 		]);
 		expect(onReplaced).not.toHaveBeenCalled();
-		expect(keptElsewhere.get()).toEqual({ title: 'Harbor', connectionId: ADA.connectionId });
+		expect(keptElsewhere.get()).toEqual([{ title: 'Harbor', connectionId: ADA.connectionId }]);
 		expect((await createDrawing(other, { title: 'Next' })).connectionId).toBe(
 			LOCAL_CONNECTION_ID
 		);
+	});
+
+	it('leaves for the library, and says where, as the source goes while a copy is being kept', async () => {
+		const { db, other, made, mine, onReplaced } = await openPushed();
+		await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await vi.importActual<typeof drawings>(
+			'../../src/store/drawings.js'
+		);
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			await db.drawings.update(drawingKey(made), { dirty: 0 });
+			await db.opQueue.clear();
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			return create(...args);
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(keptElsewhere.get()).toHaveLength(1));
+		const [said] = keptElsewhere.get();
+		expect(said?.title).toMatch(/^Harbor \(conflict /);
+		expect(said?.connectionId).toBe(ADA.connectionId);
+		await settleEditors();
+		expect(onReplaced).not.toHaveBeenCalled();
+		expect(screen.queryByText(/This drawing is not on this device/)).toBeNull();
+	});
+
+	it('opens the copy where the source goes just after it was kept', async () => {
+		const { db, other, made, mine, onReplaced } = await openPushed();
+		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		const { createDrawing: create } = await vi.importActual<typeof drawings>(
+			'../../src/store/drawings.js'
+		);
+		vi.mocked(createDrawing).mockImplementationOnce(async (...args) => {
+			const copy = await create(...args);
+			await db.drawings.update(drawingKey(made), { dirty: 0 });
+			await db.opQueue.where('drawingId').equals(made.id).delete();
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			return copy;
+		});
+		act(() => lastOpened().edit(mine, true));
+
+		await saveDrawing(other, made.id, theirs, ADA);
+
+		await waitFor(() => expect(onReplaced).toHaveBeenCalledOnce());
+		const [copy, ...rest] = await liveRows(db);
+		expect(rest).toEqual([]);
+		expect(onReplaced).toHaveBeenCalledWith(copy?.id);
+		expect(copy?.text).toContain('layer-2');
 	});
 
 	it('is made again as whose it is by now, and not as it stood when the drawing was opened', async () => {

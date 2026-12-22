@@ -297,13 +297,8 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (!shows(document, current.text)) open(current.text);
 	};
 
-	const moveTo = (replacement: KeptCopy | undefined): void => {
-		if (replacement === undefined) {
-			set({ gone: true });
-			return;
-		}
-		set({ replacement });
-	};
+	const leavingFor = (replacement: KeptCopy | undefined) =>
+		replacement === undefined ? { moved: true } : { replacement };
 
 	const keepCopy = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
 		keeping.current = true;
@@ -326,9 +321,10 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				return;
 			}
 			const copy = await keeper.copyBeside(document, row);
+			await readLatest();
 			const current = latest.current;
 			if (current === undefined) {
-				moveTo(deleting.current ? undefined : copy);
+				set(deleting.current ? { gone: true } : leavingFor(await keeper.openable(copy)));
 				return;
 			}
 			keeping.current = false;
@@ -356,8 +352,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				set(moved ? { moved } : { gone: true });
 				return;
 			}
-			const replacement = await keeper.place(document, row, place);
-			set(replacement === undefined ? { moved: true } : { replacement });
+			set(leavingFor(await keeper.place(document, row, place)));
 		} catch {
 			latest.current ??= row;
 			keeping.current = false;

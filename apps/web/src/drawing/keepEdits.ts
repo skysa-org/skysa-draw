@@ -16,10 +16,9 @@ import { type LastPlace, lastPlaceOf } from '../store/movedRows.js';
 import { isLive } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 
-export type KeptCopy = Readonly<{ id: string; title: string }>;
+export type KeptCopy = Readonly<{ id: string; title: string; connectionId: string }>;
 
-type Kept = KeptCopy &
-	Readonly<{ connectionId: string; as: (text: string) => string; written: string }>;
+type Kept = KeptCopy & Readonly<{ as: (text: string) => string; written: string }>;
 
 type Placed = Pick<Kept, 'title' | 'connectionId'>;
 
@@ -39,11 +38,15 @@ export interface EditKeeper {
 	 */
 	readonly copyBeside: (document: EditorDocument, row: DrawingRecord) => Promise<KeptCopy>;
 	/**
+	 * `copy`, where the editor can open it: it is in the source the editor is
+	 * in, and that is showing. A source not showing is said (`keptElsewhere`).
+	 */
+	readonly openable: (copy: KeptCopy) => Promise<KeptCopy | undefined>;
+	/**
 	 * What the editor holds, where `row`, its drawing's, has gone: into the row
 	 * it became, or beside that where it has been changed since, or a new
-	 * drawing in the source it was last in. Answers the new drawing where that
-	 * is the source the editor is in and it is showing, and nothing elsewhere:
-	 * a source not showing is said (`keptElsewhere`).
+	 * drawing in the source it was last in. Answers the new drawing where it is
+	 * `openable`.
 	 */
 	readonly place: (
 		document: EditorDocument,
@@ -158,14 +161,16 @@ export const createEditKeeper = (
 
 	const isShowing = async ({ title, connectionId }: Placed): Promise<boolean> => {
 		if ((await activeConnectionId(db)) === connectionId) return true;
-		keptElsewhere.set({ title, connectionId });
+		keptElsewhere.add({ title, connectionId });
 		return false;
 	};
 
+	const openable: EditKeeper['openable'] = async (copy) =>
+		(await isShowing(copy)) && copy.connectionId === source ? copy : undefined;
+
 	const place: EditKeeper['place'] = async (document, row, { moved, connectionId }) => {
 		if (moved === undefined) {
-			const kept = await replace(document, row, connectionId);
-			return (await isShowing(kept)) && kept.connectionId === source ? kept : undefined;
+			return openable(await replace(document, row, connectionId));
 		}
 		try {
 			await isShowing(await landIn(document, moved));
@@ -191,6 +196,7 @@ export const createEditKeeper = (
 			partial.current = undefined;
 		},
 		copyBeside,
+		openable,
 		place,
 	};
 };
