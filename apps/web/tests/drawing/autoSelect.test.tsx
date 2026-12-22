@@ -7,6 +7,8 @@ import { placeLayers } from '../../src/drawing/document/arrange.js';
 import { clipToBelow } from '../../src/drawing/document/clip.js';
 import { setLayerHidden } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
+import { openDocument } from '../../src/drawing/document/openDocument.js';
+import { boxContains, type Point } from '../../src/drawing/geometry.js';
 import type { LayerSelection } from '../../src/drawing/layerSelection.js';
 import { autoSelect } from '../../src/drawing/tools/common/autoSelect.js';
 import { toolById } from '../../src/drawing/tools/index.js';
@@ -20,7 +22,7 @@ import {
 	type ToolId,
 	type ToolOptions,
 } from '../../src/drawing/tools/types.js';
-import { attributeBox } from '../../src/drawing/tools/vector/measure.js';
+import { attributeBox, type Measure } from '../../src/drawing/tools/vector/measure.js';
 import { Viewport } from '../../src/drawing/Viewport.js';
 import { createToolContext } from '../../src/drawing/viewport/context.js';
 import { observable } from '../../src/drawing/viewport/observable.js';
@@ -30,6 +32,7 @@ import {
 } from '../../src/drawing/viewport/selectionState.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
+import { drawingText as importedText, type ImportedLayer } from '../../src/import/layers.js';
 import {
 	fakeOf,
 	installFakeCanvas,
@@ -366,6 +369,244 @@ describe('Auto-Select’s pick', () => {
 });
 
 const GROUP_ON: ToolOptions = { ...ON, autoSelectMode: 'group' };
+
+describe('Auto-Select’s pick through masks and clip paths', () => {
+	const FULL = '<rect x="0" y="0" width="100" height="100"/>';
+	const BELOW = `<g id="below" draw:kind="vector">${FULL}</g>`;
+
+	const over = (attributes: string, defs: string, body = FULL): EditorDocument =>
+		open(
+			`<defs>${defs}</defs>\n${BELOW}\n<g id="top" draw:kind="vector" ${attributes}>${body}</g>`
+		);
+
+	const measure: Measure = (element) =>
+		element.localName === 'g' ? { x: 0, y: 0, width: 100, height: 100 } : attributeBox(element);
+	const pickThrough = autoSelect(measure);
+
+	const pickedNear = (editor: EditorDocument, x: number, y: number) =>
+		pickThrough(contextFor(editor), pressAt(x, y));
+
+	const picks = (editor: EditorDocument, ...points: readonly (readonly [number, number])[]) =>
+		points.map(([x, y]) => pickedNear(editor, x, y)?.id);
+
+	const imported = (...layers: readonly ImportedLayer[]): EditorDocument => {
+		const editor = openDocument(
+			importedText({ size: { width: 100, height: 100 }, layers }, 'Imported')
+		);
+		if (editor === undefined) throw new Error('the drawing opens');
+		return editor;
+	};
+
+	const picture = (href: string) => ({ href, x: 0, y: 0, width: 100, height: 100 });
+
+	const greys = (left: number, right: number): string =>
+		registerPicture(100, 100, (x) => {
+			const grey = x < 50 ? left : right;
+			return [grey, grey, grey, 255];
+		});
+
+	beforeEach(() => {
+		const inBox = vi.fn((point: Point): boolean =>
+			boxContains(attributeBox(inBox.mock.contexts.at(-1) as Element), point)
+		);
+		Object.defineProperty(SVGElement.prototype, 'isPointInFill', {
+			configurable: true,
+			value: inBox,
+		});
+		Object.defineProperty(SVGElement.prototype, 'isPointInStroke', {
+			configurable: true,
+			value: () => false,
+		});
+	});
+
+	afterEach(() => {
+		Reflect.deleteProperty(SVGElement.prototype, 'isPointInFill');
+		Reflect.deleteProperty(SVGElement.prototype, 'isPointInStroke');
+	});
+
+	it('falls through where a layer’s mask hides it to the layer below', () => {
+		const mask = '<mask id="m"><rect x="0" y="0" width="50" height="100" fill="#fff"/></mask>';
+		expect(picks(over('mask="url(#m)"', mask), [20, 20], [70, 20])).toEqual(['top', 'below']);
+		expect(picks(over('style="mask:url(#m)"', mask), [70, 20])).toEqual(['below']);
+	});
+
+	it('falls through where a clip path leaves a layer out, by its clip-rule', () => {
+		const ring = (rule: string) =>
+			over(
+				'clip-path="url(#c)"',
+				`<clipPath id="c"><path d="M0 0 L80 0 L80 80 L0 80 Z M20 20 L60 20 L60 60 L20 60 Z" clip-rule="${rule}"/></clipPath>`
+			);
+		const points = [
+			[10, 10],
+			[40, 40],
+			[90, 90],
+		] as const;
+		expect(picks(ring('evenodd'), ...points)).toEqual(['top', 'below', 'below']);
+		expect(picks(ring('nonzero'), ...points)).toEqual(['top', 'top', 'below']);
+	});
+
+	it('reads a luminance mask by its color and an alpha mask by its alpha', () => {
+		const content = '<rect x="0" y="0" width="50" height="100" fill="#000"/>';
+		const luminance = over('mask="url(#m)"', `<mask id="m">${content}</mask>`);
+		const alpha = over('mask="url(#m)"', `<mask id="m" mask-type="alpha">${content}</mask>`);
+		const styled = over(
+			'mask="url(#m)"',
+			`<mask id="m" style="mask-type:alpha">${content}</mask>`
+		);
+		expect(picks(luminance, [20, 20], [70, 20])).toEqual(['below', 'below']);
+		expect(picks(alpha, [20, 20], [70, 20])).toEqual(['top', 'below']);
+		expect(picks(styled, [20, 20], [70, 20])).toEqual(['top', 'below']);
+	});
+
+	it('counts a mask with the layer’s opacity against the half', () => {
+		const grey = '<mask id="m"><rect x="0" y="0" width="100" height="100" fill="#ccc"/></mask>';
+		expect(picks(over('mask="url(#m)"', grey), [20, 20])).toEqual(['top']);
+		expect(picks(over('mask="url(#m)" opacity="0.6"', grey), [20, 20])).toEqual(['below']);
+	});
+
+	it('paints what is in a mask in order, passing over what is not displayed', () => {
+		const editor = over(
+			'mask="url(#m)"',
+			`<mask id="m"><rect x="0" y="0" width="100" height="100" fill="#fff"/><g opacity="1"><rect x="50" y="0" width="50" height="100" fill="#000"/></g><rect x="0" y="0" width="100" height="100" fill="#000" style="display:none"/></mask>`
+		);
+		expect(picks(editor, [20, 20], [70, 20])).toEqual(['top', 'below']);
+	});
+
+	it('places a mask by its units, its region and the transforms on the layer and inside it', () => {
+		const white = 'fill="#fff"';
+		const boxed = open(
+			[
+				`<defs><mask id="m" maskContentUnits="objectBoundingBox"><rect x="0" y="0" width="0.5" height="1" ${white}/></mask></defs>`,
+				BELOW,
+				`<rect id="top" x="20" y="0" width="80" height="100" mask="url(#m)"/>`,
+			].join('\n')
+		);
+		expect(picks(boxed, [40, 20], [80, 20])).toEqual(['top', 'below']);
+		const region = over(
+			'mask="url(#r)"',
+			`<mask id="r" maskUnits="userSpaceOnUse" x="0" y="50%" width="100" height="50"><rect x="0" y="0" width="100" height="100" ${white}/></mask>`
+		);
+		expect(picks(region, [20, 20], [20, 70])).toEqual(['below', 'top']);
+		const moved = over(
+			'mask="url(#m)" transform="translate(30 0)"',
+			`<mask id="m" maskUnits="userSpaceOnUse" x="-500" y="-500" width="1000" height="1000"><g transform="translate(10 0)"><rect x="0" y="0" width="10" height="50" ${white} transform="scale(2)"/></g></mask>`
+		);
+		expect(picks(moved, [35, 20], [45, 20], [55, 20], [65, 20])).toEqual([
+			'below',
+			'top',
+			'top',
+			'below',
+		]);
+	});
+
+	it('leaves a layer to be picked by its paint where its mask cannot be read', () => {
+		const missing = over('mask="url(#gone)" clip-path="url(#lost)"', '');
+		expect(picks(missing, [20, 20])).toEqual(['top']);
+		const gradient = over(
+			'mask="url(#m)"',
+			'<linearGradient id="g"/><mask id="m"><rect x="0" y="0" width="50" height="100" fill="url(#g)"/></mask>'
+		);
+		expect(picks(gradient, [20, 20], [70, 20])).toEqual(['top', 'below']);
+		const undecoded = over(
+			'mask="url(#m)"',
+			`<mask id="m">${image('data:image/png;base64,AAAA')}</mask>`
+		);
+		expect(picks(undecoded, [20, 20])).toEqual(['top']);
+		const itself = over(
+			'mask="url(#m)"',
+			`<mask id="m" mask="url(#m)"><rect x="0" y="0" width="100" height="100" fill="#fff"/><use href="#u"/></mask><g id="u"><use href="#u"/></g>`
+		);
+		expect(picks(itself, [20, 20])).toEqual(['top']);
+	});
+
+	it('reads what a Photoshop file’s masks were written as, on a picture and on a group', () => {
+		const solid = atAlpha(255);
+		const layers = (masked: ImportedLayer): EditorDocument =>
+			imported({ kind: 'raster', image: picture(solid), name: 'Below' }, masked);
+		const names = (editor: EditorDocument, ...points: readonly (readonly [number, number])[]) =>
+			points.map(([x, y]) => pickedNear(editor, x, y)?.name);
+		const mask = {
+			image: { href: greys(0, 255), x: 20, y: 0, width: 60, height: 100 },
+			outside: 1,
+		};
+		const clipPath = { paths: [{ d: 'M0 0H100V50H0z', rule: 'nonzero' as const }] };
+		const onPicture = layers({
+			kind: 'raster',
+			image: picture(solid),
+			name: 'Top',
+			mask,
+			clipPath,
+		});
+		const onGroup = layers({
+			kind: 'group',
+			mask,
+			clipPath,
+			children: [{ kind: 'raster', image: picture(solid), name: 'Top' }],
+		});
+		const points = [
+			[10, 20],
+			[30, 20],
+			[70, 20],
+			[70, 70],
+		] as const;
+		expect(names(onPicture, ...points)).toEqual(['Top', 'Below', 'Top', 'Below']);
+		expect(names(onGroup, ...points)).toEqual(['Top', 'Below', 'Top', 'Below']);
+	});
+
+	it('shows a layer clipped to a masked one only where the mask shows that one', () => {
+		const editor = open(
+			[
+				'<defs><mask id="m"><rect x="0" y="0" width="50" height="100" fill="#fff"/></mask>',
+				'<mask id="clip-top" style="mask-type:alpha"><use href="#base"/></mask></defs>',
+				BELOW,
+				`<g id="base" draw:kind="vector" mask="url(#m)">${FULL}</g>`,
+				`<g id="top" draw:kind="vector" mask="url(#clip-top)">${FULL}</g>`,
+			].join('\n')
+		);
+		expect(picks(editor, [20, 20], [70, 20])).toEqual(['top', 'below']);
+	});
+
+	it('reads the clip and the mask an Illustrator file’s runs are wrapped in inside a layer', () => {
+		const editor = over(
+			'',
+			'',
+			[
+				'<clipPath id="a"><path d="M0 0H50V100H0z"/></clipPath>',
+				'<clipPath id="b" clip-path="url(#a)"><path d="M0 0H100V50H0z" transform="translate(0 10)"/></clipPath>',
+				'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" mask-type="alpha"><path d="M10 0H100V100H10z"/></mask>',
+				`<g clip-path="url(#b)"><g mask="url(#m)"><path d="M0 0H100V100H0z"/></g></g>`,
+			].join('')
+		);
+		expect(picks(editor, [20, 20], [70, 20], [20, 5], [20, 70], [5, 20])).toEqual([
+			'top',
+			'below',
+			'below',
+			'below',
+			'below',
+		]);
+	});
+
+	it('finds a filtered layer where its paint is, not where a blur or a shadow spreads it', () => {
+		const editor = over(
+			'filter="url(#f)"',
+			'<filter id="f"><feGaussianBlur stdDeviation="20"/></filter>',
+			'<rect x="0" y="0" width="50" height="100"/>'
+		);
+		expect(picks(editor, [20, 20], [60, 20])).toEqual(['top', 'below']);
+	});
+
+	it('reads no mask of a layer with nothing under the press, and one pixel of one that has', () => {
+		const href = greys(255, 255);
+		const defs = `<mask id="m">${image(href)}</mask>`;
+		const body = '<rect x="0" y="0" width="50" height="100"/>';
+		const editor = over('mask="url(#m)"', defs, body);
+		const from = contextsAsked();
+		expect(pickedNear(editor, 70, 20)?.id).toBe('below');
+		expect(canvasesSince(from)).toEqual([]);
+		expect(pickedNear(editor, 20, 20)?.id).toBe('top');
+		expect(canvasesSince(from)).toEqual(['1x1']);
+	});
+});
 
 describe('Auto-Select’s pick in Group mode', () => {
 	const nested = (

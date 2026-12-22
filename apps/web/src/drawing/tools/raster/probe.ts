@@ -1,7 +1,8 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
 import type { EditorDocument } from '../../document/model.js';
-import { type PixelGrid, pixelGrid } from './pixels.js';
+import type { Box } from '../../geometry.js';
+import { type PixelGrid, pixelGrid, type Rgba } from './pixels.js';
 import { toLocal } from './space.js';
 import { boundsFor, cachedSurface, imageOf, type RasterSurface } from './surface.js';
 
@@ -24,12 +25,12 @@ const alphaOnSurface = (surface: RasterSurface, x: number, y: number): number | 
 	}
 };
 
-const alphaOfPicture = (
+const pixelOfPicture = (
 	image: SVGImageElement,
 	grid: PixelGrid,
 	px: number,
 	py: number
-): number | undefined => {
+): Rgba | undefined => {
 	const canvas = document.createElement('canvas');
 	canvas.width = 1;
 	canvas.height = 1;
@@ -37,10 +38,30 @@ const alphaOfPicture = (
 	if (ctx === null) return undefined;
 	try {
 		ctx.drawImage(image, -px, -py, grid.width, grid.height);
-		return alphaOf(ctx.getImageData(0, 0, 1, 1).data);
+		const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+		return [r, g, b, a];
 	} catch {
 		return undefined;
 	}
+};
+
+const CLEAR: Rgba = [0, 0, 0, 0];
+
+/**
+ * The color of `image`, stretched over `bounds`, at `x`, `y` in its own user
+ * units: clear outside them, none where its pixels cannot be read.
+ */
+export const colorOfPicture = (
+	image: SVGImageElement,
+	bounds: Box,
+	x: number,
+	y: number
+): Rgba | undefined => {
+	const grid = pixelGrid(bounds);
+	const px = Math.floor((x - bounds.x) * grid.ppu);
+	const py = Math.floor((y - bounds.y) * grid.ppu);
+	if (px < 0 || py < 0 || px >= grid.width || py >= grid.height) return CLEAR;
+	return pixelOfPicture(image, grid, px, py);
 };
 
 /**
@@ -61,11 +82,7 @@ export const coverageAt = (
 	const layer = editor.layer(layerId);
 	const image = layer === undefined ? undefined : imageOf(layer);
 	if (layer === undefined || image === undefined || !isPicture(image)) return 0;
-	const bounds = boundsFor(editor, image);
-	const grid = pixelGrid(bounds);
 	const [lx, ly] = toLocal(layer, editor.root, x, y);
-	const px = Math.floor((lx - bounds.x) * grid.ppu);
-	const py = Math.floor((ly - bounds.y) * grid.ppu);
-	if (px < 0 || py < 0 || px >= grid.width || py >= grid.height) return 0;
-	return alphaOfPicture(image, grid, px, py) ?? 1;
+	const color = colorOfPicture(image, boundsFor(editor, image), lx, ly);
+	return color === undefined ? 1 : color[3] / 255;
 };

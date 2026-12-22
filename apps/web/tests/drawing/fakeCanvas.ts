@@ -416,6 +416,19 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 				return [data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0, (data[o + 3] ?? 0) / 255];
 			});
 		},
+		isPointInPath: (shape: FakePath2D, x: number, y: number, rule?: CanvasFillRule) => {
+			const turns = areaPolygons(shape.d).reduce(
+				(sum, polygon) =>
+					sum +
+					winding(
+						polygon.map((p) => [p.x, p.y] as const),
+						x,
+						y
+					),
+				0
+			);
+			return rule === 'evenodd' ? turns % 2 !== 0 : turns !== 0;
+		},
 		getImageData: (x: number, y: number, width: number, height: number) => {
 			record('getImageData', [x, y, width, height]);
 			const all = pixels();

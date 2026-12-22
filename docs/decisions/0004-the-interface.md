@@ -114,7 +114,9 @@ A double-click on the drawing's title in the top bar renames it, as More's Renam
 The move tool's options are Auto-select, Photoshop's Auto-Select, off by default as there, with its Layer or Group menu beside it; Snap ("Snapping"); and its alignment ("Align and distribute").
 With it on, in Layer mode, a press makes the topmost layer with something under it the active one, and the same press moves it: on a vector layer the element under it is selected and dragged, on a raster layer the layer moves whole, or the area's pixels where the area reaches that layer.
 Ctrl or ⌘ held as the press begins does the other for that press, as in Photoshop.
-Something is under the press where the layer is more than half opaque there as seen, Photoshop's line: a vector layer where the select tool's own hit finds an element, a raster layer by its pixel's alpha, either times its opacity and its groups', and a layer clipped to the one below only where that one has paint.
+Something is under the press where the layer is more than half opaque there as seen, Photoshop's line: a vector layer where the select tool's own hit finds an element, a raster layer by its pixel's alpha, either times its opacity and its groups', what its masks and clip paths and its groups' let show, and a layer clipped to the one below only where that one has paint.
+A press where a mask hides a layer goes through to the layer below, as in Photoshop; a mask that cannot be read lets everything show, so it never keeps a layer from being picked.
+A filter is not read: a layer is found where its paint is, not where a blur or a shadow spreads it, as Photoshop finds a layer by its pixels and not by its effects, and a color adjustment changes no coverage.
 Hidden layers and the layers of hidden groups are passed over, and a group is gone into, never picked.
 A locked layer and the layers of a locked group are passed over too, as a click goes through a locked object in Illustrator and Figma, so the press moves what lies under it.
 A press over nothing, or on a handle of the box around what is selected, keeps the active layer.

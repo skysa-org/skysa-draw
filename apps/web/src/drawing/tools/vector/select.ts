@@ -28,12 +28,12 @@ import {
 	targetLayer,
 } from './guard.js';
 import {
+	elementsAt,
 	elementsAtPositions,
 	elementsIn,
 	elementsOf,
 	placedBox,
 	positionsIn,
-	topmostAt,
 } from './hit.js';
 import type { Measure } from './measure.js';
 import { hasNodes, pointsElementAt } from './node.js';
@@ -67,19 +67,26 @@ type TransformDrag = Exclude<Drag, { kind: 'marquee' }>;
 type Handing = Readonly<{ id: ToolId; handover: Handover }>;
 
 /**
- * The element of `layer` a press at `point`, in the drawing's units, is on:
- * the topmost whose box, grown by `HIT_SLOP_PX` on the screen, holds it. The
- * select tool's own hit, which its Auto-Select reads too, so a press that
- * picks a layer by an element is on that element (`tools/common/autoSelect.ts`).
- * `scale` is screen pixels per user unit.
+ * Every element of `layer` a press at `point`, in the drawing's units, is on,
+ * bottom to top: those whose box, grown by `HIT_SLOP_PX` on the screen, holds
+ * it. The select tool's own hit, of which it takes the topmost, and which its
+ * Auto-Select reads too (`tools/common/autoSelect.ts`). `scale` is screen
+ * pixels per user unit.
  */
-export const elementAt = (
+export const elementsUnder = (
 	measure: Measure,
 	layer: Element,
 	point: Point,
 	scale: number
-): Element | undefined =>
-	topmostAt(elementsOf(layer), point, measure, HIT_SLOP_PX / scale, layerSpace(layer).outOf);
+): readonly Element[] =>
+	elementsAt(elementsOf(layer), point, measure, HIT_SLOP_PX / scale, layerSpace(layer).outOf);
+
+const elementAt = (
+	measure: Measure,
+	layer: Element,
+	point: Point,
+	scale: number
+): Element | undefined => elementsUnder(measure, layer, point, scale).at(-1);
 
 const itemsOf = (layer: Element, elements: readonly Element[]): readonly Item[] => {
 	const own = elementsOf(layer);

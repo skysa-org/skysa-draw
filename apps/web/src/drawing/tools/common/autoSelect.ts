@@ -1,10 +1,12 @@
 import { clipBaseOf } from '../../document/clip.js';
 import type { LayerInfo } from '../../document/model.js';
 import { coverageAt } from '../raster/probe.js';
+import { imageOf } from '../raster/surface.js';
 import type { PointerSample, Tool, ToolContext } from '../types.js';
 import type { Measure } from '../vector/measure.js';
-import { elementAt, onSelectionHandle } from '../vector/select.js';
+import { elementsUnder, onSelectionHandle } from '../vector/select.js';
 import { movesWith } from './layersMove.js';
+import { masksAt } from './maskAt.js';
 
 const SEEN = 0.5;
 
@@ -43,18 +45,51 @@ export const autoSelect =
 		const parentOf = (layer: LayerInfo): LayerInfo | undefined =>
 			layer.parentId === undefined ? undefined : byId.get(layer.parentId);
 
-		const ownPaint = (layer: LayerInfo): number => {
-			if (layer.kind === 'raster') return coverageAt(document, layer.id, point.x, point.y);
-			const element = document.layer(layer.id);
-			return element !== undefined &&
-				elementAt(measure, element, point, context.viewport.scale) !== undefined
-				? 1
-				: 0;
+		const elements = new Map<string, SVGGraphicsElement | undefined>();
+		const elementOf = (layer: LayerInfo): SVGGraphicsElement | undefined => {
+			if (!elements.has(layer.id)) elements.set(layer.id, document.layer(layer.id));
+			return elements.get(layer.id);
 		};
+
+		const masks = masksAt(document, measure, point);
+		const masksRead = new Map<string, number>();
+
+		const maskOf = (layer: LayerInfo): number => {
+			const known = masksRead.get(layer.id);
+			if (known !== undefined) return known;
+			const element = elementOf(layer);
+			const lets = element === undefined ? 1 : masks.layer(element, layer.clipped === true);
+			masksRead.set(layer.id, lets);
+			return lets;
+		};
+
+		const pictureShown = (layer: LayerInfo): number => {
+			const alpha = coverageAt(document, layer.id, point.x, point.y);
+			if (alpha <= SEEN || layer.loose) return alpha;
+			const element = elementOf(layer);
+			const image = element === undefined ? undefined : imageOf(element);
+			return image === undefined ? alpha : alpha * masks.within(image);
+		};
+
+		const elementShown = (layer: LayerInfo): number => {
+			const element = elementOf(layer);
+			return element === undefined
+				? 0
+				: elementsUnder(measure, element, point, context.viewport.scale).reduceRight(
+						(most, each) =>
+							most === 1
+								? most
+								: Math.max(most, each === element ? 1 : masks.within(each)),
+						0
+					);
+		};
+
+		const ownPaint = (layer: LayerInfo): number =>
+			layer.kind === 'raster' ? pictureShown(layer) : elementShown(layer);
 
 		const clipOf = (layer: LayerInfo): number => {
 			if (layer.clipped !== true) return 1;
-			const element = document.layer(layer.id);
+			const element = elementOf(layer);
 			const base = element === undefined ? undefined : clipBaseOf(document.root, element);
 			const below = byId.get(base?.getAttribute('id') ?? '');
 			return below === undefined ? 0 : paintOf(below);
@@ -69,7 +104,10 @@ export const autoSelect =
 							...layers.filter((each) => each.parentId === layer.id).map(paintOf)
 						)
 					: ownPaint(layer);
-			return own === 0 ? 0 : own * layer.opacity * clipOf(layer);
+			const faint = own * layer.opacity;
+			if (faint <= SEEN) return faint;
+			const masked = faint * maskOf(layer);
+			return masked <= SEEN ? masked : masked * clipOf(layer);
 		};
 
 		const opacityAbove = (layer: LayerInfo): number => {
@@ -85,7 +123,9 @@ export const autoSelect =
 
 		const clipsAbove = (layer: LayerInfo): number => {
 			const parent = parentOf(layer);
-			return parent === undefined ? 1 : clipOf(parent) * clipsAbove(parent);
+			if (parent === undefined) return 1;
+			const lets = maskOf(parent);
+			return lets <= SEEN ? lets : lets * clipOf(parent) * clipsAbove(parent);
 		};
 
 		const seen = (layer: LayerInfo): number => {
