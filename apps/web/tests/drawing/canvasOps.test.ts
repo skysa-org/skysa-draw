@@ -257,6 +257,21 @@ describe('the fixed turns and flips', () => {
 		);
 	});
 
+	it('moves a clone that names its layer by an encoded id as one that does not', () => {
+		const turned = (link: string) => {
+			const document = open(
+				svg(
+					'viewBox="0 0 400 300"',
+					`  <g id="cé" draw:kind="vector"><rect width="20" height="20"/></g>
+  <use id="layer-3" href="#${link}" x="5"/>`
+				)
+			);
+			document.execute(turnCanvas(document.root, document.size, 'rotate90cw'));
+			return byId(document, 'layer-3').getAttribute('transform');
+		};
+		expect(turned('c%C3%A9')).toBe(turned('cé'));
+	});
+
 	it('leaves the clip of a raster layer with no picture following the layer below', () => {
 		const text = svg(
 			'viewBox="0 0 400 300"',

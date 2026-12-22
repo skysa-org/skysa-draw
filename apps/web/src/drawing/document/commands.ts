@@ -13,6 +13,7 @@ import {
 	spaceBefore,
 	undeclare,
 } from './dom.js';
+import { fragmentFor, idsNamedBy } from './fragments.js';
 import {
 	freeLayerId,
 	freeLayerIdAmong,
@@ -349,15 +350,26 @@ const copyId = (base: string, taken: ReadonlySet<string>): string =>
 
 const URL_REFERENCE = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
 
+const renamedFragment = (
+	fragment: string,
+	renamed: ReadonlyMap<string, string>
+): string | undefined => {
+	const asWritten = renamed.get(fragment);
+	if (asWritten !== undefined) return asWritten;
+	const next = idsNamedBy(fragment).flatMap((id) => renamed.get(id) ?? [])[0];
+	return next === undefined ? undefined : fragmentFor(next);
+};
+
 const rewriteReferences = (attribute: Attr, renamed: ReadonlyMap<string, string>): string => {
 	const value = attribute.value.replace(URL_REFERENCE, (whole, quote: string, old: string) => {
-		const next = renamed.get(old);
+		const next = renamedFragment(old, renamed);
 		return next === undefined ? whole : `url(${quote}#${next}${quote})`;
 	});
 	const isLink =
 		attribute.localName === 'href' &&
 		(attribute.namespaceURI === null || attribute.namespaceURI === XLINK_NAMESPACE);
-	const linked = isLink && value.startsWith('#') ? renamed.get(value.slice(1)) : undefined;
+	const linked =
+		isLink && value.startsWith('#') ? renamedFragment(value.slice(1), renamed) : undefined;
 	return linked === undefined ? value : `#${linked}`;
 };
 

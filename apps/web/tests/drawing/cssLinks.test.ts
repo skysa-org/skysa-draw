@@ -24,6 +24,10 @@ describe('the links in CSS', () => {
 		['in an image-set', 'background:image-set("a.png" 1x)'],
 		['later in an image-set', 'background:-webkit-image-set(url(data:,) 1x, "a.png" 2x)'],
 		['by a variable in an image-set', '--u:"a.png";background:image-set(var(--u) 1x)'],
+		['by a condition in an image-set', 'background:image-set(if(style(--x):"a.png") 1x)'],
+		['by a custom function in an image-set', 'background:image-set(--f() 1x)'],
+		['by an inherited value in an image-set', 'background:image-set(inherit(--u) 1x)'],
+		['by a random item in an image-set', 'background:image-set(random-item(auto,"a.png") 1x)'],
 		['after an import in a comment', `/* @import url(x) */${MASKED}`],
 		['after an import by name', `@import "a.css";${MASKED}`],
 		['after an import that ends in a block', `@import "a.css" .x{}${MASKED}`],
@@ -50,6 +54,10 @@ describe('the links in CSS', () => {
 			'of its own bytes in an image-set',
 			'image-set("data:image/png;base64,A/*" type("image/png") 1x)',
 		],
+		[
+			'of gradients in an image-set',
+			'image-set(linear-gradient(red,blue) 1x,repeating-conic-gradient(red,blue 9deg) 2x,image-set(url(#a) 1x) 3x)',
+		],
 		['to an id', 'fill:url(#a);stroke:url("#b")'],
 		['of a namespace', '@namespace svg url(http://www.w3.org/2000/svg);'],
 	])('are not found %s', (_what, css) => {
@@ -66,6 +74,11 @@ describe('the links in CSS', () => {
 
 	it('to an id are told, unescaped', () => {
 		expect(linksInCss('fill:url(#a);mask:url( "#b\\63" )', 'count').ids).toEqual(['a', 'bc']);
+	});
+
+	it('to an id are told as written and decoded, and as written where that is malformed', () => {
+		expect(linksInCss('mask:url(#c%C3%A9)', 'count').ids).toEqual(['c%C3%A9', 'cé']);
+		expect(linksInCss('mask:url(#a%zz%FF)', 'count').ids).toEqual(['a%zz%FF']);
 	});
 
 	it('are read past an embedded font of 20 MB', () => {

@@ -283,6 +283,16 @@ describe('the definitions a picture keeps', () => {
 		expect(idsIn(picture)).toEqual(['p0', 'p1', 'p2', 'layer-1']);
 	});
 
+	it('are found by an encoded id, in an attribute, a link and a style sheet', () => {
+		const picture = pictureOf(
+			open(
+				'<style>rect{mask:url(#m%C3%A9)}</style><defs><mask id="mé"/><path id="cé"/><path id="dé"/></defs><g id="layer-1"><rect fill="url(#c%C3%A9)"/><use href="#d%C3%A9"/></g>'
+			),
+			{ layerId: 'layer-1' }
+		);
+		expect(idsIn(picture)).toEqual(['mé', 'cé', 'dé', 'layer-1']);
+	});
+
 	it('are copied once with what holds them', () => {
 		const picture = pictureOf(
 			open(

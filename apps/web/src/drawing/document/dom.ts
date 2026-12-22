@@ -1,5 +1,6 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 
+import { idsNamedBy } from './fragments.js';
 import { boundDrawingPrefix } from './layers.js';
 import { XLINK_NAMESPACE, XMLNS_NAMESPACE } from './namespaces.js';
 
@@ -87,11 +88,14 @@ export const soleReference = (value: string | null): string | undefined => {
 const REFERENCE = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
 
 const referencedIds = (attribute: Attr): readonly string[] => {
-	const urls = [...attribute.value.matchAll(REFERENCE)].map((match) => match[2] ?? '');
+	const urls = [...attribute.value.matchAll(REFERENCE)].flatMap((match) =>
+		idsNamedBy(match[2] ?? '')
+	);
 	const isLink =
 		attribute.localName === 'href' &&
 		(attribute.namespaceURI === null || attribute.namespaceURI === XLINK_NAMESPACE);
-	const link = isLink && attribute.value.startsWith('#') ? [attribute.value.slice(1)] : [];
+	const link =
+		isLink && attribute.value.startsWith('#') ? idsNamedBy(attribute.value.slice(1)) : [];
 	return [...urls, ...link].filter((id) => id !== '');
 };
 

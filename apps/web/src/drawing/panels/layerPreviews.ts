@@ -4,6 +4,7 @@ import { cell } from '@skysa/storage';
 import { clipStateOf } from '../document/clip.js';
 import { type CanvasBox, canvasBoxOf } from '../document/crop.js';
 import { idsReferencedIn } from '../document/dom.js';
+import { idsNamedBy } from '../document/fragments.js';
 import {
 	isLayerElement,
 	layerElementsOf,
@@ -221,7 +222,9 @@ const STYLE_REFERENCE = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
 
 const idsInStyles = (styles: readonly Element[]): readonly string[] =>
 	styles.flatMap((style) =>
-		[...style.textContent.matchAll(STYLE_REFERENCE)].map((match) => match[2] ?? '')
+		[...style.textContent.matchAll(STYLE_REFERENCE)].flatMap((match) =>
+			idsNamedBy(match[2] ?? '')
+		)
 	);
 
 const isInside = (holders: ReadonlySet<Element>, element: Element): boolean => {

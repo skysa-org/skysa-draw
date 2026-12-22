@@ -14,6 +14,7 @@ import {
 	setTransform,
 	SMALL_COMMAND_BYTES,
 } from './dom.js';
+import { idsNamedBy } from './fragments.js';
 import { isLayerElement, layerKindOf, layersWithin } from './layers.js';
 import type { Command } from './model.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
@@ -228,9 +229,9 @@ const movesWithDrawing = (
 	};
 };
 
-const linkOf = (use: Element): string | undefined => {
+const linksOfUse = (use: Element): readonly string[] => {
 	const link = use.getAttribute('href') ?? use.getAttributeNS(XLINK_NAMESPACE, 'href') ?? '';
-	return link.startsWith('#') && link.length > 1 ? link.slice(1) : undefined;
+	return link.startsWith('#') && link.length > 1 ? idsNamedBy(link.slice(1)) : [];
 };
 
 /** A plain number of an attribute, 0 where it is none. */
@@ -291,10 +292,9 @@ export const movedPlan = (
 		moving.map((element) => element.getAttribute('id') ?? '').filter((id) => id !== '')
 	);
 	const withDrawing = movesWithDrawing(root, movingSet);
-	const uses = [...root.getElementsByTagNameNS(SVG_NAMESPACE, 'use')].filter((use) => {
-		const link = linkOf(use);
-		return link !== undefined && movingIds.has(link) && withDrawing(use);
-	});
+	const uses = [...root.getElementsByTagNameNS(SVG_NAMESPACE, 'use')].filter(
+		(use) => linksOfUse(use).some((id) => movingIds.has(id)) && withDrawing(use)
+	);
 	const pictures = [...remade].flatMap(([image, by]) =>
 		image.parentElement === null ? [] : [{ image, layer: image.parentElement, by }]
 	);

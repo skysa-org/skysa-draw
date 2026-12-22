@@ -418,6 +418,13 @@ describe('rasterize', () => {
 				`<style>/* @import url(x) */.a{mask-image:url(${FAR})}</style>`
 			),
 		],
+		[
+			'a mask named by its encoded id',
+			layerTwoOf(
+				'<rect mask="url(#c%C3%A9)"/>',
+				`<defs><mask id="cé">${image(FAR)}</mask></defs>`
+			),
+		],
 		['a font in a stylesheet of its own', layerTwoOf(`<style>@import "${FAR}";</style>`)],
 	])('is refused where it would lose what the layer links as %s', async (_what, text) => {
 		const document = opened(text);

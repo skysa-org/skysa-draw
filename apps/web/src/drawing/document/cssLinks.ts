@@ -1,5 +1,7 @@
 import { cell } from '@skysa/storage';
 
+import { idsNamedBy } from './fragments.js';
+
 /** What some CSS, or an `href`, links: whether anything outside the drawing, and the ids inside it. */
 export type Links = Readonly<{ outside: boolean; ids: readonly string[] }>;
 
@@ -12,7 +14,9 @@ const INSIDE = /^\s*(?:data:|#|$)/i;
 export const linksOf = (link: string): Links => {
 	if (!INSIDE.test(link)) return { outside: true, ids: [] };
 	const at = link.trimStart();
-	return at.startsWith('#') ? { outside: false, ids: [at.slice(1).trimEnd()] } : NO_LINKS;
+	return at.startsWith('#')
+		? { outside: false, ids: idsNamedBy(at.slice(1).trimEnd()) }
+		: NO_LINKS;
 };
 
 const ESCAPE = /\\(?:([0-9a-f]{1,6})\s?|([^]))/gi;
@@ -98,7 +102,8 @@ const FUNCTIONS: ReadonlyMap<string, Opened> = new Map([
 	['-webkit-image-set', 'image-set'],
 ]);
 
-const SUBSTITUTED: ReadonlySet<string> = new Set(['var', 'env', 'attr']);
+const NAMES_NO_PICTURE =
+	/^(?:type|(?:-webkit-|-moz-|-o-)?(?:repeating-)?(?:linear|radial|conic)-gradient)$/;
 
 type Rule = 'import' | 'namespace' | 'font-face';
 
@@ -114,7 +119,9 @@ const isQuote = (character: string): boolean => character === '"' || character =
  * What the links in some CSS lead to, read in one pass over its tokens
  * (https://www.w3.org/TR/css-syntax-3/#tokenization): a `url()`, quoted or
  * not, and a string in an `image-set()`, whatever is escaped in them, and
- * nothing in a comment or in another string. An `@namespace` links nothing.
+ * nothing in a comment or in another string. What another function gives an
+ * `image-set()`, a variable's value or a custom function's, cannot be told, so
+ * it is taken for a link outside. An `@namespace` links nothing.
  * What an `@import` and an `@font-face` link counts only where `loaded` says
  * to count what is never drawn.
  */
@@ -169,7 +176,8 @@ export const linksInCss = (css: string, loaded: 'count' | 'leave'): Links => {
 			take(inside, close);
 			return close + 1;
 		}
-		if (open.at(-1) === 'image-set' && SUBSTITUTED.has(name) && counted()) {
+		const known = FUNCTIONS.has(name) || NAMES_NO_PICTURE.test(name);
+		if (open.at(-1) === 'image-set' && !known && counted()) {
 			outside.current = true;
 		}
 		enter(FUNCTIONS.get(name) ?? '(');
