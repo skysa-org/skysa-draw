@@ -33,6 +33,7 @@ import { hashText } from '../store/digest.js';
 import { drawingFile, drawingRecordFromFile } from '../store/drawings.js';
 import { heldBytesAreCurrent } from '../store/files.js';
 import { folderRow } from '../store/folders.js';
+import { movedRows } from '../store/movedRows.js';
 import { foldPath } from '../store/naming.js';
 import { forgetOpenFolders, moveOpenFolders } from '../store/openFolders.js';
 import { forgetFolderPins, moveFolderPins } from '../store/pins.js';
@@ -774,6 +775,7 @@ export const createDexieSyncStore = (
 			remoteVersion: change.remote.version,
 			syncedHash: change.syncedHash,
 		});
+		if (existing === undefined) await movedRows.forget(scope, { connectionId, id: change.id });
 		await originIsNow(scope, change.id, change.path);
 	};
 

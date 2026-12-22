@@ -27,7 +27,7 @@ import {
 	type OpQueueRecord,
 	type SyncStateRecord,
 } from './db.js';
-import { detachedFrom } from './detached.js';
+import { accountKey, detachedFrom } from './detached.js';
 import { fileKey, heldBytesAreCurrent } from './files.js';
 import { goneSources } from './goneSources.js';
 import { movedRows } from './movedRows.js';
@@ -40,10 +40,6 @@ import { sourceTables } from './scopes.js';
 import { carrySourcePrefs, heldFor, holdSourcePrefs } from './sourcePrefs.js';
 import { sweepThumbnails } from './thumbnails.js';
 import { isEmpty, type Seen, unseenIn, type Unsynced, unsyncedIn, wasSeen } from './unsynced.js';
-
-/** One provider account, however many connections it has had. */
-export const accountKey = (provider: ProviderKind, accountId: string | null | undefined) =>
-	accountId === null || accountId === undefined ? undefined : `${provider}:${accountId}`;
 
 type Scope = Pick<
 	DrawDatabase,
@@ -269,11 +265,15 @@ const moveRowsTo = async (
 	if (!keep) await db.drawings.bulkDelete(leaving.filter(taking).map(drawingKey));
 	if (drawingsPlaced.length > 0)
 		await db.drawings.bulkAdd(drawingsPlaced.map((placed) => placed.row));
-	leaving
-		.filter((drawing) => taking(drawing) || isTombstone(drawing))
-		.forEach((drawing) => {
-			movedRows.record(drawing, { connectionId: target, id: idNow(drawing.id) });
-		});
+	await movedRows.record(
+		db,
+		leaving
+			.filter((drawing) => only === undefined || taking(drawing))
+			.map((drawing) => ({
+				from: drawing,
+				to: { connectionId: target, id: idNow(drawing.id) },
+			}))
+	);
 	await carryRecent(db, {
 		from,
 		target,

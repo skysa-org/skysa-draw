@@ -1,27 +1,22 @@
 import { setTimer } from '@skysa/client';
-import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
-import { basename, type Cell, cell, conflictStamp, parentPath } from '@skysa/storage';
+import { withDrawingId } from '@skysa/draw-core';
+import { type Cell, cell } from '@skysa/storage';
 import { liveQuery } from 'dexie';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
-import { t } from '../i18n/t.js';
 import type { Cancel } from '../lib/timers.js';
 import { useDb } from '../store/database.js';
 import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
-import {
-	createDrawing,
-	deleteDrawing,
-	getDrawing,
-	keepInDeleted,
-	saveDrawing,
-} from '../store/drawings.js';
+import { deleteDrawing, getDrawing, keepInDeleted, saveDrawing } from '../store/drawings.js';
 import { beforeClosing, inTime } from '../store/heldEdits.js';
 import { useShowing } from '../store/hooks.js';
 import { holdLeaving, releaseLeaving } from '../store/leaving.js';
+import { lastPlaceOf } from '../store/movedRows.js';
 import { rememberRecent } from '../store/recentDrawings.js';
 import { foundOf } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 import { openDocument } from './document/openDocument.js';
+import { createEditKeeper, type KeptCopy } from './keepEdits.js';
 
 /** How long after the last change a save waits for the next one. */
 export const AUTOSAVE_DEBOUNCE_MS = 500;
@@ -33,8 +28,6 @@ const REMEMBERED_SAVES = 4;
 /** What the top bar says of the drawing: nothing yet, a save under way, or saved. */
 export type SavingState = 'idle' | 'saving' | 'saved';
 
-type KeptCopy = Readonly<{ id: string; title: string }>;
-
 type Found = DrawingRecord | 'loading' | 'missing';
 
 type Opened = Readonly<{
@@ -44,6 +37,7 @@ type Opened = Readonly<{
 	keptCopy: KeptCopy | undefined;
 	replacement: KeptCopy | undefined;
 	gone: boolean;
+	moved: boolean;
 	found: Found;
 	failed: Readonly<{ error: unknown }> | undefined;
 }>;
@@ -55,6 +49,7 @@ const NOTHING_OPEN: Opened = {
 	keptCopy: undefined,
 	replacement: undefined,
 	gone: false,
+	moved: false,
 	found: 'loading',
 	failed: undefined,
 };
@@ -144,6 +139,18 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		void work.then(landed, landed);
 	};
 
+	const taken = (): readonly string[] => [
+		...(openedText.current === undefined ? [] : [openedText.current]),
+		...saved.current,
+	];
+
+	const keeper = createEditKeeper(db, source, {
+		expected: taken,
+		landed: (text) => {
+			saved.current = [...saved.current, text].slice(-REMEMBERED_SAVES);
+		},
+	});
+
 	const send = async (document: EditorDocument): Promise<void> => {
 		await document.settle();
 		if (state.current.document !== document) return;
@@ -153,10 +160,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			return;
 		}
 		const text = withDrawingId(document.text(), id);
-		const expected = [
-			...(openedText.current === undefined ? [] : [openedText.current]),
-			...saved.current,
-		];
+		const expected = taken();
 		saved.current = [...saved.current, text].slice(-REMEMBERED_SAVES);
 		sending.current = text;
 		const unwritten = () => {
@@ -242,6 +246,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const open = (text: string) => {
 		stopTimer();
 		openedText.current = text;
+		keeper.forget();
 		stored.current = undefined;
 		const count = cell(0);
 		const document = closed.current
@@ -268,19 +273,6 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (sending.current === undefined && document.snapshot().version === row.version)
 			return false;
 		return !shows(document, row.text) || withDrawingId(document.text(), id) === sending.current;
-	};
-
-	const keepUp = async (
-		document: EditorDocument,
-		copyId: string,
-		copyText: (text: string) => string,
-		written: string
-	): Promise<void> => {
-		await document.settle();
-		const text = document.text();
-		if (text === written) return;
-		await saveDrawing(db, copyId, copyText(text), scope);
-		await keepUp(document, copyId, copyText, text);
 	};
 
 	const readLatest = async (): Promise<void> => {
@@ -324,66 +316,50 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 				set({ gone: true });
 				return;
 			}
+			if (latest.current === undefined && (await movedFrom(row))) {
+				await keepDeleted(document, row);
+				return;
+			}
 			if (!hasUnsavedEdits()) {
 				keeping.current = false;
 				openLatest(document);
 				return;
 			}
-			const text = document.text();
-			const at = new Date();
-			const copyId = crypto.randomUUID();
-			const title = t('editor.conflictTitle', {
-				title: readDrawingTitle(text) ?? row.title,
-				stamp: conflictStamp(at),
-			});
-			const copyText = (from: string) => withDrawingId(withDrawingTitle(from, title), copyId);
-			await createDrawing(db, {
-				id: copyId,
-				title,
-				text: copyText(text),
-				folderPath: parentPath(row.path),
-				connectionId: row.connectionId,
-				filename: (taken) => basename(conflictPath(row.path, at, taken)),
-			});
-			await keepUp(document, copyId, copyText, text);
+			const copy = await keeper.copyBeside(document, row);
 			const current = latest.current;
 			if (current === undefined) {
-				moveTo(deleting.current ? undefined : { id: copyId, title });
+				moveTo(deleting.current ? undefined : copy);
 				return;
 			}
 			keeping.current = false;
 			open(current.text);
-			set({ keptCopy: { id: copyId, title } });
+			set({ keptCopy: copy });
 		} catch {
+			latest.current ??= row;
 			keeping.current = false;
 		}
 	};
+
+	const movedFrom = async (row: DrawingRecord): Promise<boolean> =>
+		(await lastPlaceOf(db, row)).connectionId !== row.connectionId;
 
 	const keepDeleted = async (document: EditorDocument, row: DrawingRecord): Promise<void> => {
 		keeping.current = true;
 		stopTimer();
 		try {
 			await (queued.current ?? inFlight.current);
+			const place = await lastPlaceOf(db, row);
 			await document.settle();
 			if (deleting.current || !hasUnsavedEdits()) {
 				keeping.current = false;
-				set({ gone: true });
+				const moved = place.moved !== undefined && !deleting.current;
+				set(moved ? { moved } : { gone: true });
 				return;
 			}
-			const text = document.text();
-			const keptId = crypto.randomUUID();
-			const title = readDrawingTitle(text) ?? row.title;
-			const keptText = (from: string) => withDrawingId(from, keptId);
-			await createDrawing(db, {
-				id: keptId,
-				title,
-				text: keptText(text),
-				folderPath: parentPath(row.path),
-				connectionId: row.connectionId,
-			});
-			await keepUp(document, keptId, keptText, text);
-			moveTo({ id: keptId, title });
+			const replacement = await keeper.place(document, row, place);
+			set(replacement === undefined ? { moved: true } : { replacement });
 		} catch {
+			latest.current ??= row;
 			keeping.current = false;
 		}
 	};
@@ -427,7 +403,8 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (row.id !== id || row.connectionId !== source) return;
 		latest.current = row;
 		known.current = drawingRef(row);
-		if (state.current.gone) set({ gone: false });
+		keeper.learnSource();
+		if (state.current.gone || state.current.moved) set({ gone: false, moved: false });
 		if (keeping.current) return;
 		if (openedText.current === undefined) {
 			open(row.text);
@@ -572,7 +549,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	};
 };
 
-type OpenDrawing = Omit<Opened, 'found' | 'failed'> &
+type OpenDrawing = Omit<Opened, 'found' | 'failed' | 'moved'> &
 	Readonly<{
 		row: DrawingRecord | undefined;
 		missing: boolean;
@@ -604,7 +581,10 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 		[db, id, source]
 	);
 	const live = session ?? NO_SESSION;
-	const { found, failed, ...opened } = useSyncExternalStore(live.subscribe, live.getSnapshot);
+	const { found, failed, moved, ...opened } = useSyncExternalStore(
+		live.subscribe,
+		live.getSnapshot
+	);
 	if (failed !== undefined) throw failed.error;
 	const row = source === undefined || typeof found === 'string' ? undefined : found;
 	return {
@@ -615,7 +595,7 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 			(opened.document === undefined || opened.gone),
 		...opened,
 		connectionId: source,
-		elsewhere: source !== undefined && showing !== undefined && showing !== source,
+		elsewhere: source !== undefined && (moved || (showing !== undefined && showing !== source)),
 		written: live.written,
 		remove: live.remove,
 		keptInDeleted: live.keptInDeleted,

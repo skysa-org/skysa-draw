@@ -15,9 +15,8 @@ const PILE_LABEL: string = t('connection.pile');
 
 /**
  * A source whose row no longer says which provider it was: one brought back by
- * a save landing after the connection went (skysa-notes' `ensureDetached`, not
- * yet carried over). It is not the
- * pile — it holds an account's work and can be reconnected — and calling it
+ * edits landing after the connection went (`sourceToHold`), whose editor had
+ * not yet read whose it was. It is not the pile — it holds an account's work and can be reconnected — and calling it
  * "This device" would put two tabs of that name side by side, which is exactly
  * the state this bar exists to prevent.
  */

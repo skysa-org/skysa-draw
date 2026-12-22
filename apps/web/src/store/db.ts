@@ -129,8 +129,8 @@ export interface SyncStateRecord {
 	 *
 	 * `disconnected`: the user let it go, here. `revoked`: the server stopped
 	 * answering for the connection. `interrupted`: the row had already gone
-	 * when a save from another tab arrived for one of its drawings, and was
-	 * made again to hold it (skysa-notes' `ensureDetached`; not made here yet).
+	 * when edits an editor still held for one of its drawings arrived, and was
+	 * made again to hold them (`sourceToHold` in `store/detached.ts`).
 	 */
 	detached?: Detached;
 	/**
