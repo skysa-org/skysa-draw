@@ -262,8 +262,10 @@ Rows change connection as a whole in two cases only, each in one transaction (`s
 The user's move of what a source never sent into another (`moveUnsyncedTo`) carries only the rows they were shown.
 Letting a source go moves nothing: what the remote has leaves the device, and what it was never sent stays under the source, marked `detached`, until the user connects it again, downloads it or discards it.
 Edits an editor held unsaved as its source left the device whole, let go of by another tab or while it was being asked, are such writing too: the source is made again, detached (`interrupted`), in the transaction that keeps them (`sourceToHold` in `store/detached.ts`), and never the device's own pile, which the next account connected would take.
+Where the same account, by its id, is connected again by then under another connection, they go into that instead, and a cancel of its first import no longer throws it away.
+The source made again does not come to show: the one showing stays.
 Where a move meets a row already there, the target's stands: a drawing of the same id takes a fresh one, and a kept drawing with text of its own over the same file becomes a conflict copy beside it.
-Where each row went is kept for 30 days in `prefs`, a row a drawing keyed `movedRow:<key>`, written in the move's own transaction (`store/movedRows.ts`), so that every tab finds it, one frozen or not open meanwhile too, and a move rolled back leaves none; it is a hint, followed only where the drawing has no row of its own, a tombstone among them, and forgotten once a row is made at that key again.
+Where each row went is kept for 30 days in `prefs`, a row a drawing keyed `movedRow:<key>`, written in the move's own transaction (`store/movedRows.ts`), a deleted drawing's only where its whole source went, so that every tab finds it, one frozen or not open meanwhile too, and a move rolled back leaves none; it is a hint, followed only where the drawing has no row of its own, a tombstone among them, and forgotten once a row is made at that key again.
 A resumed source whose rows still name files is checked against its remote before its first sync (`verifyResume`), and cut loose from them where none is found there; until then it counts everything in it as unsent, and refuses to move any of it into another source.
 
 ### Kept on this device

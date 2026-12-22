@@ -18,9 +18,11 @@ import { rectPath } from '../../src/drawing/tools/raster/area.js';
 import * as areaOps from '../../src/drawing/tools/raster/areaOps.js';
 import { AUTOSAVE_DEBOUNCE_MS } from '../../src/drawing/useOpenDrawing.js';
 import {
+	abandonImport,
 	bindConnection,
 	connectedSources,
 	detachConnection,
+	moveUnsyncedTo,
 	showConnection,
 } from '../../src/store/connection.js';
 import { DatabaseProvider } from '../../src/store/database.js';
@@ -46,7 +48,7 @@ import { movedRows } from '../../src/store/movedRows.js';
 import { getPins } from '../../src/store/pins.js';
 import { isLive } from '../../src/store/rowStates.js';
 import { undeleteDrawing } from '../../src/store/undelete.js';
-import { unsyncedIn } from '../../src/store/unsynced.js';
+import { seenIn, unsyncedIn } from '../../src/store/unsynced.js';
 import { deleteAfterTest, freshDatabase } from '../support/db.js';
 import { asksBeforeLeaving } from '../support/leaving.js';
 import { stubWindowWidth, type Width } from './support/window.js';
@@ -2740,6 +2742,34 @@ describe('the drawing open as another tab moves it to another source', () => {
 		]);
 	});
 
+	it('goes on with the new drawing kept in part, where that moved with its source since', async () => {
+		const { db, other, made, mine } = await openInDetached();
+		const more = made.text.replace('</svg>', '<g id="layer-3"/></svg>');
+		const document = lastOpened();
+		act(() => document.edit(mine, true));
+		const goOn = () => {
+			document.edit(more, true);
+		};
+		const refused = vi.fn();
+		const refuse = (changes: object) => {
+			if (!('text' in changes)) return;
+			refused();
+			throw new Error('the store refused');
+		};
+		db.drawings.hook('creating', goOn);
+		db.drawings.hook('updating', refuse);
+		await deleteDrawing(other, made.id, DETACHED);
+		await waitFor(() => expect(refused).toHaveBeenCalled());
+		db.drawings.hook('creating').unsubscribe(goOn);
+		db.drawings.hook('updating').unsubscribe(refuse);
+		await bindConnection(other, RESUMED);
+
+		await settleEditors();
+		const rows = await liveRows(db);
+		expect(rows.map((row) => row.connectionId)).toEqual([RESUMED.connectionId]);
+		expect(rows[0]?.text).toBe(withDrawingId(more, rows[0]?.id ?? ''));
+	});
+
 	it('keeps a copy beside the row it became, where it was changed and then moved as the copy was begun', async () => {
 		const { db, other, made, mine } = await openInDetached();
 		const theirs = made.text.replace('</svg>', '<g id="layer-9"/></svg>');
@@ -2806,16 +2836,17 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 		await db.drawings.update(drawingKey(made), { dirty: 0, remoteId: 'r', remoteVersion: 'v' });
 		await db.folders.update([ADA.connectionId, 'Work'], { remoteId: 'r-work' });
 		await db.opQueue.clear();
+		const onReplaced = vi.fn();
 		const view = render(
 			<DatabaseProvider database={db}>
-				<Routed first={made.id} onBack={vi.fn()} onReplaced={vi.fn()} />
+				<Routed first={made.id} onBack={vi.fn()} onReplaced={onReplaced} />
 			</DatabaseProvider>
 		);
 		await screen.findByRole('toolbar', { name: 'Tools' });
 		const other = createDatabase(db.name);
 		deleteAfterTest(other);
 		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
-		return { db, other, made, mine, view };
+		return { db, other, made, mine, view, onReplaced };
 	};
 
 	const keptUnderAda = async (db: DrawDatabase, mine: string) => {
@@ -2825,7 +2856,7 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 		const [kept] = await db.drawings.toArray();
 		expect(kept).toMatchObject({ connectionId: ADA.connectionId, dirty: 1, title: 'Harbor' });
 		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
-		expect(await connectedSources(db)).toEqual([{ ...ADA, active: true, detached: true }]);
+		expect(await connectedSources(db)).toEqual([{ ...ADA, active: false, detached: true }]);
 		expect((await db.syncState.get(ADA.connectionId))?.detached?.reason).toBe('interrupted');
 		expect((await unsyncedIn(db, ADA.connectionId)).drawings.map((row) => row.id)).toEqual([
 			kept?.id,
@@ -2859,6 +2890,134 @@ describe('the drawing open as another tab disconnects its source, with nothing i
 		view.unmount();
 
 		await keptUnderAda(db, mine);
+	});
+
+	const AGAIN = { ...ADA, connectionId: 'c-ada-2' } as const;
+	const BOB = { connectionId: 'c-bob', provider: 'onedrive', accountId: 'bob' } as const;
+
+	const reconnected = (other: DrawDatabase, account: Parameters<typeof bindConnection>[1]) =>
+		other.transaction('rw', other.tables, async () => {
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			await bindConnection(other, account);
+		});
+
+	it('takes nothing into another account another tab moved the rest of the source to, where the drawing was deleted', async () => {
+		const { db, other, made, mine } = await openPushed();
+		await db.syncState.put({ ...BOB, clientId: 'client' });
+		const rest = await createDrawing(db, { title: 'Rest', connectionId: ADA.connectionId });
+		act(() => lastOpened().edit(mine, true));
+
+		await other.transaction('rw', other.tables, async () => {
+			await deleteDrawing(other, made.id, { connectionId: ADA.connectionId });
+			await detachConnection(other, { connectionId: ADA.connectionId });
+			await moveUnsyncedTo(other, {
+				connectionId: ADA.connectionId,
+				target: BOB.connectionId,
+				seen: seenIn(await unsyncedIn(other, ADA.connectionId)),
+			});
+		});
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(2));
+		const rows = await liveRows(db);
+		expect(rows.filter((row) => row.connectionId === BOB.connectionId)).toMatchObject([
+			{ id: rest.id },
+		]);
+		expect(rows.find((row) => row.id !== rest.id)).toMatchObject({
+			connectionId: ADA.connectionId,
+			title: 'Harbor',
+		});
+	});
+
+	it('goes into the account connected again under another id, which a cancel no longer throws away', async () => {
+		const { db, other, mine } = await openPushed();
+		act(() => lastOpened().edit(mine, true));
+
+		await reconnected(other, AGAIN);
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(1));
+		const [kept] = await liveRows(db);
+		expect(kept?.connectionId).toBe(AGAIN.connectionId);
+		expect(kept?.text).toBe(withDrawingId(mine, kept?.id ?? ''));
+		expect((await connectedSources(db)).map((each) => each.connectionId)).toEqual([
+			AGAIN.connectionId,
+		]);
+		expect(await abandonImport(other, AGAIN.connectionId)).toBe('written');
+		expect(await liveRows(db)).toHaveLength(1);
+	});
+
+	it('takes no source for the same account where neither says which account it is', async () => {
+		const { db, other, made, mine } = await openPushed();
+		await db.syncState.put({
+			connectionId: ADA.connectionId,
+			provider: 'dropbox',
+			clientId: 'x',
+		});
+		await saveDrawing(other, made.id, made.text.replace('</svg>', '<g id="layer-9"/></svg>'));
+		await waitFor(() => expect(lastOpened().text()).toContain('layer-9'));
+		await db.drawings.update(drawingKey(made), { dirty: 0 });
+		await db.opQueue.clear();
+		act(() => lastOpened().edit(mine, true));
+
+		await reconnected(other, { connectionId: AGAIN.connectionId, provider: 'dropbox' });
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(1));
+		expect((await liveRows(db))[0]?.connectionId).toBe(ADA.connectionId);
+	});
+
+	it('leaves the device’s own pile showing, so that the next new drawing goes there', async () => {
+		const { db, other, mine, onReplaced } = await openPushed();
+		await createDrawing(db, { title: 'Pile', connectionId: LOCAL_CONNECTION_ID });
+		act(() => lastOpened().edit(mine, true));
+
+		await detachConnection(other, { connectionId: ADA.connectionId });
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(2));
+		expect(await connectedSources(db)).toMatchObject([
+			{ connectionId: ADA.connectionId, active: false },
+			{ connectionId: LOCAL_CONNECTION_ID, active: true },
+		]);
+		expect(onReplaced).not.toHaveBeenCalled();
+		expect((await createDrawing(other, { title: 'Next' })).connectionId).toBe(
+			LOCAL_CONNECTION_ID
+		);
+	});
+
+	it('is made again as whose it is by now, and not as it stood when the drawing was opened', async () => {
+		const { db, other, made, mine, view } = await openPushed();
+		view.unmount();
+		await db.syncState.put({
+			connectionId: ADA.connectionId,
+			provider: 'dropbox',
+			clientId: 'client',
+		});
+		render(
+			<DatabaseProvider database={db}>
+				<Routed first={made.id} onBack={vi.fn()} onReplaced={vi.fn()} />
+			</DatabaseProvider>
+		);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		await db.syncState.put({
+			...ADA,
+			clientId: 'client',
+			resumeUnverified: true,
+			detached: { at: 1, reason: 'revoked' },
+		});
+		await saveDrawing(other, made.id, made.text.replace('</svg>', '<g id="layer-9"/></svg>'));
+		await waitFor(() => expect(lastOpened().text()).toContain('layer-9'));
+		await db.drawings.update(drawingKey(made), { dirty: 0 });
+		await db.opQueue.clear();
+		await pastTheSave();
+		await db.syncState.put({ ...ADA, clientId: 'client' });
+		act(() => lastOpened().edit(mine, true));
+
+		await detachConnection(other, { connectionId: ADA.connectionId });
+
+		await waitFor(async () => expect(await liveRows(db)).toHaveLength(1));
+		expect(await db.syncState.get(ADA.connectionId)).toEqual({
+			...ADA,
+			clientId: 'client',
+			detached: { at: expect.any(Number) as number, reason: 'interrupted' },
+		});
 	});
 
 	it('makes no source again where nothing is unsaved', async () => {

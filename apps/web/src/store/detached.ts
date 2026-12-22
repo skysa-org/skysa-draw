@@ -1,4 +1,8 @@
+import type { ProviderKind } from '@skysa/protocol';
+
 import {
+	ACTIVE_CONNECTION_KEY,
+	activeConnectionId,
 	type Detached,
 	type DrawDatabase,
 	LOCAL_CONNECTION_ID,
@@ -8,6 +12,10 @@ import {
 import type { SourceIdentity } from './goneSources.js';
 import type { SettledEditors } from './heldEdits.js';
 import { isLiveSource } from './rowStates.js';
+
+/** One provider account, however many connections it has had. */
+export const accountKey = (provider: ProviderKind, accountId: string | null | undefined) =>
+	accountId === null || accountId === undefined ? undefined : `${provider}:${accountId}`;
 
 /**
  * `state`, as a detached source's row.
@@ -50,24 +58,51 @@ export const isSourceHere = async (
 /** The source writing was made in, as its writer knew it. */
 export type MadeIn = Partial<SourceIdentity> & Readonly<{ connectionId: string }>;
 
+const sameAccountLive = async (
+	db: Pick<DrawDatabase, 'syncState'>,
+	{ provider, accountId }: MadeIn
+): Promise<SyncStateRecord | undefined> => {
+	const account = provider === undefined ? undefined : accountKey(provider, accountId);
+	if (account === undefined) return undefined;
+	return (await db.syncState.toArray()).find(
+		(state) =>
+			isLiveSource(state) &&
+			state.provider !== undefined &&
+			accountKey(state.provider, state.accountId) === account
+	);
+};
+
 /**
  * Where writing an editor still held goes: into `connectionId`, or where that
- * has gone from the device, back to the source it was made in, made again
- * detached if it has gone too, since a drawing under a source with no row is
- * one nothing lists. Never into another source or the device's own pile, which
- * the next account connected would take. Inside the transaction that writes
- * the drawing.
+ * has gone from the device, back to the source it was made in; or where that
+ * has gone too, into a live one of the same account, connected again since, or
+ * else into that source made again detached, since a drawing under a source
+ * with no row is one nothing lists. Never into another account's or the
+ * device's own pile, which the next account connected would take. A source made
+ * again does not come to show, and a first import written into is no longer one
+ * a cancel may throw away. Inside the transaction that writes the drawing.
  */
 export const sourceToHold = async (
-	db: Pick<DrawDatabase, 'syncState'>,
+	db: Pick<DrawDatabase, 'syncState' | 'prefs'>,
 	connectionId: string,
 	madeIn: MadeIn,
 	at: number
 ): Promise<string> => {
 	if (await isSourceHere(db, connectionId)) return connectionId;
 	if (await isSourceHere(db, madeIn.connectionId)) return madeIn.connectionId;
+	const again = await sameAccountLive(db, madeIn);
+	if (again !== undefined) {
+		if (again.importing !== undefined) {
+			await db.syncState.put({ ...again, importing: { ...again.importing, lock: false } });
+		}
+		return again.connectionId;
+	}
+	const showing = await activeConnectionId(db);
 	const clientId = madeIn.clientId ?? crypto.randomUUID();
 	await db.syncState.put(detachedFrom({ ...madeIn, clientId }, 'interrupted', at));
+	if ((await activeConnectionId(db)) !== showing) {
+		await db.prefs.put({ key: ACTIVE_CONNECTION_KEY, value: showing });
+	}
 	return madeIn.connectionId;
 };
 

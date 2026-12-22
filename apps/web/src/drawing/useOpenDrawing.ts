@@ -403,6 +403,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		if (row.id !== id || row.connectionId !== source) return;
 		latest.current = row;
 		known.current = drawingRef(row);
+		keeper.learnSource();
 		if (state.current.gone || state.current.moved) set({ gone: false, moved: false });
 		if (keeping.current) return;
 		if (openedText.current === undefined) {
@@ -508,7 +509,6 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		window.addEventListener('pagehide', onPageHide);
 		window.document.addEventListener('visibilitychange', onVisibility);
 		const arrived = cell(false);
-		keeper.learnSource();
 		const failed = (error: unknown) => {
 			set({ failed: { error } });
 		};

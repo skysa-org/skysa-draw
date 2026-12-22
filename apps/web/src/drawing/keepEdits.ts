@@ -2,9 +2,15 @@ import { conflictPath, readDrawingTitle, withDrawingId, withDrawingTitle } from 
 import { basename, cell, conflictStamp, parentPath } from '@skysa/storage';
 
 import { t } from '../i18n/t.js';
-import { type DrawDatabase, type DrawingRecord, drawingRef } from '../store/db.js';
+import {
+	activeConnectionId,
+	type DrawDatabase,
+	type DrawingRecord,
+	drawingRef,
+} from '../store/db.js';
 import type { MadeIn } from '../store/detached.js';
 import { createDrawing, getDrawing, saveDrawing } from '../store/drawings.js';
+import { identityOf } from '../store/goneSources.js';
 import { type LastPlace, lastPlaceOf } from '../store/movedRows.js';
 import { isLive } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
@@ -20,7 +26,7 @@ interface Session {
 }
 
 export interface EditKeeper {
-	/** Learn whose the source is while it is still on the device. */
+	/** Learn whose the source is, as it is told now, while it is still on the device. */
 	readonly learnSource: () => void;
 	/** The editor has another text open: what was kept for the last one is done with. */
 	readonly forget: () => void;
@@ -33,7 +39,7 @@ export interface EditKeeper {
 	 * What the editor holds, where `row`, its drawing's, has gone: into the row
 	 * it became, or beside that where it has been changed since, or a new
 	 * drawing in the source it was last in. Answers the new drawing where that
-	 * is the source the editor is in, and nothing where there is none there.
+	 * is the source the editor is in and it is showing, and nothing elsewhere.
 	 */
 	readonly place: (
 		document: EditorDocument,
@@ -57,9 +63,12 @@ export const createEditKeeper = (
 	const madeIn = cell<MadeIn>({ connectionId: source });
 	const partial = cell<Kept | undefined>(undefined);
 
-	const asLeft = async ({ id, connectionId, as, written }: Kept): Promise<boolean> => {
-		const row = await getDrawing(db, id, { connectionId });
-		return row !== undefined && isLive(row) && row.text === as(written);
+	const asLeft = async (kept: Kept): Promise<Kept | undefined> => {
+		const { moved } = await lastPlaceOf(db, kept);
+		const row = moved ?? (await getDrawing(db, kept.id, { connectionId: kept.connectionId }));
+		if (row === undefined || !isLive(row) || row.text !== kept.as(kept.written))
+			return undefined;
+		return { ...kept, id: row.id, connectionId: row.connectionId };
 	};
 
 	const keepUp = async (document: EditorDocument, kept: Kept): Promise<void> => {
@@ -83,7 +92,8 @@ export const createEditKeeper = (
 	): Promise<Kept> => {
 		const before = partial.current;
 		const kept =
-			before !== undefined && (await asLeft(before)) ? before : await begin(document.text());
+			(before === undefined ? undefined : await asLeft(before)) ??
+			(await begin(document.text()));
 		partial.current = kept;
 		await keepUp(document, kept);
 		return kept;
@@ -145,7 +155,8 @@ export const createEditKeeper = (
 	const place: EditKeeper['place'] = async (document, row, { moved, connectionId }) => {
 		if (moved === undefined) {
 			const kept = await replace(document, row, connectionId);
-			return kept.connectionId === source ? kept : undefined;
+			const shown = kept.connectionId === source && (await activeConnectionId(db)) === source;
+			return shown ? kept : undefined;
 		}
 		try {
 			await landIn(document, moved);
@@ -161,7 +172,8 @@ export const createEditKeeper = (
 		learnSource: () => {
 			void db.syncState.get(source).then(
 				(state) => {
-					madeIn.current = state ?? madeIn.current;
+					if (state === undefined) return;
+					madeIn.current = { ...identityOf(state), connectionId: source };
 				},
 				() => undefined
 			);

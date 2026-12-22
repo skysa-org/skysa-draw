@@ -25,17 +25,24 @@ export type SourceIdentity = Pick<
 	'provider' | 'accountId' | 'displayName' | 'clientId'
 >;
 
+/** Whose a source is, and nothing of how it stood. */
+export const identityOf = ({
+	provider,
+	accountId,
+	displayName,
+	clientId,
+}: SyncStateRecord): SourceIdentity => ({
+	...(provider === undefined ? {} : { provider }),
+	...(accountId === undefined ? {} : { accountId }),
+	...(displayName === undefined ? {} : { displayName }),
+	clientId,
+});
+
 const gone = new Map<string, SourceIdentity>();
 
 export const goneSources = {
 	remember: (state: SyncStateRecord): void => {
-		const { provider, accountId, displayName, clientId } = state;
-		gone.set(state.connectionId, {
-			...(provider === undefined ? {} : { provider }),
-			...(accountId === undefined ? {} : { accountId }),
-			...(displayName === undefined ? {} : { displayName }),
-			clientId,
-		});
+		gone.set(state.connectionId, identityOf(state));
 	},
 	recall: (connectionId: string): SourceIdentity | undefined => gone.get(connectionId),
 	forget: (connectionId: string): void => {

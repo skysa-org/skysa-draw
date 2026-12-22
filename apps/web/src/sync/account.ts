@@ -15,7 +15,6 @@ import { failedAt } from '../errors/reached.js';
 import { t } from '../i18n/t.js';
 import {
 	abandonImport,
-	accountKey,
 	bindConnection,
 	bindingCount,
 	type ConnectedSource,
@@ -33,6 +32,7 @@ import {
 	LOCAL_CONNECTION_ID,
 	type SyncStateRecord,
 } from '../store/db.js';
+import { accountKey } from '../store/detached.js';
 import { settleEditors } from '../store/heldEdits.js';
 import { isLiveSource } from '../store/rowStates.js';
 import type { Seen } from '../store/unsynced.js';
