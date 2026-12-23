@@ -447,14 +447,24 @@ describe('the layer helpers the commands are made of', () => {
 	});
 
 	it('declares a free prefix among 20,000 taken, without running out of stack', () => {
-		const taken = Array.from(
-			{ length: 20_000 },
-			(_, i) => ` xmlns:draw${i === 0 ? '' : i + 1}="urn:example:other"`
-		).join('');
-		const live = open(`<svg xmlns="${SVG_NAMESPACE}"${taken}><g id="a"/></svg>`);
-		expect(drawingPrefixOf(live)).toBe('draw20001');
-		expect(live.getAttributeNS(XMLNS_NAMESPACE, 'draw20001')).toBe(DRAWING_NAMESPACE);
-	}, 60_000);
+		const taken = Array.from({ length: 20_000 }, (_, i) => {
+			const attribute = window.document.createAttributeNS(
+				XMLNS_NAMESPACE,
+				`xmlns:draw${i === 0 ? '' : String(i + 1)}`
+			);
+			attribute.value = 'urn:example:other';
+			return attribute;
+		});
+		const declared: [string | null, string, string][] = [];
+		const root = {
+			attributes: taken,
+			setAttributeNS: (namespace: string | null, name: string, value: string) => {
+				declared.push([namespace, name, value]);
+			},
+		} as unknown as Element;
+		expect(drawingPrefixOf(root)).toBe('draw20001');
+		expect(declared).toEqual([[XMLNS_NAMESPACE, 'xmlns:draw20001', DRAWING_NAMESPACE]]);
+	});
 
 	it('reads what a layer says of itself, the style before the attribute', () => {
 		const live = open(
