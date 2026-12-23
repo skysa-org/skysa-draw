@@ -290,8 +290,9 @@ describe('asking the browser to keep the drawings', () => {
 
 		await user.click(await screen.findByRole('button', { name: 'New drawing' }));
 		await waitFor(async () => {
-			expect((await db.drawings.toArray()).map((row) => row.connectionId)).toEqual(['c1']);
+			expect(await liveDrawings(db)).toBe(1);
 		});
+		expect((await db.drawings.toArray()).map((row) => row.connectionId)).toEqual(['c1']);
 		await settled();
 
 		expect(keeper.persist).not.toHaveBeenCalled();
