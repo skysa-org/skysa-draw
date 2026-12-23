@@ -1,9 +1,3 @@
-/**
- * CRC-32 (IEEE 802.3): the polynomial 0xEDB88320, reflected, as every ZIP and
- * PNG reader has it. One table for the archive (`store/exportDrawings.ts`) and
- * the PNG writer (`import/png.ts`).
- */
-
 const CRC_TABLE = Int32Array.from({ length: 256 }, (_, n) =>
 	Array.from({ length: 8 }).reduce<number>(
 		(crc) => (crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1),

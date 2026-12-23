@@ -25,18 +25,8 @@ import { Viewport } from '../../src/drawing/Viewport.js';
 import { createViewportSelection } from '../../src/drawing/viewport/selectionState.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * Transform selection (docs/decisions/0004-the-interface.md, "Transform
- * selection"): the area's outline moved, scaled and rotated by a box with
- * handles, as Photoshop's Select › Transform Selection does, kept with Enter
- * or Apply and put back with Escape or Cancel. The math first, pure; then
- * the mode in the viewport, whose view in jsdom is the identity, so a
- * client point is a user point and a screen pixel a unit.
- */
-
 const AREA = 'M 10 10 L 50 10 L 50 30 L 10 30 Z';
 
-/** Twice the signed area of each subpath: positive for one wound clockwise on a y-down screen. */
 const windings = (d: string): readonly number[] =>
 	areaPolygons(d).map((points) =>
 		points.reduce((sum, p, i) => {
@@ -69,7 +59,6 @@ describe('the outline transformed', () => {
 		expect(outlineBox(mirrored)).toEqual({ x: 0, y: 0, width: 30, height: 30 });
 		const flipped = transformPath(ring, scale(1, -1, { x: 15, y: 15 }));
 		expect(windings(flipped).map(Math.sign)).toEqual([1, -1]);
-		// A rotation by a half turn mirrors nothing.
 		const turned = transformPath(ring, rotate(180, { x: 15, y: 15 }));
 		expect(windings(turned).map(Math.sign)).toEqual([1, -1]);
 	});
@@ -198,7 +187,6 @@ describe('Enter as a commit', () => {
 
 const ID = 'drawing-1';
 
-/** A document of two layers, a raster one and a vector one, which records the history asked of it. */
 const fakeDocument = () => {
 	const parsed = new DOMParser().parseFromString(emptyDrawing({ id: ID }), 'image/svg+xml');
 	const root = parsed.documentElement as unknown as SVGSVGElement;
@@ -246,7 +234,6 @@ const fakeDocument = () => {
 	return { document, calls };
 };
 
-/** A tool that records what reaches it. */
 const recording = () => {
 	const calls: string[] = [];
 	const behavior: ToolBehavior = {
@@ -293,10 +280,8 @@ const key = (keyName: string, init: KeyboardEventInit = {}, target: EventTarget 
 		new KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true, ...init })
 	);
 
-/** Both Ctrl and ⌘, so the key reads as the primary one on any platform. */
 const PRIMARY = { ctrlKey: true, metaKey: true };
 
-/** A drag from one point to another, in one move. */
 const drag = (
 	target: EventTarget,
 	from: readonly [number, number],
@@ -566,10 +551,8 @@ describe('Transform selection', () => {
 			const once = path();
 			drag(canvas, [40, 20], [50, 20]);
 			const twice = path();
-			// A step back and one forward to take, while the cover is up.
 			key('z', PRIMARY);
 			expect(path()).toBe(once);
-			// Put up after the viewport, so its key listener comes after the transform's.
 			const cover = render(
 				<Cover className="cover" blocks={blocks}>
 					<span />
@@ -621,6 +604,41 @@ describe('Transform selection', () => {
 		expect(selection.region.get()).toBeUndefined();
 	});
 
+	it('puts back a drag under way and applies, when a new tool is in hand or another layer active', () => {
+		const { perform, canvas, selection, rerender, props, box, tool } = setup();
+		perform('transformSelection');
+		fire(canvas, pointer('pointerdown', { clientX: 30, clientY: 20 }));
+		fire(canvas, pointer('pointermove', { clientX: 40, clientY: 20 }));
+		expect(selection.region.get()?.path).toBe('M 20 10 L 60 10 L 60 30 L 20 30 Z');
+		rerender(<Viewport {...props} tool={toolOf('lasso', tool.behavior)} />);
+		expect(selection.transforming.get()).toBe(false);
+		expect(selection.region.get()?.path).toBe(AREA);
+		expect(box()).toBeUndefined();
+
+		perform('transformSelection');
+		fire(canvas, pointer('pointerdown', { clientX: 30, clientY: 20 }));
+		fire(canvas, pointer('pointermove', { clientX: 40, clientY: 20 }));
+		rerender(<Viewport {...props} tool={toolOf('lasso', tool.behavior)} layerId="layer-2" />);
+		expect(selection.transforming.get()).toBe(false);
+		expect(selection.region.get()?.path).toBe(AREA);
+		expect(box()).toBeUndefined();
+		fire(canvas, pointer('pointermove', { clientX: 45, clientY: 20, buttons: 0 }));
+		expect(tool.calls).toEqual(['hover']);
+	});
+
+	it('ends with another drawing and another layer at once, the drag under way put back first', () => {
+		const { perform, canvas, selection, rerender, props, box, tool } = setup();
+		perform('transformSelection');
+		fire(canvas, pointer('pointerdown', { clientX: 30, clientY: 20 }));
+		fire(canvas, pointer('pointermove', { clientX: 40, clientY: 20 }));
+		rerender(<Viewport {...props} document={fakeDocument().document} layerId="layer-2" />);
+		expect(selection.transforming.get()).toBe(false);
+		expect(selection.region.get()).toBeUndefined();
+		expect(box()).toBeUndefined();
+		fire(canvas, pointer('pointermove', { clientX: 45, clientY: 20, buttons: 0 }));
+		expect(tool.calls).toEqual(['hover']);
+	});
+
 	it('ends where it is when the area is set by anything else', () => {
 		const { perform, selection, box } = setup();
 		perform('transformSelection');
@@ -647,7 +665,6 @@ describe('Transform selection', () => {
 		fire(canvas, finger('pointermove', 2, 110));
 		expect(path()).toBe(AREA);
 		const stage = container.querySelector('.viewport-stage') as HTMLElement;
-		// Both fingers 10 px to the right: the view went with them.
 		const [x, y] = /^translate\((.+)px, (.+)px\)/.exec(stage.style.transform)?.slice(1) ?? [];
 		expect(Number(x)).toBeCloseTo(10);
 		expect(Number(y)).toBeCloseTo(0);
@@ -669,7 +686,6 @@ describe('Transform selection', () => {
 		expect(cursor()).toBe('ns-resize');
 		hover(100, 100);
 		expect(cursor()).toBe('crosshair');
-		// The rotate grip's crosshair is the transform's, not the tool's own (`viewport.css`).
 		expect(canvas.hasAttribute('data-tool-cursor')).toBe(false);
 		key(' ', {}, canvas);
 		expect(cursor()).toBe('grab');

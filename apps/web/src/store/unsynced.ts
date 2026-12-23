@@ -123,7 +123,6 @@ type Scope = Pick<
 	'drawings' | 'folders' | 'opQueue' | 'syncState' | 'files' | 'fileBytes'
 >;
 
-/** The ids of the drawings that have an op of this kind queued. */
 const drawingsWith = (ops: readonly OpQueueRecord[], kind: OpQueueRecord['op']): Set<string> =>
 	new Set(
 		ops.flatMap((op) => (op.op === kind && op.drawingId !== undefined ? [op.drawingId] : []))
@@ -147,10 +146,6 @@ export const unsyncedIn = async (
 	const ops = await rowsOf(db.opQueue, connectionId).sortBy('seq');
 	const unverified = (await db.syncState.get(connectionId))?.resumeUnverified === true;
 	const files = await rowsOf(db.files, connectionId).toArray();
-	// Keys alone. A pending row's bytes are pinned, so to hold some is to hold
-	// its own; a bound file's may be a stale version, and are counted anyway
-	// while unverified, since the question then is whether they could be the
-	// only copy.
 	const held = new Set(
 		(await rowsOf(db.fileBytes, connectionId).primaryKeys()).map(([, id]) => id)
 	);
@@ -169,29 +164,11 @@ export const unsyncedIn = async (
 		drawing.remoteId === undefined ||
 		written.has(drawing.id);
 
-	// A folder row with no `remoteId` is not thereby a folder the remote lacks.
-	// Only `createFolder` and `moveFolder` queue a `mkdir`, and only a completed
-	// `mkdir` writes an id onto the row (`made-folder` in `sync/store.ts`). A
-	// folder that came into being because a drawing was created in it, moved
-	// into it or restored into it (`ensureFolder`, from `store/drawings.ts`) has a
-	// row and no op: the engine makes the directory itself when the drawing's
-	// write or move finds no parent (`ensureRemoteFolder` in the engine), and
-	// that reports no id back, so the row has none until a later pull names the
-	// folder. Counted by the row alone, every such folder would be listed as
-	// unsent for as long as that takes, with all its drawings safely on the remote.
-	//
-	// So the drawings are asked instead. A file cannot be in a directory that does
-	// not exist: one live drawing beneath the folder, at any depth, that the remote
-	// has in full and *at that path* — pushed, clean, no write queued and no
-	// move queued, since a drawing with a move still owed is at its old path and
-	// proves nothing about the new one — is proof the directory is there. No
-	// such drawing, and no id, is a folder nothing has yet made.
 	const settled = live.filter((drawing) => !unsent(drawing) && !moved.has(drawing.id));
 	const unsentFolder = (folder: FolderRecord): boolean =>
 		unverified ||
 		made.has(folder.path) ||
 		(folder.remoteId === undefined &&
-			// Folded: `Work` and `work` are one directory on the provider.
 			!settled.some((drawing) => isWithin(foldPath(drawing.path), foldPath(folder.path))));
 
 	return {

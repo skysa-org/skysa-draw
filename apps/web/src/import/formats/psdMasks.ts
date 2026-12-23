@@ -2,21 +2,6 @@ import type { BezierKnot, BezierPath, Layer, LayerMaskData } from 'ag-psd';
 
 import type { ImportedClipPath } from '../layers.js';
 
-/**
- * A Photoshop layer's masks, as SVG says them (§7, "Import"): its layer mask,
- * a grey picture, as a `<mask>` read by luminance, and its vector mask, paths,
- * as a `<clipPath>`. What is decided here is decided from the file's
- * structure, before a pixel is decoded; `psdRead.ts` decodes the pictures.
- *
- * A mask that is off is left as it is in Photoshop, showing the layer whole,
- * and is not said to be lost. A vector mask SVG cannot say with paths alone,
- * one that subtracts, intersects or excludes, or is inverted, faded or
- * feathered, is taken from the mask Photoshop rendered of it beside the
- * layer mask, its "real" mask, where the file has one, and is left out and
- * said where it has none. A layer mask's density lightens its picture, as in
- * Photoshop; its feather is not drawn, and is said.
- */
-
 /** Which picture masks the layer: its layer mask, the one Photoshop rendered of both its masks, or none. */
 export type MaskSource = 'user' | 'real' | undefined;
 
@@ -32,17 +17,11 @@ const NONE: MaskPlan = { source: undefined, clipPath: undefined, lost: false };
 const isOn = (mask: LayerMaskData | undefined): mask is LayerMaskData =>
 	mask !== undefined && mask.disabled !== true;
 
-/** A number in a path, to a thousandth. */
 const num = (value: number): string => String(Math.round(value * 1000) / 1000 + 0);
 
 const point = (points: readonly number[], at: number): string =>
 	`${num(points[at] ?? 0)} ${num(points[at + 1] ?? 0)}`;
 
-/**
- * A path of Bézier knots as SVG path data: each knot's anchor at 2 and 3,
- * the control point before it at 0 and 1, after it at 4 and 5, in the
- * canvas's pixels; closed back to the first where it is closed.
- */
 const dataOf = (path: BezierPath): string => {
 	const knots: readonly BezierKnot[] = path.knots;
 	const [first] = knots;
@@ -54,11 +33,6 @@ const dataOf = (path: BezierPath): string => {
 	return `M${point(first.points, 2)}${segments.join('')}${close}`;
 };
 
-/**
- * The vector mask as paths SVG keeps what is inside any of: one whose paths
- * each add to the shape, neither inverted nor starting from everything, at
- * full density and with no feather. `undefined` for one SVG cannot say so.
- */
 const clipPathOf = (layer: Layer): ImportedClipPath | undefined => {
 	const vector = layer.vectorMask;
 	const mask = layer.mask;
@@ -108,7 +82,6 @@ export const maskPlanOf = (layer: Layer, clippedGroup: boolean): MaskPlan => {
 	if (!user && !vector) return NONE;
 	const clipPath = vector ? clipPathOf(layer) : undefined;
 	const real = layer.realMask;
-	// The rendered mask holds the layer mask too, so it stands in only where that is on or absent.
 	const userOff = layer.mask?.disabled === true && layer.mask.fromVectorData !== true;
 	const useReal = vector && clipPath === undefined && isOn(real) && !userOff;
 	const source: MaskSource = useReal ? 'real' : user ? 'user' : undefined;

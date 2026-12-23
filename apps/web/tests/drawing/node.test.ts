@@ -17,18 +17,8 @@ import {
 	vectorDrawing,
 } from './support/tools.js';
 
-/**
- * The node tool (docs/decisions/0004-the-interface.md) against a fake editor,
- * as the other vector tools are tested (`vector.test.ts`): a real SVG
- * document, a document whose `execute` applies a command at once and
- * remembers its label, and the commands mocked to the contract the tools rely
- * on. jsdom has no `getBBox()`; the node tool finds paths by their own
- * geometry and needs none.
- */
-
 vi.mock('../../src/drawing/document/commands.js', () => import('./support/commandsMock.js'));
 
-/** A new drawing, whose one vector layer, `layer-1`, is given `children`. */
 const createDrawing = (children: Record<string, string>[] = []) => vectorDrawing(children, 'path');
 
 const createFake = (root: SVGSVGElement, layers: LayerInfo[], active: LayerInfo | undefined) => {
@@ -83,7 +73,6 @@ const drag = (
 	node.end(context, at(to[0], to[1], extra));
 };
 
-/** A drawing whose layer holds `children`, the node tool, and a fake editor with that layer active. */
 const setUp = (children: Record<string, string>[]) => {
 	const drawing = createDrawing(children);
 	const info = layerInfo('layer-1');
@@ -114,7 +103,6 @@ describe('the node tool', () => {
 		click(node, context, 50, 2);
 		node.begin(context, at(100, 0));
 		node.move(context, at(110, 5));
-		// The drag shows on the element while it lasts.
 		expect(path?.getAttribute('d')).toBe('M 0 0 L 110 5 L 100 100');
 		node.end(context, at(120, 10));
 		expect(labels).toEqual(['tools.node']);
@@ -151,12 +139,10 @@ describe('the node tool', () => {
 		layer.firstElementChild?.appendChild(svgElement(layer.ownerDocument, 'title', {}));
 		const seen: (string | undefined)[] = [];
 		onExecute.current = () => seen.push(layer.firstElementChild?.localName);
-		// Inside its fill.
 		click(node, context, 50, 30);
 		expect(anchorsShown(context)).toBe(4);
 		node.begin(context, at(90, 10));
 		node.move(context, at(95, 5));
-		// A path stands in for the rectangle while the drag lasts.
 		expect(layer.firstElementChild?.localName).toBe('path');
 		node.end(context, at(100, 0));
 		expect(labels).toEqual(['tools.node']);
@@ -239,7 +225,6 @@ describe('the node tool', () => {
 		const wave = 'M 0 0 C 0 -20 40 -20 40 0 C 40 20 80 20 80 0';
 		const smooth = setUp([{ d: wave, fill: 'none' }]);
 		click(smooth.node, smooth.context, 60, 15);
-		// The anchor chosen, its handles and its neighbors' show.
 		click(smooth.node, smooth.context, 40, 0);
 		expect(handlesShown(smooth.context)).toBe(4);
 		drag(smooth.node, smooth.context, [40, 20], [60, 20]);
@@ -288,6 +273,17 @@ describe('the node tool', () => {
 		drag(node, context, [0, 50], [0, 60]);
 		expect(layer.querySelector('#line')?.getAttribute('d')).toBe('M 0 60 L 100 50');
 	});
+
+	it.each(['transparent', 'rgba(255, 0, 0, 0)', 'none'])(
+		'does not pick a path by a fill of %s, which shows nothing to press',
+		(fill) => {
+			const { context, node } = setUp([{ d: 'M 0 0 L 100 0 L 100 100 L 0 100 Z', fill }]);
+			click(node, context, 50, 50);
+			expect(anchorsShown(context)).toBe(0);
+			click(node, context, 50, 0);
+			expect(anchorsShown(context)).toBe(4);
+		}
+	);
 
 	it('edits a path where it is drawn, in a moved layer and a group, writing its own units', () => {
 		const { context, layer, owner, node } = setUp([]);
@@ -366,7 +362,6 @@ describe('the node tool handed an element to edit', () => {
 		expect(anchorsShown(context)).toBe(3);
 		editOf(node)(context, { element: rect, at: { x: 210, y: 210 } });
 		expect(anchorsShown(context)).toBe(4);
-		// And it is the chosen one: a drag of its corner moves it.
 		drag(node, context, [200, 200], [190, 190]);
 		expect(labels).toEqual(['tools.node']);
 		expect(layer.lastElementChild?.localName).toBe('path');
@@ -396,9 +391,6 @@ describe('the node tool handed an element to edit', () => {
 });
 
 describe('the node tool on what is drawn on a layer turned, flipped or scaled', () => {
-	// What a tool draws there has a `transform` that undoes the layer's
-	// (`newElementSpace`, `tools/vector/guard.ts`): its anchors are shown and
-	// moved where they are seen, and it keeps its `transform`.
 	const editedOn = (transform: string | undefined) => {
 		const { context, labels, layer, node } = setUp([]);
 		if (transform !== undefined) layer.setAttribute('transform', transform);

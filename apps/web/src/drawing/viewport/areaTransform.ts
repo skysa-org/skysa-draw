@@ -1,5 +1,5 @@
 import { cell } from '@skysa/storage';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { covered } from '../../components/ui/Cover.js';
 import {
@@ -29,46 +29,6 @@ import { IS_MAC, pointOf } from './pointer.js';
 import type { ViewportSelection } from './selectionState.js';
 import type { View } from './transform.js';
 
-/**
- * Transform selection, as the viewport works it (docs/decisions/0004-the-interface.md,
- * "Transform selection"): Photoshop's Select › Transform Selection, a box
- * with handles on the marching ants, by which the area's outline, and not
- * its pixels, is moved, scaled and rotated, then kept with Enter or Apply,
- * or put back with Escape or Cancel. The math is pure
- * (`tools/raster/areaTransform.ts`); this is the mode.
- *
- * While it is on, it is the canvas's tool: the viewport hands its presses
- * and its hover to `behavior` in place of the tool in hand, so the tool does
- * nothing on the canvas and Auto-Select picks no layer, while Space still
- * pans and two fingers still pan and pinch, a second finger putting back
- * the drag the first began. Every sample sets the area, its outline mapped
- * from the outline it began with by one matrix, so the marching ants follow
- * each drag and nothing is rounded twice; the feather is kept, and an
- * inverted area, which has no outline of its own to put a box on, is not
- * transformed. The box is drawn on a layer of its own over the drawing,
- * which no tool empties, at the view's scale whenever the view moves.
- *
- * The keys are Photoshop's: Enter applies, unless it is aimed at a control
- * the keyboard is on or a field (`isCommitKey`); Escape cancels, before
- * anything else the viewport does with it; the arrows nudge the outline a
- * unit, or ten with Shift. Ctrl or ⌘ Z steps back through the drags and
- * nudges, and Shift with it, or Y, forward again, as Photoshop's does
- * during a transform, and never reaches the drawing's history while the
- * transform is on; nor does a two-finger tap. Those two keys are read on the
- * window's capture phase, before the frame's own undo and redo hear them,
- * and so before a cover that comes later holds them (`Cover`): while one is
- * up, a window out of date's or work under way's, they are let go, and step
- * nothing behind it.
- * An area is never a step of the history, so neither is a transform of it.
- *
- * Anything else that would change the area applies the transform first, as
- * Photoshop's Apply when it asks: a new tool in hand, another layer made
- * active, Deselect or any other action of the selection's (`applyingFirst`).
- * The area set by anything else (a new drawing, which drops it) ends the
- * transform where it is.
- */
-
-/** The selection's actions that are the transform's own: any other applies it first. */
 const OWN_ACTIONS: ReadonlySet<SelectionActionId> = new Set([
 	'transformSelection',
 	'applyTransform',
@@ -77,33 +37,22 @@ const OWN_ACTIONS: ReadonlySet<SelectionActionId> = new Set([
 
 type Deps = Readonly<{
 	region: Observable<Region | undefined>;
-	/** The selection's flag, which the menu and the selection bar read to show Apply and Cancel. */
 	transforming: Observable<boolean>;
 	view: Observable<View>;
-	/** The `<svg>` the box is drawn on, over the drawing in its user units. */
 	layer: () => SVGSVGElement | null;
-	/** The stroke under way abandoned, whatever its tool's: the transform takes the canvas. */
 	abandon: () => void;
 }>;
 
-/** A drag of the box: what it took hold of, where it began, the box then, and the outline's matrix then. */
 type Drag = Readonly<{ grip: Grip; from: Point; box: Box; start: Mat }>;
 
 type Session = Readonly<{
-	/** The area as it was: what Cancel puts back, and what every matrix maps. */
 	original: Region;
 	outline: Outline;
-	/** The box around the original outline. */
 	home: Box;
-	/** From the original outline to the one shown. */
 	matrix: Mat;
-	/** The box around the outline shown. */
 	box: Box;
-	/** The area this set last; any other there is someone else's. */
 	shown: Region;
-	/** The matrix before each step, the last step's last: what Ctrl or ⌘ Z goes back to. */
 	back: readonly Mat[];
-	/** The matrices stepped back from, the last one's last: what a redo goes to. */
 	forward: readonly Mat[];
 	drag: Drag | undefined;
 }>;
@@ -139,7 +88,6 @@ export type AreaTransform = Readonly<{
 	connect: () => () => void;
 }>;
 
-/** The transform's machine, one for the viewport's life; `useAreaTransform` makes it and connects it. */
 const createAreaTransform = (deps: Deps): AreaTransform => {
 	const session = cell<Session | undefined>(undefined);
 	const cursors = observable<string | undefined>(undefined);
@@ -154,7 +102,6 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		if (layer !== null) drawSelectionBox(layer, session.current?.box, scale());
 	};
 
-	/** The outline shown after `matrix`, from the original; the original area itself for none. */
 	const place = (now: Session, matrix: Mat): void => {
 		const home = sameMatrix(matrix, IDENTITY);
 		const placed = home ? undefined : placeOutline(now.outline, matrix);
@@ -165,11 +112,9 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		draw();
 	};
 
-	/** A finished step, from `before`: one Ctrl or ⌘ Z goes back past it. */
 	const stepped = (now: Session, before: Mat): Session =>
 		sameMatrix(now.matrix, before) ? now : { ...now, back: [...now.back, before], forward: [] };
 
-	/** The transform over, the area left as it is shown. */
 	const stop = (): void => {
 		session.current = undefined;
 		deps.transforming.set(false);
@@ -177,14 +122,11 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		draw();
 	};
 
-	/** An area with an outline of its own to put the box on: none for an inverse, the canvas outside one. */
 	const transformable = (): Region | undefined => {
 		const region = deps.region.get();
 		return region === undefined || region.inverted ? undefined : region;
 	};
 
-	// The stroke under way is abandoned first, and the area read after it,
-	// since a drag of the outline that is put back changes it.
 	const start = (): boolean => {
 		if (session.current !== undefined || transformable() === undefined) return false;
 		deps.abandon();
@@ -210,8 +152,6 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		return true;
 	};
 
-	// A drag under way is put back first, by its stroke's cancel, as any
-	// stroke is abandoned when its tool is put down.
 	const apply = (): boolean => {
 		if (session.current === undefined) return false;
 		deps.abandon();
@@ -228,7 +168,6 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		return true;
 	};
 
-	/** The outline where the drag under way has it at `sample`. */
 	const dragTo = (sample: PointerSample): void => {
 		const now = session.current;
 		if (now?.drag === undefined) return;
@@ -266,7 +205,6 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		},
 	};
 
-	/** The outline moved by an arrow, as one step; nothing while a drag is under way. */
 	const nudge = (now: Session, by: readonly [number, number]): void => {
 		if (now.drag !== undefined) return;
 		place(
@@ -286,7 +224,6 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 		}
 		if (event.defaultPrevented) return false;
 		if (isCommitKey(event, pressed)) {
-			// Kept from a control the last press left the focus on, which Enter would press too.
 			event.preventDefault();
 			apply();
 			return true;
@@ -386,8 +323,18 @@ export const useAreaTransform = ({
 			abandon,
 		})
 	);
-	const cursor = useSyncExternalStore(machine.cursors.subscribe, machine.cursors.get);
-	useEffect(() => machine.connect(), [machine]);
+	const subscribe = useCallback(
+		(changed: () => void) => {
+			const off = machine.cursors.subscribe(changed);
+			const stop = machine.connect();
+			return () => {
+				off();
+				stop();
+			};
+		},
+		[machine]
+	);
+	const cursor = useSyncExternalStore(subscribe, machine.cursors.get);
 	useEffect(() => {
 		machine.apply();
 	}, [machine, toolId, layerId]);

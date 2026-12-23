@@ -12,15 +12,6 @@ import {
 	type Paints,
 } from './svg.js';
 
-/**
- * A PDF page's text as pdf.js's canvas places it (`page.ts`): the text state
- * its operators set, and where each glyph of a `showText` goes, so that a
- * glyph's outline, which pdf.js reads from the font the file embeds, is
- * written as a path where the canvas would fill it. Text in a font pdf.js has
- * no outlines for, a Type 3 font or one the file does not embed, is not
- * written, and the reader paints it as a picture (`writesOutlines`).
- */
-
 /** A font as pdf.js hands it over, as far as the walk needs it. */
 export type PdfFont = Readonly<{
 	/** Glyph space to text space: a glyph's width is in its units. A thousandth of the size, for most fonts. */
@@ -74,8 +65,7 @@ export const INITIAL_TEXT: TextState = {
 	lineY: 0,
 };
 
-/** The text rendering mode's bit that adds the glyphs to the clip. */
-const CLIPS = 4;
+const ADDS_TO_CLIP = 4;
 const INVISIBLE = 3;
 
 const moved = (state: TextState, x: number, y: number): TextState => ({
@@ -144,7 +134,6 @@ const TEXT_OPERATORS: ReadonlyMap<
 export const textAfter = (state: TextState, fn: number, args: readonly unknown[]): TextState =>
 	TEXT_OPERATORS.get(fn)?.(state, args) ?? state;
 
-/** A glyph of a `showText`, as pdf.js lists it. */
 type Glyph = Readonly<{
 	fontChar: string;
 	unicode: string;
@@ -182,7 +171,6 @@ const glyphOf = (value: unknown): Glyph | number | undefined => {
 	};
 };
 
-/** A `showText`'s glyphs, and the numbers between them that move the next one. */
 const glyphsOf = (args: readonly unknown[]): readonly (Glyph | number)[] =>
 	Array.isArray(args[0])
 		? (args[0] as readonly unknown[]).flatMap((value) => {
@@ -225,7 +213,7 @@ export const writesOutlines = (
 	paints: Paints,
 	args: readonly unknown[]
 ): boolean => {
-	if ((state.mode & CLIPS) !== 0) return false;
+	if ((state.mode & ADDS_TO_CLIP) !== 0) return false;
 	if (state.mode === INVISIBLE) return true;
 	const writable = (paint: Paint): boolean => isWritablePaint(paint, sources.shadings);
 	if (textFills(state.mode) && !writable(paints.fill)) return false;
@@ -273,7 +261,6 @@ export const placeText = (
 		y + rise + flip * gy,
 	];
 	const glyphs = glyphsOf(args);
-	// How far along the line the next glyph goes, from the first.
 	const offset = cell(0);
 	const placed = glyphs.flatMap((glyph): readonly PlacedGlyph[] => {
 		if (typeof glyph === 'number') {

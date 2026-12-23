@@ -1,4 +1,4 @@
-import { setTimer } from '../lib/timers.js';
+import { setTimer } from '@skysa/client';
 
 /**
  * `blob` saved as a file called `name`, the way a page can under this app's
@@ -14,6 +14,7 @@ import { setTimer } from '../lib/timers.js';
  * reads the blob after it, and Safari has been seen to lose a download whose
  * URL went at once. FileSaver.js waits too, for the same reason
  * (https://github.com/eligrey/FileSaver.js/blob/master/src/FileSaver.js).
+ * The link is in the page while it is clicked, which Firefox has needed.
  */
 export const download = (blob: Blob, name: string, keepFor: number): void => {
 	const url = URL.createObjectURL(blob);
@@ -22,7 +23,6 @@ export const download = (blob: Blob, name: string, keepFor: number): void => {
 		link.setAttribute('href', url);
 		link.setAttribute('download', name);
 		link.setAttribute('hidden', '');
-		// In the page while it is clicked: Firefox has needed it there.
 		document.body.append(link);
 		link.click();
 	} finally {

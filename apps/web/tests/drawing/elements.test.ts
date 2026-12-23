@@ -21,14 +21,6 @@ import { elementsOf } from '../../src/drawing/tools/vector/hit.js';
 import { t } from '../../src/i18n/t.js';
 import { onCanvas } from './placements.js';
 
-/**
- * A vector layer's elements arranged, duplicated and moved
- * (`document/elements.ts`): each one command, which undoes to the file's own
- * bytes, moves the very nodes a selection holds, leaves what is not an
- * element where it is, and keeps the markup's indentation. Real documents, as
- * the editor opens them, serialized by the document's own serializer.
- */
-
 const DRAWING = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id="d1" viewBox="0 0 100 80">
   <title>Harbor</title>
@@ -70,7 +62,6 @@ const DRAWING = `<?xml version="1.0" encoding="UTF-8"?>
 </svg>
 `;
 
-/** Lines of the drawing, as it is written: what the expected texts are made of. */
 const HULL = '\n    <rect id="hull" width="10" height="10" fill="url(#sky)"/>';
 const SUN = '\n    <circle id="sun" cx="40" cy="20" r="3"/>';
 const MAST = '\n    <title>The mast</title>';
@@ -78,7 +69,6 @@ const PATH = '\n    <path d="M0 0 L5 5"/>';
 const ELLIPSE = '\n    <ellipse cx="5" cy="5" rx="2" ry="1" transform="rotate(30)"/>';
 const DESC = '\n    <desc>Boats at anchor</desc>';
 
-/** The first layer's body, its elements in the order given, around what is not one of them. */
 const boats = (...lines: readonly string[]): string =>
 	DRAWING.replace(`${HULL}${SUN}${MAST}${PATH}${ELLIPSE}${DESC}`, `${lines.join('')}${DESC}`);
 
@@ -88,7 +78,6 @@ const opened = (text = DRAWING): EditorDocument => {
 	return document;
 };
 
-/** The document as the editor would write it now: its own serializer, never the text kept from the open. */
 const written = (document: EditorDocument): string =>
 	serializeDrawing(document.root, document.prolog);
 
@@ -101,18 +90,15 @@ const layer = (document: EditorDocument, id: string): Element => {
 const elements = (document: EditorDocument, id: string): readonly Element[] =>
 	elementsOf(layer(document, id));
 
-/** What a layer draws: the local names of its elements, bottom to top. */
 const drawn = (document: EditorDocument, id: string): readonly string[] =>
 	elements(document, id).map((element) => element.localName);
 
-/** The element at `position` in the layer, which the test needs there. */
 const at = (document: EditorDocument, id: string, position: number): Element => {
 	const found = elements(document, id)[position];
 	if (found === undefined) throw new Error(`no element ${String(position)} in ${id}`);
 	return found;
 };
 
-/** Two matrices the same to a millionth. */
 const expectMatrix = (actual: Mat, expected: Mat): void => {
 	actual.forEach((value, index) => {
 		expect(value).toBeCloseTo(expected[index] ?? Number.NaN, 6);
@@ -133,11 +119,9 @@ describe('the positions an arrangement gives', () => {
 		['back', [1, 3], [0, 1]],
 		['back', [0, 1], [0, 1]],
 		['forward', [1], [2]],
-		// A run moves up past the next one above it together.
 		['forward', [1, 2], [2, 3]],
 		['forward', [2, 4], [3, 4]],
 		['forward', [0, 2, 3], [1, 3, 4]],
-		// At the top, a run stays.
 		['forward', [3, 4], [3, 4]],
 		['forward', [4], [4]],
 		['backward', [3], [2]],
@@ -146,7 +130,6 @@ describe('the positions an arrangement gives', () => {
 		['backward', [1, 2, 4], [0, 1, 3]],
 		['backward', [0, 1], [0, 1]],
 		['backward', [0], [0]],
-		// Given in any order, they come back ascending.
 		['front', [3, 1], [3, 4]],
 	])('%s of %j among five is %j', (how, positions, expected) => {
 		expect(arrangedPositions(5, positions, how)).toEqual(expected);
@@ -179,7 +162,6 @@ describe('arranging elements', () => {
 		expect(command.positions).toEqual([3]);
 		expect(drawn(document, 'layer-1')).toEqual(['rect', 'path', 'ellipse', 'circle']);
 		expect(at(document, 'layer-1', 3)).toBe(sun);
-		// The definitions stay first, the path's title just before it, the description last.
 		expect(written(document)).toBe(boats(HULL, MAST, PATH, ELLIPSE, SUN));
 		expect(document.snapshot().canUndo).toBe(true);
 	});
@@ -282,7 +264,6 @@ describe('duplicating elements', () => {
 				.slice(0, 3)
 				.map((element) => element.getAttribute('id'))
 		).toEqual(['hull', 'hull-copy-2', 'hull-copy']);
-		// What it refers to outside the copy, the layer's gradient, it still does.
 		expect(at(document, 'layer-1', 1).getAttribute('fill')).toBe('url(#sky)');
 	});
 
@@ -342,9 +323,7 @@ describe('a layer out of reach', () => {
 	it.each([
 		['layer-1', false],
 		['layer-5', false],
-		// Locked itself.
 		['layer-8', true],
-		// Hidden itself, and in a hidden group.
 		['layer-9', true],
 		['layer-10', true],
 		['layer-99', true],
@@ -470,7 +449,6 @@ describe('moving elements to another layer', () => {
 			moveElements(document.root, 'layer-3', [0, 1], { layerId: 'layer-1', index: 0 })
 		);
 		expect(line?.hasAttribute('transform')).toBe(false);
-		// Only moved, so written as a drag writes it.
 		expect(polygon?.getAttribute('transform')).toBe('matrix(1 0 0 1 10 20)');
 		expectMatrix(onCanvas(line), lineSeen);
 		expectMatrix(onCanvas(polygon), polygonSeen);
@@ -488,13 +466,11 @@ describe('moving elements to another layer', () => {
 			moveElements(document.root, 'layer-1', [3], { layerId: 'layer-5', index: 1 })
 		);
 		expect(at(document, 'layer-5', 1)).toBe(ellipse);
-		// into(target) × outOf(source) × own, the source placed nowhere.
 		expectMatrix(
 			parseTransform(ellipse.getAttribute('transform')),
 			multiply(invert(placement), rotate(30))
 		);
 		expectMatrix(onCanvas(ellipse), seen);
-		// Written to nine places, as the inverse of a layer's placement is.
 		expect(ellipse.getAttribute('transform')).toBe(
 			'matrix(0.25 -0.433012702 0.433012702 0.25 0 40)'
 		);

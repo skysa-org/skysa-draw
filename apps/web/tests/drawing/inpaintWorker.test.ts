@@ -1,4 +1,3 @@
-// The worker's entry, loaded here as a worker loads it: it listens on `self`.
 import '../../src/drawing/inpaint/inpaint.worker.js';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,15 +9,6 @@ import {
 	type InpaintRequest,
 } from '../../src/drawing/inpaint/engine.js';
 import { inpaint, type Pixels } from '../../src/drawing/inpaint/index.js';
-
-/**
- * Content-aware fill's worker (docs/ARCHITECTURE.md §7, "Tools"): the page
- * posts copies of the picture and the mask with their buffers transferred,
- * settles on the answer, and terminates the worker once it has answered or
- * the signal aborts. jsdom has no `Worker`, so a fake stands in for one,
- * passing messages through `structuredClone` with their transfers as a real
- * one does, so a transferred buffer is detached here too.
- */
 
 type Behavior = 'answer' | 'never' | 'fail' | 'refuse';
 
@@ -32,7 +22,6 @@ interface Fake {
 
 const fakes: Fake[] = [];
 
-/** A stand-in for `Worker` that runs the engine's `answer`, or does as `behavior` says. */
 const fakeWorker = (behavior: Behavior) => {
 	const make = (url: URL, options?: WorkerOptions) => {
 		if (behavior === 'refuse') throw new Error('no workers here');
@@ -67,7 +56,6 @@ const fakeWorker = (behavior: Behavior) => {
 			},
 		});
 	};
-	// A class whose constructor returns the fake, since `new` needs a constructor.
 	return class {
 		// eslint-disable-next-line functional/prefer-tacit -- `new` needs a constructor, which cannot be passed point-free
 		constructor(url: URL, options?: WorkerOptions) {
@@ -109,7 +97,6 @@ describe('inpaint, in a worker', () => {
 		expect(fake?.url).toMatch(/\/inpaint\.worker\.ts(\?|$)/);
 		expect(fake?.options).toEqual({ type: 'module' });
 		expect(fake?.terminated).toBe(1);
-		// The page's copies went to the worker; the picture it was given did not.
 		expect(fake?.transferred.map((buffer) => buffer.byteLength)).toEqual([0, 0]);
 		expect(fake?.posted[0]).toMatchObject({ width: 48, height: 40 });
 		expect(fake?.posted[0]?.data.byteLength).toBe(48 * 40 * 4);

@@ -5,7 +5,7 @@ import {
 	type LayerKind,
 } from '@skysa/draw-core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { type ComponentProps, createRef } from 'react';
+import { type ComponentProps, createRef, StrictMode } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type * as ContextMenuModule from '../../src/components/ui/ContextMenu.js';
@@ -32,18 +32,6 @@ import { Viewport } from '../../src/drawing/Viewport.js';
 import { createViewportSelection } from '../../src/drawing/viewport/selectionState.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * The viewport (docs/ARCHITECTURE.md §7, "Input"): the drawing mounted on a
- * stage, pointer events turned into samples in user units for the tool, and
- * fingers, wheels and keys moving the view. jsdom lays nothing out, so the
- * viewport measures 0 × 0 and the view starts as the identity, which makes
- * every screen point a user point, unless a test gives it a size (`measured`).
- */
-
-// The tests hand the viewport tools of their own. The vector and raster
-// behaviors have tests of their own, and loading them here would tie the
-// viewport's tests to every tool's imports; the hand and the zoom, which the
-// viewport and the registry carry themselves, stay real.
 const behaviors = vi.hoisted(() => ({
 	deleteSelection: vi.fn<(context: ToolContext) => void>(),
 	clearArea: vi.fn<(context: ToolContext) => boolean>(() => true),
@@ -69,8 +57,6 @@ vi.mock('../../src/drawing/tools/raster/areaFill.js', () => ({
 	canFillArea: behaviors.canFillArea,
 }));
 
-// The move tool's alignment, watched: what it does to the layers is
-// `align.test.ts`'s; what is here is what the viewport gives it.
 const arranging = vi.hoisted(() => ({
 	arrangeLayers: vi.fn<typeof AlignModule.arrangeLayers>(() => Promise.resolve(true)),
 }));
@@ -79,8 +65,6 @@ vi.mock('../../src/drawing/tools/common/align.js', async (importOriginal) => ({
 	arrangeLayers: arranging.arrangeLayers,
 }));
 
-// The real context menu, with where it was last asked to open kept, since
-// jsdom lays nothing out to read it back from.
 const menus = vi.hoisted(() => ({ at: undefined as MenuPoint | undefined }));
 vi.mock('../../src/components/ui/ContextMenu.js', async (importOriginal) => {
 	const real = await importOriginal<typeof ContextMenuModule>();
@@ -99,11 +83,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 type FakeDocument = Readonly<{
 	document: EditorDocument;
 	calls: string[];
-	/** A command ran: the snapshot is new, and whoever subscribed is told. */
 	changed: () => void;
 }>;
 
-/** A document with two layers, vector unless asked otherwise, which records what is asked of it. */
 const fakeDocument = (
 	kinds: Readonly<[LayerKind, LayerKind]> = ['vector', 'vector']
 ): FakeDocument => {
@@ -156,8 +138,6 @@ const fakeDocument = (
 			size: DEFAULT_DRAWING_SIZE,
 			snapshot: () => snapshot,
 			text: () => '',
-			// By the root, not its document: mounted, the root is in a shadow
-			// root, which `getElementById` does not reach.
 			layer: (id) => root.querySelector<SVGGraphicsElement>(`[id="${id}"]`) ?? undefined,
 			execute: () => {
 				calls.push('execute');
@@ -182,7 +162,6 @@ const fakeDocument = (
 
 type Call = Readonly<{ name: string; sample?: PointerSample; context?: ToolContext }>;
 
-/** A behavior that records every call, and draws a mark on the overlay when it begins. */
 const recorder = (onBegin?: (context: ToolContext) => void) => {
 	const calls: Call[] = [];
 	const behavior: ToolBehavior = {
@@ -222,7 +201,6 @@ type PointerType =
 
 type PointerInit = PointerEventInit & Readonly<{ at?: number }>;
 
-/** A pointer event as the browser would send it; `at` is its time, for a tap. */
 const pointer = (type: PointerType, { at, ...init }: PointerInit = {}): PointerEvent => {
 	const lifted =
 		type === 'pointerup' || type === 'pointercancel' || type === 'lostpointercapture';
@@ -240,7 +218,6 @@ const pointer = (type: PointerType, { at, ...init }: PointerInit = {}): PointerE
 	return event;
 };
 
-/** A finger's event, at a time, on a line across the viewport. */
 const touch = (type: PointerType, pointerId: number, clientX: number, at = 0): PointerEvent =>
 	pointer(type, { pointerId, pointerType: 'touch', clientX, clientY: 100, at });
 
@@ -254,7 +231,6 @@ const fire = (target: EventTarget, event: Event): Event => {
 const keyDown = (key: string, target: EventTarget = window): Event =>
 	fire(target, new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
-/** A key with the primary key held: both Ctrl and ⌘, so it reads the same on any platform. */
 const primaryDown = (key: string, target: EventTarget = window): Event =>
 	fire(
 		target,
@@ -271,7 +247,6 @@ const keyUp = (key: string) => {
 	fire(window, new KeyboardEvent('keyup', { key, bubbles: true }));
 };
 
-/** A click: down and up at one point. */
 const click = (target: EventTarget, clientX: number, clientY: number, init: PointerInit = {}) => {
 	fire(target, pointer('pointerdown', { clientX, clientY, ...init }));
 	fire(target, pointer('pointerup', { clientX, clientY, ...init }));
@@ -317,11 +292,6 @@ const setup = (tool: Tool, overrides: Partial<ViewportProps> = {}) => {
 const lastScale = (onScale: ReturnType<typeof vi.fn<(scale: number) => void>>): number =>
 	onScale.mock.calls[onScale.mock.calls.length - 1]?.[0] ?? Number.NaN;
 
-/**
- * The stage's translation and scale, read back from its transform. A `translate`
- * whose `y` is zero may be read back with it left out, as jsdom from 31 does,
- * which is the same transform.
- */
 const placed = (stage: HTMLElement, tx: number, ty: number, scale: number) => {
 	const match = /^translate\(([^,]+)px(?:, (.+)px)?\) scale\((.+)\)$/.exec(stage.style.transform);
 	const [x, y, s] = match === null ? [] : [match[1], match[2] ?? '0', match[3]].map(Number);
@@ -330,7 +300,6 @@ const placed = (stage: HTMLElement, tx: number, ty: number, scale: number) => {
 	expect(s).toBeCloseTo(scale);
 };
 
-/** Every element `width` × `height` CSS pixels, with its corner at `left`, `top` on the page. */
 const measured = (width: number, height: number, left = 0, top = 0) => {
 	vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width);
 	vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
@@ -347,7 +316,6 @@ const measured = (width: number, height: number, left = 0, top = 0) => {
 	});
 };
 
-// jsdom has no pointer capture; the browser has, and the viewport asks for it.
 const captured = vi.fn();
 beforeAll(() => {
 	Object.defineProperty(Element.prototype, 'setPointerCapture', {
@@ -401,14 +369,9 @@ describe('the viewport', () => {
 		expect(stage.style.height).toBe('1000px');
 		placed(stage, 0, 0, 1);
 		expect(overlay.getAttribute('viewBox')).toBe('0 0 1600 1000');
-		// What is painted live shows only on the canvas, where the stage puts it.
 		expect(container.querySelector<HTMLElement>('.viewport-screen')?.style.clipPath).toBe(
 			'polygon(0px 0px, 1600px 0px, 1600px 1000px, 0px 1000px)'
 		);
-		// The overlay, the ants and the transform's box are on a stage of their
-		// own after the live canvas and the layers lifted over it, so a stroke
-		// being painted is under the brush's outline, and that stage goes where
-		// the drawing's does.
 		const live = container.querySelector('.viewport-screen') as HTMLCanvasElement;
 		const marks = overlay.parentElement as HTMLElement;
 		expect(marks.classList.contains('viewport-marks')).toBe(true);
@@ -427,10 +390,6 @@ describe('the viewport', () => {
 	});
 
 	it("keeps the drawing's own styles to the drawing, in a shadow root the pointer reaches through", () => {
-		// jsdom makes no stylesheet of an SVG `<style>`, in a shadow or out of
-		// one, so what is checked is the structure that keeps a browser's
-		// cascade apart: the drawing, `<style>` and all, is in a shadow root on
-		// the mount, out of the reach of the page's selectors and of its own.
 		const { behavior, calls } = recorder();
 		const fake = fakeDocument();
 		const style = document.createElementNS(SVG_NS, 'style');
@@ -446,16 +405,14 @@ describe('the viewport', () => {
 		expect((shadow as ShadowRoot).host).toBe(mount);
 		expect(document.querySelector('style')).toBeNull();
 		expect(container.querySelector('rect')).toBeNull();
-		// The shadow's own rules size the root, in one sheet it adopts: jsdom
-		// has constructed stylesheets from 31, so the `<style>` an engine
-		// without them is given is not made here.
 		const rules = (shadow as ShadowRoot).adoptedStyleSheets
 			.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
 			.join(' ');
 		expect(rules).toContain(':host');
+		container.style.color = 'white';
+		expect(getComputedStyle(fake.document.root).color).toBe('rgb(0, 0, 0)');
 		expect((shadow as ShadowRoot).querySelector(':scope > style')).toBeNull();
 
-		// A pointer on the drawing itself bubbles out to the viewport.
 		act(() => {
 			shape.dispatchEvent(
 				new PointerEvent('pointerdown', {
@@ -504,7 +461,6 @@ describe('the viewport', () => {
 				document: fake.document,
 			}
 		);
-		// Over the live canvas, under the marks, and where the drawing is.
 		const cover = container.querySelector('.viewport-cover') as HTMLElement;
 		expect(container.querySelector('.viewport-screen')?.nextElementSibling).toBe(cover);
 		expect(cover.nextElementSibling?.classList.contains('viewport-marks')).toBe(true);
@@ -527,7 +483,6 @@ describe('the viewport', () => {
 		expect(copy() ?? null).toBeNull();
 		expect(rules()).toEqual([]);
 
-		// What is lifted when the viewport goes is put back with it.
 		act(() => {
 			calls[0]?.context?.screen.paintsOn?.('layer-1');
 		});
@@ -555,7 +510,6 @@ describe('the viewport', () => {
 		vi.stubGlobal('devicePixelRatio', 2);
 		const { behavior } = recorder();
 		const { onScale, stage, screen } = setup(fakeTool('pencil', { vector: behavior }));
-		// 736 × 536 of room inside the margin, for 1600 × 1000: the width decides.
 		expect(lastScale(onScale)).toBeCloseTo(0.46);
 		placed(stage, 32, 70, 0.46);
 		expect(screen.width).toBe(1600);
@@ -602,8 +556,6 @@ describe('the viewport', () => {
 		});
 		expect(ref.current?.scale).toBe(1);
 
-		// Actual size puts the 1600 × 1000 drawing in the middle of 800 × 600:
-		// its corner is 400 to the left of the viewport's and 200 above it.
 		fire(region, pointer('pointerdown', { clientX: 110, clientY: 70 }));
 		fire(region, pointer('pointermove', { clientX: 130, clientY: 90 }));
 		fire(region, pointer('pointerup', { clientX: 130, clientY: 90 }));
@@ -618,7 +570,6 @@ describe('the viewport', () => {
 		});
 		expect(calls[1]?.sample).toMatchObject({ x: 430, y: 240 });
 		expect(calls[2]?.sample).toMatchObject({ x: 430, y: 240 });
-		// One context for the stroke, begin to end.
 		expect(calls[1]?.context).toBe(calls[0]?.context);
 		expect(calls[2]?.context).toBe(calls[0]?.context);
 		expect(calls[0]?.context?.layer?.id).toBe('layer-1');
@@ -714,7 +665,6 @@ describe('the viewport', () => {
 		const { region, stage, onScale } = setup(zoom);
 		click(region, 100, 50);
 		expect(lastScale(onScale)).toBeCloseTo(ZOOM_CLICK);
-		// The point clicked stays where it was on the screen.
 		placed(stage, 100 - 100 * ZOOM_CLICK, 50 - 50 * ZOOM_CLICK, ZOOM_CLICK);
 		click(region, 100, 50, { altKey: true });
 		expect(lastScale(onScale)).toBeCloseTo(1);
@@ -767,18 +717,15 @@ describe('the viewport', () => {
 		const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 		button.append(icon);
 		document.body.appendChild(button);
-		// Reached by the keyboard: Space presses it, as a browser's button.
 		act(() => {
 			button.focus();
 		});
 		expect(keyDown(' ', button).defaultPrevented).toBe(false);
 		expect(region.style.cursor).toBe('crosshair');
-		// Pressed by a pointer, on its icon, which keeps the focus on it in Chrome: Space is the hand.
 		fire(icon, new PointerEvent('pointerdown', { bubbles: true }));
 		expect(keyDown(' ', button).defaultPrevented).toBe(true);
 		expect(region.style.cursor).toBe('grab');
 		keyUp(' ');
-		// The focus gone elsewhere and back by the keyboard: the press is forgotten.
 		const other = document.createElement('button');
 		document.body.appendChild(other);
 		act(() => {
@@ -828,7 +775,6 @@ describe('the viewport', () => {
 		fire(region, touch('pointerdown', 2, 300, 60));
 		expect(names()).toEqual(['begin', 'move', 'cancel']);
 		expect(overlay.childElementCount).toBe(0);
-		// The two fingers lift: a pair that moved is not a tap.
 		fire(region, touch('pointerup', 1, 150, 100));
 		fire(region, touch('pointerup', 2, 300, 110));
 		expect(asked).toEqual([]);
@@ -913,7 +859,6 @@ describe('the viewport', () => {
 		expect(names()).toEqual(['begin', 'move', 'end']);
 		expect(calls[1]?.sample?.pressure).toBeCloseTo(0.4);
 
-		// The palm stays one until it lifts; then a finger draws again.
 		fire(region, touch('pointermove', 2, 340));
 		fire(region, touch('pointerup', 2, 340));
 		fire(region, touch('pointerdown', 3, 100));
@@ -978,8 +923,6 @@ describe('the viewport', () => {
 			fake.changed();
 		});
 		expect(select.calls[0]?.context?.selection.elements).toEqual([mark]);
-		// The tool's own mark stays, and the box is drawn again around what is
-		// still selected, where a change to the drawing may have moved it.
 		expect(overlay.firstElementChild?.localName).toBe('circle');
 		expect(overlay.querySelectorAll('[data-draw-selection]')).toHaveLength(1);
 
@@ -1074,10 +1017,6 @@ describe('the viewport', () => {
 });
 
 describe('the canvas held in the window', () => {
-	// Photoshop's Overscroll: the 1600 × 1000 drawing, fitted to 800 × 600 at
-	// 0.46, is 736 × 460 on the screen, and no edge of it goes past the
-	// window's middle, (400, 300): its corner stays between -336 and 400
-	// across, and between -160 and 300 down.
 	const wheel = (init: WheelEventInit) =>
 		new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
 
@@ -1090,7 +1029,6 @@ describe('the canvas held in the window', () => {
 		placed(stage, -336, 300, 0.46);
 		fire(region, wheel({ deltaX: -10_000, deltaY: 10_000 }));
 		placed(stage, 400, -160, 0.46);
-		// Back inside, it scrolls freely again.
 		fire(region, wheel({ deltaX: 100, deltaY: -100 }));
 		placed(stage, 300, -60, 0.46);
 	});
@@ -1143,14 +1081,11 @@ describe('the canvas held in the window', () => {
 		const { region, stage, onScale } = setup(fakeTool('pencil', { vector: behavior }));
 		fire(region, wheel({ deltaX: 10_000 }));
 		placed(stage, -336, 70, 0.46);
-		// A quarter the scale about the window's corner would leave the canvas
-		// at -84, 17.5, 184 × 115: short of the middle on both axes.
 		fire(region, wheel({ deltaY: Math.log(4) / 0.002, ctrlKey: true, clientX: 0, clientY: 0 }));
 		expect(lastScale(onScale)).toBeCloseTo(0.115);
 		placed(stage, 400 - 184, 300 - 115, 0.115);
 	});
 
-	/** A drag from `from` to `to` across, at `y`, in steps of 5 screen pixels, pressed and lifted. */
 	const dragAcross = (region: HTMLElement, from: number, to: number, y = 500) => {
 		const steps = Math.round(Math.abs(to - from) / 5);
 		const step = Math.sign(to - from) * 5;
@@ -1170,7 +1105,6 @@ describe('the canvas held in the window', () => {
 		fire(region, pointer('pointerdown', { clientX: 100, clientY: 100 }));
 		fire(region, pointer('pointermove', { clientX: 1000, clientY: 100 }));
 		placed(stage, 400, 70, 0.46);
-		// 532 px past the limit; 100 back moves the drawing 100 back.
 		fire(region, pointer('pointermove', { clientX: 900, clientY: 100 }));
 		fire(region, pointer('pointerup', { clientX: 900, clientY: 100 }));
 		placed(stage, 300, 70, 0.46);
@@ -1191,9 +1125,6 @@ describe('the canvas held in the window', () => {
 	});
 
 	it('zooms a zoom drag begun off the canvas by how far the pointer went, and no further', () => {
-		// The 1600 × 1000 drawing at actual size in 1000 × 1000, its left edge
-		// scrolled to 450: a drag begun at 350, off it, moves the view with the
-		// clamp, and the zoom still goes by the pointer alone.
 		measured(1000, 1000);
 		const zoom = toolById('zoom') as Tool;
 		const { region, ref, onScale } = setup(zoom);
@@ -1203,7 +1134,6 @@ describe('the canvas held in the window', () => {
 		fire(region, new WheelEvent('wheel', { deltaX: -750, bubbles: true, cancelable: true }));
 		dragAcross(region, 350, 490);
 		expect(lastScale(onScale)).toBeCloseTo(Math.exp(140 / ZOOM_DRAG_PX));
-		// Back where it began is back where it was.
 		dragAcross(region, 490, 350);
 		expect(lastScale(onScale)).toBeCloseTo(
 			Math.exp(140 / ZOOM_DRAG_PX) * Math.exp(-140 / ZOOM_DRAG_PX)
@@ -1217,7 +1147,6 @@ describe('the canvas held in the window', () => {
 		act(() => {
 			ref.current?.actualSize();
 		});
-		// Its right edge at 520, just past the middle.
 		fire(region, new WheelEvent('wheel', { deltaX: 780, bubbles: true, cancelable: true }));
 		dragAcross(region, 400, 200);
 		expect(lastScale(onScale)).toBeCloseTo(Math.exp(-200 / ZOOM_DRAG_PX));
@@ -1245,7 +1174,6 @@ describe('the canvas held in the window', () => {
 		fire(region, wheel({ deltaX: 10_000 }));
 		placed(stage, -336, 70, 0.46);
 
-		// Twice the window: its middle moves to (800, 600), and the canvas with it.
 		measured(1600, 1200);
 		resized();
 		placed(stage, 800 - 736, 600 - 460, 0.46);
@@ -1256,7 +1184,6 @@ describe('the area and the selection keys', () => {
 	const AREA = 'M 10 10 L 50 10 L 50 30 L 10 30 Z';
 	const WHOLE = 'M 0 0 L 1600 0 L 1600 1000 L 0 1000 Z';
 
-	/** A tool that makes `AREA` when it begins, as the marquee does when it ends. */
 	const marking = () =>
 		recorder((context) => {
 			context.region.set(AREA);
@@ -1359,7 +1286,6 @@ describe('the area and the selection keys', () => {
 		expect(ants(container)).toEqual([]);
 		expect(overlay.querySelectorAll('[data-draw-region-outline] rect')).toHaveLength(2);
 
-		// What a tool keeps on the overlay between strokes is not the selection's.
 		const kept = document.createElementNS(SVG_NS, 'g');
 		overlay.appendChild(kept);
 		primaryDown('d');
@@ -1444,7 +1370,6 @@ describe('the context menu', () => {
 	const rasterSetup = (tool: Tool, overrides: Partial<ViewportProps> = {}) =>
 		setup(tool, { document: fakeDocument(['raster', 'vector']).document, ...overrides });
 
-	/** A right-click, or a pen's barrel button: a `contextmenu` with a point of its own. */
 	const rightClick = (target: EventTarget, clientX: number, clientY: number): Event => {
 		fire(target, pointer('pointerdown', { clientX, clientY, button: 2, buttons: 2 }));
 		return fire(
@@ -1459,7 +1384,6 @@ describe('the context menu', () => {
 		);
 	};
 
-	/** The keyboard's Menu key, as a browser that sends a `PointerEvent` sends it. */
 	const menuKey = (target: EventTarget): Event =>
 		fire(
 			target,
@@ -1473,7 +1397,6 @@ describe('the context menu', () => {
 
 	const menu = () => screen.queryByRole('menu', { name: t('selection.menu') });
 
-	/** The items' names, without the keys shown beside them. */
 	const itemNames = () =>
 		screen.getAllByRole('menuitem').map((item) => item.firstChild?.textContent);
 
@@ -1483,10 +1406,6 @@ describe('the context menu', () => {
 		});
 	};
 
-	/**
-	 * The canvas placed on the page, without a size the view would be fitted
-	 * to: a real `DOMRect`, whose sides are getters a spread would lose.
-	 */
 	const placedAt = (left: number, top: number, width: number, height: number) => {
 		vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(
 			new DOMRect(left, top, width, height)
@@ -1573,7 +1492,6 @@ describe('the context menu', () => {
 		});
 		expect(menu()).toBeNull();
 
-		// The area is 10 to 50 across and 10 to 30 down; the view is the identity.
 		click(region, 110, 60);
 		menuKey(region);
 		expect(menus.at).toEqual({ x: 130, y: 70 });
@@ -1688,7 +1606,6 @@ describe('the context menu', () => {
   </g>
 </svg>`;
 
-		/** A real document, so what an item does is done, on `layerId`, its first element selected. */
 		const shapesSetup = (layerId = 'layer-1') => {
 			const document = openDocument(SHAPES);
 			if (document === undefined) throw new Error('the shapes open');
@@ -1720,13 +1637,11 @@ describe('the context menu', () => {
 				'Delete',
 			]);
 			choose('Arrange');
-			// Arrange only opens its submenu.
 			expect(menu()).not.toBeNull();
 			expect(document.snapshot().canUndo).toBe(false);
 			choose('Bring to front');
 			expect(menu()).toBeNull();
 			expect(own()).toEqual([sun, first]);
-			// The same element selected, its box drawn where it is.
 			expect(selection.elements.get()).toEqual([first]);
 			expect(box(overlay)?.querySelector('rect')?.getAttribute('x')).toBe('10');
 			expect(document.snapshot().canUndo).toBe(true);
@@ -1805,7 +1720,6 @@ describe('the selection’s keys', () => {
 			})
 		);
 
-	/** A raster layer with `AREA` selected on it by a click. */
 	const withArea = (overrides: Partial<ViewportProps> = {}) => {
 		const marking = recorder((context) => {
 			context.region.set(AREA);
@@ -1886,7 +1800,6 @@ describe('the selection’s keys', () => {
 		expect(shiftDown('F5').defaultPrevented).toBe(true);
 		expect(shiftDown('Backspace').defaultPrevented).toBe(true);
 		expect(onFill).toHaveBeenCalledTimes(2);
-		// A locked or a hidden layer says so (`canFillArea`), and the dialog stays shut.
 		behaviors.canFillArea.mockReturnValueOnce(false);
 		expect(shiftDown('F5').defaultPrevented).toBe(true);
 		expect(onFill).toHaveBeenCalledTimes(2);
@@ -1971,7 +1884,6 @@ describe('the selection’s keys', () => {
 		primaryShiftDown('J');
 		expect(behaviors.layerViaArea).toHaveBeenCalledWith(expect.anything(), 'cut');
 		await act(() => Promise.resolve());
-		// `layerViaArea` says why itself; the viewport says nothing more.
 		expect(onNotify).not.toHaveBeenCalled();
 		expect(onActivateLayer).not.toHaveBeenCalled();
 		expect(area()?.path).toBe(AREA);
@@ -2017,7 +1929,6 @@ describe('the selection’s keys', () => {
 describe('a tool asking for another, and the options changing', () => {
 	type Told = Readonly<{ name: string; context: ToolContext; handover?: Handover }>;
 
-	/** A behavior that records being put down, handed an element and told of options. */
 	const listener = () => {
 		const told: Told[] = [];
 		const behavior: ToolBehavior = {
@@ -2037,7 +1948,6 @@ describe('a tool asking for another, and the options changing', () => {
 		return { told, behavior, names: () => told.map((each) => each.name) };
 	};
 
-	/** A tool that, as its press lifts, asks for `id` with `handover`, as the select tool's double press does. */
 	const asking = (id: ToolId, handover: Handover | undefined, order: string[]) =>
 		fakeTool('select', {
 			vector: {
@@ -2078,7 +1988,6 @@ describe('a tool asking for another, and the options changing', () => {
 		expect(text.told[0]?.handover).toBe(handover);
 		expect(text.told[0]?.context.layer?.id).toBe('layer-1');
 		expect(text.told[0]?.context.options).toBe(props.options);
-		// The tool so handed is told when it is put down in turn, as after a stroke.
 		rerender(
 			<Viewport {...props} tool={fakeTool('pencil', { vector: listener().behavior })} />
 		);
@@ -2138,7 +2047,6 @@ describe('a tool asking for another, and the options changing', () => {
 });
 
 describe('the brush’s outline over the canvas', () => {
-	/** A tool with a size, whose pointer is the brush's outline, around a behavior that records what it is told. */
 	const sizeTool = (kind: LayerKind = 'vector') => {
 		const recorded = recorder();
 		const leaves: ToolContext[] = [];
@@ -2198,7 +2106,6 @@ describe('the brush’s outline over the canvas', () => {
 		expect(region.hasAttribute('data-tool-cursor')).toBe(false);
 		keyUp(' ');
 		expect(region.hasAttribute('data-tool-cursor')).toBe(true);
-		// The active layer is a vector one, and this brush works on a raster one alone.
 		rerender(<Viewport {...props} tool={sizeTool('raster').tool} />);
 		expect(region.style.cursor).toBe('not-allowed');
 		expect(region.hasAttribute('data-tool-cursor')).toBe(false);
@@ -2264,7 +2171,6 @@ describe('the move tool’s alignment, through the handle', () => {
 });
 
 describe('a selection made outside the canvas', () => {
-	/** A rectangle and a circle on layer-1, as an item's row in the layers panel would select them. */
 	const shapes = (root: SVGSVGElement): readonly Element[] => {
 		const layer = root.querySelector('[id="layer-1"]');
 		if (layer === null) throw new Error('layer-1');
@@ -2315,14 +2221,12 @@ describe('a selection made outside the canvas', () => {
 		expect(outlines(overlay)).toHaveLength(2);
 		expect(box(overlay)).toBeNull();
 
-		// Taken up with the selection kept, the move tool shows its box at once.
 		rerender(
 			<Viewport {...props} tool={fakeTool('select', { vector: recorder().behavior })} />
 		);
 		expect(outlines(overlay)).toHaveLength(0);
 		expect(box(overlay)).not.toBeNull();
 
-		// Another tool lets go of the selection, and shows none.
 		rerender(<Viewport {...props} tool={fakeTool('brush', { vector: recorder().behavior })} />);
 		expect(selection.elements.get()).toEqual([]);
 		act(() => selection.elements.set(both));
@@ -2337,12 +2241,174 @@ describe('a selection made outside the canvas', () => {
 		);
 		const [rect] = shapes(document.root);
 		fire(region, pointer('pointerdown', { clientX: 5, clientY: 5 }));
-		// The recorder's mark, and nothing else.
 		expect(overlay.childElementCount).toBe(1);
 
 		act(() => selection.elements.set(rect === undefined ? [] : [rect]));
 		expect(box(overlay)).toBeNull();
 		expect(overlay.childElementCount).toBe(1);
 		fire(region, pointer('pointerup', { clientX: 5, clientY: 5 }));
+	});
+});
+
+describe('the viewport in the page', () => {
+	it('mounts the root once under StrictMode, and takes it out with the viewport', () => {
+		const { behavior } = recorder();
+		const fake = fakeDocument();
+		const { container, unmount } = render(
+			<StrictMode>
+				<Viewport
+					document={fake.document}
+					tool={fakeTool('pencil', { vector: behavior })}
+					options={DEFAULT_TOOL_OPTIONS}
+					layerId="layer-1"
+					onColor={vi.fn()}
+					onNotify={vi.fn()}
+				/>
+			</StrictMode>
+		);
+		const shadow = container.querySelector('.viewport-mount')?.shadowRoot;
+		expect(fake.document.root.parentNode).toBe(shadow);
+		expect(
+			[...(shadow?.children ?? [])].filter((child) => child === fake.document.root)
+		).toHaveLength(1);
+		unmount();
+		expect(fake.document.root.parentNode).toBeNull();
+	});
+
+	it('hears the wheel and the keys once under StrictMode', () => {
+		const { behavior } = recorder();
+		const onScale = vi.fn<(scale: number) => void>();
+		const { getByRole } = render(
+			<StrictMode>
+				<Viewport
+					document={fakeDocument().document}
+					tool={fakeTool('pencil', { vector: behavior })}
+					options={DEFAULT_TOOL_OPTIONS}
+					layerId="layer-1"
+					onColor={vi.fn()}
+					onNotify={vi.fn()}
+					onScale={onScale}
+				/>
+			</StrictMode>
+		);
+		const region = getByRole('region', { name: t('editor.panes.canvas') });
+		const wheel = new WheelEvent('wheel', {
+			deltaY: -Math.log(2) / 0.002,
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true,
+		});
+		fire(region, wheel);
+		expect(wheel.defaultPrevented).toBe(true);
+		expect(lastScale(onScale)).toBeCloseTo(2);
+		expect(keyDown(' ').defaultPrevented).toBe(true);
+		expect(region.style.cursor).toBe('grab');
+		keyUp(' ');
+		expect(region.style.cursor).toBe('crosshair');
+	});
+
+	it('fits the next document again, and drops the area the last one had', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const selection = createViewportSelection();
+		const { onScale, ref, rerender, props, container } = setup(
+			fakeTool('pencil', { vector: behavior }),
+			{ selection }
+		);
+		expect(lastScale(onScale)).toBeCloseTo(0.46);
+		act(() => {
+			ref.current?.zoomIn();
+		});
+		expect(lastScale(onScale)).toBeCloseTo(0.575);
+		act(() => {
+			selection.region.set({ path: 'M 0 0 L 5 0 L 5 5 Z', inverted: false, feather: 0 });
+		});
+		const next = fakeDocument();
+		rerender(<Viewport {...props} document={next.document} />);
+		expect(lastScale(onScale)).toBeCloseTo(0.46);
+		expect(selection.region.get()).toBeUndefined();
+		expect(next.document.root.parentNode).toBe(
+			container.querySelector('.viewport-mount')?.shadowRoot
+		);
+	});
+
+	it('fits again when a command changes the user units, with the same root in place', () => {
+		measured(800, 600);
+		const { behavior } = recorder();
+		const {
+			onScale,
+			document: drawing,
+			changed,
+			container,
+		} = setup(fakeTool('pencil', { vector: behavior }));
+		const mount = container.querySelector('.viewport-mount');
+		const removed = vi.spyOn(drawing.root, 'remove');
+		expect(lastScale(onScale)).toBeCloseTo(0.46);
+		act(() => {
+			drawing.root.setAttribute('viewBox', '0 0 800 500');
+			changed();
+		});
+		expect(lastScale(onScale)).toBeCloseTo(0.92);
+		expect(container.querySelector('.viewport-mount')).toBe(mount);
+		expect(drawing.root.parentNode).toBe(mount?.shadowRoot);
+		expect(removed).not.toHaveBeenCalled();
+	});
+
+	it('drops the area of another selection given it, and leaves the root where it is', () => {
+		const { behavior } = recorder();
+		const {
+			document: drawing,
+			rerender,
+			props,
+		} = setup(fakeTool('pencil', { vector: behavior }));
+		const removed = vi.spyOn(drawing.root, 'remove');
+		const other = createViewportSelection();
+		other.region.set({ path: 'M 0 0 L 5 0 L 5 5 Z', inverted: false, feather: 0 });
+		rerender(<Viewport {...props} selection={other} />);
+		expect(other.region.get()).toBeUndefined();
+		expect(removed).not.toHaveBeenCalled();
+	});
+
+	it('tells the scale at mount and as it changes, never for a pan, and tells a new listener', () => {
+		const { behavior } = recorder();
+		const { onScale, ref, region, rerender, props } = setup(
+			fakeTool('pencil', { vector: behavior })
+		);
+		expect(onScale.mock.calls).toEqual([[1]]);
+		act(() => {
+			ref.current?.zoomIn();
+		});
+		expect(onScale.mock.calls).toEqual([[1], [1.25]]);
+		fire(region, new WheelEvent('wheel', { deltaX: 10, bubbles: true, cancelable: true }));
+		expect(onScale).toHaveBeenCalledTimes(2);
+		const next = vi.fn<(scale: number) => void>();
+		rerender(<Viewport {...props} onScale={next} />);
+		expect(next.mock.calls).toEqual([[1.25]]);
+		expect(onScale).toHaveBeenCalledTimes(2);
+	});
+
+	it('lets go of Space when the window loses the focus', () => {
+		const { behavior } = recorder();
+		const { region } = setup(fakeTool('pencil', { vector: behavior }));
+		keyDown(' ');
+		expect(region.style.cursor).toBe('grab');
+		fire(window, new Event('blur'));
+		expect(region.style.cursor).toBe('crosshair');
+	});
+
+	it('takes its listeners off the canvas and the window when it goes', () => {
+		const { behavior } = recorder();
+		const { region, unmount, onScale } = setup(fakeTool('pencil', { vector: behavior }));
+		unmount();
+		const wheel = new WheelEvent('wheel', { deltaY: 20, bubbles: true, cancelable: true });
+		region.dispatchEvent(wheel);
+		expect(wheel.defaultPrevented).toBe(false);
+		const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+		region.dispatchEvent(menu);
+		expect(menu.defaultPrevented).toBe(false);
+		const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+		window.dispatchEvent(space);
+		expect(space.defaultPrevented).toBe(false);
+		expect(onScale).toHaveBeenCalledTimes(1);
 	});
 });

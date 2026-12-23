@@ -27,12 +27,6 @@ import {
 	WITHOUT_PDF_CONTENT,
 } from './pdf.js';
 
-/**
- * An Illustrator file read by pdf.js itself, which runs here on this thread
- * in place of its worker; the canvas it would encode pictures and paint text
- * with is stood in for.
- */
-
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 const STENCIL = 'data:image/png;base64,c3RlbmNpbA==';
 const TEXT = 'data:image/png;base64,dGV4dA==';
@@ -46,7 +40,6 @@ const platform: PdfPlatform = {
 					? PICTURE
 					: undefined
 		),
-	// Painted at a point a pixel, with the word and none of the shapes.
 	paintPage: async (page, { scale, filter }) => {
 		const operators = await page.getOperatorList();
 		const kept = operators.fnArray.filter(
@@ -67,7 +60,6 @@ const input = (bytes: Uint8Array, name = 'harbor.ai') => ({
 	declared: '',
 });
 
-/** A file of one artboard read: its drawing. */
 const readOne = async (...args: Parameters<typeof readIllustrator>) => {
 	const read = await readIllustrator(...args);
 	if ('drawings' in read) throw new Error('more than one artboard');
@@ -85,7 +77,6 @@ describe('an Illustrator file', () => {
 		const [background, ink] = drawing.layers;
 		expect(drawing.layers).toHaveLength(2);
 		expect(background).toMatchObject({ kind: 'vector', name: 'Background' });
-		// A layer with text is its shapes and its text, painted, in a group of its name.
 		expect(ink).toMatchObject({ kind: 'group', name: 'Ink', hidden: true });
 		if (ink?.kind !== 'group') throw new Error('not a group');
 		expect(ink.children.map((child) => child.kind)).toEqual(['vector', 'raster']);
@@ -98,7 +89,6 @@ describe('an Illustrator file', () => {
 		const drawing = await readOne(input(ILLUSTRATOR), platform);
 		const [background, ink] = drawing.layers;
 		if (background?.kind !== 'vector' || ink?.kind !== 'group') throw new Error('not as drawn');
-		// The square, 50 × 40 at (10, 10) from the bottom, in the page's flipped space.
 		expect(background.body).toBe(
 			'<path d="M 0 0 L 50 0 L 50 40 L 0 40 Z" transform="matrix(1 0 0 -1 10 90)" fill="#ff0000"/>'
 		);
@@ -148,7 +138,6 @@ describe('an Illustrator file', () => {
 		expect(drawing.lost).toEqual(['textRasterized', 'textOutlined']);
 		const [shapes, text] = drawing.layers;
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
-		// "Hi", 20 points at (10, 60) from the bottom: its glyphs once each, and used.
 		expect(shapes.body).toMatch(
 			/<defs><path id="pdf-glyph-[\w-]+-0" d="M [^"]+"\/><path id="pdf-glyph-[\w-]+-0" d="M [^"]+"\/><\/defs>/
 		);
@@ -158,7 +147,6 @@ describe('an Illustrator file', () => {
 		expect(shapes.body).toMatch(
 			/<use href="#pdf-glyph-[\w-]+" transform="matrix\(20 0 0 20 10 60\)"\/>/
 		);
-		// "Lo", in a font the file does not embed, is painted, as it was.
 		expect(text).toMatchObject({ kind: 'raster', image: { href: TEXT } });
 	});
 
@@ -166,7 +154,6 @@ describe('an Illustrator file', () => {
 		const drawing = await readOne(input(MASKED_AND_LETTERED), platform);
 		const shapes = drawing.layers[0];
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
-		// Its transfer function inverts it: its luminosity, over black, made its alpha, and mapped.
 		expect(shapes.body).toMatch(
 			/<filter id="(pdf-mask-\d+-\d+)-transfer" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="100" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.59 0.11 0 0"\/><feComponentTransfer><feFuncA type="discrete" tableValues="1 0.996078 [\d. ]+ 0"\/><\/feComponentTransfer><\/filter><mask id="\1" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="100" mask-type="alpha"><g filter="url\(#\1-transfer\)"><rect width="200" height="100" fill="#000000"\/>.*<linearGradient .*<\/g><\/mask><g mask="url\(#\1\)"><path d="M 10 10 L 90 10 L 90 40 L 10 40 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="#ff0000"\/><\/g>/
 		);
@@ -182,8 +169,6 @@ describe('an Illustrator file', () => {
 
 	it('paints its text once, as shapes or a picture, though the list painted from names its shadings afresh', async () => {
 		const shown: string[] = [];
-		// As `page.render` does, the page parsed again, not the list the walk had:
-		// pdf.js names a shading pattern by a counter it starts again each parse.
 		const reparsed: PdfPlatform = {
 			...platform,
 			paintPage: async (page, { filter }) => {
@@ -205,7 +190,6 @@ describe('an Illustrator file', () => {
 			},
 		};
 		const drawing = await readOne(input(SHADED_TEXT), reparsed);
-		// "Lo", in a font the file does not embed, alone is in the picture.
 		expect(shown).toEqual(['text']);
 		const shapes = drawing.layers[0];
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
@@ -246,16 +230,13 @@ describe('an Illustrator file', () => {
 		expect(drawing.lost).toBeUndefined();
 		const shapes = drawing.layers[0];
 		if (shapes?.kind !== 'vector') throw new Error('no shapes');
-		// The coloured cell once, its red square clipped to its box, for both shapes it fills.
 		expect(shapes.body.match(/<g id="pdf-cell-0-0"/g)).toHaveLength(1);
 		expect(shapes.body).toContain(
 			'<clipPath id="pdf-cell-0-0-box"><path d="M 0 0 L 10 0 L 10 10 L 0 10 Z"/></clipPath><g id="pdf-cell-0-0" clip-path="url(#pdf-cell-0-0-box)"><path d="M 0 0 L 5 0 L 5 5 L 0 5 Z" transform="matrix(1 0 0 1 0 0)" fill="#ff0000"/></g>'
 		);
-		// Its tile its steps, in the pattern's space, which its matrix moves.
 		expect(shapes.body).toMatch(
 			/<pattern id="(pdf-paint-\d+)" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="matrix\(1 0 0 1 5 5\)"><use href="#pdf-cell-0-0"\/><\/pattern><path d="M 10 10 L 90 10 L 90 50 L 10 50 Z" transform="matrix\(1 0 0 -1 0 100\)" fill="url\(#\1\)"\/>/
 		);
-		// The uncoloured cell paints in the colour it is set with.
 		expect(shapes.body).toContain(
 			'<path d="M 0 0 L 4 0 L 4 4 L 0 4 Z" transform="matrix(1 0 0 1 0 0)" fill="currentColor"/>'
 		);
@@ -288,7 +269,6 @@ describe('an Illustrator file', () => {
 		};
 		const drawing = await readOne(input(MESHED), meshes);
 		expect(drawing.lost).toBeUndefined();
-		// The triangle's box, 100 units square, and the function's, 80 × 40: RGBA, red at their first corner.
 		expect(encoded.map(({ width, height, kind }) => [width, height, kind])).toEqual([
 			[256, 256, ImageKind.RGBA_32BPP],
 			[256, 128, ImageKind.RGBA_32BPP],
@@ -306,7 +286,6 @@ describe('an Illustrator file', () => {
 
 	it('comes through the sanitizer with its meshes’ pictures and their uses', async () => {
 		const text = drawingText(await readOne(input(MESHED), platform), 'Meshes');
-		// The platform here encodes no picture of that size: nothing is painted, and that is said.
 		expect(text).not.toContain('pdf-mesh-');
 		const encoding: PdfPlatform = {
 			...platform,
@@ -322,7 +301,6 @@ describe('an Illustrator file', () => {
 	});
 
 	it('opens a page whose pattern pdf.js sends again in each part of its operators, the cell counted once', async () => {
-		// 40,000 shapes are a hundred parts and more: the cell, counted in each, would be far past the page's operators.
 		const read = await readOne(input(patternedShapes(40_000, 40_000)), platform);
 		expect(read.lost).toBeUndefined();
 		const [shapes] = read.layers;
@@ -343,10 +321,8 @@ describe('an Illustrator file', () => {
 				return Promise.resolve('data:image/png;base64,bWVzaA==');
 			},
 		};
-		// Each triangle's box is the page, 400 × 200 pixels: a few hundred of them are within what a page may cost, a thousand are not.
 		const few = await readOne(input(meshOfTriangles(4)), counting);
 		expect([few.lost, encoded.length]).toEqual([undefined, 1]);
-		// Four hundred, as costly as a few dozen ordinary meshes, are painted.
 		const several = await readOne(input(meshOfTriangles(400)), counting);
 		expect([several.lost, encoded.length]).toEqual([undefined, 2]);
 		const many = await readOne(input(meshOfTriangles(1_000)), counting);
@@ -362,7 +338,6 @@ describe('an Illustrator file', () => {
 				return Promise.resolve('data:image/png;base64,bWVzaA==');
 			},
 		};
-		// Within what a page's meshes may cost, and longer than the deadline to paint.
 		const outcome = await readOne(input(meshOfTriangles(200)), counting, {
 			deadline: 50,
 			objectWait: 10_000,
@@ -387,7 +362,6 @@ describe('an Illustrator file', () => {
 			},
 		]);
 		expect(first.lost).toBeUndefined();
-		// Its text painted as a picture of its own artboard's size.
 		expect(second?.layers.map((layer) => layer.kind)).toEqual(['vector', 'raster']);
 		expect(second?.layers[1]).toMatchObject({ image: { width: 50, height: 80 } });
 		expect(second?.lost).toEqual(['textRasterized']);
@@ -400,7 +374,6 @@ describe('an Illustrator file', () => {
 	});
 
 	it('keeps the artboards read before its deadline, and says the rest were left out', async () => {
-		// The second artboard's word is painted, and the painting never ends.
 		const stuck: PdfPlatform = { ...platform, paintPage: () => new Promise(() => undefined) };
 		const read = await readIllustrator(input(ARTBOARDS), stuck, {
 			deadline: 300,
@@ -416,7 +389,6 @@ describe('an Illustrator file', () => {
 		if (!('drawings' in read)) throw new Error('one drawing');
 		expect(read.drawings).toHaveLength(1);
 		expect(read.drawings[0]).toMatchObject({ artboard: { number: 1 }, lost: ['pagesDropped'] });
-		// Said in words true of both: not read, or too large.
 		expect(t('importing.lost.pagesDropped', { title: 'Harbor – Artboard 1' })).toBe(
 			'Some pages or artboards of the file imported as “Harbor – Artboard 1” could not be imported, and were left out.'
 		);
@@ -495,7 +467,6 @@ describe('an Illustrator file', () => {
 });
 
 describe('an object pdf.js sends after the operator list', () => {
-	/** A store that sends `value` after `after` milliseconds, or never; or says it failed. */
 	const storeOf = (
 		after: number | 'never' | 'fails',
 		value: unknown = { width: 1 }

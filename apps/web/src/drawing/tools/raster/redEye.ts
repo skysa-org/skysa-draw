@@ -14,29 +14,6 @@ import { fixRedEye, type PixelBox, type RedEyeOutcome } from './redEyeFix.js';
 import type { RasterSurface } from './surface.js';
 
 /**
- * Photoshop's Red Eye tool on a raster layer (docs/decisions/0004-the-interface.md):
- * a click on a pupil a flash turned red, or a box dragged around one, makes
- * the red found there a dark neutral, by the options' Pupil size and Darken
- * amount, in one command (`redEye.command`). The correction is `fixRedEye`'s
- * (`redEyeFix.ts`), on the layer's own pixels, read and written through its
- * surface, so the layer's `transform` and its pixels per unit are taken into
- * account as every raster tool takes them (`RasterSurface.toPixel`).
- *
- * A click looks for the pupil in a square `CLICK_SEARCH_PX` across on the
- * screen around it, since the user aims at what they see at the zoom they
- * are at, and the pupil it finds may grow to a square `CLICK_REACH` times
- * that, so a pupil larger on screen than the search, at a close zoom, is
- * corrected whole. A drag keeps both to the box it draws, which the overlay
- * shows as the marquee's rectangle; Escape, a second finger or another tool
- * cancels it, and nothing is written.
- *
- * Where an area is selected, a pixel changes by as much as the area covers
- * it. A locked or a hidden layer says so and nothing is written; a press
- * where no red pupil is found, or one found only outside the area, says so
- * too and writes nothing.
- */
-
-/**
  * The square a click looks for a pupil in, in CSS pixels across on the
  * screen: twice a fingertip's width, so a finger that lands on the iris
  * still finds the pupil, and at the zoom a face is worked at, about the
@@ -45,13 +22,10 @@ import type { RasterSurface } from './surface.js';
  */
 export const CLICK_SEARCH_PX = 100;
 
-/** How many times the search's side a pupil a click found may grow to, in a square around the click. */
 const CLICK_REACH = 3;
 
-/** A drag shorter than this on screen, in CSS pixels, either way, was a click, as the marquee's. */
 const CLICK_PX = 3;
 
-/** A press under way: the surface and the area it began on, where, and the box shown while it drags. */
 interface Press {
 	readonly surface: RasterSurface;
 	readonly area: Area | undefined;
@@ -59,10 +33,8 @@ interface Press {
 	readonly preview: Element;
 }
 
-/** Where to look for a pupil and how far it may grow, in user units, and where the user aimed. */
 type Search = Readonly<{ search: Box; reach: Box; at: Point }>;
 
-/** A square of `side` around a point. */
 const squareAround = (at: Point, side: number): Box => ({
 	x: at.x - side / 2,
 	y: at.y - side / 2,
@@ -70,7 +42,6 @@ const squareAround = (at: Point, side: number): Box => ({
 	height: side,
 });
 
-/** What a press from `start` to `end` searches: a square on screen around a click, or the box a drag drew. */
 const searchOf = (context: ToolContext, start: Point, end: Point): Search => {
 	const scale = viewScale(context);
 	const box = rectFrom(start, end);
@@ -86,7 +57,6 @@ const searchOf = (context: ToolContext, start: Point, end: Point): Search => {
 	};
 };
 
-/** How much the area covers each pixel of `region`, as RGBA; none for no area, or where the browser cannot draw its mask. */
 const coverageOf = (
 	surface: RasterSurface,
 	area: Area | undefined,
@@ -101,17 +71,11 @@ const coverageOf = (
 	return data;
 };
 
-/** The line to the user for a press that wrote nothing. */
 const NOTICES: Readonly<Record<Exclude<RedEyeOutcome, 'corrected'>, () => string>> = {
 	notFound: () => t('redEye.notFound'),
 	outsideArea: () => t('redEye.outsideArea'),
 };
 
-/**
- * The pupil the press found corrected on the layer's own pixels, once they
- * are decoded, and written by one command; nothing written where nothing
- * changed, and the user told why.
- */
 const correct = (context: ToolContext, press: Press, end: Point): void => {
 	const { surface, area } = press;
 	const { search, reach, at } = searchOf(context, press.start, end);

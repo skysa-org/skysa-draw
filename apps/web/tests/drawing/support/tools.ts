@@ -19,13 +19,6 @@ import {
 	type ViewportControl,
 } from '../../../src/drawing/tools/types.js';
 
-/**
- * What the tools' tests build around a tool: a drawing's text, a document
- * that remembers what it executed, and a `ToolContext` whose every member is
- * inert until a test hands it one of its own. Each builder takes overrides, so
- * a test says only what it relies on.
- */
-
 const DRAWING_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 export const noop = (): undefined => undefined;
@@ -45,9 +38,6 @@ export const layerInfo = (id: string, overrides: Partial<LayerInfo> = {}): Layer
 	...overrides,
 });
 
-// ---- Drawings as text ---------------------------------------------------------
-
-/** The canvas most tests draw on. */
 const CANVAS: DrawingSize = { width: 40, height: 30 };
 
 /** An empty vector layer, `layer-1`, at the bottom. */
@@ -74,11 +64,8 @@ export const indented = (...layers: readonly string[]): string =>
 type RasterLayer = Readonly<{
 	id?: string;
 	kind?: string;
-	/** Written straight after `draw:kind`, each with the space before it. */
 	attributes?: string;
-	/** The picture's `href`; none leaves the layer empty. */
 	picture?: string;
-	/** The `<image>`'s box; the whole 40 × 30 canvas by default. */
 	image?: string;
 }>;
 
@@ -107,7 +94,6 @@ export const rasterDrawing = ({
 }: RasterLayer & Readonly<{ size?: DrawingSize }>): string =>
 	drawingText(indented(VECTOR_LAYER, rasterLayer({ ...layer, image })), size);
 
-/** The document of `text`, which must open. */
 const opened = (text: string): EditorDocument => {
 	const document = openDocument(text);
 	if (document === undefined) throw new Error('the drawing opens');
@@ -117,8 +103,6 @@ const opened = (text: string): EditorDocument => {
 /** The document of a drawing of `layers` on a canvas of `size`. */
 export const openDrawing = (layers: string, size: DrawingSize = CANVAS): EditorDocument =>
 	opened(drawingText(layers, size));
-
-// ---- Drawings in the DOM ------------------------------------------------------
 
 /** `name` in the SVG namespace of `owner`, with `attributes` in their order. */
 export const svgElement = (
@@ -148,8 +132,6 @@ export const vectorDrawing = (
 	);
 	return { root, layer, owner };
 };
-
-// ---- Documents ----------------------------------------------------------------
 
 /**
  * A document over `root` whose snapshot is `layers`, and whose `execute`
@@ -189,9 +171,7 @@ export const stubDocument = (
 
 type Recording = Readonly<{
 	document: EditorDocument;
-	/** Each command's label, in the order executed. */
 	labels: string[];
-	/** Each command executed, to be applied again as a redo would. */
 	commands: Command[];
 }>;
 
@@ -236,8 +216,6 @@ export const hrefOf = (editor: EditorDocument, id = 'layer-2'): string | null | 
 /** The markup of the whole drawing now, as the DOM has it. */
 export const markupOf = (editor: EditorDocument): string =>
 	new XMLSerializer().serializeToString(editor.root);
-
-// ---- The tool's context -------------------------------------------------------
 
 /** A canvas of `size`, as the screen canvas over the drawing: one of its pixels a user unit. */
 export const screenCanvas = ({ width, height }: DrawingSize = CANVAS): HTMLCanvasElement => {

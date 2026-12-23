@@ -9,15 +9,8 @@ import { duplicateLayer } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { useDocumentSnapshot } from '../../src/drawing/document/useDocument.js';
+import { AdjustmentsPanel } from '../../src/drawing/panels/AdjustmentsPanel.js';
 import { PropertiesPanel } from '../../src/drawing/panels/PropertiesPanel.js';
-
-/**
- * Adjustments (docs/decisions/0003-layers.md): SVG's own filter primitives
- * in a `<filter id="adjust-…">` the layer names, each carrying the app's
- * `draw:adjust` and its parameters, so the panel reads back what was set. A
- * change is one step to undo, a drag of a slider only a preview until it is
- * let go, and a filter from another tool is left alone.
- */
 
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
@@ -64,7 +57,6 @@ describe('adjustments in the file', () => {
 			'<g id="layer-1" draw:kind="vector" filter="url(#adjust-layer-1)"/>'
 		);
 
-		// Through the sanitizer and back: the same adjustments.
 		const again = open(text);
 		expect(again.snapshot().layers[0]?.adjustments).toEqual({
 			own: true,
@@ -140,11 +132,15 @@ describe('adjustments in the file', () => {
 	});
 });
 
-/** The properties as the dock shows them, for the drawing's one layer. */
-const Harness = ({ document }: Readonly<{ document: EditorDocument }>) => {
+const Harness = ({
+	document,
+	activeLayerId = 'layer-1',
+}: Readonly<{ document: EditorDocument; activeLayerId?: string }>) => {
 	const snapshot = useDocumentSnapshot(document);
 	if (snapshot === undefined) return null;
-	return <PropertiesPanel document={document} snapshot={snapshot} activeLayerId="layer-1" />;
+	return (
+		<PropertiesPanel document={document} snapshot={snapshot} activeLayerId={activeLayerId} />
+	);
 };
 
 const section = () => screen.getByRole('region', { name: 'Adjustments' });
@@ -174,7 +170,6 @@ describe('the adjustments panel', () => {
 		const before = document.text();
 
 		fireEvent.input(slider, { target: { value: '30' } });
-		// Shown in the drawing, and not yet a change.
 		expect(
 			document.root
 				.querySelector('feComponentTransfer')
@@ -231,5 +226,108 @@ describe('the adjustments panel', () => {
 		await waitFor(() => expect(document.text()).toContain('opacity="0.6"'));
 		document.undo();
 		expect(document.snapshot().dirty).toBe(false);
+	});
+});
+
+const TWO_LAYERS = `<svg xmlns="${SVG_NAMESPACE}" viewBox="0 0 10 10"><g id="layer-1"/><g id="layer-2"/></svg>`;
+
+const amountShown = (document: EditorDocument) =>
+	document.root.querySelector('feComponentTransfer')?.getAttributeNS(DRAWING_NAMESPACE, 'amount');
+
+describe('a preview under way', () => {
+	it('is reverted on the root when the panel goes', () => {
+		const document = open();
+		set(document, [newAdjustment('brightness')]);
+		const { unmount } = render(<Harness document={document} />);
+		const before = amountShown(document);
+		fireEvent.input(screen.getByRole('slider', { name: 'Brightness' }), {
+			target: { value: '30' },
+		});
+		expect(amountShown(document)).toBe('30');
+		unmount();
+		expect(amountShown(document)).toBe(before);
+	});
+
+	it('is reverted when another layer is shown, which remounts the panel', () => {
+		const document = open(TWO_LAYERS);
+		set(document, [newAdjustment('brightness')]);
+		const { rerender } = render(<Harness document={document} />);
+		const before = amountShown(document);
+		fireEvent.input(screen.getByRole('slider', { name: 'Brightness' }), {
+			target: { value: '30' },
+		});
+		expect(amountShown(document)).toBe('30');
+		rerender(<Harness document={document} activeLayerId="layer-2" />);
+		expect(amountShown(document)).toBe(before);
+	});
+
+	it('is reverted on the old root when the panel is given another document', () => {
+		const first = open();
+		set(first, [newAdjustment('brightness')]);
+		const second = open();
+		set(second, [newAdjustment('brightness')]);
+		const { rerender } = render(<Harness document={first} />);
+		const before = amountShown(first);
+		fireEvent.input(screen.getByRole('slider', { name: 'Brightness' }), {
+			target: { value: '30' },
+		});
+		expect(amountShown(first)).toBe('30');
+		fireEvent.input(screen.getByRole('slider', { name: 'Brightness' }), {
+			target: { value: '40' },
+		});
+		rerender(<Harness document={second} />);
+		expect(amountShown(first)).toBe(before);
+		expect(amountShown(second)).toBe(before);
+	});
+
+	it('stays while the panel goes between its own filter and a foreign one, in the same section', () => {
+		const document = open();
+		set(document, [newAdjustment('brightness')]);
+		const layerInfo = document.snapshot().layers.find((each) => each.id === 'layer-1');
+		if (layerInfo === undefined) throw new Error('layer-1 is listed');
+		const { rerender, unmount } = render(
+			<AdjustmentsPanel document={document} layer={layerInfo} />
+		);
+		const before = amountShown(document);
+		const shown = section();
+		fireEvent.input(screen.getByRole('slider', { name: 'Brightness' }), {
+			target: { value: '30' },
+		});
+		rerender(
+			<AdjustmentsPanel
+				document={document}
+				layer={{ ...layerInfo, adjustments: { own: false } }}
+			/>
+		);
+		expect(section()).toBe(shown);
+		expect(amountShown(document)).toBe('30');
+		rerender(<AdjustmentsPanel document={document} layer={layerInfo} />);
+		expect(section()).toBe(shown);
+		expect(amountShown(document)).toBe('30');
+		unmount();
+		expect(amountShown(document)).toBe(before);
+	});
+});
+
+describe('a slider’s release', () => {
+	it('commits once, and a change from another slider does not commit this one', async () => {
+		const document = open();
+		set(document, [newAdjustment('brightness')]);
+		const before = document.text();
+		render(<Harness document={document} />);
+		const brightness = screen.getByRole('slider', { name: 'Brightness' });
+		fireEvent.input(brightness, { target: { value: '30' } });
+		fireEvent.change(screen.getByRole('slider', { name: 'Opacity' }), {
+			target: { value: '1' },
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(brightness.getAttribute('aria-valuetext')).toBe('30%');
+		expect(document.text()).toBe(before);
+		fireEvent.change(brightness, { target: { value: '30' } });
+		await waitFor(() => expect(document.text()).toContain('draw:amount="30"'));
+		document.undo();
+		expect(document.text()).toBe(before);
+		document.undo();
+		expect(document.snapshot().canUndo).toBe(false);
 	});
 });

@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Slider } from '../../components/ui/Slider.js';
+import { useListener } from '../../hooks/useListener.js';
 
 /**
  * A slider whose drag is a preview and whose release is one change: an
@@ -36,21 +37,17 @@ export const LiveSlider = ({
 }>) => {
 	const [draft, setDraft] = useState<number | undefined>(undefined);
 	const box = useRef<HTMLDivElement>(null);
-	const commit = useEffectEvent((next: number) => {
+	const commit = (next: number) => {
 		setDraft(undefined);
 		onCommit(next);
+	};
+	useListener('window', 'change', (event) => {
+		const target = event.target;
+		if (!(target instanceof HTMLInputElement) || box.current?.contains(target) !== true) {
+			return;
+		}
+		commit(Number(target.value));
 	});
-	useEffect(() => {
-		const onChange = (event: Event) => {
-			const target = event.target;
-			if (!(target instanceof HTMLInputElement) || box.current?.contains(target) !== true) {
-				return;
-			}
-			commit(Number(target.value));
-		};
-		window.addEventListener('change', onChange);
-		return () => window.removeEventListener('change', onChange);
-	}, []);
 	return (
 		<div ref={box} className="live-slider">
 			<Slider

@@ -14,15 +14,6 @@ import {
 import type { Measure } from './measure.js';
 
 /**
- * Finding what is under the pointer on a vector layer, by boxes: an element's
- * measured box, placed by its own `transform`, in the layer's user units, or,
- * given the layer's placement (`layerSpace(layer).outOf`), by that too, in
- * the drawing's, where the pointer is. A box is coarser than the shape
- * itself, which is what a user of a select tool expects of a click near a
- * thin line, and what the eraser and the fill need.
- */
-
-/**
  * The elements a layer holds, in paint order: the graphics children of a
  * `<g>`, and a loose layer, which is one graphics element at the root, itself.
  */
@@ -114,13 +105,24 @@ export const declaredUp = (
 	return element === stopAt || parent === null ? undefined : declaredUp(parent, property, stopAt);
 };
 
-/** A paint property as the element has it (`declaredUp`), `fill` and `stroke` inheriting; `fallback` where nothing says. */
+const INITIAL_COLOR = '#000000';
+
+/**
+ * A paint property as the element has it (`declaredUp`), `fill` and `stroke`
+ * inheriting; `fallback` where nothing says. `currentColor` is inherited as
+ * the keyword, so it is the element's own `color`, black where nothing says.
+ */
 export const paintedColor = (
 	element: Element,
 	property: 'fill' | 'stroke',
 	stopAt: Element,
 	fallback: string
-): string => declaredUp(element, property, stopAt) ?? fallback;
+): string => {
+	const paint = declaredUp(element, property, stopAt) ?? fallback;
+	return paint.toLowerCase() === 'currentcolor'
+		? (declaredUp(element, 'color', stopAt) ?? INITIAL_COLOR)
+		: paint;
+};
 
 /** `style` without one property, so an attribute set beside it is what shows. */
 export const withoutStyleProperty = (style: string, property: string): string =>

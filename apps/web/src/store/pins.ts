@@ -9,24 +9,9 @@ import { rowsOf } from './rows.js';
 import { isLive } from './rowStates.js';
 import type { FolderPin } from './tree.js';
 
-/**
- * Folders and drawings pinned, per source, on this device
- * (docs/decisions/0007-folders.md, "Kept on this device"; skysa-notes' record
- * 0005). A pinned folder comes first among the folders beside it, or last
- * where it is pinned to the bottom; a pinned drawing first in its group of the
- * list. Neither is synced: a provider has nowhere to keep it but the drawing
- * itself, and the SVG is the drawing. Carried over from skysa-notes'
- * `store/pins.ts` at `2e8d6a3528b203d7825576c53fbf1d581af22325`.
- */
-
 /** How many of each kind of pin a source keeps (`store/sourcePrefs.ts` merges to it). */
 export const PINS_KEPT = 500;
 
-/**
- * Folders, by path, as open folders are kept (`folderPaths`): moved with a
- * folder renamed or moved, and let go of with one deleted. One list for each
- * end.
- */
 const folders = {
 	top: folderPaths('pinnedFolders', PINS_KEPT),
 	bottom: folderPaths('bottomPinnedFolders', PINS_KEPT),
@@ -56,7 +41,6 @@ export const setFolderPin = (
 			...drawings.filter(isLive).map((drawing) => drawing.path),
 		];
 		const there = (each: string) => inside.some((held) => isWithin(held, each));
-		// This one, wherever it was pinned, and every one no longer there.
 		const lettingGo = (kept: readonly string[]) =>
 			kept.filter((each) => each === path || !there(each));
 		await folders.top.set(db, connectionId, lettingGo(top), false);
@@ -85,11 +69,6 @@ export const forgetFolderPins = (
 		.forget(db, connectionId, gone)
 		.then(() => folders.bottom.forget(db, connectionId, gone));
 
-/**
- * Drawings, by id, which a drawing keeps through a rename and a move, so
- * nothing has to follow it. One that is gone is let go of the next time a
- * drawing's pin changes: one deleted and brought back keeps its pin.
- */
 const drawingsKey = (connectionId: string): string => sourceKey('pinnedDrawings', connectionId);
 
 const stored = z.array(z.string());

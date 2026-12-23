@@ -43,54 +43,31 @@ import {
 	viewportAt,
 } from './support/tools.js';
 
-/**
- * The marquee and the lasso (docs/decisions/0004-the-interface.md: "Select
- * pixels in a region" on a raster layer, "Select elements in a region" on a
- * vector one) and the area they make (`RegionControl`), against a fake
- * context with a real SVG document: the area and the selection are cells the
- * test reads back. Painting inside the area is the raster tools' and is
- * tested with them (`raster.test.ts`, `smudge.test.ts`); the keys and the
- * marching ants are the viewport's (`viewport.test.tsx`).
- *
- * What a new outline makes of the area in each mode is `combineAreas`'s, and
- * its own tests'; here an area a mode made is checked against what
- * `combineAreas` makes of the same area and outline, so what is tested is
- * that the tools give it the outline drawn and the mode chosen, which a spy
- * that passes every call through records (`lastMet`).
- */
-
 vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof AreaOps>();
 	return { ...actual, combineAreas: vi.fn(actual.combineAreas) };
 });
 
-/** What the tool last asked `combineAreas` for: the area there, the outline made, the mode. */
 const lastMet = () => vi.mocked(combineAreas).mock.lastCall;
 
 type Fake = Readonly<{
 	context: ToolContext;
-	/** What the area's outline is now. */
 	area: () => string | undefined;
-	/** The whole area now. */
 	region: () => Region | undefined;
-	/** What is selected now. */
 	selected: () => readonly Element[];
 	notices: string[];
-	/** By id, the elements of `layer-1`. */
 	element: (id: string) => Element;
 }>;
 
 type Setup = Readonly<{
 	layer?: Partial<LayerInfo>;
 	area?: string;
-	/** The whole area, where it is inverted or feathered; `area` for a plain one. */
 	region?: Region;
 	options?: Partial<ToolOptions>;
 	selected?: readonly string[];
 	scale?: number;
 }>;
 
-/** `layer-1` holds three shapes: `a` at the corner, `c` near it, `b` far away. */
 const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	a: { tag: 'rect', x: '0', y: '0', width: '10', height: '10' },
 	b: { tag: 'rect', x: '100', y: '100', width: '10', height: '10' },
@@ -145,7 +122,6 @@ const at = (x: number, y: number, extra: Partial<PointerSample> = {}): PointerSa
 
 type Step = Readonly<{ x: number; y: number }> & Partial<PointerSample>;
 
-/** A drag: begin at the first step, move through the rest, end at the last. */
 const drag = (behavior: ToolBehavior, context: ToolContext, steps: readonly Step[]): void => {
 	const [first, ...rest] = steps;
 	if (first === undefined) return;
@@ -200,12 +176,10 @@ describe('the area’s paths', () => {
 			{ x: 60, y: 50 },
 			{ x: 55, y: 60 },
 		]);
-		// Inside one, round one, crossed by one's edge, and clear of both.
 		expect(areaTouchesBox(polygons, { x: 2, y: 2, width: 1, height: 1 })).toBe(true);
 		expect(areaTouchesBox(polygons, { x: -5, y: -5, width: 30, height: 30 })).toBe(true);
 		expect(areaTouchesBox(polygons, { x: 55, y: 40, width: 1, height: 30 })).toBe(true);
 		expect(areaTouchesBox(polygons, { x: 20, y: 20, width: 5, height: 5 })).toBe(false);
-		// Inside the triangle's box but outside the triangle.
 		expect(areaTouchesBox(polygons, { x: 50, y: 58, width: 1, height: 1 })).toBe(false);
 	});
 });
@@ -279,7 +253,6 @@ describe('the marquee on a raster layer', () => {
 		);
 		expect(feathered.region()?.feather).toBe(3);
 
-		// Begun in the hole, outside what an inverse selects: inside it, the drag would move it.
 		const replaced = createFake({
 			layer: RASTER,
 			region: { path: first, inverted: true, feather: 3 },
@@ -374,7 +347,6 @@ describe('the marquee on a raster layer', () => {
 describe('the lasso on a raster layer', () => {
 	it('closes the outline where the pointer lifts, simplified', () => {
 		const fake = createFake({ layer: RASTER });
-		// A tremor of a fifth of a pixel along the top is let go.
 		drag(raster('lasso'), fake.context, [
 			{ x: 10, y: 10 },
 			{ x: 30, y: 10.2 },
@@ -464,7 +436,6 @@ describe('a drag from inside the area on a raster layer', () => {
 			combineAreas(plain(FIRST), 'M 20 20 L 40 20 L 40 40 L 20 40 Z', 'add')
 		);
 
-		// Alt held from the start subtracts, and so does not draw from the center.
 		const taken = createFake({ layer: RASTER, area: FIRST });
 		drag(raster('marquee'), taken.context, [
 			{ x: 20, y: 20, altKey: true },
@@ -474,7 +445,6 @@ describe('a drag from inside the area on a raster layer', () => {
 			combineAreas(plain(FIRST), 'M 20 20 L 25 20 L 25 25 L 20 25 Z', 'subtract')
 		);
 
-		// Pressed only once the drag began, Alt leaves it the outline's.
 		const later = createFake({ layer: RASTER, area: FIRST });
 		drag(raster('marquee'), later.context, [
 			{ x: 20, y: 20 },
@@ -579,7 +549,6 @@ describe('the selection modes on a raster layer', () => {
 
 	it.each(MODES)('meets the area with the outline in %s, the option’s mode', (mode) => {
 		const there = { path: FIRST, inverted: false, feather: 2 };
-		// Each begun outside the area, so a new selection makes an outline rather than moving it.
 		const marquee = createFake({ layer: RASTER, region: there, options: { areaMode: mode } });
 		drag(raster('marquee'), marquee.context, [
 			{ x: 40, y: 40 },
@@ -667,7 +636,6 @@ describe('the selection modes on a raster layer', () => {
 			combineAreas(there, 'M 20 20 L 40 20 L 40 30 L 20 30 Z', 'intersect')
 		);
 
-		// Shift chose add; Alt pressed later still draws from the center.
 		const later = createFake({ layer: RASTER, region: there });
 		drag(raster('marquee'), later.context, [
 			{ x: 50, y: 50, shiftKey: true },
@@ -804,7 +772,6 @@ describe('the marquee and the lasso on a vector layer', () => {
 		]);
 		expect(fake.selected()).toEqual([fake.element('a')]);
 
-		// An area that touches nothing leaves nothing in common.
 		drag(marquee, fake.context, [
 			{ x: 200, y: 200, shiftKey: true, altKey: true },
 			{ x: 300, y: 300, shiftKey: true, altKey: true },
@@ -840,7 +807,6 @@ describe('the marquee and the lasso on a vector layer', () => {
 	});
 
 	it('does not draw from the center by the Alt that chose to subtract', () => {
-		// From the center, the box would reach back over `c`.
 		const fake = createFake({ selected: ['c'] });
 		drag(marquee, fake.context, [
 			{ x: 40, y: 40, altKey: true },
@@ -851,7 +817,6 @@ describe('the marquee and the lasso on a vector layer', () => {
 
 	it('selects with a lasso what its outline touches, not what its box does', () => {
 		const fake = createFake();
-		// A triangle whose box holds `c` but whose inside reaches only `a`.
 		drag(lasso, fake.context, [
 			{ x: -5, y: -5 },
 			{ x: 40, y: -5 },
@@ -887,7 +852,6 @@ describe('the area as the raster tools read it', () => {
 			width: 20,
 			height: 20,
 		});
-		// A blur of half the feather reaches three deviations: one and a half feathers.
 		expect(areaFor({ path: SQUARE, inverted: false, feather: 4 }).bounds).toEqual({
 			x: 4,
 			y: 4,
@@ -915,7 +879,6 @@ describe('the area as the raster tools read it', () => {
 		const offCanvas = DEFAULT_DRAWING_SIZE.width + 10;
 		expect(reachesArea(inverse, { x: offCanvas, y: 0, width: 2, height: 2 })).toBe(false);
 
-		// The feather reaches into the hole: a box near the edge is touched by it.
 		const soft = areaFor({ path: SQUARE, inverted: true, feather: 4 });
 		expect(reachesArea(soft, { x: 13, y: 19, width: 2, height: 2 })).toBe(true);
 		expect(reachesArea(soft, { x: 19, y: 19, width: 2, height: 2 })).toBe(false);
@@ -952,7 +915,6 @@ describe('the area moved and tested', () => {
 	});
 
 	it('holds a point inside its outline under nonzero, or an inverse’s on the canvas outside it', () => {
-		// The second subpath winds around the first's corner twice: still inside under nonzero.
 		const twice = `${SQUARE} M 20 20 L 40 20 L 40 40 L 20 40 Z`;
 		const plain = areaFor({ path: twice, inverted: false, feather: 5 });
 		expect(areaHolds(plain, { x: 15, y: 15 })).toBe(true);

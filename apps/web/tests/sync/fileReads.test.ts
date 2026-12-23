@@ -16,11 +16,6 @@ const bytesOf = (value: string): Uint8Array => new TextEncoder().encode(value);
 const text = (read: FileRead): string | undefined =>
 	read.state === 'ready' ? new TextDecoder().decode(read.bytes) : undefined;
 
-/**
- * A remote with a file per name, `<name>.png` holding the name, and a database
- * with a bound row for each, read through a session for `c1` while `live`.
- * `gate` holds a download at the network until the test lets it go.
- */
 const setup = async (
 	names: readonly string[] = ['a'],
 	overrides: Partial<FileReaderOptions> = {}
@@ -65,7 +60,6 @@ const setup = async (
 		now: () => 1000,
 		...overrides,
 	});
-	/** Hold downloads of `path` until the returned function is called. */
 	const hold = (path: string): (() => void) => {
 		const opened = Promise.withResolvers<undefined>();
 		gate.set(path, opened.promise);
@@ -170,7 +164,6 @@ describe('reading a file for showing it', () => {
 
 		expect(await c).toEqual({ state: 'aborted' });
 		expect(asked).toEqual(['a.png', 'b.png']);
-		// And the slot it would have had is free again.
 		expect(text(await reader.read('c1', 'c'))).toBe('c');
 	});
 
@@ -276,7 +269,6 @@ describe('reading a file for showing it', () => {
 			now: () => (clock.current += 1),
 		});
 
-		// Read in the order the keys do not sort in, so it is recency that decides.
 		await reader.read('c1', 'bb');
 		await reader.read('c1', 'aa');
 
@@ -292,7 +284,6 @@ describe('reading a file for showing it', () => {
 		await vi.waitFor(() => {
 			expect(asked).toEqual(['a.png']);
 		});
-		// The row moves on while the download of the old file is out.
 		const other = fake.plantBytes('two.png', bytesOf('two'));
 		await db.files.update(['c1', 'a'], {
 			remoteId: other.remoteId,
@@ -304,7 +295,6 @@ describe('reading a file for showing it', () => {
 
 		expect(text(await before)).toBe('a');
 		expect(text(await after)).toBe('two');
-		// And only the file the row is bound to now is kept for it.
 		expect(await db.fileBytes.get(['c1', 'a'])).toMatchObject({ version: other.version });
 	});
 

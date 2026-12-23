@@ -11,18 +11,8 @@ import {
 import { addToArea, areaPolygons, rectPath } from '../../src/drawing/tools/raster/area.js';
 import { outlinePath, type PixelMask, traceMask } from '../../src/drawing/tools/raster/trace.js';
 
-/**
- * A pixel mask's outline (`trace.ts`), which the magic wand makes the area
- * selection of: traced along the pixels' edges, straight runs merged, outer
- * boundaries clockwise on a y-down screen and holes the other way, so that
- * under `nonzero` it is exactly the pixels, and a subpath the marquee adds is
- * a union with it. Read back as the area reads it (`areaPolygons`) and filled
- * as the canvas fills it.
- */
-
 type Point = Readonly<{ x: number; y: number }>;
 
-/** A mask from rows of text: `#` selected, anything else not. */
 const maskOf = (...rows: readonly string[]): PixelMask => {
 	const width = rows[0]?.length ?? 0;
 	const selected = new Uint8Array(width * rows.length);
@@ -40,14 +30,12 @@ const pathOf = (mask: PixelMask, matrix: Mat = IDENTITY): string => {
 	return path;
 };
 
-/** Twice the signed area: positive for a polygon wound clockwise on a y-down screen. */
 const signedArea2 = (polygon: readonly Point[]): number =>
 	polygon.reduce((sum, p, i) => {
 		const q = polygon[(i + 1) % polygon.length] ?? p;
 		return sum + p.x * q.y - q.x * p.y;
 	}, 0);
 
-/** How many times the path winds around a point, as `nonzero` counts it. */
 const windingAt = (path: string, x: number, y: number): number =>
 	areaPolygons(path).reduce(
 		(total, polygon) =>
@@ -62,13 +50,11 @@ const windingAt = (path: string, x: number, y: number): number =>
 		0
 	);
 
-/** The winding at every pixel's center, row by row. */
 const windings = (path: string, width: number, height: number): number[] =>
 	Array.from({ length: width * height }, (_, i) =>
 		windingAt(path, (i % width) + 0.5, Math.floor(i / width) + 0.5)
 	);
 
-/** A mask of noise, the same each run. */
 const noise = (width: number, height: number, density: number, seed: number): PixelMask => {
 	let state = seed;
 	const selected = new Uint8Array(width * height).map(() => {
@@ -118,7 +104,6 @@ describe('outlinePath', () => {
 			on === 1 || inRect(i % 5, Math.floor(i / 5)) ? 1 : 0
 		);
 		expect(windings(union, 5, 6).map((winding) => (winding === 0 ? 0 : 1))).toEqual(expected);
-		// The hole is still a hole where the rectangle does not reach it.
 		expect(windingAt(union, 1.5, 1.5)).toBe(0);
 		expect(windingAt(union, 2.5, 1.5)).toBe(0);
 		expect(windingAt(union, 2.5, 2.5)).toBe(1);
@@ -154,7 +139,6 @@ describe('outlinePath', () => {
 			const path = pathOf(mask);
 			expect(windings(path, 23, 17)).toEqual([...mask.selected]);
 			areaPolygons(path).forEach((polygon) => {
-				// No three corners in a row on one line: every run is merged.
 				polygon.forEach((p, i) => {
 					const q = polygon[(i + 1) % polygon.length] ?? p;
 					const r = polygon[(i + 2) % polygon.length] ?? p;
@@ -189,7 +173,6 @@ describe('outlinePath', () => {
 	});
 
 	it('walks a loop as long as the picture without recursing', () => {
-		// A comb whose teeth are joined at alternate ends: one loop round 2000 × 1000 pixels.
 		const width = 2000;
 		const height = 1000;
 		const selected = new Uint8Array(width * height).map((_, i) => {

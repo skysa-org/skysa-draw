@@ -10,15 +10,9 @@ import {
 } from '../../src/import/pdf/page.js';
 import { writesOutlines } from '../../src/import/pdf/text.js';
 
-/**
- * A page's text, soft masks and stencils, its operators written by hand as
- * pdf.js answers them, walked into SVG.
- */
-
 const FLIP: Matrix = [1, 0, 0, -1, 0, 100];
 const SIZE = { width: 100, height: 100 };
 
-/** A font of two glyphs, `a` a square and `b` a triangle, each half an em wide; and one of none. */
 const FONTS: ReadonlyMap<string, PdfFont> = new Map([
 	[
 		'F1',
@@ -105,7 +99,6 @@ describe('a PDF page’s text', () => {
 				[OPS.endText]
 			)
 		);
-		// a at 0; the space at (5 + 1) × 0.5 = 3; b at 3 + (5 + 1 + 4) × 0.5 = 8; the next line's a at 0, 12 down.
 		expect(body).toContain(
 			'<g transform="matrix(2 0 0 -2 10 80)"><title>a </title><use href="#pdf-glyph-F1-a-0" transform="matrix(5 0 0 10 0 3)"/></g>'
 		);
@@ -127,7 +120,6 @@ describe('a PDF page’s text', () => {
 				[OPS.endText]
 			)
 		);
-		// The first a, in F2, which has no outlines, advanced the line by 5.
 		expect(body).toContain('<use href="#pdf-glyph-F1-a-0" transform="matrix(20 0 0 20 5 0)"/>');
 	});
 
@@ -155,7 +147,6 @@ describe('a PDF page’s text', () => {
 		const look = (mode: number) =>
 			/<g transform="[^"]*"([^>]*)>/.exec(shown(mode).runs[0]?.body ?? '')?.[1];
 		expect(look(0)).toBe(' fill="#ff0000" fill-opacity="0.5" style="mix-blend-mode:multiply"');
-		// The line's width in the glyph's space: 2 points over a size of 10.
 		expect(look(1)).toBe(
 			' fill="none" stroke="#0000ff" stroke-width="0.2" stroke-miterlimit="10" style="mix-blend-mode:multiply"'
 		);
@@ -347,7 +338,6 @@ describe('a PDF page’s text in a tiling pattern', () => {
 });
 
 describe('a PDF page’s soft masks', () => {
-	/** A soft mask's group, as pdf.js lists it before the `gs` that sets it, its content `inside`. */
 	const maskGroup = (smask: unknown, ...inside: ReadonlyArray<readonly [number, ...unknown[]]>) =>
 		[
 			[OPS.beginGroup, { matrix: null, bbox: null, smask }],

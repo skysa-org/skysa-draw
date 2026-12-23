@@ -14,11 +14,6 @@ import {
 import { tabState } from '../../src/store/staleTab.js';
 import { deleteAfterTest, watchedDatabase } from '../support/db.js';
 
-/**
- * The editors' held edits, written on request. The stale-tab case comes last:
- * out of date is for good, in the module as in the tab.
- */
-
 const registered: (() => void)[] = [];
 afterEach(() => {
 	registered.splice(0).forEach((release) => {
@@ -30,7 +25,6 @@ const register = (finish: () => Promise<unknown>, unanswered?: () => readonly st
 	registered.push(beforeClosing(finish, unanswered));
 };
 
-/** A flush the test finishes by hand. */
 const manualFlush = <T>() => {
 	const ends: { resolve: (value: T) => void } = { resolve: () => undefined };
 	const finish = vi.fn(
@@ -85,8 +79,6 @@ describe('settling what the editors hold', () => {
 
 			expect(settled).toHaveBeenCalledWith({ failing: [], rejected: 0 });
 		} finally {
-			// Registered for the module's life otherwise, and every test after
-			// this would wait on it.
 			stuck.release();
 			vi.useRealTimers();
 		}
@@ -95,7 +87,6 @@ describe('settling what the editors hold', () => {
 	it('counts an editor that has not answered in time as one holding what it cannot name', async () => {
 		vi.useFakeTimers();
 		try {
-			// Raster work whose encoding never lands, a store that never answers.
 			const { finish, ends } = manualFlush<undefined>();
 			register(finish);
 			const settled = vi.fn();
@@ -225,7 +216,6 @@ describe('settling what the editors hold', () => {
 		const settled = { failing: ['["c1","a"]'], rejected: 0 };
 		expect(holdsTextFor(settled, 'c1')).toBe(true);
 		expect(holdsTextFor(settled, 'c2')).toBe(false);
-		// A prefix is not a connection: `c1` is not `c10`.
 		expect(holdsTextFor(settled, 'c')).toBe(false);
 		expect(holdsTextFor({ failing: [], rejected: 1 }, 'c2')).toBe(true);
 	});

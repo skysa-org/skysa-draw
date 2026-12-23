@@ -3,14 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { failedAt, saying } from '../../src/errors/reached.js';
 
-/**
- * The seam the panel's wordings hang off. Its three properties are each a wrong
- * message if they break, and two of them are reachable only from a caller the
- * app does not have today — a client seam that throws where it stands, and a
- * throw in the handler of a call that already landed — so they are pinned here
- * rather than through the panel.
- */
-
 const WORDS = {
 	answered: 'answered',
 	unreachable: 'unreachable',
@@ -41,8 +33,6 @@ describe('how far a failure got', () => {
 			)
 		);
 
-		// Handed the promise instead of the call, the throw would happen before
-		// `failedAt` saw anything and the outer label would claim it.
 		expect(saying(error, WORDS)).toBe('unreachable');
 	});
 

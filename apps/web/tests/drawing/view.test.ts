@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { viewScale } from '../../src/drawing/tools/common/view.js';
 import type { ToolContext } from '../../src/drawing/tools/types.js';
 
-/** The screen's pixels per user unit, as a tool reads it (`tools/common/view.ts`). */
-
 const at = (scale: number): ToolContext => ({ viewport: { scale } }) as unknown as ToolContext;
 
 describe('viewScale', () => {

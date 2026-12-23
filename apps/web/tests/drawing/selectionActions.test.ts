@@ -12,12 +12,6 @@ import type { Region } from '../../src/drawing/tools/types.js';
 import { messageAt, t } from '../../src/i18n/t.js';
 import { layerInfo } from './support/tools.js';
 
-/**
- * The selection's actions (docs/decisions/0004-the-interface.md, "The context
- * menu"): the one list the context menu and the selection bar both show, by
- * what is selected, the active layer and the history.
- */
-
 const layer = (overrides: Partial<LayerInfo> = {}): LayerInfo =>
 	layerInfo('layer-1', { kind: 'raster', ...overrides });
 
@@ -41,7 +35,6 @@ const enabled = (given: SelectionFacts) =>
 		.filter((item) => item.disabled !== true)
 		.map((item) => item.id);
 
-/** The ids with a rule before them: where each group after the first begins. */
 const groups = (given: SelectionFacts) =>
 	items(given)
 		.filter((item) => item.separatorBefore === true)
@@ -107,7 +100,6 @@ describe('the selection’s actions', () => {
 	])('shows the pixels’ actions disabled, not hidden, on %s', (_name, active) => {
 		const given = facts({ region: AREA, layer: active });
 		expect(ids(given)).toHaveLength(9);
-		// The outline's own, which change no pixel, stay.
 		expect(enabled(given)).toEqual([
 			'deselect',
 			'selectInverse',
@@ -190,7 +182,6 @@ describe('the selection’s actions', () => {
 			['sendBackward', 'Send backward', false, false],
 			['sendToBack', 'Send to back', false, false],
 		]);
-		// It is the one item with a submenu, which it opens rather than act.
 		expect(listed.filter((item) => item.submenu !== undefined)).toEqual([arrange]);
 		arrange?.submenu?.find((item) => item.id === 'sendToBack')?.onSelect();
 		expect(run).toHaveBeenCalledExactlyOnceWith('sendToBack');
@@ -225,7 +216,6 @@ describe('the selection’s actions', () => {
 			'selectAll',
 			'newLayer',
 		]);
-		// Elements are only a vector layer's to hold.
 		expect(selectionModeOf(facts({ elements: 1 }))).toBe('nothing');
 	});
 
@@ -242,7 +232,6 @@ describe('the selection’s actions', () => {
 			crop: undefined,
 		});
 		expect(shortcuts(facts({ region: AREA }), true)).toMatchObject({ fillDialog: '⇧F5' });
-		// Arrange and Duplicate have none: Illustrator's Ctrl or ⌘ [ and ] are a Mac browser's Back and Forward.
 		const elements = facts({ elements: 1, layer: layer({ kind: 'vector' }) });
 		expect(shortcuts(elements, true)).toMatchObject({
 			arrange: undefined,

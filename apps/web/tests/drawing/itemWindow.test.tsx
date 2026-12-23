@@ -5,19 +5,12 @@ import { ItemRows } from '../../src/drawing/panels/ItemRows.js';
 import { runsOf, WINDOW_FROM, windowOf } from '../../src/drawing/panels/itemWindow.js';
 import type { LayerItem } from '../../src/drawing/panels/layerItems.js';
 
-/**
- * A long run of a vector layer's items' rows in the layers panel drawn as a
- * window onto it (docs/ARCHITECTURE.md §7, "The interface"): the window's
- * arithmetic, and the rows drawn as the body scrolls under them.
- */
-
 describe('windowOf', () => {
 	it('is every row where the height is not known', () => {
 		expect(windowOf(1000, 0, 0, 0, 440)).toEqual({ from: 0, to: 1000 });
 	});
 
 	it('is the rows seen and six either side, from where the rows begin', () => {
-		// Rows from 44 px down, a view of 440: rows 0 to 8 seen, 6 more under.
 		expect(windowOf(1000, 44, 44, 0, 440)).toEqual({ from: 0, to: 15 });
 		expect(windowOf(1000, 44, 44, 22000, 22440)).toEqual({ from: 493, to: 515 });
 	});
@@ -50,7 +43,6 @@ describe('runsOf', () => {
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** A layer's `count` items, top first, as the panel lists them. */
 const itemsOf = (count: number): readonly LayerItem[] =>
 	Array.from({ length: count }, (_, nth) => ({
 		position: count - 1 - nth,
@@ -87,17 +79,14 @@ const Rows = ({
 	</div>
 );
 
-/** The positions of the rows drawn, top first. */
 const drawn = (container: HTMLElement): readonly number[] =>
 	[...container.querySelectorAll<HTMLElement>('li[data-position]')].map((row) =>
 		Number(row.dataset.position)
 	);
 
-/** The heights of the spaces standing for rows not drawn, top first. */
 const gaps = (container: HTMLElement): readonly string[] =>
 	[...container.querySelectorAll<HTMLElement>('li[data-gap]')].map((gap) => gap.style.blockSize);
 
-/** The positions of items `from` to `to` rows down a layer of `count`, top first. */
 const positions = (count: number, from: number, to: number): readonly number[] =>
 	Array.from({ length: to - from }, (_, step) => count - 1 - from - step);
 
@@ -139,11 +128,6 @@ describe('ItemRows', () => {
 			});
 		};
 
-		/**
-		 * The rows drawn as a body 440 px tall at the page's top shows them:
-		 * the layer's row 44 px tall at the top of what it scrolls, and every
-		 * item's row 44 px under it, measured from the first.
-		 */
 		const mount = async (props: Parameters<typeof Rows>[0]) => {
 			vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(440);
 			const result = render(<Rows {...props} />);
@@ -201,6 +185,32 @@ describe('ItemRows', () => {
 			const row = container.querySelector('li[data-position="900"]');
 			await scrolled(4444);
 			expect(container.querySelector('li[data-position="900"]')).toBe(row);
+		});
+
+		it('measures a scroll at most once a frame, and nothing once put away', async () => {
+			const { container, unmount } = await mount({ count: 1000 });
+			const body = shown('.panel-body');
+			const asked = vi.spyOn(globalThis, 'requestAnimationFrame');
+			const cancelled = vi.spyOn(globalThis, 'cancelAnimationFrame');
+			Object.defineProperty(body, 'scrollTop', {
+				configurable: true,
+				writable: true,
+				value: 22000,
+			});
+			body.dispatchEvent(new Event('scroll'));
+			body.dispatchEvent(new Event('scroll'));
+			expect(asked).toHaveBeenCalledTimes(1);
+			await act(async () => {
+				await new Promise((done) => setTimeout(done, 50));
+			});
+			expect(drawn(container)).toEqual([999, ...positions(1000, 493, 515), 0]);
+
+			body.dispatchEvent(new Event('scroll'));
+			expect(asked).toHaveBeenCalledTimes(2);
+			unmount();
+			expect(cancelled).toHaveBeenCalledTimes(1);
+			body.dispatchEvent(new Event('scroll'));
+			expect(asked).toHaveBeenCalledTimes(2);
 		});
 	});
 });

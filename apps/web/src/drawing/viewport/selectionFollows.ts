@@ -11,15 +11,12 @@ type SelectionFollows = Readonly<{
 	document: EditorDocument;
 	snapshot: DocumentSnapshot;
 	layerId: string | undefined;
-	/** Whether the move tool is in hand with several layers chosen, which it moves whole (`layersMove.ts`). */
 	together: boolean;
 	selection: Observable<readonly Element[]>;
 	overlay: RefObject<SVGSVGElement | null>;
-	/** The overlay emptied of the tools' marks, unless a stroke is drawing its preview there. */
 	clearOverlay: () => void;
 }>;
 
-/** The selection made `kept`, and the box around what was selected taken off the overlay. */
 const keepOnly = (
 	selection: Observable<readonly Element[]>,
 	kept: readonly Element[],

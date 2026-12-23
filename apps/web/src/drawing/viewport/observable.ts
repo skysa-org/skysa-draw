@@ -29,7 +29,6 @@ export const observable = <T>(
 		get: () => value.current,
 		set: (given) => {
 			const next = admit(given);
-			// The same value is not a change, so a clear of nothing tells nobody.
 			if (Object.is(next, value.current)) return;
 			value.current = next;
 			listeners.forEach((listener) => listener());

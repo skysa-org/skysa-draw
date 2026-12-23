@@ -1,7 +1,7 @@
+import { setTimer } from '@skysa/client';
 import { useCallback, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
-import { setTimer } from '../../lib/timers.js';
 import { IconButton } from '../ui/IconButton.js';
 import { CloseIcon } from '../ui/icons.js';
 
@@ -21,7 +21,8 @@ export const UNDO_WINDOW_MS = 10_000;
  * the focus is in it, since a button that vanishes as it is reached for is
  * worse than none. A touch is not a pointer resting anywhere, so only a mouse
  * holds it. `keep` holds it until it is dismissed: for an undo that failed,
- * whose notice is the only copy of what was deleted.
+ * whose notice is the only copy of what was deleted. With no `onUndo` it only
+ * says something (`KeptNotice`).
  */
 export const DeletedNotice = ({
 	message,
@@ -31,9 +32,8 @@ export const DeletedNotice = ({
 	keep = false,
 }: Readonly<{
 	message: string;
-	/** What went wrong with the last undo, if it did. */
 	error?: string | undefined;
-	onUndo: () => void;
+	onUndo?: () => void;
 	onDismiss: () => void;
 	keep?: boolean;
 }>) => {
@@ -58,9 +58,11 @@ export const DeletedNotice = ({
 			onBlur={() => setFocused(false)}
 		>
 			<p className="connect-notice-message">{error ?? message}</p>
-			<button type="button" onClick={onUndo}>
-				{t('shell.deleted.undo')}
-			</button>
+			{onUndo !== undefined && (
+				<button type="button" onClick={onUndo}>
+					{t('shell.deleted.undo')}
+				</button>
+			)}
 			<IconButton
 				icon={<CloseIcon />}
 				label={t('shell.deleted.dismiss')}

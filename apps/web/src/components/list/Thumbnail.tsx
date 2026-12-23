@@ -1,7 +1,7 @@
+import { useLatest } from '@skysa/client';
 import { isDrawingText } from '@skysa/draw-core';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import { useDb } from '../../store/database.js';
 import {
 	type AskedText,
@@ -11,11 +11,8 @@ import {
 } from './thumbnailTexts.js';
 import { type ObjectUrlCache, thumbnailUrls } from './thumbnailUrls.js';
 
-/**
- * Whether the element has come near the screen, once: from then on it stays
- * so, and its picture with it, so a scroll back makes nothing again. Where
- * the browser has no `IntersectionObserver`, at once.
- */
+const A_SCREEN_AHEAD = '100% 0px';
+
 const useSeen = (): readonly [boolean, (element: Element | null) => (() => void) | undefined] => {
 	const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
 	const box = useCallback(
@@ -27,8 +24,7 @@ const useSeen = (): readonly [boolean, (element: Element | null) => (() => void)
 					observer.disconnect();
 					setSeen(true);
 				},
-				// A screen's worth ahead, so a picture is there as its row scrolls in.
-				{ rootMargin: '100% 0px' }
+				{ rootMargin: A_SCREEN_AHEAD }
 			);
 			observer.observe(element);
 			return () => {
@@ -42,12 +38,6 @@ const useSeen = (): readonly [boolean, (element: Element | null) => (() => void)
 
 const unasked: AskedText = { subscribe: () => () => undefined, peek: () => undefined };
 
-/**
- * The text the picture is drawn from (`thumbnailTexts`), once `active`: the
- * drawing's own, or one with small stand-ins for its large pictures, once
- * that is made; `undefined` until then. Asked for again only for another
- * hash, as `useHeldUrl` makes a URL.
- */
 const useThumbnailText = (
 	hash: string | undefined,
 	text: string,
@@ -61,11 +51,6 @@ const useThumbnailText = (
 	return useSyncExternalStore(asked.subscribe, asked.peek);
 };
 
-/**
- * The URL for the drawing's text while the row holds it (`thumbnailUrls`),
- * made from `text` the first time `key` is asked for, and let go of as the
- * row goes or asks for another key: `undefined` until then, and for no key.
- */
 const useHeldUrl = (
 	key: string | undefined,
 	text: string,
@@ -109,10 +94,8 @@ export const Thumbnail = ({
 	texts,
 }: Readonly<{
 	text: string;
-	/** The text's hash, which names the picture made of it. */
 	hash: string;
 	urls?: ObjectUrlCache;
-	/** Where the text the picture is drawn from comes from; the database's, where not given. */
 	texts?: ThumbnailTexts;
 }>) => {
 	const db = useDb();
@@ -124,7 +107,6 @@ export const Thumbnail = ({
 		texts ?? thumbnailTextsOf(db)
 	);
 	const held = useHeldUrl(drawn === undefined ? undefined : hash, drawn ?? '', urls);
-	// The hash whose picture the browser could not draw.
 	const [broken, setBroken] = useState<string>();
 	const unreadable = !readable || broken === hash;
 	return (

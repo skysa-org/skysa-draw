@@ -1,13 +1,5 @@
 import type { EditorDocument, LayerInfo } from '../document/model.js';
 
-/**
- * What a tool is (docs/decisions/0004-the-interface.md; docs/ARCHITECTURE.md
- * §7, "The editor"): one tool is one tool, with one name, one key and one set
- * of options, and a behavior for each kind of layer it works on. The viewport
- * turns pointer events into samples in user units and hands them to the active
- * tool's behavior for the active layer's kind.
- */
-
 /** The tools, by the names the catalog knows them by (`tools.*`). */
 export const TOOL_IDS = [
 	'select',

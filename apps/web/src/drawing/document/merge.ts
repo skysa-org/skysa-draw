@@ -28,29 +28,9 @@ import {
 import type { Command, EditorDocument } from './model.js';
 import { XLINK_NAMESPACE, XMLNS_NAMESPACE } from './namespaces.js';
 
-/**
- * Merge down and rasterize (docs/ARCHITECTURE.md §7, "Layers"): two layers
- * made one, and a layer made pixels. Both replace layers whole, so both keep
- * copies of what they replaced and what they made, as a layer edit does
- * (`editLayer`), and find the layers by id on every apply and every revert.
- *
- * Vector onto vector stays vector: the upper layer's content goes into the
- * lower layer, each side in a `<g>` that carries what its layer said of
- * itself (its transform, opacity, blend mode, filter, style), so nothing
- * moves or changes color, and the merged layer, which keeps the lower one's
- * id, name and lock, is at full opacity and normal blend. Anything with a
- * raster or a group on either side is rendered (`layerPixels.ts`) and becomes
- * one raster layer the same way. A rasterized layer keeps its id, name,
- * opacity, blend mode, hidden and lock, and has its transform, filter, mask
- * and clip drawn into its pixels. A render is asynchronous; what it found to
- * render is what it replaces, so a drawing changed while it ran is left
- * alone and the user is told.
- */
-
 /** What became of a merge or a rasterize, for the panel to tell the user. */
 export type LayerJob = 'done' | 'unrenderable' | 'changed' | 'nothing';
 
-/** Why the layer cannot be merged down, or nothing. */
 type MergeProblem = 'bottom' | 'hidden' | 'locked';
 
 export const mergeProblem = (root: Element, id: string): MergeProblem | undefined => {
@@ -64,14 +44,12 @@ export const mergeProblem = (root: Element, id: string): MergeProblem | undefine
 
 type Replaced = Readonly<{ before: Element; after: Element; declared: string | undefined }>;
 
-/** The app's namespace declared on the root again, as the first apply declared it. */
 const redeclare = (root: Element, prefix: string | undefined): void => {
 	if (prefix !== undefined) {
 		root.setAttributeNS(XMLNS_NAMESPACE, `xmlns:${prefix}`, DRAWING_NAMESPACE);
 	}
 };
 
-/** The layer replaced by what `build` makes of it, which keeps its id. */
 const replaceLayer = (
 	id: string,
 	label: string,
@@ -115,22 +93,12 @@ const replaceLayer = (
 type Merged = Readonly<{
 	below: Element;
 	upper: Element;
-	/** The indentation before the upper layer, which goes with it. */
 	space: Text | undefined;
-	/**
-	 * What was before the upper layer and its indentation, where that was not
-	 * the lower layer: a comment or a `<defs>` between the two, which stays.
-	 */
 	anchor: Node | undefined;
 	after: Element;
 	declared: string | undefined;
 }>;
 
-/**
- * The lower layer replaced by what `build` makes of the two, and the upper
- * one taken out with its indentation. Undo puts copies of both back, the
- * upper one again right after what was before it.
- */
 const mergeInto = (
 	belowId: string,
 	upperId: string,
@@ -182,7 +150,6 @@ const mergeInto = (
 			const below = known.below.cloneNode(true) as Element;
 			merged.replaceWith(below);
 			const upper = known.upper.cloneNode(true) as Element;
-			// After what was before it, where that is still beside the lower layer.
 			const parent = below.parentNode;
 			const anchor =
 				known.anchor !== undefined && known.anchor.parentNode === parent
@@ -202,13 +169,11 @@ const mergeInto = (
 	};
 };
 
-/** What a layer says of itself that SVG draws: every attribute in no namespace but its id. */
 const ownLook = (element: Element): readonly Attr[] =>
 	[...element.attributes].filter(
 		(attribute) => attribute.namespaceURI === null && attribute.name !== 'id'
 	);
 
-/** A `<g>` carrying `look`, around `nodes`. */
 const wrapper = (root: SVGSVGElement, look: readonly Attr[], nodes: readonly Node[]): Element => {
 	const group = root.ownerDocument.createElementNS(SVG_NAMESPACE, 'g');
 	look.forEach((attribute) => group.setAttribute(attribute.name, attribute.value));
@@ -216,12 +181,6 @@ const wrapper = (root: SVGSVGElement, look: readonly Attr[], nodes: readonly Nod
 	return group;
 };
 
-/**
- * Vector onto vector, in the lower layer: its own content in a `<g>` with its
- * look, where it has one, then the upper layer's in a `<g>` with the upper's.
- * A loose element above goes in as it is, without the `layer-n` it was given
- * on open, which no longer names a layer.
- */
 const mergeVectors = (
 	root: SVGSVGElement,
 	below: SVGGraphicsElement,
@@ -244,12 +203,6 @@ const mergeVectors = (
 	return below;
 };
 
-/**
- * A raster layer of the rendered picture, under `id`: the app's attributes and
- * any other tool's of `from` (its name, its lock, Inkscape's label), and, if
- * `keepLook`, its opacity, blend mode and hidden; the picture over the canvas
- * box it was rendered in, as `replaceRasterImage` writes one.
- */
 const rasterLayer = (
 	root: SVGSVGElement,
 	from: Element,
@@ -287,7 +240,6 @@ const rasterLayer = (
 	return layer;
 };
 
-/** The vector merge, as one step: a loose layer below is put in a `<g>` of its own first. */
 const vectorMergeDown = (root: SVGSVGElement, upperId: string, below: Element): Command => {
 	const belowId = below.getAttribute('id') ?? '';
 	const wrap = below.localName === 'g' ? undefined : wrapLooseLayer(root, belowId);
@@ -298,28 +250,17 @@ const vectorMergeDown = (root: SVGSVGElement, upperId: string, below: Element): 
 	]);
 };
 
-/** Whether the two stay vector: both vector, and nothing on the upper one that refers below. */
 const staysVector = (below: Element, upper: Element): boolean =>
 	layerKindOf(below) === 'vector' &&
 	layerKindOf(upper) === 'vector' &&
 	!upper.hasAttribute('mask');
 
-/**
- * What the app writes in the `<defs>` for a layer, by the attribute that
- * names it: its adjustments and an imported layer's styles, its clip and an
- * imported layer's mask, and an imported layer's vector mask
- * (`import/layers.ts`).
- */
 const OWN_DEFINITIONS = [
 	{ attribute: 'filter', localName: 'filter', prefixes: ['adjust-', 'style-'] },
 	{ attribute: 'mask', localName: 'mask', prefixes: ['clip-', 'mask-'] },
 	{ attribute: 'clip-path', localName: 'clipPath', prefixes: ['vector-mask-'] },
 ] as const;
 
-/**
- * The definitions of the app's own that the layers use, which a render
- * draws into the pixels, and which go once nothing else uses them.
- */
 const ownDefinitionsOf = (
 	root: Element,
 	layers: readonly Element[]
@@ -344,7 +285,6 @@ export const rasterizeProblem = (root: Element, id: string): 'raster' | 'locked'
 	return isLayerLocked(layer) ? 'locked' : undefined;
 };
 
-/** A copy of the layer as a rasterize renders it: without the look the raster layer keeps. */
 const contentOnly = (layer: Element): Element => {
 	const copy = layer.cloneNode(true) as Element;
 	writeLayerOpacity(copy, 1);
@@ -353,11 +293,6 @@ const contentOnly = (layer: Element): Element => {
 	return copy;
 };
 
-/**
- * Renders, then executes what `command` makes of the picture, unless the
- * drawing changed meanwhile. The work is the document's to wait for before a
- * save.
- */
 const afterRender = (
 	document: EditorDocument,
 	layers: readonly Element[],

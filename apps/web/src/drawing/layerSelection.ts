@@ -1,22 +1,3 @@
-/**
- * The layers chosen in the layers panel (docs/ARCHITECTURE.md §7, "The
- * interface"), with the keys users know from Photoshop and every file
- * manager: a click chooses one layer alone; Ctrl, or ⌘ on a Mac, with a click
- * adds a layer to the choice or takes it out; Shift with a click chooses every
- * row from the anchor, the last layer clicked without Shift, to the one
- * clicked; Ctrl or ⌘ with Shift adds that range to the choice. Shift with an
- * arrow key grows or shrinks the range as Shift with a click does. The active
- * layer, the one the tools act on, is always among the chosen: the one last
- * clicked, or, where that one was taken out, the topmost one left. The choice
- * is never empty while the drawing has a layer.
- *
- * Every function is pure, over `order`: the panel's rows' layer ids as they
- * are shown, top first, a group's layers under it, and none for the layers of
- * a collapsed group, so a range never reaches into one. A layer `order` no longer
- * has, one deleted under the choice, drops out of it; an anchor it no longer
- * has is read as the active layer, as a fresh range starts there.
- */
-
 export type LayerSelection = Readonly<{
 	/** The layer the tools act on; one of `selected`. */
 	active: string | undefined;
@@ -40,25 +21,21 @@ export const choiceKeysOf = (
 	isMac: boolean
 ): ChoiceKeys => ({ toggle: isMac ? event.metaKey : event.ctrlKey, range: event.shiftKey });
 
-/** The ids among `ids` in `order`'s order, once each: a choice is always kept top first. */
 const inOrder = (order: readonly string[], ids: Iterable<string>): readonly string[] => {
 	const wanted = new Set(ids);
 	return order.filter((id) => wanted.has(id));
 };
 
-/** Every row from `from` to `to`, both included, either way round, top first. */
 const rangeOf = (order: readonly string[], from: string, to: string): readonly string[] => {
 	const ends = [order.indexOf(from), order.indexOf(to)];
 	return order.slice(Math.min(...ends), Math.max(...ends) + 1);
 };
 
-/** Where a range starts: the anchor, where `order` still has it, else the active layer, else `fallback`. */
 const anchorIn = (current: LayerSelection, order: readonly string[], fallback: string): string =>
 	[current.anchor, current.active].find(
 		(id): id is string => id !== undefined && order.includes(id)
 	) ?? fallback;
 
-/** One layer, chosen alone, active, and the anchor of the next range. */
 const alone = (id: string): LayerSelection => ({ active: id, selected: [id], anchor: id });
 
 /** The choice after a click on `id` with `keys` held. */
@@ -79,7 +56,6 @@ export const clickSelection = (
 	if (!keys.toggle) return alone(id);
 	if (!chosen.includes(id))
 		return { active: id, selected: inOrder(order, [...chosen, id]), anchor: id };
-	// The last one chosen stays chosen: the choice is never empty.
 	const left = chosen.filter((each) => each !== id);
 	if (left.length === 0) return alone(id);
 	const active =

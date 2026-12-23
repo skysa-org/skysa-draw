@@ -1,37 +1,8 @@
-/**
- * Morphology over a mask of cells (`areaMask.ts`), row by row, 1 in and 0
- * out, for Modify… (`areaOps.ts`): which cells are within a distance of a
- * selected cell, or of an unselected one, by the exact Euclidean distance
- * between their centers, and which cells most of the square around them is
- * selected in.
- *
- * The distance is the transform of Felzenszwalb and Huttenlocher ("Distance
- * Transforms of Sampled Functions", Theory of Computing 8, 2012): down the
- * columns, each cell's distance to the nearest cell of the kind in its
- * column; then along each row the lower envelope of the parabolas those
- * distances make, each cell's squared distance read off the one beneath it.
- * Linear in the cells, whatever the radius. Only whether a cell is within
- * the radius is asked, so a column's distance is kept to one past it, in 16
- * bits, and a parabola that starts past it is left out of the envelope: it
- * can bring no cell within, so the answer is exact, at a quarter of the
- * memory and with a row far from everything passed over at once.
- *
- * The majority is a box sum, separable: a running sum along each row of
- * the square's width, then a running sum of those down the columns. The
- * square's side is odd, so there is no tie, and what is out of the grid
- * counts as unselected.
- */
-
-/** The farthest a column's distance is kept, in its 16 bits. */
 const FARTHEST = 0xffff;
 
 /* eslint-disable functional/no-loop-statements, functional/no-let, functional/immutable-data -- a pass over every cell of a grid of millions, in plain loops over typed arrays written in place: a closure a cell is several times slower */
 
-/**
- * Each cell's distance in cells to the nearest cell of `kind` in its own
- * column, kept to `far`: down the rows, then back up. Every row is read
- * whole and in order, so neither pass strides across the grid.
- */
+// https://theoryofcomputing.org/articles/v008a019/
 const columnDistances = (
 	mask: Uint8Array,
 	width: number,
@@ -51,19 +22,11 @@ const columnDistances = (
 	return down;
 };
 
-/** Room for one row's envelope: each parabola's column, its height there plus the column squared, and where it begins. */
 type Envelope = Readonly<{ at: Int32Array; lift: Float64Array; from: Float64Array }>;
 
-/** Where the parabola of column `q`, lifted by `lift`, passes below the envelope's `k`th, along the row. */
 const meeting = (envelope: Envelope, k: number, q: number, lift: number): number =>
 	(lift - (envelope.lift[k] ?? 0)) / (2 * (q - (envelope.at[k] ?? 0)));
 
-/**
- * One row of the answer: the lower envelope of the parabolas of the
- * row's column distances that are within `far`, then each cell `near` where
- * the envelope beneath it is within `limit`, the squared radius, and the
- * other way where it is not.
- */
 const envelopeRow = (
 	down: Uint16Array,
 	offset: number,
@@ -98,10 +61,6 @@ const envelopeRow = (
 	}
 };
 
-/**
- * Each cell `near` where it is within `radius` cells of a cell of `kind`,
- * by the distance between their centers, and the other way where it is not.
- */
 const distanceTest = (
 	mask: Uint8Array,
 	width: number,
@@ -125,7 +84,6 @@ const distanceTest = (
 	return out;
 };
 
-/** Each row's running sum of the `2 * radius + 1` cells centered on each cell, those off the row counted as 0. */
 const rowSums = (mask: Uint8Array, width: number, height: number, radius: number): Uint16Array => {
 	const sums = new Uint16Array(width * height);
 	for (let row = 0; row < height; row++) {
@@ -141,7 +99,6 @@ const rowSums = (mask: Uint8Array, width: number, height: number, radius: number
 	return sums;
 };
 
-/** A row's sums added to the running sums down the columns, or, with a `sign` of -1, taken from them. */
 const addRow = (
 	columns: Int32Array,
 	sums: Uint16Array,
@@ -153,7 +110,6 @@ const addRow = (
 	for (let x = 0; x < width; x++) columns[x] = (columns[x] ?? 0) + sign * (sums[offset + x] ?? 0);
 };
 
-/** One row of the majority: in where more than half the square holds. */
 const majorityRow = (
 	columns: Int32Array,
 	row: number,

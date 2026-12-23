@@ -1,23 +1,4 @@
-/**
- * The browser's leave-page prompt, held while an open drawing may have edits
- * that are not in the store yet: a stroke still being encoded, an edit
- * waiting on the autosave's pause, a save on its way, a save the store refused
- * (`drawing/useOpenDrawing.ts`). A page the user closes or reloads is gone
- * before a save it starts then has opened its transaction, so the browser asks
- * first (#16).
- *
- * Each holder says, as the page is about to go, whether it would lose
- * anything (`losing`), and the browser asks only if one would: a hold taken
- * early, or let go late, costs nothing more than the listener being there.
- * That is there only while something is held, as MDN advises, so that a page
- * with nothing open to lose never has it, which a browser may give up the
- * back-forward cache for.
- * https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event
- *
- * A phone's browser seldom asks, or fires the event at all; it hides the page
- * first, which the editor saves at.
- */
-
+// https://developer.mozilla.org/en-US/docs/Web/API/Window/beforeunload_event
 const holders = new Map<symbol, () => boolean>();
 
 const ask = (event: BeforeUnloadEvent): void => {

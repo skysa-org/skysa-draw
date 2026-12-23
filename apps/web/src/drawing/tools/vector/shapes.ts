@@ -15,16 +15,6 @@ import type { PointerSample, ToolBehavior, ToolContext, ToolOptions } from '../t
 import { guardLayer, newElementSpace, targetLayer } from './guard.js';
 import { type Attributes, createSvg, inkOf, opacityOf, paintOf, setAttributes } from './svg.js';
 
-/**
- * The shape tools on a vector layer (docs/decisions/0004-the-interface.md): a
- * drag from one corner to the other makes a `<rect>`, an `<ellipse>` or a
- * `<line>`, previewed on the overlay and added to the layer by one command at
- * the end. Shift, or the constrain option, keeps a rectangle square, an
- * ellipse round and a line to a multiple of 45°. A drag shorter than a user
- * unit is a click, and makes nothing. What lands is what was previewed, upright
- * and its stroke and corners the options' sizes, on a layer turned or scaled
- * too (`newElementSpace`).
- */
 type ShapeKind = 'rectangle' | 'ellipse' | 'line';
 
 const ELEMENT: Readonly<Record<ShapeKind, string>> = {
@@ -33,7 +23,6 @@ const ELEMENT: Readonly<Record<ShapeKind, string>> = {
 	line: 'line',
 };
 
-/** Below this, in user units, a drag was a click. */
 const LEAST_DRAG = 1;
 
 type Drag = Readonly<{ from: Point; preview: SVGElement }>;
@@ -45,7 +34,6 @@ const attributesOf = (
 	options: ToolOptions
 ): Attributes => {
 	if (kind === 'line') {
-		// A line has no inside, so it always has a stroke: the fill color where none is set.
 		return {
 			x1: rounded(from.x),
 			y1: rounded(from.y),

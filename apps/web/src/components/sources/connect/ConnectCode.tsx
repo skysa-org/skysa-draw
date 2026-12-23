@@ -5,16 +5,17 @@ import {
 	heldConnectCode,
 	heldConnectCodeShown,
 	holdAcceptedCode,
+	setTimer,
+	useLatest,
 	watchConnectCode,
 } from '@skysa/client';
 import { type ConnectGate, MAX_CONNECT_CODE } from '@skysa/protocol';
 import { cell } from '@skysa/storage';
 import { type RefObject, useCallback, useId, useSyncExternalStore } from 'react';
 
-import { useLatest } from '../../../hooks/useLatest.js';
 import { rich } from '../../../i18n/rich.js';
 import { t } from '../../../i18n/t.js';
-import { type Cancel, setTimer } from '../../../lib/timers.js';
+import type { Cancel } from '../../../lib/timers.js';
 
 /**
  * Asks the operator's policy about a code, and holds it — or what the policy
@@ -27,7 +28,6 @@ export const askAbout = async (
 	client: Pick<ApiClient, 'checkConnectCode'>,
 	code: string
 ): Promise<string | undefined> => {
-	// What is said under the field when the code could not be asked about.
 	const notChecked = () => t('sources.code.notChecked');
 	try {
 		const result = await client.checkConnectCode(code);
@@ -42,20 +42,16 @@ export const askAbout = async (
 	}
 };
 
-/** The longest delay `setTimeout` takes as meant; one longer fires at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
-/** What the gate knows of the code it holds: whether it may show it, and until when it is good. */
 interface HeldCode {
 	readonly code: string;
 	readonly until: number;
 	readonly shown: boolean;
 }
 
-/** The last code read, kept so that a read of the same hold is the same one. */
 const lastHeld = cell<HeldCode | undefined>(undefined);
 
-/** The code held now, if one is: the one read last where it is the same. */
 const heldNow = (): HeldCode | undefined => {
 	const until = connectCodeHeldUntil();
 	const code = until === undefined ? undefined : heldConnectCode();
@@ -83,16 +79,13 @@ export const useHeldCode = (onLapse: (code: string) => void): HeldCode | undefin
 			const arm = (): void => {
 				timer.current?.();
 				const held = heldNow();
-				// A timer longer than a browser can count (2³¹ ms, about 25 days) fires at
-				// once, and a hold may run a year: so it wakes at the most, and is set
-				// again from there until the hold has truly ended.
 				timer.current =
 					held === undefined
 						? undefined
 						: setTimer(
 								() => {
 									changed();
-									if (Date.now() >= held.until) lapse.current(held.code);
+									if (Date.now() >= held.until) lapse()(held.code);
 									arm();
 								},
 								Math.min(
@@ -192,8 +185,6 @@ export const ConnectCodeForm = ({
 						onChange(event.target.value);
 					}}
 				/>
-				{/* Both words, one of them hidden, so the button is as wide as the
-				    longer and the menu does not change width while it asks. */}
 				<button type="submit" className="connect-code-use" disabled={blank}>
 					<span aria-hidden={checking}>{t('sources.code.use')}</span>
 					<span aria-hidden={!checking}>{t('sources.code.checking')}</span>
@@ -206,11 +197,6 @@ export const ConnectCodeForm = ({
 	);
 };
 
-/**
- * The time a held code stops being good, with the day where it is not today,
- * and the year where it is not this one: a hold may run a year, and "Tue,
- * Oct 5" on the Monday before would read as tomorrow.
- */
 const untilFormat = (until: number, now = Date.now()): string =>
 	new Intl.DateTimeFormat(undefined, {
 		...(new Date(until).toDateString() === new Date(now).toDateString()

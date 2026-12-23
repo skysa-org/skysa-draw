@@ -3,16 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '../../src/drawing/document.js';
 import { MAX_SEARCHABLE_TEXT, searchableText } from '../../src/drawing/searchable.js';
 
-/**
- * The words a search finds a drawing by (`searchableText`,
- * docs/decisions/0008-search.md): what it reads, what it passes over, and
- * that a file of any shape costs it time in proportion to its length.
- */
-
 const svg = (inner: string, root = `xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}"`) =>
 	`<svg ${root}>${inner}</svg>`;
 
-/** How long `work` took, in milliseconds. */
 const timed = (work: () => unknown): number => {
 	const started = performance.now();
 	work();

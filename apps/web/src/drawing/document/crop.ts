@@ -11,15 +11,6 @@ import {
 } from './dom.js';
 import type { Command } from './model.js';
 
-/**
- * The canvas (docs/ARCHITECTURE.md §3, "The drawing file": "`viewBox` is the
- * canvas; `width` and `height` beside it say the same in user units"), and
- * the crop, which is the canvas moved (docs/decisions/0004-the-interface.md:
- * "Crop … the canvas's `viewBox`"). Nothing drawn is resampled or cut: what
- * falls outside the new box is still in the file, out of sight, and comes back
- * with a larger one.
- */
-
 export type CanvasBox = Readonly<{ x: number; y: number; width: number; height: number }>;
 
 /**
@@ -50,15 +41,10 @@ export const canvasBoxOf = (root: Element, opened: DrawingSize): CanvasBox =>
 		height: opened.height,
 	};
 
-/** Enough places for any canvas, and no float noise. */
 const round = (value: number): number => Number(value.toFixed(3)) + 0;
 
 const LENGTH = new RegExp(String.raw`^\s*(${NUMBER_SOURCE})\s*([a-z]*)\s*$`, 'i');
 
-/**
- * A `width` or `height` scaled by `factor` in its own unit, `210mm` to
- * `105mm`; a percentage, or anything else that is not a length, as it was.
- */
 const scaledLength = (value: string, factor: number): string => {
 	const match = LENGTH.exec(value);
 	if (match?.[1] === undefined) return value;

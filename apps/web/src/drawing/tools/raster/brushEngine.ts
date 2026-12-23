@@ -1,35 +1,9 @@
+import { parseColor } from '../../../lib/color.js';
 import { type Box, lengthScale, type Mat, transformBox } from '../../geometry.js';
 import type { ScreenCanvas, ToolContext } from '../types.js';
 import { affineOf, type Area, clipToArea, clipToInverse, takeOutline } from './area.js';
-import { parseColor, type Point, stampsAlong, stampSpacing } from './pixels.js';
+import { type Point, stampsAlong, stampSpacing } from './pixels.js';
 import type { RasterSurface } from './surface.js';
-
-/**
- * How a raster brush makes its mark (docs/ARCHITECTURE.md §7, "The editor"):
- * a stroke is a row of stamps, each a disk with an edge as soft as the
- * hardness says, spaced a fraction of the radius apart along the pointer's
- * path. Every stamp goes to two places at once: the layer's stroke canvas in
- * pixels, which is what will be written, and the screen canvas over the
- * viewport in device pixels, which is what the user sees until the encoding
- * lands. A stroke that paints past the layer's pixels has its stroke canvas
- * made larger first, as far as the drawing's canvas
- * (`RasterSurface.extendStroke`), so what the screen shows past them lands
- * too, and grows them; an eraser's does not, since there is nothing past them
- * to take away. Both are drawn from one disk in the drawing's user units, through
- * the map from those units to the canvas's pixels, as the Remove tool's
- * footprint is (`removeFootprint.ts`): so the brush is its size in the
- * drawing's units on any layer, the size its outline shows
- * (`tools/common/brushOutline.ts`), and a layer scaled, turned or skewed by
- * its `transform` gets the ellipse the disk makes on its pixels, the same on
- * the screen while the stroke lasts as in the file once it lands. Where an
- * area is selected the screen shows the stamps kept to it,
- * as the commit will keep the stroke (`RasterSurface.commit`): clipped to the
- * outline for a plain area; for an inverted one, clipped to the canvas and
- * the outline's inside taken out of each stamp's square after it, which is
- * exact too. A feather is not previewed: the screen's edge is hard, on the
- * outline itself, where the committed stroke is at half its strength, fading
- * in over the feather inside and out over it outside once the stroke lands.
- */
 
 /** A brush as a stroke holds it: the radius in user units, and the rest as the options say. */
 export interface Brush {
@@ -42,7 +16,6 @@ export interface Brush {
 	readonly mirror: string;
 }
 
-/** Below this, in a canvas's own pixels, a stamp would vanish between them; a hairline is still a line. */
 const MIN_RADIUS = 0.5;
 
 /**
@@ -52,13 +25,11 @@ const MIN_RADIUS = 0.5;
 export const pixelsPerUnit = (surface: Pick<RasterSurface, 'toPixel'>): number =>
 	lengthScale(affineOf(surface.toPixel));
 
-/** The same color with no alpha, for the outer stop of a soft edge. */
 const transparentOf = (color: string): string => {
 	const rgba = parseColor(color);
 	return rgba === undefined ? 'rgba(0, 0, 0, 0)' : `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, 0)`;
 };
 
-/** A flat disk at hardness 1; otherwise solid to `hardness` of the radius and fading to the edge. */
 const fillFor = (
 	ctx: CanvasRenderingContext2D,
 	x: number,
@@ -75,17 +46,11 @@ const fillFor = (
 	return gradient;
 };
 
-/** A radius in user units, never under half of one of the pixels `matrix` takes them to. */
 const shownRadius = (matrix: Mat, radius: number): number => {
 	const scale = lengthScale(matrix);
 	return scale > 0 ? Math.max(MIN_RADIUS / scale, radius) : radius;
 };
 
-/**
- * One stamp of the brush: a disk of `radius` about `at`, in user units, drawn
- * on `ctx` through `matrix`, which takes user units to its pixels, so a soft
- * edge's gradient goes through it too. The transform is the identity after.
- */
 const stamp = (
 	ctx: CanvasRenderingContext2D,
 	matrix: Mat,
@@ -130,7 +95,6 @@ export const targetsOf = (
 	grows,
 });
 
-/** The box around disks of `radius` about each point, in user units. */
 const disksBox = (points: readonly Point[], radius: number): Box => {
 	const xs = points.map((p) => p.x);
 	const ys = points.map((p) => p.y);
@@ -144,11 +108,6 @@ const disksBox = (points: readonly Point[], radius: number): Box => {
 	};
 };
 
-/**
- * The map from user units to the stroke canvas's pixels for stamps of
- * `radius` about `points`, the canvas made to reach them first where the
- * stroke may grow the layer's pixels.
- */
 const strokeMatrix = (
 	targets: StrokeTargets,
 	points: readonly Point[],
@@ -162,7 +121,6 @@ const strokeMatrix = (
 	return surface.stroke === canvas ? before : affineOf(surface.toStroke);
 };
 
-/** One stamp at a point in user units, on the stroke canvas through `toPixels` and on the screen. */
 const stampOn = (
 	targets: StrokeTargets,
 	toPixels: Mat,
@@ -180,7 +138,6 @@ const stampOn = (
 	screenCtx.save();
 	if (area !== undefined && !area.inverted) clipToArea(screenCtx, area, screen.toScreen);
 	if (inverse) {
-		// A pixel more than the disk on every side, for its anti-aliased edge.
 		const r = shownRadius(toScreen, brush.radius);
 		const disk = transformBox(toScreen, { x: x - r, y: y - r, width: 2 * r, height: 2 * r });
 		const near = {

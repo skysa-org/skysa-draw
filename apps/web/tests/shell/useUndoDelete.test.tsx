@@ -9,11 +9,6 @@ import { createDrawing } from '../../src/store/drawings.js';
 import * as undelete from '../../src/store/undelete.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * The notice's Undo is pressed once: the notice goes at the press, so a second
- * press has nothing to press, and comes back saying so only if the undo failed
- * (docs/decisions/0007-folders.md, "Undo, and no trash").
- */
 describe('useUndoDelete', () => {
 	const pending = () => {
 		const answers: Array<{
@@ -97,13 +92,11 @@ describe('useUndoDelete', () => {
 		act(() => {
 			hook.result.current.wasDeleted({ kind: 'drawing', drawing: later }, now + 2);
 		});
-		// The editor's, which waited for a stroke being encoded as it was deleted.
 		act(() => {
 			hook.result.current.wasDeleted({ kind: 'drawing', drawing: earlier }, now + 1);
 		});
 
 		expect(hook.result.current.notice?.message).toBe('“Harbor” deleted.');
-		// A delete made after both.
 		act(() => {
 			hook.result.current.wasDeleted({ kind: 'drawing', drawing: earlier }, now + 3);
 		});

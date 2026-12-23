@@ -15,18 +15,9 @@ import {
 } from '../../src/store/words.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * Search over every drawing on the device (`store/search.ts`,
- * docs/decisions/0008-search.md): what it finds a drawing by, and in what
- * order; how it follows the drawings as they change; and the words it reads
- * for them (`store/words.ts`), kept by their text's hash.
- */
-
-/** A drawing's text: a title, and words and layer names inside where they are given. */
 const svgOf = (title: string, inner = ''): string =>
 	`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}"><title>${title}</title>${inner}</svg>`;
 
-/** A row for the search, from a path and a text, as `searchRows` hands one. */
 const rowOf = async (
 	path: string,
 	text: string,
@@ -52,7 +43,6 @@ const rowOf = async (
 
 const names = (hits: readonly DrawingHit[]) => hits.map((hit) => hit.drawing.title);
 
-/** The excerpt as it reads, the matched runs in brackets. */
 const read = (hit: DrawingHit | undefined) =>
 	hit?.excerpt.map((run) => (run.hit ? `[${run.text}]` : run.text)).join('');
 
@@ -204,9 +194,7 @@ describe('a drawing search', () => {
 		const search = createDrawingSearch();
 		const onWords = vi.fn();
 		const refreshed = search.refresh([big], onWords);
-		// The first slice is taken before the refresh hands the thread back.
 		expect(names(search.find('holiday'))).toEqual(['Holiday']);
-		// Settled once it is indexed by its name, its words still to come.
 		expect(await refreshed).toBe(true);
 		expect(names(search.find('holiday'))).toEqual(['Holiday']);
 		await vi.waitFor(() => {
@@ -280,7 +268,6 @@ describe('the words kept', () => {
 describe('a search opened again over more words than are kept', () => {
 	it('finds every drawing by its words, however many were let go meanwhile', async () => {
 		const db = freshDatabase();
-		// Each drawing's words near core's most, 300 of them past what is kept.
 		const count = 300;
 		const rows = await Promise.all(
 			Array.from({ length: count }, (_, n) =>
@@ -341,7 +328,6 @@ describe('the drawings a search is handed', () => {
 	});
 });
 
-/** The modules as a page that has just loaded them has them: no worker started, no words kept. */
 const freshSearch = (): Promise<[typeof Search, typeof Words]> =>
 	Promise.all([import('../../src/store/search.js'), import('../../src/store/words.js')]);
 
@@ -349,7 +335,6 @@ describe('a search whose words come from the worker', () => {
 	it('reads a big drawing’s words there, one at a time', async () => {
 		vi.resetModules();
 		const posted: number[] = [];
-		// A stand-in for `Worker`, answering each request a task later.
 		const fakeWorker = () => {
 			const listeners: ((event: MessageEvent) => void)[] = [];
 			return {
@@ -368,7 +353,6 @@ describe('a search whose words come from the worker', () => {
 				terminate: () => undefined,
 			};
 		};
-		// A class whose constructor returns the fake, since `new` needs a constructor.
 		vi.stubGlobal(
 			'Worker',
 			class {

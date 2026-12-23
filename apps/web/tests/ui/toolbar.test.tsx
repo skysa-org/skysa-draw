@@ -6,12 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { Menu } from '../../src/components/ui/Menu.js';
 import { ToolBar } from '../../src/components/ui/ToolBar.js';
 
-/**
- * The tool bar (docs/ARCHITECTURE.md §7, "The interface"), as the WAI-ARIA
- * toolbar pattern has it: one tab stop, the arrows along its axis, Home and
- * End, wrapping, and a disabled button passed over.
- */
-
 const Bar = ({
 	orientation = 'horizontal',
 	disabled = [],

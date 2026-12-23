@@ -41,9 +41,6 @@ export const useAddress = (showing: string | undefined) => {
 	const go = useCallback<Go>(
 		async (next, { replace = false } = {}) => {
 			if (!replace) await unwind(router.history);
-			// Through the history itself, not the router's `navigate`, which
-			// takes two addresses that differ by a closing slash for one, and
-			// `#c1` (a source) and `#c1/` (its top) are two places.
 			const { pathname, search, state } = router.history.location;
 			const hash = placeHash(next);
 			const href = `${pathname}${search}${hash === '' ? '' : `#${hash}`}`;
@@ -53,14 +50,9 @@ export const useAddress = (showing: string | undefined) => {
 		[router]
 	);
 
-	// The address's source and the source showing as the last run saw them,
-	// to tell which of the two has moved.
 	const seen = useRef<Readonly<{ source: string | undefined; showing: string }> | undefined>(
 		undefined
 	);
-	// The source this hook asked to show and that has not shown yet: its
-	// landing is the hook's own doing, not a switch from outside, even once
-	// the address has moved on (Back, then Forward before it landed).
 	const asking = useRef<string | undefined>(undefined);
 	useEffect(() => {
 		if (showing === undefined) return;
@@ -77,7 +69,6 @@ export const useAddress = (showing: string | undefined) => {
 					}
 				},
 				() => {
-					// Not shown, so nothing of the hook's is still to land.
 					if (asking.current === source) asking.current = undefined;
 				}
 			);
@@ -92,20 +83,15 @@ export const useAddress = (showing: string | undefined) => {
 		}
 		if (was !== undefined && was.showing !== showing && was.source === place.source) {
 			if (asking.current === showing) {
-				// What this hook asked for landed after the address left it:
-				// the address's source is shown in its place, no step pushed.
 				ask(place.source);
 				return;
 			}
-			// A switch from outside: whatever the hook asked for is overtaken.
 			asking.current = undefined;
 			void go({ source: showing });
 			return;
 		}
 		ask(place.source);
-		// Asked again only as either source changes: the rest of the place is
-		// read as it is then.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only as either source changes; the rest of the place is read as it is then
 	}, [db, place.source, showing, go]);
 
 	const settled = place.source === undefined || place.source === showing;

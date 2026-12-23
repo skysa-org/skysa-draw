@@ -21,9 +21,6 @@ const names = (tables: readonly { name: string }[]): string[] =>
 
 describe('the scopes transactions share', () => {
 	it('lets go of a source with every table that holds its rows', async () => {
-		// A table keyed or indexed by connection that a source is not moved,
-		// detached or let go with would keep rows of a source this device no
-		// longer has. A table added later has to be added to `sourceTables`.
 		const db = await fresh();
 		const bySource = db.tables
 			.filter(({ schema }) =>
@@ -35,8 +32,6 @@ describe('the scopes transactions share', () => {
 		const scope = names(sourceTables(db));
 
 		expect(bySource.filter((name) => !scope.includes(name))).toEqual([]);
-		// And the two kept by connection under another name: a source's
-		// credential, keyed by its id, and the prefs that name the source showing.
 		expect(scope).toEqual(expect.arrayContaining(['credentials', 'prefs']));
 	});
 

@@ -43,22 +43,6 @@ import {
 	toolContext,
 } from './support/tools.js';
 
-/**
- * A raster layer's pixels grow to hold what is written past them
- * (docs/ARCHITECTURE.md §3, "Layers"; §7, "The editor"), as a Photoshop
- * layer has no edge of its own: a layer moved, or smaller than the canvas,
- * takes paint wherever the canvas is, and the `<image>` grows in its own
- * pixels, at the same pixels per unit, by whole pixels, the pixels already
- * there kept where they are, to the byte, and the layer's `transform` left
- * alone; one command, undone to the bytes. Against a real document and its
- * real commands, and the compositing fake canvas (`fakeCanvas.ts`), which
- * samples each pixel at its center, so a hard dab is the pixels whose
- * centers it covers. The layer's `transform` is read through the SVG DOM,
- * which jsdom has not, so `space.ts` is a double here that places the layer
- * by `space.matrix`, its own units to the root's; and the content-aware
- * engine is a double that makes its hole green.
- */
-
 const engine = vi.hoisted(() => ({
 	inpaint:
 		vi.fn<
@@ -67,7 +51,6 @@ const engine = vi.hoisted(() => ({
 }));
 vi.mock('../../src/drawing/inpaint/index.js', () => ({ inpaint: engine.inpaint }));
 
-/** The layer's own units to the root's, `[a, b, c, d, e, f]`, read by the double of `space.ts`. */
 const space = vi.hoisted(() => ({ matrix: [1, 0, 0, 1, 0, 0] as readonly number[] }));
 vi.mock('../../src/drawing/tools/raster/space.js', () => ({
 	toLocal: (_layer: unknown, _root: unknown, x: number, y: number) => {
@@ -84,14 +67,12 @@ const GREEN: Rgba = [0, 255, 0, 255];
 const BLUE: Rgba = [0, 0, 255, 255];
 const CLEAR = [0, 0, 0, 0];
 
-/** A picture whose every pixel is its own, so a pixel moved by one is seen. */
 const varied = (width: number, height: number): string =>
 	registerPicture(width, height, (x, y) => [x * 5, y * 7, 100, 255]);
 
 const filled = (rgba: Rgba, width: number, height: number): string =>
 	registerPicture(width, height, () => rgba);
 
-/** The canvas is 40 × 30; `layer-2` is a raster layer whose `<image>` is `image`. */
 const drawingText = (picture: string, image: string, transform: string): string =>
 	rasterDrawing({
 		attributes: ` draw:name="Paint"${transform === '' ? '' : ` transform="${transform}"`}`,
@@ -99,7 +80,6 @@ const drawingText = (picture: string, image: string, transform: string): string 
 		image,
 	});
 
-/** The left half of the canvas. */
 const LEFT_HALF = 'x="0" y="0" width="20" height="30"';
 
 type Box = Readonly<{ x: number; y: number; width: number; height: number }>;
@@ -110,10 +90,8 @@ type Fake = Readonly<{
 	labels: string[];
 	notices: string[];
 	setRegion: (region: Region | undefined) => void;
-	/** The `<image>`'s box on `id`, as the file has it. */
 	box: (id?: string) => Box;
 	href: (id?: string) => string | null | undefined;
-	/** A pixel of the picture as written, `[r, g, b, a]`, at the layer's own units, one pixel a unit. */
 	at: (x: number, y: number, id?: string) => number[];
 	markup: () => string;
 }>;
@@ -181,7 +159,6 @@ const tool = (id: ToolId): ToolBehavior => {
 	return behavior;
 };
 
-/** A stroke through `points` in the root's units, begun at the first and ended at the last; one is a click. */
 const stroke = (
 	behavior: ToolBehavior,
 	context: ToolContext,
@@ -193,7 +170,6 @@ const stroke = (
 	behavior.end(context, sampleAt(...(rest.at(-1) ?? first)));
 };
 
-/** A stroke on a decoded layer, landed. */
 const painted = async (
 	fake: Fake,
 	id: ToolId,
@@ -204,7 +180,6 @@ const painted = async (
 	await fake.document.settle();
 };
 
-/** A hard round brush four units across, in blue, that follows no pressure. */
 const HARD = {
 	size: 4,
 	hardness: 1,
@@ -214,14 +189,12 @@ const HARD = {
 	stroke: '#0000ff',
 } as const;
 
-/** A rectangle's outline as the marquee writes it. */
 const rectangle = (x: number, y: number, width: number, height: number): Region => ({
 	path: `M ${x} ${y} L ${x + width} ${y} L ${x + width} ${y + height} L ${x} ${y + height} Z`,
 	inverted: false,
 	feather: 0,
 });
 
-/** An engine that makes its hole `rgba` and keeps the rest. */
 const makesHole =
 	(rgba: Rgba) =>
 	(image: Pixels, mask: Uint8Array): Promise<Uint8ClampedArray> =>
@@ -231,11 +204,9 @@ const makesHole =
 			)
 		);
 
-/** Every pixel of a `width` × `height` picture where `fake` has it at the layer's units `(x, y)` on. */
 const everyPixel = (width: number, height: number): readonly (readonly [number, number])[] =>
 	Array.from({ length: width * height }, (_, i) => [i % width, Math.floor(i / width)] as const);
 
-/** The engine's pixels as an `ImageData` would hold them, which jsdom has not. */
 class FakeImageData {
 	constructor(
 		readonly data: Uint8ClampedArray,
@@ -264,14 +235,12 @@ describe('a stroke past a raster layer’s pixels', () => {
 			options: HARD,
 		});
 		const before = fake.markup();
-		// The root's (5, 15) to (15, 15): the layer's (-15, 15) to (-5, 15), past its left edge.
 		await painted(fake, 'pencil', [
 			[5, 15],
 			[10, 15],
 			[15, 15],
 		]);
 		expect(fake.labels).toEqual(['tools.pencil']);
-		// A disk of radius 2 about (-15, 15) covers the centers of pixels -17 to -14.
 		expect(fake.box()).toEqual({ x: -17, y: 0, width: 57, height: 30 });
 		expect(pictureSize(fake.href())).toEqual({ width: 57, height: 30 });
 		expect(fake.at(-15, 15)).toEqual([...BLUE]);
@@ -291,7 +260,6 @@ describe('a stroke past a raster layer’s pixels', () => {
 
 	it('grows the box right on a layer that covers part of the canvas, to the canvas’s edge and no further', async () => {
 		const fake = createFake({ picture: filled(RED, 20, 30), options: { ...HARD, size: 8 } });
-		// A disk of radius 4 about (38, 15) reaches pixel 41, past the canvas at 40.
 		await painted(fake, 'pencil', [[38, 15]]);
 		expect(fake.box()).toEqual({ x: 0, y: 0, width: 40, height: 30 });
 		expect(fake.at(39, 15)).toEqual([...BLUE]);
@@ -327,7 +295,6 @@ describe('a stroke past a raster layer’s pixels', () => {
 	});
 
 	it('grows a layer turned a quarter in its own pixels, along its own axes', async () => {
-		// The layer's (x, y) at the root's (30 - y, x): its top edge is the root's right.
 		space.matrix = [0, 1, -1, 0, 30, 0];
 		const fake = createFake({
 			picture: varied(20, 20),
@@ -335,7 +302,6 @@ describe('a stroke past a raster layer’s pixels', () => {
 			transform: 'translate(30 0) rotate(90)',
 			options: HARD,
 		});
-		// The root's (35, 10) is the layer's (10, -5), above its top edge.
 		await painted(fake, 'pencil', [[35, 10]]);
 		expect(fake.box()).toEqual({ x: 0, y: -7, width: 20, height: 27 });
 		expect(fake.at(10, -5)).toEqual([...BLUE]);
@@ -590,7 +556,6 @@ describe('the move tool past a raster layer’s pixels', () => {
 			[40, 10],
 		]);
 		expect(fake.labels).toEqual(['regions.move']);
-		// Moved by 30, from 5 to 15 to 35 to 45: past the canvas at 40.
 		expect(fake.box()).toEqual({ x: 0, y: 0, width: 45, height: 30 });
 		expect(fake.at(35, 5)).toEqual([25, 35, 100, 255]);
 		expect(fake.at(44, 14)).toEqual([70, 98, 100, 255]);
@@ -714,7 +679,6 @@ describe('the grid a layer’s pixels grow in', () => {
 		data[(1 * 4 + 1) * 4 + 3] = 1;
 		data[(2 * 4 + 2) * 4 + 3] = 255;
 		expect(inkExtent(data, box)).toEqual({ x: 6, y: 8, width: 2, height: 2 });
-		// Color with no alpha is no ink.
 		data[(0 * 4 + 3) * 4] = 255;
 		expect(inkExtent(data, box)).toEqual({ x: 6, y: 8, width: 2, height: 2 });
 	});

@@ -9,38 +9,12 @@ import { countedFolders, movable, type Unsynced } from '../../store/unsynced.js'
 import { connectedName, sourceName } from '../../sync/account.js';
 import { Question, QuestionActions } from './Question.js';
 
-/**
- * Taking what one source never sent into another connected source.
- *
- * The one place in the app where a user's writing crosses from one storage
- * account into another, so it is two steps and both of them name the account it
- * is going to (docs/ARCHITECTURE.md §10). The first offers it; the second says exactly
- * what will be in each account afterward, including the two things people are
- * entitled to be surprised by — a drawing that was pushed once is left behind in
- * an older version as well as copied, and an unsent rename or delete is not
- * carried at all, because it is about a file only the old account has.
- *
- * Shared by the dialog before a disconnect and by a detached source's panel:
- * the same act, reached from either side of the same decision.
- */
-
 interface MoveUnsentProps {
-	/** What the source holds, as the user was shown it. */
 	readonly listed: Unsynced;
-	/** What the source being left is called, for the sentences about it. */
 	readonly from: string;
-	/** The live sources it could go to. Nothing is offered where there are none. */
 	readonly targets: readonly ConnectedSource[];
-	/** Something is already under way; nothing here may start a second one. */
 	readonly busy: boolean;
-	/** The user cannot answer for this source yet — text the store would not take. */
 	readonly disabled: boolean;
-	/**
-	 * The list handed back is the one the second step was about, held still while
-	 * it was read: a caller whose `listed` comes from a live query would otherwise
-	 * act on whatever another tab had made of it by the time the button was
-	 * pressed, which is not what the user said yes to.
-	 */
 	readonly onMove: (target: string, shown: Unsynced) => void;
 }
 
@@ -76,17 +50,6 @@ export const otherLiveSources = (
 export const canMove = (listed: Unsynced, targets: readonly ConnectedSource[]): boolean =>
 	targets.length > 0 && !listed.unverified && movable(listed) > 0;
 
-/**
- * The account a move writes into, as the user knows it: the name the server
- * last gave it, and the provider's id for it only where there is no name.
- *
- * Live sources are named by their id everywhere else (`connectedName`), because
- * a name is written onto a row only while its source is the one in front and a
- * list would call a source one thing before it had been shown and another
- * after. That trade is about a switcher. This is the one confirm in the app
- * that writes a user's drawings into another storage account, and "Dropbox ·
- * dbid:AAAA…" is not an account anybody can recognize.
- */
 const targetName = (source: ConnectedSource): string => sourceName(source) ?? connectedName(source);
 
 /**
@@ -100,7 +63,6 @@ const targetName = (source: ConnectedSource): string => sourceName(source) ?? co
 export const leftBehind = (listed: Unsynced, from: string): string | null => {
 	const [deletes, renames] = [listed.deletes.length, listed.renames.length];
 	if (deletes > 0 && renames > 0) {
-		// Two counts in one sentence: chosen by the renames, with the deletes said.
 		return t('unsent.move.left.both', {
 			deletes: t('unsent.counted.deletes', { count: deletes }),
 			count: renames,
@@ -112,19 +74,6 @@ export const leftBehind = (listed: Unsynced, from: string): string | null => {
 	return null;
 };
 
-/**
- * What is going, in the user's terms: "2 drawings", or "2 drawings and 1 folder"
- * where a folder is going that is not simply one of those drawings' own, and
- * "1 file" for each not uploaded yet that can go (`portable`). Both steps say
- * it the same way — the button that offers the move and the sentence that
- * confirms it, which `step` picks — and it is the same count the panel's
- * headline uses (`countedFolders`), so nothing the user is shown disagrees
- * with anything else. The drawings are said even at none
- * where nothing else is going either, which `canMove` never offers.
- *
- * A message counts one thing, so where more than one kind is going it is
- * chosen by the last one named, and given the others already said.
- */
 const going = (listed: Unsynced, step: 'offer' | 'going', target: string): string => {
 	const drawings = listed.drawings.length;
 	const folders = countedFolders(listed).length;
@@ -165,34 +114,18 @@ const going = (listed: Unsynced, step: 'offer' | 'going', target: string): strin
 	return t(`unsent.move.${step}.drawings`, { count: drawings, target });
 };
 
-/**
- * Said where the drawings going link files the account being left has (#187),
- * or a copy is owed of one there (`portable`): the ones this device holds go
- * with them, and the rest cannot, so the drawings arrive without those pictures
- * and the files stay where they are.
- */
 const linkedDrawing = (listed: Unsynced, from: string): string | null =>
 	listed.linked.length === 0 && listed.portable.length === listed.files.length
 		? null
 		: t('unsent.move.linked', { source: from });
 
-/**
- * Drawings the account being left already has a file for, in an older version. The
- * copy is an edit to that file that was never sent, so moving it leaves the old
- * version where it is and writes the new one into the other account: the same
- * drawing, in two accounts, and said so rather than quietly done.
- */
 const alsoThere = (listed: Unsynced): number =>
 	listed.drawings.filter((drawing) => drawing.remoteId !== undefined).length;
 
 export const MoveUnsent = ({ listed, from, targets, busy, disabled, onMove }: MoveUnsentProps) => {
 	const [chosen, setChosen] = useState<string | undefined>(targets[0]?.connectionId);
-	/** The list the second step is about, as it stood when the user asked for it. */
 	const [shown, setShown] = useState<Unsynced | null>(null);
 	const openButton = useRef<HTMLButtonElement>(null);
-	// The second step takes the focus as every question does (`Question`);
-	// canceled, it gives it back to the button that asked, rather than let
-	// it fall to the page, where Escape reaches nothing.
 	const cancel = () => {
 		flushSync(() => {
 			setShown(null);

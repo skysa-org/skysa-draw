@@ -50,19 +50,8 @@ import { createDexieSyncStore } from '../../src/sync/store.js';
 import { freshDatabase } from '../support/db.js';
 import { fileAdded, svgOf } from '../support/drawingRows.js';
 
-/**
- * The archive is written by hand, so it is read back by hand: a reader here
- * that shares nothing with the writer — its own CRC, its own offsets — and
- * checks every field a real one depends on. Where the machine has `unzip`, that
- * is asked as well, since the point is that other people's tools open it.
- */
-
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-/**
- * A drawing as a pull leaves it: the file exactly as it came, read into a
- * clean row. Its id is the one the file names.
- */
 const pulledFile = async (
 	db: DrawDatabase,
 	input: { connectionId?: string; path: string; id: string; words: string }
@@ -80,13 +69,11 @@ const pulledFile = async (
 	return row;
 };
 
-/** Drawings alone, as a library with nothing else in it. */
 const downloadDrawings = (drawings: readonly DrawingRecord[], filename?: string): void => {
 	downloadLibrary({ drawings: [...drawings], folders: [], files: [], missing: 0 }, filename);
 };
 const text = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 
-/** Bit by bit, with no table: slow, obvious, and not the code under test. */
 const slowCrc32 = (bytes: Uint8Array): number =>
 	(bytes.reduce(
 		(crc, byte) =>
@@ -101,7 +88,6 @@ const slowCrc32 = (bytes: Uint8Array): number =>
 
 interface ReadEntry {
 	path: string;
-	/** The entry's bytes as text, for a drawing's; `data` is what was written. */
 	content: string;
 	data: Uint8Array;
 	flags: number;
@@ -113,39 +99,30 @@ interface ReadEntry {
 	offset: number;
 }
 
-/**
- * Read an archive the way a tool does: find the end record, walk the central
- * directory it points at, and follow each entry to its local header. Every
- * expectation a reader has of the structure is asserted on the way.
- */
 const readZip = (bytes: Uint8Array): { entries: ReadEntry[]; directoryOffset: number } => {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const u16 = (at: number) => view.getUint16(at, true);
 	const u32 = (at: number) => view.getUint32(at, true);
 
-	// No archive comment, so the end record is exactly the last 22 bytes.
 	const end = bytes.length - 22;
 	expect(u32(end)).toBe(0x06054b50);
-	expect(u16(end + 4)).toBe(0); // this disk
-	expect(u16(end + 6)).toBe(0); // disk with the directory
+	expect(u16(end + 4), 'this disk').toBe(0);
+	expect(u16(end + 6), 'disk with the directory').toBe(0);
 	const count = u16(end + 8);
 	expect(u16(end + 10)).toBe(count);
 	const directorySize = u32(end + 12);
 	const directoryOffset = u32(end + 16);
-	expect(u16(end + 20)).toBe(0); // comment length
-	// The directory runs right up to the end record, with nothing between.
+	expect(u16(end + 20), 'comment length').toBe(0);
 	expect(directoryOffset + directorySize).toBe(end);
 
-	// Where the next central header is, and where the next local header has to
-	// be if entries sit back to back. Moved along as it reads, as a reader does.
 	const cursor = { current: directoryOffset };
 	const expected = { current: 0 };
 	const next = (): ReadEntry => {
 		const at = cursor.current;
 		const local = expected.current;
 		expect(u32(at)).toBe(0x02014b50);
-		expect(u16(at + 4)).toBe(20); // made by: 2.0, host 0
-		expect(u16(at + 6)).toBe(20); // needed to extract
+		expect(u16(at + 4), 'made by 2.0, host 0').toBe(20);
+		expect(u16(at + 6), 'needed to extract').toBe(20);
 		const flags = u16(at + 8);
 		const method = u16(at + 10);
 		const time = u16(at + 12);
@@ -154,21 +131,17 @@ const readZip = (bytes: Uint8Array): { entries: ReadEntry[]; directoryOffset: nu
 		const compressed = u32(at + 20);
 		const size = u32(at + 24);
 		const nameLength = u16(at + 28);
-		expect(u16(at + 30)).toBe(0); // extra
-		expect(u16(at + 32)).toBe(0); // comment
-		expect(u16(at + 34)).toBe(0); // disk
-		expect(u16(at + 36)).toBe(0); // internal attributes
+		expect(u16(at + 30), 'extra length').toBe(0);
+		expect(u16(at + 32), 'comment length').toBe(0);
+		expect(u16(at + 34), 'disk').toBe(0);
+		expect(u16(at + 36), 'internal attributes').toBe(0);
 		const offset = u32(at + 42);
 		const name = bytes.slice(at + 46, at + 46 + nameLength);
-		// External attributes: MS-DOS's directory bit on a folder's entry, and
-		// nothing on a file's.
 		expect(u32(at + 38)).toBe(text(name).endsWith('/') ? 0x10 : 0);
 
-		// Entries sit back to back from the start of the file.
 		expect(offset).toBe(local);
 		expect(compressed).toBe(size);
 
-		// The local header says the same thing, field for field.
 		expect(u32(offset)).toBe(0x04034b50);
 		expect(u16(offset + 4)).toBe(20);
 		expect(u16(offset + 6)).toBe(flags);
@@ -202,13 +175,11 @@ const readZip = (bytes: Uint8Array): { entries: ReadEntry[]; directoryOffset: nu
 		};
 	};
 	const entries = Array.from({ length: count }, next);
-	// The directory starts where the last file ends, and ends where it said.
 	expect(expected.current).toBe(directoryOffset);
 	expect(cursor.current).toBe(end);
 	return { entries, directoryOffset };
 };
 
-/** How many entries the end record claims, without reading any of them. */
 const countIn = (bytes: Uint8Array): number =>
 	new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(
 		bytes.length - 14,
@@ -270,7 +241,6 @@ describe('a store-only ZIP', () => {
 		expect(entries[0]?.flags).toBe(0x0800);
 		expect(entries[0]?.path).toBe(files[0]?.path);
 		expect(entries[0]?.content).toBe(files[0]?.content);
-		// Sizes are in bytes, not in characters.
 		const written = String(files[0]?.content ?? '');
 		expect(entries[0]?.size).toBe(utf8(written).length);
 		expect(entries[0]?.size).toBeGreaterThan(written.length);
@@ -297,7 +267,6 @@ describe('a store-only ZIP', () => {
 			{ path: 'work/a.svg', content: 'first' },
 			{ path: 'work/a.svg', content: 'second' },
 			{ path: 'work/a.svg', content: 'third' },
-			// One name on the disk most people will unpack this onto.
 			{ path: 'Work/A.svg', content: 'fourth' },
 			{ path: 'a.svg', content: 'not in the way' },
 		]);
@@ -339,7 +308,6 @@ describe('a store-only ZIP', () => {
 	});
 
 	it('dates a file in MS-DOS local time, and one with no date at the start of 1980', () => {
-		// Built from local parts, as the format is local: true in any time zone.
 		const at = new Date(2026, 8, 19, 13, 37, 42).getTime();
 
 		const { entries } = readZip(
@@ -352,9 +320,6 @@ describe('a store-only ZIP', () => {
 
 		expect(entries[0]?.date).toBe(((2026 - 1980) << 9) | (9 << 5) | 19);
 		expect(entries[0]?.time).toBe((13 << 11) | (37 << 5) | 21);
-		// Two-second steps, so an odd second is the even one before it: 57 is
-		// written as 28, which reads back as 56. Never rounded up, where 59
-		// would become a sixtieth second no clock has.
 		const odd = (seconds: number) =>
 			readZip(
 				zipOf([
@@ -409,7 +374,6 @@ describe('a store-only ZIP', () => {
 			expect(entries[0]?.content).toBe('x');
 
 			expect(() => zipOf([{ path: `a${longest}`, content: 'x' }])).toThrow(RangeError);
-			// In bytes, not characters: half as many of these is already too long.
 			expect(() => zipOf([{ path: `${'é'.repeat(0x8000)}.svg`, content: 'x' }])).toThrow(
 				RangeError
 			);
@@ -431,7 +395,6 @@ describe('a store-only ZIP', () => {
 			['..', 'untitled.svg'],
 			['./.', 'untitled.svg'],
 			['a/b/', 'a/b'],
-			// The spelling is the user's: only the comparison folds.
 			['Work/Plan É.svg', 'Work/Plan É.svg'],
 		])('writes %j as %j', (path, name) => {
 			expect(entryName(path)).toBe(name);
@@ -470,8 +433,6 @@ describe('a store-only ZIP', () => {
 		});
 
 		it('tells apart by the name it writes, so two spellings of one path are one name', () => {
-			// Compared normalized and written raw, these were two entries with two
-			// names that unpack onto one file.
 			expect(
 				pathsAndContents(
 					zipOf([
@@ -589,7 +550,6 @@ describe('a store-only ZIP', () => {
 
 		expect(entries).toHaveLength(20_000);
 		expect(new Set(entries.map((entry) => entry.path.toLowerCase())).size).toBe(20_000);
-		// In the order given, numbered in the order given, and each with its own text.
 		expect(entries[0]).toMatchObject({ path: 'drawings/same.svg', content: 'copy 0' });
 		expect(entries[1]).toMatchObject({ path: 'drawings/same (2).svg', content: 'copy 1' });
 		expect(entries[DUPLICATES - 1]).toMatchObject({
@@ -606,8 +566,6 @@ describe('a store-only ZIP', () => {
 	}, 60_000);
 
 	it('does not run out of stack on a folder of names already numbered by hand', () => {
-		// What importing one of these archives leaves behind, and then a
-		// duplicate of the first: every number up to the last is taken.
 		const TAKEN = 12_000;
 		const files: ZipFile[] = [
 			{ path: 'a.svg', content: 'the first' },
@@ -647,12 +605,8 @@ describe('a store-only ZIP', () => {
 				])
 			);
 
-			// Exits non-zero on a bad CRC, a bad offset or a directory that does
-			// not match its local headers.
 			const report = execFileSync('unzip', ['-t', archive], { encoding: 'utf8' });
 			expect(report).toContain('No errors detected');
-			// By an ASCII name: how a non-ASCII one is spelled on a command line
-			// is the locale's business, not the archive's.
 			expect(
 				execFileSync('unzip', ['-p', archive, 'work/plan.svg'], { encoding: 'utf8' })
 			).toBe(content);
@@ -741,7 +695,6 @@ describe('exporting drawings', () => {
 
 	it('writes each drawing as the file a push would send, at the path the provider has', async () => {
 		const db = freshDatabase();
-		// A file the app did not write, which goes out exactly as it came.
 		const pulled = await pulledFile(db, {
 			...scope,
 			path: 'work/From elsewhere.svg',
@@ -803,10 +756,7 @@ describe('exporting drawings', () => {
 			return 'blob:skysa/1';
 		});
 		const revokeObjectURL = vi.fn();
-		// jsdom has neither, and nothing else here asks `URL` for anything.
 		vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
-		// Heard at the document, so the link was in the page when it was clicked;
-		// and stopped there, since jsdom cannot follow it.
 		const clicked: { href: string | null; download: string | null }[] = [];
 		const onClick = (event: Event) => {
 			event.preventDefault();
@@ -821,14 +771,11 @@ describe('exporting drawings', () => {
 			document.removeEventListener('click', onClick);
 		});
 
-		// Only from here, and not for long: fake-indexeddb runs on the same timers
-		// a fake clock stops.
 		vi.useFakeTimers();
 		downloadDrawings([drawing], 'my drawings.zip');
 
 		expect(clicked).toEqual([{ href: 'blob:skysa/1', download: 'my drawings.zip' }]);
 		expect(document.querySelector('a[download]')).toBeNull();
-		// Kept until the browser has had time to read it, then let go.
 		expect(revokeObjectURL).not.toHaveBeenCalled();
 		vi.advanceTimersByTime(DOWNLOAD_GRACE_MS - 1);
 		expect(revokeObjectURL).not.toHaveBeenCalled();
@@ -889,8 +836,6 @@ describe('exporting drawings', () => {
 			document.removeEventListener('click', onClick);
 		});
 
-		// Half an hour into the local day, and half an hour before its end: in
-		// any zone but UTC itself, one of the two is another day in Greenwich.
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date(2026, 8, 19, 0, 30));
 		downloadDrawings([]);
@@ -1049,13 +994,11 @@ describe('a whole source', () => {
 			text: svgOf('naïve\n'),
 		});
 		await createDrawing(db, { title: 'Loose', text: svgOf('at the root\n') });
-		// A file another tool wrote: pushed as it came, so exported as it came.
 		await pulledFile(db, {
 			path: 'Work/From elsewhere.svg',
 			id: 'elsewhere',
 			words: 'nothing added',
 		});
-		// And one edited here since, which is what the edit saved.
 		const edited = await pulledFile(db, {
 			path: 'Work/Edited here.svg',
 			id: 'edited',
@@ -1066,7 +1009,6 @@ describe('a whole source', () => {
 		const library = await libraryOf(db, LOCAL_CONNECTION_ID);
 		const archived = readZip(zipOf(filesOf(library.drawings), library.folders)).entries;
 
-		// The same library, pushed to a folder by the engine that syncs it.
 		await bindConnection(db, {
 			connectionId: 'dropbox-1',
 			provider: 'dropbox',
@@ -1094,8 +1036,6 @@ describe('a whole source', () => {
 				.map((entry) => ({ path: entry.path, content: provider.contentAt(entry.path) }))
 				.sort(byPath)
 		);
-		// And each folder the push made with nothing in it is a folder of the
-		// archive's own; every other one is there by the files inside it.
 		expect(
 			archived
 				.filter((entry) => entry.path.endsWith('/'))
@@ -1156,7 +1096,6 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 
 	const bufferOf = (value: string): ArrayBuffer => new TextEncoder().encode(value).buffer;
 
-	/** The archive `downloadLibrary` hands the browser, read back. */
 	const archiveOf = async (library: Library): Promise<Uint8Array> => {
 		const blobs: Blob[] = [];
 		vi.stubGlobal('URL', {
@@ -1177,13 +1116,6 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 		return new Uint8Array(await (blobs[0] ?? new Blob()).arrayBuffer());
 	};
 
-	/**
-	 * In `dropbox-1`: an unsent drawing in Work beside two files the remote
-	 * has — one whose bytes are cached here, one never read — and a file added
-	 * here and not uploaded; and beside them a file the remote has moved on
-	 * from, whose bytes here are an older version. The drawing links none of
-	 * them: a drawing's links come with attachments (docs/ARCHITECTURE.md §10).
-	 */
 	const source = async () => {
 		const db = freshDatabase();
 		const drawing = await createDrawing(db, {
@@ -1223,7 +1155,6 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 			{ path: 'pic.png', content: bytes },
 		];
 
-		// The very buffer, as a part of the archive, rather than a copy of it.
 		expect(zipParts(files).some((part) => part === bytes)).toBe(true);
 		const { entries } = readZip(zipOf(files));
 		expect(entries.map((entry) => entry.path)).toEqual(['a.svg', 'pic.png']);
@@ -1252,13 +1183,11 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 			{ path: added.path, content: 'sun' },
 		]);
 		expect(library.files.every((file) => typeof file.modifiedAt === 'number')).toBe(true);
-		// The one never read, and the one held only in an older version.
 		expect(library.missing).toBe(2);
 	});
 
 	it('puts them in the archive beside the drawings, and no folder of their own', async () => {
 		const { db, drawing, added } = await source();
-		// A folder holding a file and no drawing: the file says it is a folder.
 		await createFolder(db, 'Pics', scope);
 		await db.files.put({ ...scope, id: 'p', path: 'Pics/p.png', size: 1 });
 		await db.fileBytes.put({
@@ -1303,7 +1232,6 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 		await bound('a');
 		await bound('b');
 		await cached('a');
-		// One held: under the limit, whatever the other's row says.
 		expect((await libraryOf(db, scope.connectionId)).missing).toBe(1);
 		await cached('b');
 		const read = vi.spyOn(db.fileBytes, 'bulkGet');
@@ -1329,7 +1257,6 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 			"Downloaded, without 1 file this device has no current copy of. It is still in the source's storage."
 		);
 		expect(downloadNotice({ incomplete: false, missing: 0 })).toBeNull();
-		// Text only the user can save comes first.
 		expect(downloadNotice({ incomplete: true, missing: 2 })).toBe(INCOMPLETE_DOWNLOAD);
 	});
 
@@ -1353,9 +1280,7 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 			size: 1,
 		});
 
-		// The row alone would be an empty archive.
 		expect(await holdsAnything(db, scope.connectionId)).toBe(false);
-		// And so would bytes of no file, or of a version the remote has moved on from.
 		await cached('g', 'v2');
 		await cached('f', 'v1');
 		expect(await holdsAnything(db, scope.connectionId)).toBe(false);
@@ -1376,8 +1301,6 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 		expect(handed).toHaveLength(1);
 		expect(handed[0]?.drawings.map((each) => each.id)).toEqual([drawing.id]);
 		expect(handed[0]?.folders).toEqual([]);
-		// The files a drawing links come too once it can link one
-		// (docs/ARCHITECTURE.md §10); the remote has the rest.
 		expect(handed[0]?.files.map((file) => file.path)).toEqual([added.path]);
 		expect(handed[0]?.missing).toBe(0);
 	});
@@ -1389,13 +1312,11 @@ describe('the files beside the drawings (skysa-notes #187)', () => {
 		const contents = (library: Library) =>
 			library.files.map((file) => [file.path, text(file.content as Uint8Array)]);
 
-		// Unchecked, the older copy here may be the only one left.
 		expect(contents(await unsentLibrary(db, listed))).toEqual([
 			['Work/map.png', 'map'],
 			['Work/old.png', 'was'],
 			[added.path, 'sun'],
 		]);
-		// Only linked, the same file is the remote's, which has it as it is now.
 		const linkedOnly = await unsentLibrary(db, { ...listed, files: [], linked: listed.files });
 		expect(contents(linkedOnly)).toEqual([
 			['Work/map.png', 'map'],

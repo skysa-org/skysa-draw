@@ -4,14 +4,6 @@ import type { Measure } from '../vector/measure.js';
 import { arrangeLayers, type Arrangement, type LayerExtent } from './align.js';
 import { movedIds } from './layersMove.js';
 
-/**
- * What a press of the move tool's alignment arranges
- * (docs/decisions/0004-the-interface.md, "Align and distribute"): the
- * elements selected on the active vector layer, where the move tool would
- * move that layer alone, as Photoshop's path selection tool aligns the paths
- * it has selected (`vector/alignElements.ts`); else the layers the move tool
- * moves, as its options bar aligns layers (`align.ts`).
- */
 const arrangesElements = (context: ToolContext): boolean =>
 	context.selection.elements.length > 0 &&
 	context.layer?.kind === 'vector' &&

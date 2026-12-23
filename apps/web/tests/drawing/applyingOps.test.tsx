@@ -30,15 +30,6 @@ import {
 } from '../../src/drawing/viewport/selectionCommands.js';
 import { createViewportSelection } from '../../src/drawing/viewport/selectionState.js';
 
-/**
- * The work on a whole layer that is done under the frame's indicator
- * (`components/ui/Applying.tsx`), each in its own words: what the
- * selection's actions write into a raster layer's pixels, the layers panel's
- * merge, a picture placed, and Modify…. Each still does what it did, once the
- * indicator is in place; what is quick, and Content-Aware with its own line,
- * is done plainly.
- */
-
 vi.mock('../../src/drawing/tools/raster/index.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	clearArea: vi.fn(() => true),
@@ -66,7 +57,6 @@ const open = (): EditorDocument => {
 
 const cover = () => window.document.querySelector('.applying');
 
-/** The words on the indicator's card, there from the start though seen only after 300 ms. */
 const shown = () => cover()?.querySelector('.applying-card')?.textContent;
 
 const RASTER: LayerInfo = {
@@ -84,7 +74,6 @@ const RASTER: LayerInfo = {
 
 const AREA = { path: 'M0 0H100V100H0Z', inverted: false, feather: 0 };
 
-/** The selection's actions as the viewport makes them, inside the frame's indicator, with an area on a raster layer. */
 const commandsOn = (document: EditorDocument) => {
 	const selection = createViewportSelection();
 	selection.region.set(AREA);
@@ -109,7 +98,6 @@ const commandsOn = (document: EditorDocument) => {
 	return { commands: () => result.current, context, selection, activate };
 };
 
-/** `act`, in React's turn, and what it gave back. */
 const now = <T,>(work: () => T): T => {
 	const given: { value?: T } = {};
 	act(() => {
@@ -137,7 +125,6 @@ describe('the selection’s pixel work under the frame’s indicator', () => {
 			const { commands, context } = commandsOn(document);
 			expect(now(() => commands().run(action))).toBe(true);
 			expect(shown()).toBe(words);
-			// Begun once the indicator is in place.
 			expect(work).not.toHaveBeenCalled();
 			await waitFor(() => expect(work).toHaveBeenCalledWith(context));
 			await waitFor(() => expect(cover()).toBeNull());
@@ -229,7 +216,6 @@ describe('the selection’s pixel work under the frame’s indicator', () => {
 });
 
 describe('the layer menu’s work under the frame’s indicator', () => {
-	/** The menu for a drawing of two vector layers, the top one active, with `apply` watched. */
 	const menu = () => {
 		const document = open();
 		const made = addLayer(document.root, 'vector');
@@ -286,7 +272,6 @@ describe('a picture placed under the frame’s indicator', () => {
 	const CANNOT_PLACE =
 		'This file cannot be placed. A picture in PNG, JPEG, GIF, WebP or SVG can.';
 
-	/** The frame's way of placing a picture above `layer-1`, inside the indicator. */
 	const placingOn = (document: EditorDocument) => {
 		const onPlaced = vi.fn<(id: string) => void>();
 		const onNotify = vi.fn<(message: string) => void>();
@@ -297,7 +282,6 @@ describe('a picture placed under the frame’s indicator', () => {
 		return { placing: () => result.current, onPlaced, onNotify };
 	};
 
-	/** A drop on the canvas of `files`, as the browser gives it, and its `preventDefault`, watched. */
 	const dropOf = (files: readonly File[]) => {
 		const prevented = vi.fn();
 		const event = {
@@ -320,7 +304,6 @@ describe('a picture placed under the frame’s indicator', () => {
 		const { placing, onPlaced } = placingOn(document);
 		const file = new File(['bytes'], 'big.jpg', { type: 'image/jpeg' });
 		act(() => placing().place(file));
-		// The document's pending work from the start, so a save waits for it.
 		expect(pending).toHaveBeenCalledTimes(1);
 		expect(shown()).toBe('Placing the picture…');
 		expect(placePicture).not.toHaveBeenCalled();
@@ -348,7 +331,6 @@ describe('a picture placed under the frame’s indicator', () => {
 		await waitFor(() =>
 			expect(placePicture).toHaveBeenCalledWith(document, picture, 'layer-1')
 		);
-		// One the browser would not read is said so, as it was.
 		await waitFor(() => expect(onNotify).toHaveBeenCalledWith(CANNOT_PLACE));
 		await waitFor(() => expect(cover()).toBeNull());
 
@@ -363,9 +345,6 @@ describe('a picture placed under the frame’s indicator', () => {
 	});
 });
 
-// The dialog starts where it was last applied, for the page's life, so its
-// way is Photoshop's first, Expand, until the test that feathers: the tests
-// run in their order, even in a shuffled run (`--sequence.shuffle`).
 describe('Modify… under the frame’s indicator', { shuffle: false }, () => {
 	const CANVAS = { x: 0, y: 0, width: 400, height: 300 } as const;
 	const SQUARE = {

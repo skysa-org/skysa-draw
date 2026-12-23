@@ -18,17 +18,10 @@ import { createDexieSyncStore } from '../../src/sync/store.js';
 import { freshDatabase } from '../support/db.js';
 import { importedFile } from '../support/drawingRows.js';
 
-/**
- * What this device keeps of how a source's library is shown, in `prefs`, never
- * synced: the folders open, the pins, and the folder open last
- * (docs/decisions/0007-folders.md, "Kept on this device").
- */
-
 const LOCAL = LOCAL_CONNECTION_ID;
 const scope = { connectionId: LOCAL };
 const open = (db = freshDatabase(), connectionId = LOCAL) => getOpenFolders(db, connectionId);
 
-/** `Work`, `Work/Old` and `Home`, made on this device. */
 const folders = async () => {
 	const db = freshDatabase();
 	await createFolder(db, 'Work', scope);
@@ -184,7 +177,6 @@ describe('pinned drawings', () => {
 		await setDrawingPinned(db, LOCAL, kite.id, false);
 		expect((await getPins(db, LOCAL)).drawings).toEqual(new Set([plan.id]));
 
-		// Deleted here and not yet gone: kept, so taking it back keeps its pin.
 		await deleteDrawing(db, plan.id, scope);
 		await setDrawingPinned(db, LOCAL, kite.id, true);
 		expect((await getPins(db, LOCAL)).drawings).toEqual(new Set([plan.id, kite.id]));
@@ -247,7 +239,6 @@ describe('a source’s prefs, wherever its drawings go', () => {
 		);
 	};
 
-	/** Ada's source, bound, its first import done, with a drawing pulled from it. */
 	const connected = async () => {
 		const db = freshDatabase();
 		await bindConnection(db, ADA);
@@ -272,7 +263,6 @@ describe('a source’s prefs, wherever its drawings go', () => {
 		expect(await remembered(db, ADA.connectionId)).toEqual({});
 		expect(await remembered(db, HELD)).toEqual(VALUES);
 
-		// Connected again, under the new id a reconnect gets.
 		await bindConnection(db, { ...ADA, connectionId: 'c-ada-2' });
 
 		expect(await remembered(db, 'c-ada-2')).toEqual(VALUES);
@@ -311,7 +301,6 @@ describe('a source’s prefs, wherever its drawings go', () => {
 		await remembering(db, LOCAL);
 
 		await bindConnection(db, ADA);
-		// Held until the import is done, which a cancel would go back on.
 		expect(await remembered(db, LOCAL)).toEqual(VALUES);
 		await finishImport(db, ADA.connectionId);
 
@@ -323,7 +312,6 @@ describe('a source’s prefs, wherever its drawings go', () => {
 		const db = freshDatabase();
 		await bindConnection(db, ADA);
 		await finishImport(db, ADA.connectionId);
-		// Held from another source of the account that left before.
 		await remembering(db, HELD, {
 			openFolders: JSON.stringify(['Old', 'Work']),
 			pinnedFolders: JSON.stringify(['Home']),
@@ -335,7 +323,6 @@ describe('a source’s prefs, wherever its drawings go', () => {
 		});
 		await detachConnection(db, { connectionId: ADA.connectionId });
 
-		// The source leaving is the newer: its own last, and its end for a folder both pinned.
 		expect(await remembered(db, HELD)).toEqual({
 			openFolders: JSON.stringify(['Old', 'Work', 'New']),
 			pinnedFolders: JSON.stringify(['Home', 'Work']),

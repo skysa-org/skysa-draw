@@ -14,11 +14,6 @@ import {
 	type PreviewTarget,
 } from '../../src/drawing/panels/layerPreviews.js';
 
-/**
- * A layer's picture for the layers panel (`layerPreviews.ts`): the SVG text
- * built from the live root, read back by parsing it, as the `<img>` will.
- */
-
 const XLINK = 'http://www.w3.org/1999/xlink';
 const ROOT = `xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" xmlns:xlink="${XLINK}"`;
 const CANVAS = 'viewBox="0 0 200 100" width="200" height="100"';
@@ -53,7 +48,6 @@ const byId = (picture: Element, id: string): Element => {
 	return found;
 };
 
-/** A picture's worth of base64: past the length a value is kept apart at. */
 const PIXELS = `data:image/png;base64,${'iVBORw0KGgo'.repeat(400)}`;
 
 describe('a layer by itself', () => {
@@ -206,13 +200,11 @@ describe('one item of a vector layer', () => {
 		const [x = 0, y = 0, width = 0, height = 0] = (picture.getAttribute('viewBox') ?? '')
 			.split(' ')
 			.map(Number);
-		// Seen on the canvas at 110, 10, 40 by 20: centered there, the room round it 12% of 40.
 		expect(x + width / 2).toBeCloseTo(130, 2);
 		expect(y + height / 2).toBeCloseTo(20, 2);
 		expect(width).toBeCloseTo(40 + 2 * 4.8, 2);
 		expect(width / height).toBeCloseTo(34 / 26, 2);
 		expect(preview?.fit).toEqual({ width: 34, height: 26 });
-		// A dot is not blown up past two pixels to a unit.
 		const dot = pictureOf(shapes, { layerId: 'layer-1', position: 1 });
 		expect(Number((dot.getAttribute('viewBox') ?? '').split(' ')[2])).toBeCloseTo(17, 2);
 	});

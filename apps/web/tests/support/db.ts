@@ -4,21 +4,6 @@ import { onTestFinished } from 'vitest';
 import { createDatabase, db, type DrawDatabase, watchTab } from '../../src/store/db.js';
 import { deletedHere } from '../../src/store/deletedHere.js';
 import { goneSources } from '../../src/store/goneSources.js';
-import { movedRows } from '../../src/store/movedRows.js';
-
-/**
- * How a test gets a database, and how it gets rid of it. Both are wired into
- * `tests/setup.ts`, so no test file clears tables or deletes databases itself.
- *
- * Two kinds of test, two kinds of database:
- * - a test of something that reads the app's own database, `db` from
- *   `src/store/db.ts` (a route, a hook, a component that does not take one),
- *   uses that, and it is emptied after every test: every table, not the ones
- *   the file thought to list.
- * - a test that can hand a database in asks `freshDatabase` for one of its own,
- *   deleted after the test. A component is handed one by drawing it inside a
- *   `DatabaseProvider` (`store/database.tsx`), which the store's hooks read.
- */
 
 const opened: Dexie[] = [];
 
@@ -62,7 +47,6 @@ export const deleteFreshDatabases = async (): Promise<void> => {
 export const resetSharedDb = async (): Promise<void> => {
 	deletedHere.clear();
 	goneSources.clear();
-	movedRows.clear();
 	if (!db.isOpen()) return;
 	await Promise.all(db.tables.map((table) => table.clear()));
 };

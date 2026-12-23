@@ -1,4 +1,5 @@
-import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from 'react';
+import { useLatest } from '@skysa/client';
+import { type RefObject, useEffect, useSyncExternalStore } from 'react';
 
 import { SELECTION_TOOLS } from '../selectionActions.js';
 import type { ToolContext, ToolId } from '../tools/types.js';
@@ -33,17 +34,13 @@ import type { Observable } from './observable.js';
 export const useSelectionShown = (
 	selection: Observable<readonly Element[]>,
 	toolId: ToolId,
-	/** Whether the move tool is in hand with several layers chosen, which it moves whole. */
 	together: boolean,
-	/** The stroke under way, if one is. */
 	stroke: RefObject<unknown>,
-	/** The tools' context, as a press would have it; none before the viewport is laid out. */
 	context: () => ToolContext | undefined,
-	/** The drawing's version, new with every change to it (`DocumentSnapshot.version`). */
 	version: number
 ): void => {
 	const elements = useSyncExternalStore(selection.subscribe, selection.get);
-	const show = useEffectEvent(() => {
+	const show = useLatest(() => {
 		if (stroke.current !== undefined || !SELECTION_TOOLS.has(toolId)) return;
 		const shown = context();
 		if (shown === undefined) return;
@@ -55,6 +52,6 @@ export const useSelectionShown = (
 		showSelection(shown, elements, toolId === 'select' && !together);
 	});
 	useEffect(() => {
-		show();
-	}, [elements, toolId, together, version]);
+		show()();
+	}, [elements, toolId, together, version, show]);
 };

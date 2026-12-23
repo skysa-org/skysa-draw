@@ -6,24 +6,12 @@ import { MAX_DEPTH, type Operators } from './marked.js';
 import { type Tiling, tilingOf } from './svg.js';
 
 /**
- * A PDF page's tiling patterns (`page.ts`): each cell, an operator list of
- * its own inside the page's, is walked as the page is and written once in
- * each layer that paints with it, however many shapes do, since Illustrator
- * sets a pattern again for every shape it fills (`cellsOf`).
- */
-
-/**
  * How deep patterns nest, a cell painting with a pattern whose cell paints
  * with another, before the deepest is left out and said: Illustrator nests
  * them one or two deep.
  */
 export const MAX_CELL_DEPTH = 8;
 
-/**
- * How many copies of a cell one tile of its pattern draws: one where its box
- * is its steps, as Illustrator writes them, and a few where the box reaches
- * past them into the tiles beside it. Past this a pattern is left out.
- */
 const MAX_COPIES = 64;
 
 /**
@@ -41,15 +29,6 @@ const MAX_COPIES = 64;
  */
 export const CELL_READ_LIMIT = 8_000_000;
 
-/**
- * What reading an argument costs, in elements: each element of an array or
- * typed array in it, each value of an object and each character of a
- * string, at any depth, as comparing it or writing it as text walks it, a
- * typed array's length taken, not its numbers read one by one. Past
- * `budget` it stops looking and answers more than it, so what finding the
- * cost costs is bounded by what is left to spend, however deep or wide the
- * argument.
- */
 const sizeOf = (value: unknown, budget: number): number => {
 	if (typeof value === 'string') return value.length;
 	if (typeof value !== 'object' || value === null) return 0;
@@ -63,10 +42,8 @@ const sizeOf = (value: unknown, budget: number): number => {
 	);
 };
 
-/** A typed array's numbers. */
 const numbersOf = (value: object): ArrayLike<number> => value as unknown as ArrayLike<number>;
 
-/** Whether `a` and `b` would be written as the same text (`plainNumbers`): where this says not, they are written to be sure. */
 const same = (a: unknown, b: unknown): boolean => {
 	if (a === b) return true;
 	if (Array.isArray(a)) {
@@ -100,12 +77,6 @@ const same = (a: unknown, b: unknown): boolean => {
 	);
 };
 
-/**
- * A cell of the page's: its number among them, in the order they are found,
- * its operators, and what walking it costs, in elements (`sizeOf`): its
- * operators and their arguments, a nested pattern's but its list, which is
- * walked, and charged, as a cell of its own.
- */
 type Cell = Readonly<{ number: number; operators: Operators; size: number }>;
 
 /**
@@ -128,7 +99,6 @@ const argumentsAt = (operators: Operators, index: number): readonly unknown[] =>
 const isPaintOperator = (fn: number | undefined): boolean =>
 	fn === OPS.setFillColorN || fn === OPS.setStrokeColorN;
 
-/** The tiling patterns an operator list sets, in its order. */
 const patternsIn = (operators: Operators): readonly Tiling[] =>
 	operators.fnArray.flatMap((fn, index) => {
 		if (!isPaintOperator(fn)) return [];
@@ -136,7 +106,6 @@ const patternsIn = (operators: Operators): readonly Tiling[] =>
 		return pattern === undefined ? [] : [pattern];
 	});
 
-/** A typed array, a path's numbers, as its numbers. */
 const plainNumbers = (_key: string, value: unknown): unknown =>
 	ArrayBuffer.isView(value) && !(value instanceof DataView)
 		? Array.from(value as unknown as ArrayLike<number>)
@@ -160,16 +129,12 @@ const plainNumbers = (_key: string, value: unknown): unknown =>
  * past `MAX_DEPTH`.
  */
 export const cellsOf = (operators: Operators, budget: number): Cells => {
-	/** Each content's number, by its text. */
 	const contents = new Map<string, number>();
-	/** What reading each content costs, in elements, by its number: what walking it costs in each layer (`Cell`). */
 	const sizes = new Map<number, number>();
-	/** Each list's content's number, by its operators' array, which is the list's own. */
 	const listed = new WeakMap<object, number>();
 	const byKey = new Map<string, Cell>();
 	const counted = cell(0);
 	const read = cell(0);
-	/** The last list read of each length: its operators, its arguments as read, and its content's number. */
 	const lastOfLength = new Map<
 		number,
 		Readonly<{ fnArray: ArrayLike<number>; args: readonly unknown[]; content: number }>
@@ -180,7 +145,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		const known = listed.get(list.fnArray);
 		if (known !== undefined) return known;
 		if (depth > MAX_DEPTH) throw new ImportRefused('too-large');
-		// Every list read counted, sent again or not, before it is read: its operators and their arguments, a nested pattern's list but its own.
 		const left = CELL_READ_LIMIT - read.current;
 		const size = list.fnArray.reduce((sum, fn, index) => {
 			if (sum > left) return sum;
@@ -198,7 +162,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 						? tilingOf(argumentsAt(list, index))
 						: undefined;
 					if (pattern === undefined) return list.argsArray[index];
-					// Its own arguments, colour, matrix, box and steps among them, kept: only its list is known by its key.
 					const own = argumentsAt(list, index);
 					return [
 						'cell',
@@ -207,7 +170,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 						...own.slice(3),
 					];
 				});
-		// The same list sent again in another part of the page is the last of its length, and need not be written as text.
 		const last = lastOfLength.get(list.fnArray.length);
 		const again =
 			last !== undefined &&
@@ -217,7 +179,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 				: undefined;
 		const text = again === undefined ? JSON.stringify([list.fnArray, args], plainNumbers) : '';
 		const was = again ?? contents.get(text);
-		// Counted where its content is new: a list sent again, in another part of the operator list, holds nothing more.
 		counted.current += was === undefined ? list.fnArray.length : 0;
 		if (counted.current > budget) throw new ImportRefused('too-large');
 		const content = was ?? contents.size;
@@ -227,7 +188,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		listed.set(list.fnArray, content);
 		return content;
 	};
-	/** A pattern's cell found, numbered where it is new; its content's number. */
 	const found = (pattern: Tiling, depth: number): number => {
 		const content = contentOf(pattern.cell, depth);
 		const key = keyFor(pattern, content);
@@ -241,7 +201,6 @@ export const cellsOf = (operators: Operators, budget: number): Cells => {
 		return content;
 	};
 	const patterns = patternsIn(operators);
-	// The lists the page sends, each once, counted before any is read: a page whose cells' copies alone pass the limit is refused at once.
 	const sent = [...new Set(patterns.map((pattern) => pattern.cell.fnArray))];
 	if (sent.reduce((sum, list) => sum + list.length, 0) > CELL_READ_LIMIT) {
 		throw new ImportRefused('too-large');
@@ -266,7 +225,6 @@ export const copiesOf = (pattern: Tiling): readonly (readonly [number, number])[
 	const [x0, y0, x1, y1] = pattern.box;
 	const xStep = Math.abs(pattern.xStep);
 	const yStep = Math.abs(pattern.yStep);
-	// The copies whose box overlaps the tile, [0, step) each way.
 	const along = (low: number, high: number, step: number): readonly number[] => {
 		const first = Math.floor(-high / step) + 1;
 		const last = Math.ceil((step - low) / step) - 1;

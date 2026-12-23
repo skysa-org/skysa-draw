@@ -1,20 +1,5 @@
 import { type Level, walkInward } from './level.js';
 
-/**
- * PatchMatch (Barnes, Shechtman, Finkelstein and Goldman, "PatchMatch: A
- * Randomized Correspondence Algorithm for Structural Image Editing", SIGGRAPH
- * 2009) over one level of the pyramid, and the vote of Wexler, Shechtman and
- * Irani ("Space-Time Completion of Video", IEEE PAMI 2007) that makes the
- * hole again from the patches matched. Every patch that overlaps the hole, a
- * target, is matched to a patch of known pixels, a source; each pixel of the
- * hole is then the mean of what the targets over it say it is, each target
- * counted by how well it matched and by how near the known pixels it is.
- *
- * Random numbers come from a xorshift generator whose state is passed in, so
- * the same picture and mask give the same bytes every time.
- */
-
-/** The next state of a 32-bit xorshift generator (Marsaglia, "Xorshift RNGs", 2003). */
 const xorshift = (state: number): number => {
 	const a = (state ^ (state << 13)) >>> 0;
 	const b = (a ^ (a >>> 17)) >>> 0;
@@ -23,12 +8,6 @@ const xorshift = (state: number): number => {
 
 /* eslint-disable functional/no-loop-statements, functional/no-let, functional/immutable-data -- the inner loops of PatchMatch run hundreds of millions of times a fill: plain loops over typed arrays written in place, since a closure a pixel misses the time budget several times over */
 
-/**
- * The sum of squared differences between the patch on target `t` and the patch
- * on source `s`, over the four premultiplied channels and the target's pixels
- * inside the picture. Stops once it reaches `best`, since past it the source
- * can only lose.
- */
 const patchDistance = (level: Level, t: number, s: number, best: number): number => {
 	const { width, height, radius, color } = level;
 	const tx = t % width;
@@ -51,7 +30,6 @@ const patchDistance = (level: Level, t: number, s: number, best: number): number
 	return sum;
 };
 
-/** Source `s` matched to target `t` if it is a source and nearer than the match it has. */
 const consider = (level: Level, t: number, s: number): void => {
 	if (level.source[s] !== 1) return;
 	const best = level.distance[t] ?? 0;
@@ -111,11 +89,6 @@ export const measureMatches = (level: Level): void => {
 	}
 };
 
-/**
- * The source drawn by `seed` from the window `reach` pixels either way of
- * `(sx, sy)`, kept to where a patch of the level fits: one sample of
- * PatchMatch's random search.
- */
 const drawNear = (level: Level, sx: number, sy: number, reach: number, seed: number): number => {
 	const { width, height, radius } = level;
 	const x0 = Math.max(radius, sx - reach);
@@ -127,11 +100,6 @@ const drawNear = (level: Level, sx: number, sy: number, reach: number, seed: num
 	return y * width + x;
 };
 
-/**
- * PatchMatch's random search around target `t`'s match: one source drawn
- * from a window around it, the window halved each time from `widest` down
- * to a pixel. The generator's next state comes back.
- */
 const searchAround = (level: Level, t: number, widest: number, state: number): number => {
 	const start = level.matches[t] ?? 0;
 	const sx = start % level.width;
@@ -168,12 +136,6 @@ export const matchPass = (level: Level, backward: boolean, state: number): numbe
 	return seed;
 };
 
-/**
- * The sum of squared differences between the patch on target `t` and the patch
- * on source `s`, each of the target's pixels counted by `filled`: 1 for one
- * known or already filled as the hole is filled from its edge inward, less
- * for one that is only a guess.
- */
 const partialDistance = (
 	level: Level,
 	filled: Float32Array,
@@ -204,7 +166,6 @@ const partialDistance = (
 	return sum;
 };
 
-/** `consider`, measured by `partialDistance` by `filled`. */
 const considerFilled = (level: Level, filled: Float32Array, t: number, s: number): void => {
 	if (level.source[s] !== 1) return;
 	const best = level.distance[t] ?? 0;
@@ -214,18 +175,11 @@ const considerFilled = (level: Level, filled: Float32Array, t: number, s: number
 	level.distance[t] = distance;
 };
 
-/** The eight neighbors of a pixel, as steps across and down. */
 const AROUND_X = [-1, 0, 1, -1, 1, -1, 0, 1] as const;
 const AROUND_Y = [-1, -1, -1, 0, 0, 1, 1, 1] as const;
 
-/** How many sources drawn at random a pixel of the edge tries before the search around the best of them. */
 const EDGE_DRAWS = 8;
 
-/**
- * Hole pixel `p` matched over what is known or filled around it: the matches
- * of the neighbors filled before it, moved on to it, sources at random, and
- * the random search around the best. The generator's next state comes back.
- */
 const matchOnEdge = (level: Level, filled: Float32Array, p: number, state: number): number => {
 	const { width, height, hole, matches, sources } = level;
 	const x = p % width;
@@ -281,13 +235,6 @@ export const fillFromEdge = (level: Level, state: number, guide = 0): number => 
 	return seed;
 };
 
-/**
- * Each target's weight in the vote, `exp(−d / 2σ²)`, `d` its distance per
- * channel and `σ²` the 75th percentile of them all, as Wexler, Shechtman and
- * Irani weigh theirs: a patch that matched badly counts for little. Where
- * every patch matched exactly, they count the same.
- */
-/** How many distances the percentile in `weighMatches` is taken over, at most about. */
 const PERCENTILE_SAMPLE = 8192;
 
 const weighMatches = (level: Level): void => {
@@ -301,7 +248,6 @@ const weighMatches = (level: Level): void => {
 		const down = Math.min(radius, y) + Math.min(radius, height - 1 - y) + 1;
 		perChannel[k] = (distance[t] ?? 0) / (across * down * 4);
 	}
-	// The percentile of an even sample of them, so a large hole sorts thousands rather than millions.
 	const every = Math.max(1, Math.floor(perChannel.length / PERCENTILE_SAMPLE));
 	const sorted = perChannel.filter((_, k) => k % every === 0).sort();
 	const spread = 2 * (sorted[Math.floor((sorted.length - 1) * 0.75)] ?? 0);
@@ -311,21 +257,8 @@ const weighMatches = (level: Level): void => {
 	}
 };
 
-/**
- * How much more a patch counts in the vote for each ring nearer the known
- * pixels its center is: Wexler, Shechtman and Irani's `α`, so what is known
- * at the hole's edge carries inward from one round to the next.
- */
 const NEARER = 1.3;
 
-/**
- * Pixel `i` of the hole made again: the weighted mean of what every target
- * whose patch covers it says it is, the pixel at the same place in that
- * target's source. A target counts by how well it matched and by how much
- * nearer the known pixels than `i` it is, `NEARER` to the power of the rings
- * between them, read from `nearer`, which is indexed by that difference plus
- * the radius: a target is never more than a radius of rings either way.
- */
 const votePixel = (level: Level, nearer: Float64Array, i: number): void => {
 	const { width, height, radius, color, matches, weight, depth } = level;
 	const x = i % width;
@@ -340,7 +273,6 @@ const votePixel = (level: Level, nearer: Float64Array, i: number): void => {
 	let total = 0;
 	for (let dy = Math.max(-radius, y - (height - 1)); dy <= Math.min(radius, y); dy++) {
 		for (let dx = dx0; dx <= dx1; dx++) {
-			// The target `(dx, dy)` before this pixel sees it at `(dx, dy)` in its patch.
 			const t = i - dy * width - dx;
 			const w = (weight[t] ?? 0) * (nearer[own - (depth[t] ?? 0)] ?? 0);
 			const p = ((matches[t] ?? 0) + dy * width + dx) * 4;

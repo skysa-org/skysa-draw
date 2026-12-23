@@ -5,8 +5,6 @@ import { IMPORT_ACCEPT, IMPORT_FORMATS } from '../../src/import/registry.js';
 import { GIF, JPEG, PNG, SVG, WEBP } from './fixtures.js';
 import { plainPdf } from './pdf.js';
 
-/** Which format a file is, by its first bytes, and what the file picker offers. */
-
 const input = (bytes: Uint8Array, name?: string, declared = '') => ({
 	bytes,
 	name,
@@ -27,7 +25,6 @@ describe('the import formats', () => {
 			new Uint8Array([0x38, 0x42, 0x50, 0x53, 0, version, 0, 0, 0, 0, 0, 0]);
 		expect(formatOf(input(header(1), 'a.png'))?.id).toBe('psd');
 		expect(formatOf(input(header(2), 'a.psb'))?.id).toBe('psd');
-		// A later version is still Photoshop's, for its converter to refuse.
 		expect(formatOf(input(header(3)))?.id).toBe('psd');
 	});
 
@@ -57,7 +54,6 @@ describe('the import formats', () => {
 			'ai'
 		);
 		expect(formatOf(input(marked('<</AIPrivateData1 7 0 R>>')))?.id).toBe('ai');
-		// A PDF of anything else is not one, until a format for PDF takes it.
 		expect(formatOf(input(plainPdf(), 'report.pdf', 'application/pdf'))).toBe(undefined);
 	});
 

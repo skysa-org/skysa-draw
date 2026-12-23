@@ -1,9 +1,8 @@
-import { Fragment, type ReactNode, useRef } from 'react';
+import { Fragment, type ReactNode, useCallback, useRef } from 'react';
 
 import { runsOf, useFocusedItem, useItemWindow, WINDOW_FROM } from './itemWindow.js';
 import type { LayerItem } from './layerItems.js';
 
-/** The line of a drop of layers under the last of a layer's items' rows. */
 type Under = Readonly<{ at: 'after'; depth: number }>;
 
 /**
@@ -27,19 +26,32 @@ export const ItemRows = ({
 	row,
 }: Readonly<{
 	layerId: string;
-	/** The layer's items, top first. */
 	items: readonly LayerItem[];
-	/** The positions of items whose rows are drawn wherever they are. */
 	kept: readonly number[];
 	under: Under | undefined;
-	/** An item's row, with the line under it where it is the last. */
 	row: (item: LayerItem, under: Under | undefined) => ReactNode;
 }>) => {
 	const anchor = useRef<HTMLLIElement>(null);
 	const count = items.length;
 	const windowed = count >= WINDOW_FROM;
-	const { window, height } = useItemWindow(anchor, count, windowed);
-	const focused = useFocusedItem(anchor, layerId, windowed);
+	const {
+		view: { window, height },
+		watch,
+	} = useItemWindow(anchor, count, windowed);
+	const [focused, follow] = useFocusedItem(layerId, windowed);
+	const top = useCallback(
+		(element: HTMLLIElement) => {
+			anchor.current = element;
+			const offs = [watch(element), follow(element)];
+			return () => {
+				offs.forEach((off) => {
+					off();
+				});
+				anchor.current = null;
+			};
+		},
+		[watch, follow]
+	);
 	const drawnRow = (item: LayerItem, nth: number) => (
 		<Fragment key={item.position}>{row(item, nth === count - 1 ? under : undefined)}</Fragment>
 	);
@@ -55,7 +67,7 @@ export const ItemRows = ({
 	const gap = (key: string, rows: number) => (
 		<li
 			key={key}
-			ref={key === 'top' ? anchor : undefined}
+			ref={key === 'top' ? top : undefined}
 			className="layer-item-gap"
 			aria-hidden="true"
 			data-item-of={layerId}
@@ -63,10 +75,6 @@ export const ItemRows = ({
 			style={{ blockSize: `${String(rows * height)}px` }}
 		/>
 	);
-	// One list, the rows keyed by position and the gaps by their place among
-	// the runs, so a scroll adds and takes away rows at the window's edges and
-	// keeps the rest, and their previews, as they are. The first row is always
-	// drawn, so the top gap, which the window is measured from, is of no height.
 	return [
 		gap('top', 0),
 		...runs.flatMap((run, at) => [

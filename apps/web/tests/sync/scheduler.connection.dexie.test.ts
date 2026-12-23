@@ -9,19 +9,11 @@ import { dexieDevice } from '../support/dexieDevice.js';
 import { svgOf } from '../support/drawingRows.js';
 import { ACCOUNT, started } from '../support/scheduler.js';
 
-// The scheduler following the connection over this app's database and with
-// its own scheduler: the suite the kit runs over the ports in memory
-// (`scheduler.connection.test.ts`).
 describeConnection('over the app’s database', dexieDevice);
 
 afterEach(stopSchedulers);
 
-/**
- * This app's first import carries the device's own drawings, its pile, into the
- * source (`SyncStateRecord.importing`), which the kit's scheduler does not know.
- */
 describe('a first import, in this app', () => {
-	/** A device used before it was connected, now bound for the first time. */
 	const boundWithPile = async () => {
 		const db = watchedDatabase();
 		await createDrawing(db, { title: 'Mine', text: svgOf('mine\n') });

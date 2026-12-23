@@ -3,12 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SliderField } from '../../src/components/ui/SliderField.js';
 
-/**
- * A slider and the number field beside it (`SliderField.tsx`): Fill…'s
- * opacity, Modify…'s radius. What is typed is held to the range, or by the
- * dialog's own rule; what is not a number keeps the value.
- */
-
 const show = (clamp?: (value: number) => number) => {
 	const onChange = vi.fn();
 	render(

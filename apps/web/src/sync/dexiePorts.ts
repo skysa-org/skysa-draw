@@ -11,22 +11,6 @@ import { rowsOf } from '../store/rows.js';
 import { isLiveSource } from '../store/rowStates.js';
 import { createDexieSyncStore, toSyncOp } from './store.js';
 
-/**
- * The sync client's ports, over this app's database. The client is the shared
- * kit's (`@skysa/client`) and reaches IndexedDB only through ports
- * (skysa-notes' record 0018); the tables they are made over, and
- * these, are the app's. The scheduler is handed `clientStoreOf`, which
- * carries the rest. The credentials need no adapter: the database fits
- * `CredentialStore` as it is.
- */
-
-/**
- * A connection's token, kept on its `syncState` row so a reload need not ask
- * the server again. Written only onto a live row (`updateLive`): a connection
- * let go while its token was on the way has no row and must not get one back,
- * or has a detached one, which must not hold a key to the account
- * (`store/detached.ts`).
- */
 const tokenStatesOf = (db: DrawDatabase): TokenStates => ({
 	read: async (connectionId) => {
 		const state = await db.syncState.get(connectionId);
@@ -51,7 +35,6 @@ const tokenStatesOf = (db: DrawDatabase): TokenStates => ({
 		),
 });
 
-/** Every op of the connection gets its attempts back. Inside a transaction. */
 const resetAttempts = async (db: DrawDatabase, connectionId: string): Promise<void> => {
 	const tried = await rowsOf(db.opQueue, connectionId)
 		.filter((op) => op.attempts > 0)
@@ -59,7 +42,6 @@ const resetAttempts = async (db: DrawDatabase, connectionId: string): Promise<vo
 	await db.opQueue.bulkPut(tried.map((op) => ({ ...op, attempts: 0 })));
 };
 
-/** Follow a live query until told to stop. */
 const watching = <T>(query: () => Promise<T>, next: (value: T) => void): (() => void) => {
 	const subscription = liveQuery(query).subscribe({ next });
 	return () => {
@@ -72,8 +54,6 @@ const watching = <T>(query: () => Promise<T>, next: (value: T) => void): (() => 
  * owns: the source shown, its `syncState` row, its queue and its store.
  */
 export const clientStoreOf = (db: DrawDatabase): ClientStore => ({
-	// The source the app is showing, not whichever row comes back first:
-	// `activeConnectionId` reads `prefs` as well, so switching sources is seen.
 	watchShown: (next) =>
 		watching(
 			async () => db.syncState.get(await activeConnectionId(db)),
@@ -107,17 +87,12 @@ export const clientStoreOf = (db: DrawDatabase): ClientStore => ({
 	rescan: (connectionId) =>
 		db.transaction('rw', db.syncState, db.opQueue, async () => {
 			const state = await db.syncState.get(connectionId);
-			// Let go of meanwhile: there is nothing to re-scan, and a `put` would
-			// bring the row back. Detached is let go as well.
 			if (state === undefined || !isLiveSource(state)) return;
-			// `rootId` is kept: it is the same folder, and finding it again costs
-			// a search whose answer is already here.
 			const { cursor: _cursor, ...kept } = state;
 			await db.syncState.put(kept);
 			await resetAttempts(db, connectionId);
 		}),
 	releaseOps: (connectionId) =>
-		// One transaction, so an op the engine completes meanwhile is not put back.
 		db.transaction('rw', db.opQueue, () => resetAttempts(db, connectionId)),
 	failingOps: async (connectionId, maxAttempts) => {
 		const failing = await rowsOf(db.opQueue, connectionId)

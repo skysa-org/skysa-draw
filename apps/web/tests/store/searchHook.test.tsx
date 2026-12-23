@@ -9,21 +9,12 @@ import { createDrawing, renameDrawing } from '../../src/store/drawings.js';
 import { useDrawingSearch } from '../../src/store/hooks.js';
 import type * as Search from '../../src/store/search.js';
 
-/**
- * The index behind a search (`useDrawingSearch`, docs/ARCHITECTURE.md §7,
- * "Search"): made as the field takes the cursor, from every drawing in every
- * source, following them while it is open, and let go when the field has
- * neither the cursor nor a query.
- */
-
 const made = vi.hoisted(() => ({
 	indexes: 0,
 	stops: 0,
-	/** Where set, the next index made answers only once this settles, and answers `Stale`. */
 	stale: undefined as Promise<void> | undefined,
 }));
 
-/** Where set, a big drawing's words are not read until it is let through. */
 const gate = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined }));
 
 vi.mock('../../src/store/digest.js', async (importOriginal) => {
@@ -93,7 +84,6 @@ describe('the index behind a search', () => {
 	it('is made as the field takes the cursor, and answers from every source', async () => {
 		made.indexes = 0;
 		const here = await createDrawing(db, { title: 'Harbour here', folderPath: 'trips' });
-		// Another source's drawing, of the same id: two sources can each hold one.
 		await db.drawings.put({
 			...here,
 			connectionId: 'c1',

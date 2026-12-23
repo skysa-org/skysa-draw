@@ -31,20 +31,6 @@ import type { Command } from './model.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
 
 /**
- * The commands (docs/ARCHITECTURE.md §7, "Commands and history"): every change
- * the editor makes to a drawing, each with its inverse, as the document
- * executes them. A command names its layer by id and finds it on every apply
- * and every revert, never holding the element across an undo that replaced
- * it. Each puts the document back exactly as it found it, attribute order and
- * whitespace included, so that undoing every step gives the opened text back
- * and a step undone and redone is the same tree. The labels are catalog keys,
- * for an undo menu.
- *
- * A command that finds nothing to do, a layer gone or a move past the end,
- * costs nothing (`bytes` is 0), and the document does not record it.
- */
-
-/**
  * A change to one layer's markup, by a tool (§7: "a vector command keeps the
  * layer's markup before and after"). The first apply copies the live layer,
  * changes it in place with `mutate`, and copies it again; undo and redo put a
@@ -356,7 +342,6 @@ export const setLayerOpacity = (id: string, opacity: number): Command =>
 export const setLayerBlend = (id: string, blend: BlendMode): Command =>
 	attributeCommand(id, 'layers.blend', (_root, layer) => writeLayerBlend(layer, blend));
 
-/** `base-copy`, or `base-copy-2`, `base-copy-3`, … where that is taken. */
 const copyId = (base: string, taken: ReadonlySet<string>): string =>
 	Array.from({ length: taken.size + 1 }, (_, index) =>
 		index === 0 ? `${base}-copy` : `${base}-copy-${index + 1}`
@@ -364,7 +349,6 @@ const copyId = (base: string, taken: ReadonlySet<string>): string =>
 
 const URL_REFERENCE = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
 
-/** A value with every `url(#old)`, and a whole `#old` link, pointing at the new id instead. */
 const rewriteReferences = (attribute: Attr, renamed: ReadonlyMap<string, string>): string => {
 	const value = attribute.value.replace(URL_REFERENCE, (whole, quote: string, old: string) => {
 		const next = renamed.get(old);

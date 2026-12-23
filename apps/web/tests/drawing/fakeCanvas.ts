@@ -1,37 +1,14 @@
 import { vi } from 'vitest';
 
 import { areaPolygons } from '../../src/drawing/tools/raster/area.js';
-import { parseColor, type Rgba } from '../../src/drawing/tools/raster/pixels.js';
+import { parseColor, type Rgba } from '../../src/lib/color.js';
 
-/**
- * A 2D canvas for jsdom, which has none, that composites: enough of one to
- * see what the area's inverse and feather do to pixels, not only which calls
- * were made. Pixels are sampled at their centers, so an edge has no
- * anti-aliasing; a path is the area's own kind, straight subpaths filled by
- * `nonzero`, and one drawn with `moveTo`, `lineTo` and `arcTo` is its
- * corners, as a rectangle's is at a radius of 0; a `blur(…px)` filter is a Gaussian of that deviation over the
- * shape, drawn as on an infinite bitmap, as the canvas's spec says; and
- * `source-over`, `source-in`, `source-out`, `destination-in`,
- * `destination-out`, `destination-over`, `copy` and `lighter` are
- * composited, unbounded, inside the clip.
- * A transform is read for a point and for a scale, not for a turn.
- *
- * Pictures round-trip: `toBlob` keeps the canvas's pixels under the `href`
- * a `FileReader` will read the blob as, and an `<img>` of that `href`
- * decodes to them, so a layer's picture can be written and read back; an
- * SVG `<image>` of it draws them.
- * What this cannot show is a real browser's anti-aliasing, its blur's exact
- * kernel, its bounds for a composite, or PNG.
- */
-
-/** `Path2D` as the tests stub it: the path, kept to be read back and filled. */
 class FakePath2D {
 	constructor(readonly d: string) {}
 }
 
 type Matrix = [number, number, number, number, number, number];
 
-/** Whether a point in the canvas's pixels is inside a shape. */
 type Inside = (x: number, y: number) => boolean;
 
 type Picture = Readonly<{ width: number; height: number; data: Uint8ClampedArray }>;
@@ -80,7 +57,6 @@ const inverseOf = (m: Matrix): Matrix => {
 	return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
 };
 
-/** The winding of a polygon around a point: 0 outside it under `nonzero`. */
 const winding = (polygon: readonly (readonly [number, number])[], x: number, y: number): number =>
 	polygon.reduce((sum, [ax, ay], i) => {
 		const [bx, by] = polygon[(i + 1) % polygon.length] ?? [ax, ay];
@@ -108,7 +84,6 @@ const over: Blend = (as, ad, s, d) => {
 	return [alpha, s.map((c, k) => (c * as + (d[k] ?? 0) * ad * (1 - as)) / alpha)];
 };
 
-/** Porter–Duff, as the canvas composites, on colors that are not premultiplied. */
 const BLENDS: Readonly<Record<string, Blend>> = {
 	'source-over': over,
 	'destination-out': (as, ad, _s, d) => [ad * (1 - as), d],
@@ -117,7 +92,6 @@ const BLENDS: Readonly<Record<string, Blend>> = {
 	'source-out': (as, ad, s) => [as * (1 - ad), s],
 	'destination-over': (as, ad, s, d) => over(ad, as, d, s),
 	copy: (as, _ad, s) => [as, s],
-	// The two added, premultiplied, as far as a pixel holds.
 	lighter: (as, ad, s, d) => {
 		const alpha = Math.min(1, as + ad);
 		if (alpha <= 0) return [0, [0, 0, 0]];
@@ -127,11 +101,16 @@ const BLENDS: Readonly<Record<string, Blend>> = {
 
 const BLUR = /^blur\(\s*([\d.]+)px\s*\)$/;
 
-/** The canvas's pictures, by the `href` they were written as or registered under. */
 const pictures = new Map<string, Picture>();
 
-/** How many pictures have been encoded since the fake was installed. */
 let encoded = 0;
+
+const undecoded = new WeakSet<object>();
+
+/** `image` as it is before the browser has decoded it: a canvas draws nothing of it. */
+export const leaveUndecoded = (image: Element): void => {
+	undecoded.add(image);
+};
 
 /** A picture of `width` × `height` whose pixels `paint` gives, under an `href` an `<img>` decodes. */
 export const registerPicture = (
@@ -180,7 +159,6 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 	const calls: Call[] = [];
 	const saved: State[] = [];
 	let path: Inside[] = [];
-	/** The corners of the subpaths drawn since `beginPath`, in the canvas's pixels. */
 	let corners: [number, number][][] = [];
 	const corner = (x: number, y: number): void => {
 		const last = corners.at(-1);
@@ -205,7 +183,6 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 	};
 	const inClip = (x: number, y: number): boolean => state.clips.every((inside) => inside(x, y));
 
-	/** Each pixel of the canvas given a source color and alpha, composited by the state's operation. */
 	const composite = (
 		source: (x: number, y: number) => readonly [number, number, number, number]
 	): void => {
@@ -224,7 +201,6 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 			const blend = BLENDS[op];
 			if (blend === undefined) throw new Error(`the fake canvas does not composite ${op}`);
 			const [alpha, color] = blend(as, ad, s, d);
-			// A canvas keeps its pixels premultiplied: one with no alpha has no color.
 			const kept = Math.round(alpha * 255);
 			all[o] = kept === 0 ? 0 : Math.round(color[0] ?? 0);
 			all[o + 1] = kept === 0 ? 0 : Math.round(color[1] ?? 0);
@@ -233,7 +209,6 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 		}
 	};
 
-	/** How much of each pixel a shape covers, 0 or 1 at its center, blurred by the filter. */
 	const coverage = (inside: Inside): ((x: number, y: number) => number) => {
 		const sigma = Number(BLUR.exec(state.filter ?? '')?.[1] ?? 0);
 		if (!(sigma > 0)) return (x, y) => (inside(x + 0.5, y + 0.5) ? 1 : 0);
@@ -306,6 +281,11 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 			current.some((inside) => inside(x, y)) || (drawn.length > 0 && cornered(x, y));
 	};
 
+	const placedPolygons = (shape: FakePath2D): [number, number][][] =>
+		areaPolygons(shape.d).map((polygon) =>
+			polygon.map((p) => apply(state.transform, p.x, p.y))
+		);
+
 	const rectShape = (x: number, y: number, width: number, height: number): Inside => {
 		const corners: [number, number][] = [
 			apply(state.transform, x, y),
@@ -326,7 +306,6 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 			if (picture === undefined) throw new Error('the fake canvas cannot draw that image');
 			return picture;
 		}
-		// An SVG `<image>`, which a browser draws by its `href` once it has loaded.
 		if (image instanceof Element && image.localName === 'image') {
 			const picture = pictures.get(image.getAttribute('href') ?? '');
 			if (picture === undefined) throw new Error('the fake canvas cannot draw that image');
@@ -420,8 +399,9 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 			};
 			return gradient;
 		},
-		drawImage: (image: unknown, ...args: number[]) => {
+		drawImage: (image: object, ...args: number[]) => {
 			record('drawImage', [image, ...args]);
+			if (undecoded.has(image)) return;
 			const source = sourcePixels(image);
 			const [sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 1, dh = 1] =
 				args.length === 8
@@ -448,6 +428,31 @@ const createContext = (canvas: HTMLCanvasElement, filters: boolean): FakeContext
 				const data = source.data;
 				return [data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0, (data[o + 3] ?? 0) / 255];
 			});
+		},
+		createPattern: (image: object) => {
+			if (undecoded.has(image)) return null;
+			sourcePixels(image);
+			return {};
+		},
+		isPointInPath: (shape: FakePath2D, x: number, y: number, rule?: CanvasFillRule) => {
+			const turns = placedPolygons(shape).reduce(
+				(sum, polygon) => sum + winding(polygon, x, y),
+				0
+			);
+			return rule === 'evenodd' ? turns % 2 !== 0 : turns !== 0;
+		},
+		isPointInStroke: (shape: FakePath2D, x: number, y: number) => {
+			const [a, b, c, d] = state.transform;
+			const reach = (state.lineWidth / 2) * Math.sqrt(Math.abs(a * d - b * c));
+			return placedPolygons(shape).some((polygon) =>
+				polygon.some(([ax, ay], i) => {
+					const [bx, by] = polygon[(i + 1) % polygon.length] ?? [ax, ay];
+					const [dx, dy] = [bx - ax, by - ay];
+					const along = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1);
+					const t = Math.min(1, Math.max(0, along));
+					return Math.hypot(x - ax - t * dx, y - ay - t * dy) <= reach;
+				})
+			);
 		},
 		getImageData: (x: number, y: number, width: number, height: number) => {
 			record('getImageData', [x, y, width, height]);

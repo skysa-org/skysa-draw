@@ -45,7 +45,6 @@ const DROPBOX = { connectionId: 'dropbox-1', provider: 'dropbox' } as const;
 const queued = async (db: DrawDatabase) =>
 	(await db.opQueue.orderBy('seq').toArray()).map((op) => [op.connectionId, op.op, op.path]);
 
-/** A device that has been used for a while with nothing connected. */
 const usedLocally = async () => {
 	const db = freshDatabase();
 	await createFolder(db, 'Work');
@@ -96,8 +95,6 @@ describe('binding a connection', () => {
 			[plan.id, deep.id].sort()
 		);
 		expect(await folderTree(db)).toEqual(['Work', 'Work/Inner']);
-		// Kept while the import runs, for a cancel to go back to, and not
-		// offered as a source of its own meanwhile.
 		expect(await db.drawings.where('connectionId').equals(LOCAL_CONNECTION_ID).count()).toBe(2);
 		expect((await connectedSources(db)).map((source) => source.connectionId)).toEqual([
 			DROPBOX.connectionId,
@@ -150,20 +147,12 @@ describe('binding a connection', () => {
 
 		await bindConnection(db, { connectionId: 'dropbox-2', provider: 'dropbox' });
 
-		// This used to take the drawing with it, cut loose from its file and marked
-		// as writing no remote had — which, connecting a second account, meant
-		// copying one account's drawings into another's storage on the strength of a
-		// consent screen. Each connected source is its own silo now: the drawing
-		// stays where it is, still knowing its file, and the new source starts
-		// empty (docs/ARCHITECTURE.md §6).
 		const row = await drawingById(db, drawing.id);
 		expect(row).toMatchObject({ connectionId: DROPBOX.connectionId, dirty: 0 });
 		expect(row?.remoteId).toBe('id:1');
 		expect(row?.remoteVersion).toBe('v1');
 		expect(row?.syncedHash).toBe('h1');
 
-		// And the source it came from is still a source, with its place in the
-		// remote's history intact. Deleting its row would have stranded the drawing.
 		const states = await db.syncState.toArray();
 		expect(states.map((state) => state.connectionId).sort()).toEqual([
 			DROPBOX.connectionId,
@@ -172,7 +161,6 @@ describe('binding a connection', () => {
 		expect(states.find((state) => state.connectionId === DROPBOX.connectionId)?.cursor).toBe(
 			'old-account-cursor'
 		);
-		// The one just connected is the one shown, and it holds nothing yet.
 		expect(await activeConnectionId(db)).toBe('dropbox-2');
 		expect(await db.drawings.where('connectionId').equals('dropbox-2').count()).toBe(0);
 	});
@@ -215,10 +203,6 @@ describe('binding a connection', () => {
 	});
 
 	it('keeps the files a source lists as not UTF-8 text, bound again or beside a new source', async () => {
-		// The list lives on the row a bind rewrites (`SyncStateRecord.unreadable`).
-		// Dropped, the panel stops saying which files it is not showing until
-		// something next names them — and the cursor kept beside it means nothing
-		// will.
 		const db = freshDatabase();
 		await bindConnection(db, DROPBOX);
 		const unreadable = [{ remoteId: 'id:9', path: 'Work/old.svg' }];
@@ -231,7 +215,6 @@ describe('binding a connection', () => {
 		await bindConnection(db, { connectionId: 'dropbox-2', provider: 'dropbox' });
 
 		expect((await db.syncState.get(DROPBOX.connectionId))?.unreadable).toEqual(unreadable);
-		// Another account's files are not this one's: a new source lists none.
 		expect((await db.syncState.get('dropbox-2'))?.unreadable).toBeUndefined();
 	});
 
@@ -248,9 +231,6 @@ describe('binding a connection', () => {
 	it('gives way when rows from two connections want one path', async () => {
 		const db = freshDatabase();
 		const local = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
-		// On the device too, not on a connection of its own: rows under another
-		// connection stay there now, so the only collision binding can meet is
-		// between two spellings of a path the device itself holds.
 		const stray = await createDrawing(db, {
 			title: 'plan',
 			folderPath: 'work',
@@ -261,7 +241,6 @@ describe('binding a connection', () => {
 
 		const paths = (await listDrawings(db)).map((drawing) => drawing.path.toLowerCase());
 		expect(new Set(paths).size).toBe(2);
-		// And one folder: `Work` and `work` are one directory on the remote.
 		expect(await folderTree(db)).toHaveLength(1);
 		expect([
 			(await drawingById(db, local.id))?.text,
@@ -280,7 +259,6 @@ describe('binding a connection', () => {
 		await createFolder(db, 'work');
 		await createFolder(db, 'Inner', { parentPath: 'work' });
 		const deep = await createDrawing(db, { folderPath: 'work/Inner', title: 'Deep' });
-		// Pushed long ago: nothing is owed for what is already there.
 		await db.opQueue.clear();
 
 		await bindConnection(db, { connectionId: 'stale', provider: 'dropbox' });
@@ -312,7 +290,6 @@ describe('binding a connection', () => {
 		const drawings = await db.drawings.toArray();
 		const folders = await db.folders.toArray();
 		const ops = await db.opQueue.toArray();
-		// Fails after every row has been moved, at the last write of all.
 		Object.assign(db.opQueue, {
 			add: () => Promise.reject(new Error('quota exceeded')),
 		});
@@ -330,7 +307,6 @@ describe('binding or letting go on a condition', () => {
 	it('does nothing once the device has been bound or let go since', async () => {
 		const { db, plan } = await usedLocally();
 		const before = await bindingCount(db);
-		// And back again: where it is now says nothing about what happened.
 		await bindConnection(db, DROPBOX);
 		await detachConnection(db, { connectionId: DROPBOX.connectionId });
 		await bindConnection(db, DROPBOX);
@@ -368,7 +344,6 @@ describe('binding or letting go on a condition', () => {
 				ifUnchangedSince: await bindingCount(db),
 			})
 		).toBe(true);
-		// Nothing of it was ever sent, so it is kept where it is, detached.
 		expect((await db.syncState.get(DROPBOX.connectionId))?.detached).toBeDefined();
 	});
 });
@@ -380,15 +355,11 @@ describe('connecting an account', () => {
 		await bindConnection(db, { ...DROPBOX, accountId: 'dbid:1' });
 		expect((await db.syncState.get(DROPBOX.connectionId))?.accountId).toBe('dbid:1');
 
-		// An account the API could not name belongs to nobody the device knows.
 		await bindConnection(db, { connectionId: 'dropbox-2', provider: 'dropbox' });
 		expect((await db.syncState.get('dropbox-2'))?.accountId).toBeUndefined();
 	});
 
 	it('keeps both when a drawing from the device’s own pile meets one of its id, and what it owes follows', async () => {
-		// One file read into two places: the id travels in the file, so a drawing
-		// of the device's own can carry the id of one the source already holds.
-		// A bind puts them under one connection, where a key can name only one.
 		const db = freshDatabase();
 		await bindConnection(db, { ...DROPBOX, accountId: 'dbid:1' });
 		await finishImport(db, DROPBOX.connectionId);
@@ -407,8 +378,6 @@ describe('connecting an account', () => {
 		const rows = await db.drawings.where('connectionId').equals(DROPBOX.connectionId).toArray();
 		const says = (row: DrawingRecord, words: string) => row.text.includes(`<desc>${words}`);
 		expect(rows.filter((row) => says(row, 'hers') || says(row, 'mine'))).toHaveLength(2);
-		// The one already there keeps its id, and its file; the newcomer is
-		// named again, and is owed a write under the name it has now.
 		expect(rows.find((row) => says(row, 'hers'))).toMatchObject({
 			id: hers.id,
 			remoteId: 'ada:1',
@@ -427,10 +396,6 @@ describe('connecting an account', () => {
 		await bindConnection(db, { ...DROPBOX, accountId: 'dbid:1' });
 		const drawing = await createDrawing(db, { title: 'Plan' });
 
-		// A connection id from somewhere else — another tab's flow, a stale
-		// deep link. Recorded, it would leave the app showing a source with no
-		// rows, and every drawing written from then on filed under it: invisible,
-		// and synced by nothing.
 		expect(await showConnection(db, 'c-nowhere')).toBe(false);
 
 		expect(await activeConnectionId(db)).toBe(DROPBOX.connectionId);
@@ -440,43 +405,34 @@ describe('connecting an account', () => {
 	it('falls back to a source it has when the recorded choice names one it does not', async () => {
 		const db = freshDatabase();
 		await bindConnection(db, { ...DROPBOX, accountId: 'dbid:1' });
-		// What another tab disconnecting that source leaves behind, for a moment,
-		// in a tab that recorded the choice before it went.
 		await db.prefs.put({ key: ACTIVE_CONNECTION_KEY, value: 'c-gone' });
 
 		expect(await activeConnectionId(db)).toBe(DROPBOX.connectionId);
-		// And with nothing at all connected, the device itself.
 		await db.syncState.clear();
 		expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
 	});
 
 	it('falls back to a live source before a detached one, and to a detached one before the device', async () => {
 		const db = freshDatabase();
-		// Detached first, so it is the first row: the order IndexedDB hands the
-		// rows back in must not be what decides.
 		await bindConnection(db, { connectionId: 'a-detached', provider: 'dropbox' });
 		await createDrawing(db, { title: 'Never sent' });
 		await detachConnection(db, { connectionId: 'a-detached' });
 		await bindConnection(db, { connectionId: 'b-live', provider: 'dropbox' });
 		await bindConnection(db, { connectionId: 'c-live', provider: 'dropbox' });
 
-		// The chosen source, whatever it is — a detached one included.
 		await showConnection(db, 'a-detached');
 		expect(await activeConnectionId(db)).toBe('a-detached');
 		await showConnection(db, 'c-live');
 		expect(await activeConnectionId(db)).toBe('c-live');
 
-		// No usable choice: the first live source, not the first row.
 		await db.prefs.delete(ACTIVE_CONNECTION_KEY);
 		expect(await activeConnectionId(db)).toBe('b-live');
 		await db.prefs.put({ key: ACTIVE_CONNECTION_KEY, value: 'c-gone' });
 		expect(await activeConnectionId(db)).toBe('b-live');
 
-		// No live source: the detached one, which is what there is to show.
 		await db.syncState.bulkDelete(['b-live', 'c-live']);
 		expect(await activeConnectionId(db)).toBe('a-detached');
 
-		// Nothing at all: the device.
 		await db.syncState.clear();
 		expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
 	});
@@ -495,7 +451,6 @@ describe('connecting an account', () => {
 		const owed = await queued(db);
 
 		await detachConnection(db, { connectionId: DROPBOX.connectionId });
-		// And one this device never had, which is already true and changes nothing.
 		await detachConnection(db, { connectionId: 'c-stranger' });
 
 		expect(await db.syncState.get(DROPBOX.connectionId)).toBeUndefined();
@@ -517,7 +472,6 @@ describe('connecting an account', () => {
 			mode: 'resume',
 			from: [DROPBOX.connectionId],
 		});
-		// Another account, at the same provider or not, is a stranger to it.
 		expect(await bindingMode(db, { ...asked, accountId: 'dbid:2' })).toEqual({
 			mode: 'copy',
 			from: [],
@@ -525,14 +479,11 @@ describe('connecting an account', () => {
 		expect(
 			await bindingMode(db, { ...asked, provider: 'onedrive', accountId: 'dbid:1' })
 		).toEqual({ mode: 'copy', from: [] });
-		// So is one the API does not name: it cannot be said to be anybody's.
 		expect(await bindingMode(db, asked)).toEqual({ mode: 'copy', from: [] });
-		// The same connection coming back moves nothing: its rows never left it.
 		expect(await bindingMode(db, { ...DROPBOX, accountId: 'dbid:1' })).toEqual({
 			mode: 'copy',
 			from: [],
 		});
-		// And a source that is still live is nobody's to take, same account or not.
 		await bindConnection(db, { connectionId: 'c-live', provider: 'dropbox', accountId: 'x' });
 		expect(await bindingMode(db, { ...asked, accountId: 'x' })).toEqual({
 			mode: 'copy',
@@ -588,12 +539,8 @@ describe('checking a resumed connection against its remote', () => {
 	});
 
 	it('cuts loose only the connection’s own rows, never another account’s', async () => {
-		// The dangerous shape, and it needs no user mistake: the scheduler calls
-		// `verifyResume` itself before the first sync of a resumed connection.
 		const { db } = await heldThenDisconnected();
 		await bindConnection(db, { connectionId: 'dropbox-2', ...ACCOUNT });
-		// A second source, connected alongside while the first is still waiting
-		// to be verified.
 		await bindConnection(db, { connectionId: 'c-cy', provider: 'dropbox', accountId: 'cy' });
 		const theirs = await createDrawing(db, { connectionId: 'c-cy', title: 'Cy' });
 		await updateDrawing(db, theirs.id, { remoteId: 'cy:1', dirty: 0 });
@@ -601,19 +548,13 @@ describe('checking a resumed connection against its remote', () => {
 
 		expect(await verifyResume(db, 'dropbox-2', empty)).toBe('copied');
 
-		// Cy's drawing is untouched. Swept into the connection being copied, it
-		// would be dirty, queued, and pushed into an account it has nothing to do
-		// with — with nobody asked.
 		const row = await drawingById(db, theirs.id);
 		expect(row?.connectionId).toBe('c-cy');
 		expect(row?.remoteId).toBe('cy:1');
 		expect(row?.dirty).toBe(0);
-		// It still owes the write it was created with, to its own source — never
-		// to the connection that was being verified.
 		expect((await queued(db)).filter((op) => op[2] === row?.path).map((op) => op[0])).toEqual([
 			'c-cy',
 		]);
-		// And the connection that was verified really was cut loose.
 		expect(
 			(await db.drawings.where('connectionId').equals('dropbox-2').toArray()).every(
 				(drawing) => drawing.remoteId === undefined && drawing.dirty === 1
@@ -644,7 +585,6 @@ describe('checking a resumed connection against its remote', () => {
 
 	it('looks past a drawing deleted elsewhere for one that is still there', async () => {
 		const { db, fake, plan, entryOf } = await heldThenDisconnected();
-		// The most recently written, which is looked for first.
 		await saveDrawing(db, plan.id, svgOf('# Plan\n\nnewest\n'));
 		await fake.delete(entryOf(plan.path));
 		await bindConnection(db, { connectionId: 'dropbox-2', ...ACCOUNT });
@@ -663,7 +603,6 @@ describe('checking a resumed connection against its remote', () => {
 			provider: fake,
 			store: createDexieSyncStore(db, { connectionId: 'dropbox-1' }),
 		});
-		// Both inside one top-level folder, the way many people keep them.
 		await createFolder(db, 'Work');
 		await createFolder(db, 'Old', { parentPath: 'Work' });
 		await createDrawing(db, { folderPath: 'Work/Old', title: 'Kept', text: svgOf('# Kept\n') });
@@ -681,7 +620,6 @@ describe('checking a resumed connection against its remote', () => {
 		);
 		await engine.sync();
 		await engine.sync();
-		// Every one of them written in since and not sent, so every one is kept.
 		await db.drawings.where('connectionId').equals('dropbox-1').modify({ dirty: 1 });
 		await detachConnection(db, { connectionId: 'dropbox-1' });
 		await fake.delete(fake.snapshot().find((entry) => entry.path === 'Work/Project')!);
@@ -722,12 +660,6 @@ describe('checking a resumed connection against its remote', () => {
 	});
 
 	it('takes a file that is no longer UTF-8 text for one that is still there', async () => {
-		// Every drawing's file re-saved by some other tool in its own encoding. Each
-		// read fails the same way however often it is asked, so counted as "could
-		// not be asked" the connection never verifies; and the files are there,
-		// which is all this asks. The sync that follows lets go of the drawings.
-		// Held, so that they are kept through the disconnect and there is a
-		// resume to check: drawings the remote had in full went with the source.
 		const { db, fake } = await heldThenDisconnected();
 		fake.snapshot()
 			.filter((entry) => entry.kind === 'file' && entry.path.endsWith('.svg'))
@@ -785,7 +717,6 @@ describe('checking a resumed connection against its remote', () => {
 		};
 
 		expect(await verifyResume(db, 'dropbox-2', slow)).toBe('superseded');
-		// Detached, and still not vouched for: nothing it holds has been found.
 		expect(await db.syncState.get('dropbox-2')).toMatchObject({
 			detached: { reason: 'revoked' },
 			resumeUnverified: true,
@@ -800,7 +731,6 @@ describe('resuming onto a connection that already has rows in the way', () => {
 		const drawing = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
 		await updateDrawing(db, drawing.id, { remoteId: 'id:1', remoteVersion: 'v1', dirty: 0 });
 		await db.opQueue.clear();
-		// Written in and never sent, so the disconnect keeps it, file and all.
 		await saveDrawing(db, drawing.id, svgOf('# Plan\n\nedited\n'));
 		await detachConnection(db, { connectionId: DROPBOX.connectionId });
 		expect((await drawingById(db, drawing.id))?.remoteId).toBe('id:1');
@@ -829,8 +759,6 @@ describe('resuming onto a connection that already has rows in the way', () => {
 		await db.folders.update([DROPBOX.connectionId, 'Work'], { remoteId: 'folder:1' });
 		await db.folders.update([DROPBOX.connectionId, 'Work/Inner'], { remoteId: 'folder:2' });
 		await db.opQueue.clear();
-		// A drawing in it that was never sent, which is what keeps the folders
-		// above it on the device through the disconnect, still naming theirs.
 		const drawing = await createDrawing(db, { folderPath: 'Work/Inner', title: 'Deep' });
 		await detachConnection(db, { connectionId: DROPBOX.connectionId });
 		expect((await db.folders.get([DROPBOX.connectionId, 'Work/Inner']))?.remoteId).toBe(
@@ -850,7 +778,6 @@ describe('resuming onto a connection that already has rows in the way', () => {
 	});
 });
 
-/** Remote files a person would see, by path. */
 const filesOn = (fake: ReturnType<typeof createFakeProvider>) =>
 	fake
 		.snapshot()
@@ -861,19 +788,10 @@ const ACCOUNT = { provider: 'dropbox', accountId: 'dbid:1' } as const;
 
 interface Held {
 	db: DrawDatabase;
-	/** The first of the two drawings, as it stood once synced. */
 	plan: DrawingRecord;
 	other: DrawingRecord;
 }
 
-/**
- * Two drawings synced with an account, then disconnected — which deletes the
- * server's connection, so connecting the same account again gets a new id.
- *
- * `unsent` is what the device does between the last sync and the disconnect:
- * the only thing a disconnect keeps. With none, everything the source held is
- * on the remote and nothing of it stays here.
- */
 const syncedThenDisconnected = async (
 	unsent: (held: Held) => Promise<void> = () => Promise.resolve()
 ) => {
@@ -920,14 +838,12 @@ const syncedThenDisconnected = async (
 			const verdict = await verifyResume(db, 'dropbox-2', fake);
 			const calls = fake.callLog().length;
 			const outcome = await engineFor('dropbox-2').sync();
-			// And once more, for the echo of anything it pushed.
 			await engineFor('dropbox-2').sync();
 			return { outcome, verdict, calls: fake.callLog().slice(calls) };
 		},
 	};
 };
 
-/** The same, with both drawings written in since they were last sent: both are kept. */
 const heldThenDisconnected = () =>
 	syncedThenDisconnected(async ({ db, plan, other }) => {
 		await saveDrawing(db, plan.id, svgOf('# Plan\n\nheld\n'));
@@ -938,13 +854,11 @@ describe('connecting the same account again after a disconnect', () => {
 	it('brings every drawing back, sending nothing, when nothing was left unsent', async () => {
 		const { db, fake, plan, reconnect } = await syncedThenDisconnected();
 		const files = filesOn(fake);
-		// The remote has all of it, so none of it stays here.
 		expect(await db.drawings.count()).toBe(0);
 		expect(await db.syncState.count()).toBe(0);
 
 		const { outcome, verdict, calls } = await reconnect();
 
-		// Nothing was resumed, so there was nothing to check: a new connection.
 		expect(verdict).toBe('verified');
 		expect(outcome.conflicts).toEqual([]);
 		expect(calls.filter((call) => call.op === 'write')).toEqual([]);
@@ -958,7 +872,6 @@ describe('connecting the same account again after a disconnect', () => {
 		const { db, fake, plan, other, reconnect } = await syncedThenDisconnected(async (held) => {
 			await saveDrawing(held.db, held.plan.id, svgOf('# Plan\n\nwritten and not sent\n'));
 		});
-		// Only what the remote lacks stayed: the edited drawing, still naming its file.
 		expect(
 			(await db.drawings.toArray()).map((drawing) => [drawing.id, drawing.remoteId])
 		).toEqual([[plan.id, plan.remoteId]]);
@@ -969,7 +882,6 @@ describe('connecting the same account again after a disconnect', () => {
 		expect(outcome.conflicts).toEqual([]);
 		expect(fake.contentAt(plan.path)).toContain('written and not sent');
 		expect((await drawingById(db, plan.id))?.text).toContain('written and not sent');
-		// And the one that was removed is back, from the first full scan.
 		expect((await listDrawings(db)).map((drawing) => drawing.id).sort()).toEqual(
 			[plan.id, other.id].sort()
 		);
@@ -980,7 +892,6 @@ describe('connecting the same account again after a disconnect', () => {
 		const { db, fake, plan, reconnect } = await syncedThenDisconnected(async (held) => {
 			await saveDrawing(held.db, held.plan.id, svgOf('# Plan\n\nbefore\n'));
 		});
-		// Still the source showing, so this is where writing goes.
 		expect(await activeConnectionId(db)).toBe('dropbox-1');
 		await saveDrawing(db, plan.id, svgOf('# Plan\n\nbefore, and after\n'));
 		await createFolder(db, 'Later');
@@ -1043,7 +954,6 @@ describe('connecting the same account again after a disconnect', () => {
 		const { db, fake, plan, reconnect } = await syncedThenDisconnected(async (held) => {
 			await deleteDrawing(held.db, held.plan.id);
 		});
-		// The tombstone is what is owed, and it is all that stayed.
 		expect(
 			(await db.drawings.toArray()).map((drawing) => [drawing.id, drawing.deletedLocally])
 		).toEqual([[plan.id, 1]]);
@@ -1079,7 +989,6 @@ describe('connecting the same account again after a disconnect', () => {
 				title: 'Unqueued',
 				text: svgOf('# U\n'),
 			});
-			// Rows from before local writers queued anything have nothing queued.
 			await held.db.opQueue.clear();
 		});
 		const made = (await db.drawings.toArray()).find((drawing) => drawing.title === 'Unqueued')!;
@@ -1109,7 +1018,6 @@ describe('connecting the same account again after a disconnect', () => {
 });
 
 describe('a sync still at the network when the connection changes', () => {
-	/** An engine for `connectionId` whose pull waits until `release` is called. */
 	const heldPull = async (db: DrawDatabase, connectionId: string) => {
 		const fake = createFakeProvider();
 		await fake.ensureRoot();
@@ -1139,8 +1047,6 @@ describe('a sync still at the network when the connection changes', () => {
 		await bindConnection(db, DROPBOX);
 		const { release, running } = await heldPull(db, DROPBOX.connectionId);
 
-		// Nothing of it was ever sent, so the source stays, detached — and the
-		// store refuses a detached source as it refuses one that has gone.
 		await detachConnection(db, { connectionId: DROPBOX.connectionId });
 		release();
 		await running;
@@ -1181,12 +1087,6 @@ describe('a sync still at the network when the connection changes', () => {
 		release();
 		await running;
 
-		// This used to be about damage control: the rows had been dragged onto the
-		// new connection underneath the pull, so the pull's own writes had to be
-		// refused or they would have landed in the wrong account. Sources are
-		// independent now, so there is nothing to refuse — the pull finishes into
-		// the source it was started for, which is still connected, and the source
-		// the user has switched to is untouched by it.
 		expect((await db.syncState.toArray()).map((state) => state.connectionId).sort()).toEqual([
 			DROPBOX.connectionId,
 			'dropbox-2',
@@ -1198,8 +1098,6 @@ describe('a sync still at the network when the connection changes', () => {
 		expect(onFirst.map((drawing) => drawing.id)).toEqual(
 			expect.arrayContaining([plan.id, deep.id])
 		);
-		// And what the pull was for actually arrived, rather than being thrown
-		// away because the user looked at something else while it was in flight.
 		expect(onFirst.map((drawing) => drawing.path)).toContain('Arrived/new.svg');
 		expect(await db.drawings.where('connectionId').equals('dropbox-2').count()).toBe(0);
 	});
@@ -1220,7 +1118,6 @@ describe('a device used before connecting, then connected', () => {
 		});
 
 		expect((await engine.sync()).status).toBe('ok');
-		// What the scheduler does once a first sync is through.
 		await finishImport(db, DROPBOX.connectionId);
 
 		const files = Object.fromEntries(
@@ -1240,8 +1137,6 @@ describe('a device used before connecting, then connected', () => {
 	});
 
 	it('keeps both when the remote already has a different version of a drawing', async () => {
-		// The same drawing, synced from this device to an earlier connection and
-		// edited since on another: the same id in the file, different words.
 		const { db, plan } = await usedLocally();
 		await saveDrawing(db, plan.id, svgOf('# Plan\n\nmine\n'));
 		const fake = createFakeProvider();

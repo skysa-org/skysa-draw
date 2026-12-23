@@ -1,26 +1,6 @@
 import type { ElementPlace } from '../document/elements.js';
 import type { RowDrop } from './LayerRow.js';
 
-/**
- * Where a vector layer's items dragged in the layers panel would land
- * (docs/ARCHITECTURE.md §7, "The interface"), as a place among a vector
- * layer's elements (`ElementPlace`, `document/elements.ts`). Pure, over the
- * panel's rows top first; the panel measures the rows and draws what this
- * says, as `layerDrop.ts` is for layers.
- *
- * Items land among the items of a layer that takes them, a vector layer that
- * is a `<g>` and is not held, locked or hidden, itself or by a group
- * (`isLayerHeld`): their own layer, or another. Over one of its items' rows
- * the upper half is the gap over that row, which in paint order is above that
- * element, and the lower half the gap under it, below the element. Over the
- * layer's own row is on top of its elements, the row lit as a group's is for
- * into it: the way to a layer shown collapsed, or to one of a single element,
- * which has no items' rows. Anywhere else is no place: a raster layer's row,
- * a group's, a held or a loose layer's, and past the rows, since a gap
- * between layers is a place for layers, not elements. Whether a place can be
- * had at all, and would move anything, is `canMoveElements`'s to say.
- */
-
 /** A row as the drop reads it: a layer's, with how many elements it holds, or an item's, with its position among them. */
 export type ItemDropRow = Readonly<{
 	layerId: string;
@@ -50,7 +30,6 @@ export const itemDropAt = (
 	if (row === undefined || !row.takesItems) return undefined;
 	const { layerId } = row;
 	if (row.kind === 'layer') return { kind: 'into', place: { layerId, index: row.count } };
-	// Over the row is above its element in paint order, directly below the next one up.
 	const over = y < (row.top + row.bottom) / 2;
 	return {
 		kind: 'gap',

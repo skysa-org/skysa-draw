@@ -21,14 +21,6 @@ import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * Layer via copy and layer via cut on a vector layer
- * (docs/decisions/0004-the-interface.md, "The context menu"): the selected
- * elements in a new layer above theirs, in the same place, as one step that
- * undoes to the file's own bytes; and select inverse among a layer's
- * elements. Real documents, as the editor opens them.
- */
-
 const GRADIENT = 'url(#sky)';
 
 const DRAWING = `<?xml version="1.0" encoding="UTF-8"?>
@@ -46,7 +38,6 @@ const DRAWING = `<?xml version="1.0" encoding="UTF-8"?>
 </svg>
 `;
 
-/** The same, as another tool wrote it: no kind, no app namespace, and Inkscape's name. */
 const FOREIGN = `<svg xmlns="${SVG_NAMESPACE}" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" viewBox="0 0 10 10">
   <g id="a" inkscape:label="Pictures">
     <rect width="1" height="1"/>
@@ -66,7 +57,6 @@ const layer = (document: EditorDocument, id: string): Element => {
 	return found;
 };
 
-/** What each layer draws: the local names of its elements, bottom to top. */
 const drawn = (document: EditorDocument, id: string): readonly string[] =>
 	elementsOf(layer(document, id)).map((element) => element.localName);
 
@@ -91,10 +81,8 @@ describe('layer via copy, on a vector layer', () => {
 		expect(copy.getAttribute('transform')).toBe('translate(5 5)');
 		expect(copy.getAttribute('opacity')).toBe('0.5');
 		expect(copy.getAttribute('style')).toBe('mix-blend-mode:multiply');
-		// Its own name is its number, as a new layer's is.
 		expect(copy.getAttributeNS(DRAWING_NAMESPACE, 'name')).toBeNull();
 		expect(layersOf(document.root)[1]?.name).toBeUndefined();
-		// What is copied has ids of its own, its gradient with it.
 		const rect = copy.querySelector('rect');
 		expect(rect?.getAttribute('id')).toBe('hull-copy');
 		expect(rect?.getAttribute('fill')).toBe('url(#sky-copy)');
@@ -134,11 +122,9 @@ describe('layer via cut, on a vector layer', () => {
 		expect(drawn(document, 'layer-1')).toEqual(['circle', 'path']);
 		expect(drawn(document, made.id)).toEqual(['rect']);
 		const rect = layer(document, made.id).querySelector('rect');
-		// Moved, not copied: the other layer's `<use>` still finds it.
 		expect(rect?.getAttribute('id')).toBe('hull');
 		expect(rect?.getAttribute('fill')).toBe('url(#sky-copy)');
 		expect(document.root.querySelectorAll('[id="hull"]')).toHaveLength(1);
-		// What stays keeps its gradient, and the old layer its name.
 		expect(layer(document, 'layer-1').querySelector('linearGradient')?.id).toBe('sky');
 		expect(layersOf(document.root)[0]?.name).toBe('Boats');
 	});
@@ -173,7 +159,6 @@ describe('layer via cut, on a vector layer', () => {
 	});
 });
 
-/** A context over a real document, as the viewport gives one, on `layerId`. */
 const contextFor = (document: EditorDocument, layerId: string) => {
 	window.document.body.appendChild(document.root);
 	const overlay = window.document.createElementNS(SVG_NAMESPACE, 'svg');
@@ -218,7 +203,6 @@ describe('the selection’s actions on a vector layer', () => {
 		expect(selectedBox(context)).toBeUndefined();
 		const [rect] = elementsOf(layer(document, 'layer-1'));
 		context.selection.set([rect as Element]);
-		// jsdom measures nothing, so the box is the layer's translation alone.
 		expect(selectedBox(context)).toMatchObject({ x: 5, y: 5 });
 	});
 

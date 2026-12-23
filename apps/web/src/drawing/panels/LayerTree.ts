@@ -1,13 +1,6 @@
 import type { LayerInfo } from '../document/model.js';
 import type { DropRow } from './layerDrop.js';
 
-/**
- * The layers as the panel's tree of rows (docs/ARCHITECTURE.md §7, "The
- * interface"): top first, a group above what it holds, as a folder is, and a
- * collapsed group's layers without rows. Which groups are collapsed is the
- * editor's, never the file's, so collapsing changes nothing in the drawing.
- */
-
 export type Row = Readonly<{
 	layer: LayerInfo;
 	/** Its place in document order, from the bottom: what an unnamed layer from elsewhere is called by. */

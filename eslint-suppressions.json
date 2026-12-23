@@ -1,0 +1,97 @@
+{
+  "apps/web/src/components/account/useAsked.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/shell/PathBar.tsx": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/shell/UpdatePrompt.tsx": {
+    "skysa/no-effects": {
+      "count": 2
+    }
+  },
+  "apps/web/src/components/sidebar/FolderTree.tsx": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ui/DialogForm.tsx": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/components/ui/useDropMenu.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/Editor.tsx": {
+    "skysa/no-effects": {
+      "count": 3
+    }
+  },
+  "apps/web/src/drawing/Viewport.tsx": {
+    "skysa/no-effects": {
+      "count": 3
+    }
+  },
+  "apps/web/src/drawing/panels/itemWindow.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/panels/usePreview.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/areaTransform.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/heldView.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/selectionFollows.ts": {
+    "skysa/no-effects": {
+      "count": 4
+    }
+  },
+  "apps/web/src/drawing/viewport/selectionShown.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/drawing/viewport/toolHandover.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/routes/-home/Library.tsx": {
+    "skysa/no-effects": {
+      "count": 2
+    }
+  },
+  "apps/web/src/routes/-home/connectNotice.ts": {
+    "skysa/no-effects": {
+      "count": 4
+    }
+  },
+  "apps/web/src/routes/-home/useAddress.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  },
+  "apps/web/src/routes/-home/useOpenPlace.ts": {
+    "skysa/no-effects": {
+      "count": 1
+    }
+  }
+}

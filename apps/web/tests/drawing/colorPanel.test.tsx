@@ -5,14 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { ColorPanel } from '../../src/drawing/panels/ColorPanel.js';
 import { DEFAULT_TOOL_OPTIONS } from '../../src/drawing/tools/types.js';
 
-/**
- * The color panel (docs/ARCHITECTURE.md §7, "The interface"), which the tool
- * bar's colors open and close: the fill and the stroke, each a stacked group
- * with its name over its row and the colors used lately under it, as Fill…'s
- * groups are; and in the header the swap and the reset, which the tool bar
- * has no control for, each with the key that does what it does.
- */
-
 const renderPanel = (recent: readonly string[] = []) => {
 	const onColor = vi.fn();
 	const onSwap = vi.fn();

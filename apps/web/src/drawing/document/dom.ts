@@ -3,14 +3,6 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { boundDrawingPrefix } from './layers.js';
 import { XLINK_NAMESPACE, XMLNS_NAMESPACE } from './namespaces.js';
 
-/**
- * What the commands share (docs/ARCHITECTURE.md §7, "Commands and history"):
- * an element's attributes kept and put back in their order, a namespace
- * declaration taken back, the indentation a new sibling is given, the ids and
- * the references between elements. Nothing here records an undo; the commands
- * in `commands.ts` and beside it do, around these.
- */
-
 export type SavedAttribute = Readonly<{ namespace: string | null; name: string; value: string }>;
 
 export const attributesOf = (element: Element): readonly SavedAttribute[] =>
@@ -84,7 +76,6 @@ export const definitionById = (root: Element, id: string, localName: string): El
 		(element) => element.getAttribute('id') === id
 	);
 
-/** `url(#id)` alone, with or without quotes, as a `mask` or a `filter` names what it uses. */
 const SOLE_URL = /^url\(\s*(['"]?)#([^'")\s]+)\1\s*\)$/;
 
 /** The id a `mask`, `filter` or `clip-path` value names, where it is one `url(#…)` and nothing else. */
@@ -95,7 +86,6 @@ export const soleReference = (value: string | null): string | undefined => {
 
 const REFERENCE = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
 
-/** The ids an attribute's value refers to: every `url(#…)` in it, and a whole `#…` link. */
 const referencedIds = (attribute: Attr): readonly string[] => {
 	const urls = [...attribute.value.matchAll(REFERENCE)].map((match) => match[2] ?? '');
 	const isLink =

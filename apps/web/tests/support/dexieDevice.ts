@@ -12,7 +12,6 @@ import { watchedDatabase } from './db.js';
 import { drawingById, fileAdded, lazily, queuedRow, svgOf } from './drawingRows.js';
 import { holding, otherTab } from './otherTab.js';
 
-/** What this app hands its scheduler of its own. */
 const APP: AppSchedulerOptions = { lockName: SYNC_LOCK, document: DRAW_FORMAT, syncsHidden };
 
 /**
@@ -42,13 +41,10 @@ export const dexieDevice = (): ClientDevice => {
 			return { id: drawing.id, path: drawing.path };
 		},
 		edit: async (connectionId, id, body, { lazy = false } = {}) => {
-			// This app queues no write lazily; an app that does stands in.
 			if (lazy) await lazily(db, id, svgOf(body));
 			else await saveDrawing(db, id, svgOf(body), { connectionId });
 		},
 		attach: async (connectionId, documentId, name, bytes) => {
-			// This app adds no file beside a drawing yet; what adding one will do
-			// stands in (`fileAdded`).
 			const drawing = await drawingById(db, documentId);
 			if (drawing === undefined) throw new Error(`No drawing with id ${documentId}`);
 			await fileAdded(db, {
@@ -93,15 +89,11 @@ export const dexieDevice = (): ClientDevice => {
 			});
 		},
 		letGo: async (connectionId, { unsent = false } = {}) => {
-			// What keeps a source detached rather than forgotten is a drawing it
-			// never sent: one is made here unless the test has queued something
-			// already.
 			const queued = await db.opQueue.where('connectionId').equals(connectionId).count();
 			if (unsent && queued === 0) await createDrawing(db, { connectionId, title: 'Unsent' });
 			await detachConnection(db, { connectionId });
 		},
 		reconnect: (connectionId) =>
-			// One transaction, which a live query may never show the middle of.
 			db.transaction('rw', db.tables, async () => {
 				await detachConnection(db, { connectionId });
 				await bindConnection(db, { connectionId, provider: 'dropbox' });

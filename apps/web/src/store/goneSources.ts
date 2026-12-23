@@ -10,8 +10,9 @@ import type { SyncStateRecord } from './db.js';
  * editor in this tab may still be holding text for one of them — typed while the
  * server was being asked, or a save that had been failing — and when that text
  * arrives the drawing is made again under its own source, which has to be made
- * again too (skysa-notes' `ensureDetached`, which has not come across yet:
- * `saveDrawing` refuses a gone row for now). Made from this, the row
+ * again too. The editor's own session keeps whose its source was for that
+ * (`sourceToHold` in `store/detached.ts`), so nothing asks this yet, and
+ * `saveDrawing` refuses a gone row. Made from this, the row
  * says whose it is, so the panel can name it and connecting the same account
  * again takes the drawing home; made from nothing, it is "A source" that can only
  * be downloaded or discarded.
@@ -24,25 +25,29 @@ export type SourceIdentity = Pick<
 	'provider' | 'accountId' | 'displayName' | 'clientId'
 >;
 
+/** Whose a source is, and nothing of how it stood. */
+export const identityOf = ({
+	provider,
+	accountId,
+	displayName,
+	clientId,
+}: SyncStateRecord): SourceIdentity => ({
+	...(provider === undefined ? {} : { provider }),
+	...(accountId === undefined ? {} : { accountId }),
+	...(displayName === undefined ? {} : { displayName }),
+	clientId,
+});
+
 const gone = new Map<string, SourceIdentity>();
 
 export const goneSources = {
-	/** The source's row as it was, the moment it went. */
 	remember: (state: SyncStateRecord): void => {
-		const { provider, accountId, displayName, clientId } = state;
-		gone.set(state.connectionId, {
-			...(provider === undefined ? {} : { provider }),
-			...(accountId === undefined ? {} : { accountId }),
-			...(displayName === undefined ? {} : { displayName }),
-			clientId,
-		});
+		gone.set(state.connectionId, identityOf(state));
 	},
 	recall: (connectionId: string): SourceIdentity | undefined => gone.get(connectionId),
-	/** Bound again under the same id: no longer gone, and its row says whose it is. */
 	forget: (connectionId: string): void => {
 		gone.delete(connectionId);
 	},
-	/** Nothing remembered, as a new page life starts. For tests, where a file is one page life. */
 	clear: (): void => {
 		gone.clear();
 	},

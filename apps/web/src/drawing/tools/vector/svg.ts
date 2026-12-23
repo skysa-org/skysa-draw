@@ -41,7 +41,6 @@ export const createSvg = (
  */
 export const CHROME_STYLE = 'stroke: var(--accent, #2563eb); fill: var(--bg, #ffffff)';
 
-/** What a mark is drawn in where neither color is set: SVG's own default fill. */
 const DEFAULT_INK = '#000000';
 
 /**

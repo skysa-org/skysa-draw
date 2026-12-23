@@ -3,12 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Slider } from '../../src/components/ui/Slider.js';
 
-/**
- * A number in a range (docs/ARCHITECTURE.md §7, "The interface"): the native
- * range input, named by its label alone, saying its value as the read-out
- * beside it does, and that read-out no live region of its own.
- */
-
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 describe('Slider', () => {

@@ -1,15 +1,9 @@
 import { sanitizeFolderName, slugify } from '@skysa/draw-core';
 import { extensionForType } from '@skysa/storage';
 
-/**
- * A file handed to the user (docs/ARCHITECTURE.md §7, "Export"), through
- * `files/download.ts`.
- */
-
 /** How long an export's `blob:` URL is kept before it is let go (`download`). */
 export const REVOKE_AFTER_MS = 40_000;
 
-/** A name's extension, where it is one an export is given, so `plan.png` is not saved as `plan.png.png`. */
 const EXPORT_EXTENSION = /\.(?:png|jpe?g|webp|svg)$/i;
 
 /**

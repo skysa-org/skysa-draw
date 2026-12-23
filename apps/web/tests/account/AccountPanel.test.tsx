@@ -30,10 +30,8 @@ import {
 	statusLine,
 } from './support.js';
 
-/** Nothing is connected: what the line at the end of the panel says then. */
 const NOTHING_CONNECTED = 'On this device only';
 
-/** A connected source in front, synced, with its credential held. */
 const connected = async () => {
 	const db = freshDatabase();
 	await bindConnection(db, {
@@ -52,7 +50,6 @@ describe('the account panel, with nothing connected', () => {
 		renderPanel(clientWith(), freshDatabase());
 
 		const line = await screen.findByText(NOTHING_CONNECTED);
-		// No account to name, so no tooltip.
 		expect(line.getAttribute('title')).toBeNull();
 		expect(
 			await screen.findByRole('button', { name: 'Connect storage provider' })
@@ -75,8 +72,6 @@ describe('the account panel, with nothing connected', () => {
 
 		await screen.findByText(NOTHING_CONNECTED);
 		await settled();
-		// A device that holds nothing has no row for its drawings, and nothing
-		// to download.
 		expect(screen.queryByRole('button', { name: 'Options for “This device”' })).toBeNull();
 
 		await createDrawing(db, { title: 'Plan' });
@@ -107,13 +102,11 @@ describe('connecting storage', () => {
 		expect(within(question).getByText(/will move/).textContent).toBe(
 			'Your 1 folder and 2 drawings on this device will move into Dropbox and sync there. Cancel to keep them on this device only.'
 		);
-		// The answer has the focus, as in every question this app asks.
 		await waitFor(() => {
 			expect(document.activeElement).toBe(
 				within(question).getByRole('button', { name: 'Connect and move' })
 			);
 		});
-		// Nothing has been started while the question is out.
 		expect(started).not.toHaveBeenCalled();
 		expect(await db.credentials.get(PENDING_CREDENTIAL_ID)).toBeUndefined();
 
@@ -124,7 +117,6 @@ describe('connecting storage', () => {
 		const button = within(menu).getByRole('button', { name: 'Dropbox' });
 		expect(document.activeElement).toBe(button);
 
-		// Escape is Cancel too, and closes the question rather than the `+`.
 		await user.click(button);
 		await screen.findByRole('alertdialog');
 		await user.keyboard('{Escape}');
@@ -140,12 +132,8 @@ describe('connecting storage', () => {
 		const hashes: string[] = [];
 		const { went } = renderPanel(
 			clientWith({
-				// The server knows a credential only once its flow comes back, so
-				// the claim the panel makes as it opens leaves this one pending,
-				// whenever it runs.
 				connection: () => Promise.resolve({ ok: false, refusal: 'credential_revoked' }),
 				startConnect: async (_provider, hash, returnTo) => {
-					// Already written down when the server is asked.
 					expect(await db.credentials.get(PENDING_CREDENTIAL_ID)).toBeDefined();
 					hashes.push(hash);
 					return { ok: true, value: `https://dropbox.example/authorize?rt=${returnTo}` };
@@ -164,9 +152,7 @@ describe('connecting storage', () => {
 		const credential = pending?.credential ?? '';
 		expect(credential).toMatch(/^sk1_/);
 		expect(hashes).toEqual([await hashCredential(credential)]);
-		// Back to exactly here, without the outcome of the connect before.
 		expect(went).toEqual(['https://dropbox.example/authorize?rt=/?f=Work']);
-		// And the secret itself is nowhere the page shows or sends.
 		expect(went.join(' ')).not.toContain(credential);
 		expect(document.body.innerHTML).not.toContain(credential);
 	});
@@ -214,7 +200,6 @@ describe('the account panel, connected', () => {
 			'Syncing with Dropbox · ada@example.com'
 		);
 		expect(line.textContent).toBe('Synced');
-		// The credential is presented to the server, and never drawn.
 		const [presented] = client.asked;
 		expect(presented).toMatch(/^sk1_/);
 		expect(document.body.innerHTML).not.toContain(presented);
@@ -501,7 +486,6 @@ describe('a detached source', () => {
 });
 
 describe('where the focus goes as a question about a detached source closes', () => {
-	/** `c1` detached, holding a drawing it never sent, and `c2` live beside it. */
 	const detachedBesideLive = async () => {
 		const db = await connected();
 		await bindConnection(db, { connectionId: 'c2', provider: 'dropbox', accountId: 'dbid:2' });

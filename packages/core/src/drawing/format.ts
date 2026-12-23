@@ -4,15 +4,6 @@ import { DRAWING_EXTENSION } from '../config.js';
 import { isDrawingText, readDrawingId, withDrawingId } from './document.js';
 
 /**
- * What a drawing's file is, as the kit's sync engine and adapters are handed
- * it (`DocumentFormat`, docs/ARCHITECTURE.md §7, "Sync engine"): the only
- * questions they ask of what a file holds. Everything else moves the file's
- * text whole, never its parts, so a drawing nobody edited is never
- * re-serialized by a sync. The answers are the drawing's own rules, from
- * `drawing/document.ts` (docs/decisions/0001-the-drawing-file.md).
- */
-
-/**
  * What happens when both sides changed the same drawing (docs/ARCHITECTURE.md
  * §7, "Conflict rule (concrete)"): the copy is written beside the drawing,
  * holding the contents this builds.
@@ -31,21 +22,17 @@ import { isDrawingText, readDrawingId, withDrawingId } from './document.js';
 export const conflictContent = (localContent: string, id: string): string =>
 	isDrawingText(localContent) ? withDrawingId(localContent, id) : localContent;
 
+/**
+ * What the kit's sync engine and adapters are handed of a drawing's file. The
+ * id a file claims is the root's `draw:id`; a file another tool made has none,
+ * and the engine's is written into it only when the user edits it. A `.svg`
+ * that is not an SVG document is held as one that will not decode is: left
+ * alone, listed, never rewritten.
+ */
 export const DRAW_FORMAT: DocumentFormat = {
 	extension: DRAWING_EXTENSION,
 	mediaType: 'image/svg+xml',
-	/**
-	 * The id a file claims to be, where it carries one: the root's `draw:id`. A
-	 * file another tool made has none, and is given one by the engine, which is
-	 * not written into it until the user edits it.
-	 */
 	claimedId: readDrawingId,
 	conflictContent,
-	/**
-	 * A `.svg` whose text is not an SVG document — a file misnamed, or one some
-	 * tool wrote that is not one — is not a drawing, and is held as one that
-	 * will not decode as UTF-8 is (`UnreadableError`): left alone, listed,
-	 * never rewritten (docs/ARCHITECTURE.md §3).
-	 */
 	isDocumentText: isDrawingText,
 };

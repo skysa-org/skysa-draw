@@ -5,11 +5,6 @@ import { t } from '../../i18n/t.js';
 import { drawingsUnderNode, type FolderNode } from '../../store/tree.js';
 import { useNameField } from '../ui/useNameField.js';
 
-/**
- * What the folder tree asks in place of a row (`FolderTree`): a name, for a
- * new folder or a rename, and whether to delete one.
- */
-
 /** A field that takes the focus as it appears, the way a prompt would; Escape leaves it. */
 export const NameForm = ({
 	initial = '',
@@ -20,7 +15,6 @@ export const NameForm = ({
 }: Readonly<{
 	initial?: string;
 	submitLabel: string;
-	/** Why the last name was not taken, if it was not. */
 	refused: string | undefined;
 	onSubmit: (name: string) => void;
 	onCancel: () => void;

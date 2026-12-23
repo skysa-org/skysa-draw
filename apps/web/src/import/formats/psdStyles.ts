@@ -12,44 +12,6 @@ import type {
 
 import type { ImportedFilter } from '../layers.js';
 
-/**
- * A Photoshop layer's styles as an SVG filter of its own (§7, "Import"): a
- * drop shadow, an outer glow, an inner shadow, an inner glow and a stroke of
- * one colour, each made of SVG's own primitives, `feMorphology`,
- * `feGaussianBlur`, `feOffset`, `feFlood` and `feComposite`, and merged with
- * the layer's own paint in Photoshop's order, from the bottom: the drop
- * shadows, the outer glow, the layer's paint at its fill's opacity, the inner
- * glow, the inner shadows and the strokes, an outside stroke added to the
- * paint past its edge rather than painted over it. The filter is not one of the
- * editor's adjustments (`drawing/document/adjustments.ts`), so the editor
- * shows it as another tool's and leaves it alone.
- *
- * Photoshop's numbers are taken as near as SVG's primitives come, and where
- * they are not the same it is said in the code:
- *
- * - a style's size is how far its soft edge reaches, which is a Gaussian
- *   blur whose standard deviation is half of it, as CSS takes a shadow's blur
- *   radius; its spread, or its choke, a share of the size, grows the shape
- *   by that much first, as `feMorphology` does, and blurs it by the rest;
- * - a distance at an angle is an offset away from the light, by the file's
- *   own global light where the style uses it;
- * - a stroke grows or shrinks the shape by its size with `feMorphology`,
- *   whose square makes a sharp corner where Photoshop's is round;
- * - a style blends with what is under the layer, which a filter cannot see,
- *   so each is painted over the layer's own paint and what is under it in
- *   normal blend, which is the same for normal, for multiply in black and
- *   for screen in white, and near enough for the rest, which is said;
- * - a style's contour, noise, jitter and range are not drawn, and a file's
- *   style that has one other than Photoshop's own default is said.
- *
- * Fill opacity fades the layer's own paint and not its styles, as Photoshop
- * has it, so where a layer has a filter the fill's opacity is in the filter
- * and not the layer's `opacity`. What the filter does not draw (bevel and
- * emboss, satin, a pattern overlay, a gradient overlay not painted into the
- * layer's pixels, a stroke of a gradient or a pattern, a glow of a gradient)
- * is left out and said.
- */
-
 /** What of the layer's styles this filter draws, and whether any of them is not as Photoshop drew it. */
 export type Styled = Readonly<{
 	filter: ImportedFilter | undefined;
@@ -58,7 +20,6 @@ export type Styled = Readonly<{
 	outside: boolean;
 }>;
 
-/** Each style's own figures held to what Photoshop's dialog allows, so a hostile file asks no filter for millions of pixels. */
 const MOST_SIZE = 250;
 const MOST_DISTANCE = 1000;
 
@@ -66,31 +27,23 @@ const MOST_DISTANCE = 1000;
 export const DEFAULT_ANGLE = 120;
 
 type Context = Readonly<{
-	/** The file's global light, in degrees. */
 	angle: number;
-	/** How opaque the layer's own paint is under its styles, its fill opacity, 0 to 1. */
 	fill: number;
-	/** Whether the colour overlay is painted into the layer's pixels already. */
 	overlaid: boolean;
-	/** Whether every gradient overlay that is on is painted into the layer's pixels already (`psdGradient.ts`). */
 	graded?: boolean;
 }>;
 
-/** One style drawn: its primitives, the result to merge, and how far past the layer it reaches. */
 type Drawn = Readonly<{
 	markup: string;
 	result: string;
 	reach: number;
 	exact: boolean;
 	outside: boolean;
-	/** Whether it is an outside stroke, cut to outside the shape and added to the paint rather than painted over it. */
 	added?: boolean;
 }>;
 
-/** A primitive's result to the next. */
 type Step = Readonly<{ markup: string; out: string }>;
 
-/** Each step taking the one before it as its input. */
 const chain = (input: string, steps: readonly ((input: string) => Step)[]): Step =>
 	steps.reduce<Step>(
 		(sofar, step) => {
@@ -100,7 +53,6 @@ const chain = (input: string, steps: readonly ((input: string) => Step)[]): Step
 		{ markup: '', out: input }
 	);
 
-/** A number as an attribute, a few places at most. */
 const num = (value: number): string =>
 	Number.isFinite(value) ? String(Math.round(value * 1000) / 1000 + 0) : '0';
 
@@ -141,7 +93,6 @@ const composite =
 		out: result,
 	});
 
-/** The alpha turned inside out: opaque where the shape is not. */
 const inverse =
 	(result: string) =>
 	(input: string): Step => ({
@@ -149,7 +100,6 @@ const inverse =
 		out: result,
 	});
 
-/** The colour, at its opacity, where the input has alpha. */
 const paint =
 	(result: string, color: string, opacity: number) =>
 	(input: string): Step => ({
@@ -157,7 +107,6 @@ const paint =
 		out: result,
 	});
 
-/** The input's alpha times `alpha`, held to 1. */
 const faded =
 	(result: string, alpha: number) =>
 	(input: string): Step =>
@@ -173,7 +122,6 @@ const hex = (value: number): string =>
 		.toString(16)
 		.padStart(2, '0');
 
-/** A colour as `#rrggbb`, where it is one given as red, green and blue; none for another model. */
 const colorOf = (color: Color | undefined): string | undefined => {
 	if (color === undefined) return undefined;
 	if ('r' in color) return `#${hex(color.r)}${hex(color.g)}${hex(color.b)}`;
@@ -184,29 +132,20 @@ const colorOf = (color: Color | undefined): string | undefined => {
 const clamp = (value: number, most: number): number =>
 	Number.isFinite(value) ? Math.min(most, Math.max(0, value)) : 0;
 
-/** A length in pixels: Photoshop writes a style's in pixels. */
 const pixels = (value: UnitsValue | undefined, scale: number, most: number): number =>
 	clamp((value?.value ?? 0) * scale, most);
 
-/** A spread or a choke, which Photoshop writes as a percentage in pixels' clothing, as a share. */
 const shareOf = (value: UnitsValue | undefined): number => clamp((value?.value ?? 0) / 100, 1);
 
-/**
- * Whether a style in this blend, of this colour, looks over what is under it
- * as it does painted in normal blend: normal itself, multiply in black and
- * screen in white.
- */
 const blendsAsNormal = (mode: BlendMode | undefined, color: string): boolean =>
 	mode === undefined ||
 	mode === 'normal' ||
 	(mode === 'multiply' && color === '#000000') ||
 	(mode === 'screen' && color === '#ffffff');
 
-/** Photoshop's default contour, a straight line, which draws the edge as it is. */
 const isLinear = (contour: EffectContour | undefined): boolean =>
 	contour === undefined || contour.curve.every((point) => point.x === point.y);
 
-/** How far a soft edge of `size`, grown by `spread` of it, reaches: the growth and three deviations. */
 const reachOf = (size: number, spread: number): number => size * spread + 1.5 * size * (1 - spread);
 
 type Shadow = LayerEffectShadow;
@@ -230,7 +169,6 @@ const dropShadow = (style: Shadow, name: string, context: Context, scale: number
 		blur(`${name}-blur`, (size * (1 - spread)) / 2),
 		offset(`${name}-offset`, dx, dy),
 		paint(name, color, style.opacity ?? 1),
-		// The layer knocks its shadow out by default, so a fill of none shows none under it.
 		...(style.layerConceals === false ? [] : [composite(`${name}-out`, 'out', 'SourceAlpha')]),
 	]);
 	return {
@@ -252,7 +190,6 @@ const innerShadow = (style: Shadow, name: string, context: Context, scale: numbe
 		morph(`${name}-choke`, 'dilate', size * choke),
 		blur(`${name}-blur`, (size * (1 - choke)) / 2),
 		offset(`${name}-offset`, dx, dy),
-		// Not yet kept to the shape: `interiorOf` keeps it there with the paint.
 		paint(name, color, style.opacity ?? 1),
 	]);
 	return {
@@ -264,15 +201,9 @@ const innerShadow = (style: Shadow, name: string, context: Context, scale: numbe
 	};
 };
 
-/** Whether a glow is drawn as Photoshop draws it, past its colour and blend: no noise, jitter or contour. */
 const plainGlow = (style: LayerEffectsOuterGlow | LayerEffectInnerGlow): boolean =>
 	(style.noise ?? 0) === 0 && (style.jitter ?? 0) === 0 && isLinear(style.contour);
 
-/**
- * A glow's range, the share of its soft edge its contour is stretched over:
- * at Photoshop's default, half, the glow is whole where the blurred shape is
- * half there, and fades to nothing where it is.
- */
 const rangeOf = (style: LayerEffectsOuterGlow | LayerEffectInnerGlow): number =>
 	Number.isFinite(style.range) ? Math.min(1, Math.max(0.01, style.range ?? 0.5)) : 0.5;
 
@@ -308,8 +239,6 @@ const innerGlow = (
 ): Drawn => {
 	const size = pixels(style.size, scale, MOST_SIZE);
 	const choke = shareOf(style.choke);
-	// From the edge, the shape's outside grown into it and blurred; from the
-	// centre, the shape shrunk and blurred, which fades toward its edge.
 	const steps =
 		style.source === 'center'
 			? [
@@ -324,7 +253,6 @@ const innerGlow = (
 	const drawn = chain('SourceAlpha', [
 		...steps,
 		faded(`${name}-range`, 1 / rangeOf(style)),
-		// Not yet kept to the shape: `interiorOf` keeps it there with the paint.
 		paint(name, color, style.opacity ?? 1),
 	]);
 	return {
@@ -336,11 +264,6 @@ const innerGlow = (
 	};
 };
 
-/**
- * A stroke of one colour, outside, inside or centred on the shape's edge.
- * One outside is drawn here as the whole grown shape, and is cut and added
- * to the layer's paint in `stylesOf`, where `added` says so.
- */
 const stroke = (style: LayerEffectStroke, color: string, name: string, scale: number): Drawn => {
 	const size = pixels(style.size, scale, MOST_SIZE);
 	const position = style.position ?? 'outside';
@@ -380,18 +303,6 @@ const one = <T>(style: T | undefined): readonly T[] => (style === undefined ? []
 const merge = (results: readonly string[], result?: string): string =>
 	`<feMerge${result === undefined ? '' : ` result="${result}"`}>${results.map((each) => `<feMergeNode in="${each}"/>`).join('')}</feMerge>`;
 
-/**
- * The layer's paint at its fill's opacity, and the styles inside it, kept to
- * the layer's shape once, together, as Photoshop keeps them: the paint made
- * opaque wherever it has any alpha (`feComponentTransfer` works on colours
- * not premultiplied, so the colour stays), faded by the fill, the inner glow
- * and shadows merged over it, and the whole cut `in` the layer's alpha, so
- * the result's alpha is at most the layer's at every pixel. Each style cut
- * to the shape on its own and merged over the paint would make a part
- * transparent edge more opaque than the layer is there. With the interior
- * blended as a group, the fill fades the styles inside it too. Without
- * styles inside, the paint faded by the fill alone.
- */
 const interiorOf = (insides: readonly string[], fill: number, together: boolean): Step => {
 	if (insides.length === 0) return faded('content', fill)('SourceGraphic');
 	const opaque = `<feComponentTransfer in="SourceGraphic" result="opaque"><feFuncA type="linear" slope="255"/></feComponentTransfer>`;
@@ -411,18 +322,6 @@ const interiorOf = (insides: readonly string[], fill: number, together: boolean)
 	};
 };
 
-/**
- * The layer's paint, and the styles inside it, with its outside strokes:
- * Photoshop draws an outside stroke only past the layer's edge, so a fill
- * made fainter does not show it through the shape, and it meets the paint
- * with no seam where an edge pixel is part transparent. The strokes, each
- * the whole grown shape, are merged, kept to where the layer is not opaque
- * by `out`, which leaves 1 − a of them at a pixel of alpha a, and added to
- * the interior, whose alpha there is at most a (`interiorOf`), with
- * `arithmetic`, which adds premultiplied colours: at an edge pixel of alpha
- * ½ under a fill of 100% the two make it opaque, as the stroke drawn under
- * the paint would, where one drawn over it would leave ¾.
- */
 const withOutsideStrokes = (content: string, strokes: readonly string[]): Step => {
 	if (strokes.length === 0) return { markup: '', out: content };
 	const together = strokes.length === 1 ? '' : merge(strokes, 'outside-strokes');
@@ -437,18 +336,12 @@ const withOutsideStrokes = (content: string, strokes: readonly string[]): Step =
 	};
 };
 
-/**
- * Whether the outside strokes are all under the others, in the file's
- * order, bottom first, so that adding them to the paint under the others
- * keeps that order.
- */
 const outsidesUnder = (lines: readonly Drawn[]): boolean =>
 	lines.every(
 		(each, index) =>
 			each.added === true || lines.slice(index).every((above) => above.added !== true)
 	);
 
-/** A stroke as it is laid over the rest: an outside one cut to outside the layer, as it is when added. */
 const laidOver = (line: Drawn): Step =>
 	line.added === true
 		? composite(`${line.result}-ring`, 'out', 'SourceAlpha')(line.result)
@@ -477,14 +370,12 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 		(each.style.fillType ?? 'color') === 'color' && each.color !== undefined;
 	const fill = clamp(context.fill, 1);
 	const blendsInside = layer.blendInteriorElements === true;
-	// Bottom first: Photoshop lists the first of several of a kind on top.
 	const shadows = [...on(effects.dropShadow)]
 		.reverse()
 		.map((style, index) => dropShadow(style, `drop-shadow-${index + 1}`, context, scale));
 	const glows = glowOuter.flatMap(({ style, color }) =>
 		color === undefined ? [] : [outerGlow(style, color, 'outer-glow', scale)]
 	);
-	// The inner glow under the inner shadows, as Photoshop's dialog lists them.
 	const insides = [
 		...glowInner.flatMap(({ style, color }) =>
 			color === undefined ? [] : [innerGlow(style, color, 'inner-glow', scale)]
@@ -514,10 +405,6 @@ export const stylesOf = (layer: Layer, context: Context): Styled => {
 		fill,
 		blendsInside
 	);
-	// The outside strokes added to the interior where they are under the
-	// others in the file's order; else each laid over in that order, an
-	// outside one cut to outside the layer, its seam at a part transparent
-	// edge kept for the order's sake.
 	const adding = outsidesUnder(lines);
 	const edged = withOutsideStrokes(
 		interior.out,

@@ -6,12 +6,6 @@ import { Toggle } from '../../src/components/ui/Toggle.js';
 import { ToolBar } from '../../src/components/ui/ToolBar.js';
 import { ToolButton } from '../../src/components/ui/ToolButton.js';
 
-/**
- * An option on or off (docs/ARCHITECTURE.md §7, "The interface"): its name
- * shown beside a check box, a button pressed or not, reached by a tool bar's
- * arrow keys, and pressed by a click, Space or Enter.
- */
-
 const renderToggle = (pressed: boolean) => {
 	const onChange = vi.fn();
 	render(<Toggle label="Auto-select" pressed={pressed} onChange={onChange} />);

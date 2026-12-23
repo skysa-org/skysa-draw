@@ -9,15 +9,6 @@ import {
 import type * as Encode from '../../src/drawing/pictures/encode.js';
 import type * as Pictures from '../../src/drawing/pictures/index.js';
 
-/**
- * The stand-ins for the pictures in a drawing's own bytes
- * (`previewPictures.ts`): each made once, by its `href`, kept while a preview
- * draws it, and a picture that will not shrink standing for itself; made in
- * the pictures worker where there is one, and on the page's thread where
- * there is none or it fails. The worker's side is held here, to answer by
- * hand, and the page's decoding gives a picture of a size the test says.
- */
-
 const held = vi.hoisted(() => ({
 	worker: undefined as ((href: string, most: number) => Promise<string> | undefined) | undefined,
 	decoded: [] as string[],
@@ -53,7 +44,6 @@ afterEach(() => {
 const BIG = `data:image/png;base64,${'A'.repeat(4000)}`;
 const OTHER = `data:image/png;base64,${'B'.repeat(4000)}`;
 
-/** A shrink whose every call waits to be let go, and says what it was asked. */
 const holding = () => {
 	const asked: { href: string; most: number; done: (small: string) => void; fail: () => void }[] =
 		[];

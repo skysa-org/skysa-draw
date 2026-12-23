@@ -9,27 +9,12 @@ import { guardedSurface, reportFailure } from './guard.js';
 import type { Point } from './pixels.js';
 import type { RasterSurface } from './surface.js';
 
-/**
- * The rectangle, the ellipse and the line on a raster layer
- * (docs/decisions/0004-the-interface.md): a drag with a preview on the
- * overlay, in user units, and at its end the shape drawn onto the stroke
- * canvas in pixels and committed. The same options as on a vector layer, read
- * the same way: Shift or the constrain option keeps a rectangle square, an
- * ellipse round and a line to 45°; a drag shorter than a user unit is a click
- * and makes nothing. The preview stays until the new href has landed, as a
- * brush stroke stays on the screen canvas. Where an area is selected the
- * shape is drawn inside it, and one that misses it makes nothing. A shape
- * past the layer's pixels grows them to hold it, on the drawing's canvas
- * (`RasterSurface`).
- */
-
 type ShapeKind = 'rectangle' | 'ellipse' | 'line';
 
 interface Drag {
 	readonly surface: RasterSurface;
 	readonly start: Point;
 	readonly preview: Element;
-	/** The area selected when the drag began; none for anywhere. */
 	readonly area: Area | undefined;
 }
 
@@ -39,10 +24,8 @@ const TAGS: Readonly<Record<ShapeKind, string>> = {
 	line: 'line',
 };
 
-/** Below this, in user units, a drag was a click: the vector shapes' rule. */
 const LEAST_DRAG = 1;
 
-/** The far point, kept to a square, a circle or a 45° angle when asked. */
 const endOf = (
 	kind: ShapeKind,
 	context: ToolContext,
@@ -56,11 +39,9 @@ const endOf = (
 		: constrainRect(start, point, constrain);
 };
 
-/** A rectangle's corner radius, as SVG clamps `rx`: never past half a side. */
 const radiusOf = (options: ToolOptions, width: number, height: number): number =>
 	Math.max(0, Math.min(options.cornerRadius, width / 2, height / 2));
 
-/** The preview's geometry, in user units, from the two corners of the drag. */
 const setGeometry = (
 	kind: ShapeKind,
 	preview: Element,
@@ -90,7 +71,6 @@ const setGeometry = (
 	preview.setAttribute('ry', String(height / 2));
 };
 
-/** The preview element, styled as the shape will be, its outline the same on screen at any zoom. */
 const makePreview = (kind: ShapeKind, context: ToolContext): Element => {
 	const { options, overlay } = context;
 	const preview = overlay.ownerDocument.createElementNS(SVG_NAMESPACE, TAGS[kind]);
@@ -104,7 +84,6 @@ const makePreview = (kind: ShapeKind, context: ToolContext): Element => {
 	return preview;
 };
 
-/** What the shape covers in user units: the box between its corners, grown by half its outline. */
 const shapeBox = (start: Point, end: Point, options: ToolOptions): Box => {
 	const box = rectFrom(start, end);
 	const half = options.strokeWidth / 2;
@@ -116,11 +95,9 @@ const shapeBox = (start: Point, end: Point, options: ToolOptions): Box => {
 	};
 };
 
-/** Whether the shape leaves a mark: a line always has ink; a rectangle or an ellipse needs a fill or a stroke. */
 const marks = (kind: ShapeKind, options: ToolOptions): boolean =>
 	kind === 'line' || options.fill !== 'none' || options.stroke !== 'none';
 
-/** A rectangle with rounded corners as a path; square ones at a radius of 0. */
 const roundedRect = (
 	ctx: CanvasRenderingContext2D,
 	x: number,
@@ -138,7 +115,6 @@ const roundedRect = (
 	ctx.closePath();
 };
 
-/** The current path filled and outlined as the options say, each only where it is not `none`. */
 const paintPath = (ctx: CanvasRenderingContext2D, options: ToolOptions): void => {
 	if (options.fill !== 'none') {
 		ctx.fillStyle = options.fill;
@@ -150,13 +126,6 @@ const paintPath = (ctx: CanvasRenderingContext2D, options: ToolOptions): void =>
 	}
 };
 
-/**
- * The shape onto the stroke canvas, in pixels, between the two corners as the
- * layer sees them. Alpha 1: the opacity is the commit's. A corner each is
- * exact for a layer that was moved or scaled; a rotated layer gets the
- * axis-aligned shape between its mapped corners, since a raster layer is not
- * rotated here yet.
- */
 const drawShape = (
 	kind: ShapeKind,
 	surface: RasterSurface,
@@ -221,7 +190,6 @@ export const shapeBehavior = (kind: ShapeKind): ToolBehavior => {
 				drag.preview.remove();
 				return;
 			}
-			// What stays on screen is what will land, past the layer's pixels too.
 			setGeometry(kind, drag.preview, drag.start, end, context.options);
 			const box = shapeBox(drag.start, end, context.options);
 			drag.surface.extendStroke(box);

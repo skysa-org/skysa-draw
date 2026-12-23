@@ -23,16 +23,11 @@ import { importedFile, lazily, svgOf, updateDrawing } from '../support/drawingRo
 const CONNECTION = 'dropbox-1';
 const scope = { connectionId: CONNECTION };
 
-/**
- * A store for a connection the device is bound to — the only kind the app
- * makes, and the only kind that writes.
- */
 const boundStore = async (db: DrawDatabase, options: DexieSyncStoreOptions) => {
 	await db.syncState.put({ connectionId: options.connectionId, clientId: 'this-browser' });
 	return createDexieSyncStore(db, options);
 };
 
-/** The queue as the engine would read it, without the bookkeeping. */
 const queued = async (db: DrawDatabase) =>
 	(await db.opQueue.orderBy('seq').toArray()).map((op: OpQueueRecord) => ({
 		op: op.op,
@@ -42,7 +37,6 @@ const queued = async (db: DrawDatabase) =>
 		...(op.remoteId === undefined ? {} : { remoteId: op.remoteId }),
 	}));
 
-/** A drawing the remote already has, so that renaming it has a file to move. */
 const pushedDrawing = async (db: DrawDatabase, path = 'a.svg') => {
 	const drawing = await importedFile(db, { ...scope, path, source: '# A\n' });
 	await updateDrawing(db, drawing.id, { remoteId: `r-${drawing.id}`, remoteVersion: 'v1' });
@@ -102,7 +96,6 @@ describe('the push queue a local change leaves behind', () => {
 
 		const renamed = await renameDrawing(db, drawing.id, 'Other', scope);
 
-		// The write creates the file wherever the drawing is when it runs.
 		expect(await queued(db)).toEqual([
 			{ op: 'write', path: drawing.path, drawingId: drawing.id },
 		]);
@@ -116,22 +109,10 @@ describe('the push queue a local change leaves behind', () => {
 		await deleteDrawing(db, drawing.id, scope);
 		await deleteDrawing(db, drawing.id, scope);
 
-		// A tombstone owes the remote its delete and nothing else — the rule
-		// `queueWrite` already applied from the other end. Sending the write
-		// first would create the file only to remove it, and a file at that
-		// path is what another device's drawing binds to instead of making one of
-		// its own: the delete then takes that drawing too (skysa-notes' soak
-		// found it).
 		expect((await queued(db)).map((op) => op.op)).toEqual(['delete']);
 	});
 
 	it('keeps a move queued before the delete, and withdraws only the write', async () => {
-		// The write is withdrawn because a tombstone owes the remote nothing but
-		// its delete. The move is not: the file is still at the name it had, and
-		// the delete names the drawing's path. Every provider the app syncs to
-		// deletes by id, so it would survive the loss — but the queue should not
-		// be the thing that decides that, and a rename left unsent is a file at
-		// a name no device believes in.
 		const db = freshDatabase();
 		const drawing = await pushedDrawing(db);
 		await db.opQueue.clear();
@@ -173,9 +154,6 @@ describe('the push queue a local change leaves behind', () => {
 	});
 });
 
-// ---------------------------------------------------------------------------
-
-/** The app's writers, the Dexie store and the engine, over the fake provider. */
 const connected = async () => {
 	const db = freshDatabase();
 	const store = await boundStore(db, scope);
@@ -192,7 +170,6 @@ const connected = async () => {
 	return { db, store, fake, engine: engineOver(fake), engineOver };
 };
 
-/** Every file on the remote, by path, leaving out the app's own. */
 const remoteFiles = (fake: FakeProvider) =>
 	Object.fromEntries(
 		fake
@@ -201,25 +178,17 @@ const remoteFiles = (fake: FakeProvider) =>
 			.map((entry) => [entry.path, fake.contentAt(entry.path)])
 	);
 
-/** Every live drawing of the connection. */
 const liveDrawings = (db: DrawDatabase) => rowsOf(db.drawings, CONNECTION).filter(isLive).toArray();
 
-/** Every live drawing, by path, as the file it should be. */
 const localFiles = async (db: DrawDatabase) =>
 	Object.fromEntries((await liveDrawings(db)).map((drawing) => [drawing.path, drawing.text]));
 
-/** Both sides agree, and nothing is left to send. */
 const expectMirrored = async (db: DrawDatabase, fake: FakeProvider) => {
 	expect(remoteFiles(fake)).toEqual(await localFiles(db));
 	expect(await db.opQueue.count()).toBe(0);
 	expect((await liveDrawings(db)).filter((drawing) => drawing.dirty === 1)).toEqual([]);
 };
 
-/**
- * The provider, with `action` run the first time `operation` has reached the
- * remote and before the engine hears back: the user carrying on while a
- * request is in flight.
- */
 const inFlight = (
 	fake: FakeProvider,
 	operation: 'write' | 'move' | 'delete',
@@ -362,12 +331,6 @@ describe('local changes made while a push is in flight', () => {
 	});
 
 	it('still removes the file when the write creating it was in flight as the delete came', async () => {
-		// The delicate half of withdrawing the write: it is already at the
-		// network, so only its queue row goes. `settle` still records the
-		// `remoteId` the write earned onto the tombstone, which is the id this
-		// delete is addressed by — without it the delete would purge the row
-		// with nothing removed, and the file would come back on the next pull
-		// as a drawing the user deleted.
 		const { db, fake, engineOver } = await connected();
 		const drawing = await createDrawing(db, {
 			...scope,
@@ -387,10 +350,6 @@ describe('local changes made while a push is in flight', () => {
 	});
 
 	it('sends only the delete for a drawing edited and then deleted', async () => {
-		// The edit queued a write; the delete withdraws it. Sending it first
-		// would put bytes on the remote that the user has just thrown away, and
-		// then remove them — and where the drawing was never pushed at all, the
-		// file it creates is one another device's drawing can bind to.
 		const { db, fake, engine } = await connected();
 		const drawing = await createDrawing(db, {
 			...scope,
@@ -409,15 +368,12 @@ describe('local changes made while a push is in flight', () => {
 	});
 });
 
-/** What is queued, as `op path`, with ` (lazy)` after a lazy write, in order. */
 const queuedOps = async (db: DrawDatabase): Promise<string[]> =>
 	(await db.opQueue.orderBy('seq').toArray()).map(
 		(op) => `${op.op} ${op.path}${op.lazy === true ? ' (lazy)' : ''}`
 	);
 
 describe('a lazy write, and an edit’s (the kit’s §7, "When a push goes")', () => {
-	// This app queues no write lazily; an app whose changes come every few
-	// seconds does, and the queue keeps the rules for both (`queueWrite`).
 	it('queues a lazy change lazily, once however many there are', async () => {
 		const { db, engine } = await connected();
 		const drawing = await createDrawing(db, {
@@ -532,7 +488,6 @@ describe('an op the user has moved on from, settled', () => {
 		await store.completeOp(write!.seq, {
 			kind: 'pushed',
 			noteId: drawing.id,
-			// Where the write found the file, which is not where the drawing is.
 			remote: {
 				remoteId: renamed?.remoteId ?? '',
 				path: 'a.svg',
@@ -549,7 +504,6 @@ describe('an op the user has moved on from, settled', () => {
 	});
 });
 
-/** The provider, with `after` run once the pull has read its last page: another device, between our pull and our push. */
 const afterPull = (fake: FakeProvider, after: () => Promise<unknown>): StorageProvider => {
 	const done = new Set<boolean>();
 	return {
@@ -565,7 +519,6 @@ const afterPull = (fake: FakeProvider, after: () => Promise<unknown>): StoragePr
 	};
 };
 
-/** Every drawing's text, on the remote and here. */
 const everywhere = async (db: DrawDatabase, fake: FakeProvider) => [
 	...Object.values(remoteFiles(fake)),
 	...(await db.drawings.toArray()).map((drawing) => drawing.text),
@@ -592,7 +545,6 @@ describe('a queue that has moved on by the time it is sent', () => {
 		const settled = await engine.sync();
 		await engine.sync();
 
-		// Met in the round that sent the move, or the one after it.
 		expect([...first.conflicts, ...settled.conflicts]).not.toEqual([]);
 		const texts = await everywhere(db, fake);
 		expect(texts.some((text) => text?.includes('THEIRS'))).toBe(true);
@@ -629,11 +581,6 @@ describe('a queue that has moved on by the time it is sent', () => {
 
 describe('a drawing deleted before its write was ever sent', () => {
 	it('withdraws the write, so nothing is created for the delete to remove', async () => {
-		// The write and the delete would otherwise both run: the file is made
-		// and taken away again. On its own that is only waste — but a file at
-		// that path is what another device's drawing binds to instead of making
-		// one of its own, and the delete then takes that drawing away too. A
-		// tombstone owes the remote its delete and nothing else.
 		const db = freshDatabase();
 		const drawing = await createDrawing(db, { connectionId: CONNECTION, title: 'Plans' });
 		expect((await db.opQueue.toArray()).map((op) => op.op)).toEqual(['write']);
@@ -659,22 +606,6 @@ describe('a drawing deleted before its write was ever sent', () => {
 });
 
 describe('a drawing deleted before its write was ever sent, on two devices', () => {
-	/**
-	 * The same defect as above, reaching the other device: the interleaving is
-	 * set here rather than raced for, so this device's write creates the file,
-	 * the other device's push lands while it is there, and this device's delete
-	 * follows.
-	 *
-	 * What that costs the other device depends on what the engine makes of a
-	 * path it finds occupied, and the worst of it is not what this reproduces.
-	 * Here their drawing survives under a conflict name: a copy of a file nobody
-	 * conflicted over, for the user to tidy up. In skysa-notes' soak, at its
-	 * seed 39 — a longer run — no copy is made, their drawing goes with the
-	 * file, and it is gone from both devices. That seed is the loss; this is
-	 * the guard that holds the mechanism still whatever the engine decides
-	 * afterward, and fails, deterministically, on a withdrawn write that runs
-	 * anyway.
-	 */
 	const twoDevices = async () => {
 		const fake = createFakeProvider();
 		await fake.ensureRoot();
@@ -707,8 +638,6 @@ describe('a drawing deleted before its write was ever sent, on two devices', () 
 			store: theirsStore,
 			now,
 		});
-		// Their push happens while my file is at the path, if mine ever puts
-		// one there — which is the whole question.
 		const engine = createSyncEngine({
 			document: DRAW_FORMAT,
 			syncsHidden,
@@ -720,9 +649,6 @@ describe('a drawing deleted before its write was ever sent, on two devices', () 
 		await other.sync();
 		await engine.sync();
 
-		// Their drawing, at their name, on the remote and on both devices — mine
-		// having pulled it, since my own drawing at that name is the one I threw
-		// away.
 		expect(Object.keys(remoteFiles(fake))).toEqual(['plans.svg']);
 		expect(fake.contentAt('plans.svg')).toContain('keep me');
 		expect(Object.keys(await localFiles(theirs))).toEqual(['plans.svg']);

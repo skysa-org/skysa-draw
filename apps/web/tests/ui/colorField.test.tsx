@@ -5,12 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { isNone, isValidHex, toHex } from '../../src/components/ui/color.js';
 import { ColorField } from '../../src/components/ui/ColorField.js';
 
-/**
- * A color (docs/ARCHITECTURE.md §7, "The interface"): the native picker
- * named by the field's label, the hex beside it, None where a color may be
- * absent, and the colors used lately. What goes back is `#rrggbb` or `none`.
- */
-
 describe('toHex', () => {
 	it.each([
 		['#ABC', '#aabbcc'],
@@ -23,8 +17,8 @@ describe('toHex', () => {
 		['rgb(300, 0, 0)', '#ff0000'],
 		['RebeccaPurple', '#663399'],
 		['red', '#ff0000'],
-		// CSS's own second spelling of gray, which has to parse too.
 		['grey', '#808080'],
+		['hsl(0 100% 50%)', '#ff0000'],
 	])('writes %s as %s', (color, hex) => {
 		expect(toHex(color)).toBe(hex);
 	});
@@ -39,7 +33,7 @@ describe('toHex', () => {
 		'#aabbccdd',
 		'#ggg',
 		'url(#gradient)',
-		'hsl(0 100% 50%)',
+		'hsl(0 100% 50% / 50%)',
 		'',
 	])('has no #rrggbb for %j', (color) => {
 		expect(toHex(color)).toBeUndefined();
@@ -132,7 +126,6 @@ describe('ColorField', () => {
 		expect(hex.value).toBe('#ff0000');
 		expect(onChange).not.toHaveBeenCalled();
 
-		// No draft now: Escape is the sheet's the field is in.
 		expect(fireEvent.keyDown(hex, { key: 'Escape' })).toBe(true);
 	});
 
@@ -201,7 +194,6 @@ describe('ColorField', () => {
 	});
 
 	describe('layout', () => {
-		/** The field, its children's classes in order, and its row's controls in order. */
 		const shape = () => {
 			const field = document.querySelector<HTMLElement>('.color-field');
 			const row = field?.querySelector('.color-field-row');
@@ -235,7 +227,6 @@ describe('ColorField', () => {
 			const { field, children } = shape();
 			expect(field?.className).toBe('color-field color-field-stacked');
 			expect(children).toEqual(['field-legend', 'color-field-row', 'color-recent']);
-			// Still the picker's name.
 			expect(screen.getByText('Fill').getAttribute('for')).toBe(picker.id);
 		});
 

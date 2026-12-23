@@ -4,13 +4,6 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-/**
- * What the components' stylesheet promises (docs/ARCHITECTURE.md §7, "The
- * interface"), read from the file, since jsdom lays nothing out: the shared
- * sizes on `:root`, every control at least a target either way, the sheet and
- * the drawer clear of the safe areas and over the canvas at `--z-sheet`.
- */
-
 const here = dirname(fileURLToPath(import.meta.url));
 
 const css = readFileSync(join(here, '../../src/styles/ui.css'), 'utf8').replace(
@@ -18,7 +11,6 @@ const css = readFileSync(join(here, '../../src/styles/ui.css'), 'utf8').replace(
 	''
 );
 
-/** Every declaration of every top-level rule whose selector list names `selector`. */
 const declarationsOf = (selector: string): string => {
 	const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
 	return rules
@@ -81,7 +73,6 @@ describe('ui.css', () => {
 	});
 
 	it('keeps a group of choices whole along a bar, whose buttons are each a target', () => {
-		// The bar scrolls where it runs short, rather than squeeze its controls.
 		expect(declarationsOf('.choice-buttons')).toContain('flex: none;');
 		expect(declarationsOf('.icon-button')).toMatch(/min-width: var\(--target\)/);
 	});
@@ -117,7 +108,6 @@ describe('ui.css', () => {
 		expect(declarationsOf('.tool-button-icon > .color-pair-mark')).toMatch(
 			/height: [\d.]+rem;/
 		);
-		// Wherever the mark is drawn, the tool bar and the color panel's header alike.
 		expect(declarationsOf('.color-pair-mark')).toMatch(/--pair-edge: /);
 		expect(css).not.toMatch(/\.color-pair-(slot|fill|stroke|swap|both)\b/);
 	});
@@ -152,7 +142,6 @@ describe('ui.css', () => {
 		['top', 'right', 'bottom', 'left'].forEach((side) => {
 			expect(cover).toContain(`env(safe-area-inset-${side})`);
 		});
-		// The page dimmed as behind a sheet, and the card edged as a notice is.
 		expect(cover).toContain('background: rgb(0 0 0 / 0.25);');
 		expect(declarationsOf('.panel-backdrop')).toContain('background: rgb(0 0 0 / 0.25);');
 		['border: 1px solid var(--border);', 'border-radius: var(--radius-m);'].forEach((edge) => {

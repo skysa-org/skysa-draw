@@ -30,43 +30,11 @@ import type {
 } from '../tools/types.js';
 import { IS_MAC } from '../viewport/pointer.js';
 
-/**
- * One row of options for the tool in hand (docs/ARCHITECTURE.md §7, "The
- * interface"): the keys the tool names, in its order, each as the control its
- * kind takes: a slider, a color field, a toggle with its name beside its
- * check box, or, for the selection tools' mode, a button for each mode, by
- * its icon, as Photoshop's options bar has them. What Auto-select picks is a
- * menu of its two, Layer and Group, right after it, as Photoshop's is, its
- * name said to a screen reader and not shown, since Auto-select's is beside
- * it. A toggle that a key turns on and off from anywhere, Snap, has the key
- * in its tooltip. The bar is there even for a tool with no options, so the
- * canvas does not jump when the tool changes.
- *
- * For the move tool, its alignment comes next, ruled off from them, as
- * Photoshop's options bar has it after Auto-Select (`AlignBar`); it is the
- * tool's own, so Transform selection hides it with the rest.
- *
- * After them, while something is selected and the tool is one that selects,
- * the selection bar (docs/decisions/0004-the-interface.md, "The context
- * menu"): the context menu's actions as buttons, which a touch screen has no
- * other way to, as Procreate's selection bar is, and an action that opens a
- * submenu there as a menu button that opens the same submenu. They follow the tool's own
- * options rather than take their place, since the marquee's are still wanted
- * for the next area, and the row scrolls sideways where it is too narrow for
- * both, as the tool bar does.
- *
- * It is where the tool's options are set (`data-tool-options`,
- * `tools/optionsRegion.ts`): the focus coming here leaves open what the tool
- * has open, the text tool's field, so that a size or a color chosen while
- * typing is the text's.
- */
-
 type OnOptionChange = <K extends ToolOptionKey>(key: K, value: ToolOptions[K]) => void;
 
 const px = (n: number): string => t('editor.units.px', { n });
 const percent = (n: number): string => t('editor.units.percent', { n: Math.round(n * 100) });
 
-/** The sliders in user units: the range each runs over; a size's is the one `[` and `]` keep to. */
 const LENGTHS = {
 	size: [SIZE_MIN, SIZE_MAX],
 	strokeWidth: [0, 50],
@@ -97,17 +65,13 @@ const isToggle = (key: ToolOptionKey): key is ToggleKey =>
 	key === 'snap';
 const isColor = (key: ToolOptionKey): key is ColorKey => key === 'fill' || key === 'stroke';
 
-/** The keys that turn a toggle on and off with any tool in hand (`keys.ts`): Snap's, Photoshop's. */
 const TOGGLE_KEYS: Readonly<Partial<Record<ToggleKey, EditAction>>> = { snap: 'toggleSnap' };
 
-/** What Auto-select picks, in the order of Photoshop's menu beside it. */
 const AUTO_SELECT_MODES: readonly AutoSelectMode[] = ['layer', 'group'];
 
-/** Its two, each in words, read as the strip is drawn, as the words are. */
 const autoSelectModeChoices = (): readonly Readonly<{ value: AutoSelectMode; label: string }>[] =>
 	AUTO_SELECT_MODES.map((mode) => ({ value: mode, label: t(`tools.autoSelectModes.${mode}`) }));
 
-/** The selection tools' modes, in the order of Photoshop's options bar, each by its icon. */
 const AREA_MODES: readonly (readonly [AreaMode, keyof typeof ICONS])[] = [
 	['new', 'areaNew'],
 	['add', 'areaAdd'],
@@ -115,10 +79,6 @@ const AREA_MODES: readonly (readonly [AreaMode, keyof typeof ICONS])[] = [
 	['intersect', 'areaIntersect'],
 ];
 
-/**
- * Keys held, as each platform writes them in a chord (`keys.ts`): `⌥⇧`, in
- * Apple's order, on a Mac; `Shift+Alt` elsewhere.
- */
 const heldLabel = (held: Held, mac: boolean): string =>
 	mac
 		? `${held.altKey ? '⌥' : ''}${held.shiftKey ? '⇧' : ''}`
@@ -126,11 +86,6 @@ const heldLabel = (held: Held, mac: boolean): string =>
 				.filter((name) => name !== false)
 				.join('+');
 
-/**
- * The mode's buttons, each named in words, with the keys that, held as a
- * drag or a click begins, make it in that mode (`areaModeKeys`) in its
- * tooltip; a new selection has none.
- */
 const areaModeChoices = (mac: boolean): readonly Choice<AreaMode>[] =>
 	AREA_MODES.map(([mode, icon]) => {
 		const Icon = ICONS[icon];
@@ -143,7 +98,6 @@ const areaModeChoices = (mac: boolean): readonly Choice<AreaMode>[] =>
 		};
 	});
 
-/** A shape's fill may be none, as its stroke may; a brush's fill is the paint itself. */
 const fillMayBeNone = (tool: Tool): boolean =>
 	tool.id === 'rectangle' || tool.id === 'ellipse' || tool.id === 'pen';
 
@@ -219,7 +173,6 @@ const Option = ({
 			/>
 		);
 	}
-	// What the layers are aligned to is a choice in the alignment's menu (`AlignBar`), not a control of its own.
 	if (!isColor(option)) return null;
 	return (
 		<ColorField
@@ -231,13 +184,6 @@ const Option = ({
 	);
 };
 
-/**
- * One of the selection's actions as a button: its name, and its key in the
- * tooltip. One with a submenu, Arrange, is the shared menu's button
- * (`Menu`), by its name, and opens the submenu under it, as the context
- * menu opens it beside its item; disabled, it is the plain button disabled,
- * since a menu that cannot open has nothing to show.
- */
 const ActionButton = ({ item }: Readonly<{ item: MenuItem }>) => {
 	if (item.submenu !== undefined && item.disabled !== true) {
 		return <Menu label={item.label} icon={item.label} items={item.submenu} />;
@@ -259,7 +205,6 @@ const ActionButton = ({ item }: Readonly<{ item: MenuItem }>) => {
 	);
 };
 
-/** The selection's actions, in their groups, a rule between each. */
 const SelectionBar = ({ actions }: Readonly<{ actions: readonly MenuItem[] }>) => (
 	<div role="group" aria-label={t('selection.bar')} className="options-selection">
 		{actions.map((item) => (
@@ -271,7 +216,6 @@ const SelectionBar = ({ actions }: Readonly<{ actions: readonly MenuItem[] }>) =
 	</div>
 );
 
-/** The alignments' icons, by the edge each lines up. */
 const ALIGN_ICONS: Readonly<Record<AlignEdge, keyof typeof ICONS>> = {
 	left: 'alignLeft',
 	centerX: 'alignCenterX',
@@ -281,7 +225,6 @@ const ALIGN_ICONS: Readonly<Record<AlignEdge, keyof typeof ICONS>> = {
 	bottom: 'alignBottom',
 };
 
-/** The distributions' icons, by what each spaces evenly. */
 const DISTRIBUTE_ICONS: Readonly<Record<Distribution, keyof typeof ICONS>> = {
 	top: 'distributeTop',
 	centerY: 'distributeCenterY',
@@ -293,14 +236,8 @@ const DISTRIBUTE_ICONS: Readonly<Record<Distribution, keyof typeof ICONS>> = {
 	spaceX: 'distributeSpaceX',
 };
 
-/** What the layers may be aligned to, in the order of Photoshop's Align To. */
 const ALIGN_TOS: readonly AlignTo[] = ['selection', 'canvas'];
 
-/**
- * The menu after the six: the distributions, where they apply to the layers,
- * those down the canvas, those across it and the even spacings, each group
- * ruled off; then what the layers are aligned to, the one in force checked.
- */
 const alignMenu = (
 	distribute: boolean,
 	alignTo: AlignTo,
@@ -328,16 +265,6 @@ const alignMenu = (
 	})),
 ];
 
-/**
- * The move tool's alignment, as Photoshop's options bar has it
- * (`tools/common/align.ts`): a button for each of the six alignments, by its
- * icon, then a menu of the distributions and of what the layers are aligned
- * to. The six are always there, disabled where there is no layer to move, so
- * the strip does not shift as layers are chosen; the menu lists only the
- * distributions that apply, as the layers panel's menu lists only what does,
- * and always the choice of what to align to, which is wanted before the
- * layers are.
- */
 const AlignBar = ({
 	count,
 	alignTo,
@@ -385,26 +312,12 @@ export const OptionsStrip = ({
 	tool: Tool;
 	options: ToolOptions;
 	onChange: OnOptionChange;
-	/** The selection's actions, while something is selected; none otherwise. */
 	actions?: readonly MenuItem[];
-	/**
-	 * The move tool's alignment: how many layers it would move
-	 * (`arrangedIds`), and what to do with an arrangement chosen. Without it
-	 * the strip has no alignment, whatever the tool.
-	 */
 	align?: Readonly<{ count: number; onArrange: (arrangement: Arrangement) => void }>;
-	/**
-	 * Whether Transform selection is on, while which the tool in hand does
-	 * nothing on the canvas: its options are hidden and the selection's
-	 * Apply and Cancel are all there is, as Photoshop's options bar shows the
-	 * transform's own.
-	 */
 	transforming?: boolean;
-	/** Whether the keys in a tooltip are a Mac's; the platform's by default. */
 	mac?: boolean;
 }>) => {
 	const own = transforming ? [] : tool.options;
-	// Photoshop's alignment is its move tool's, and goes with the tool's own options.
 	const aligning = align !== undefined && tool.id === 'select' && !transforming;
 	return (
 		<div className="tool-options" data-tool-options="">

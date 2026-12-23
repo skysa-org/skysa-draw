@@ -20,7 +20,6 @@ const key = (deleted: Deleted): string =>
 		? drawingRef(deleted.drawing)
 		: `${deleted.folder.connectionId}:${deleted.folder.path}`;
 
-/** What the notice says of a delete. */
 const deletedMessage = (deleted: Deleted): string => {
 	if (deleted.kind === 'drawing') {
 		return t('shell.deleted.drawing', {
@@ -34,7 +33,6 @@ const deletedMessage = (deleted: Deleted): string => {
 		: t('shell.deleted.folder', { name, count });
 };
 
-/** The delete the notice offers back, when it was made, and what its undo met. */
 type Shown = Readonly<{ deleted: Deleted; at: number; error?: string }>;
 
 /**
@@ -51,11 +49,8 @@ type Shown = Readonly<{ deleted: Deleted; at: number; error?: string }>;
 export const useUndoDelete = (go: (place: Place) => void) => {
 	const db = useDb();
 	const [shown, setShown] = useState<Shown | undefined>(undefined);
-	// The delete whose undo is on its way: the notice goes at the first press,
-	// so a second has nothing to press, and comes back only if the undo fails.
 	const [undoing, setUndoing] = useState<string | undefined>(undefined);
 
-	/** A delete made at `at`, by `performance.now()`: now, unless the caller says when. */
 	const wasDeleted = useCallback((next: Deleted, at: number = performance.now()) => {
 		setShown((current) =>
 			current !== undefined && current.at > at ? current : { deleted: next, at }
@@ -79,7 +74,6 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 				: undeleteFolder(db, deleted.folder).then(() => ({ folder: deleted.folder.path }));
 		const from =
 			deleted.kind === 'drawing' ? deleted.drawing.connectionId : deleted.folder.connectionId;
-		// Only the notice of this delete: one taken over meanwhile is another's.
 		const ofThis = (change: (current: Shown) => Shown | undefined) => {
 			setShown((current) =>
 				current !== undefined && key(current.deleted) === undone ? change(current) : current
@@ -89,8 +83,6 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 			async (place) => {
 				ofThis(() => undefined);
 				setUndoing(undefined);
-				// Back where it was, open, if its source is the one showing: the
-				// notice outlives a change of source, and it is back in its own.
 				if ((await activeConnectionId(db)) === from) go(place);
 			},
 			(error: unknown) => {
@@ -108,7 +100,6 @@ export const useUndoDelete = (go: (place: Place) => void) => {
 
 	return {
 		deleted,
-		/** What the notice says, and the key it is drawn under: a new delete is a new clock. */
 		notice:
 			shown === undefined || undoing === key(shown.deleted)
 				? undefined

@@ -10,12 +10,6 @@ import { DatabaseProvider } from '../../src/store/database.js';
 import { freshDatabase } from '../support/db.js';
 import { clientWith } from './support.js';
 
-/**
- * The operator's gate in front of the connect buttons (`ConnectChoice`): where
- * the focus goes as its steps open, and the code it holds, which ends by the
- * clock (`useHeldCode`).
- */
-
 afterEach(() => {
 	vi.useRealTimers();
 	dropConnectCode();
@@ -114,9 +108,7 @@ describe('the code held', () => {
 		<p>{useHeldCode(onLapse)?.code ?? 'none'}</p>
 	);
 
-	/** A day, in seconds, as a hold's length is given. */
 	const DAY = 24 * 60 * 60;
-	/** The longest delay a browser's timer takes as meant. */
 	const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 	it('lapses once, at its end', () => {

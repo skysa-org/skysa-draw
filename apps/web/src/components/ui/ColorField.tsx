@@ -4,10 +4,8 @@ import { t } from '../../i18n/t.js';
 import { classes } from './classes.js';
 import { isNone, isValidHex, toHex } from './color.js';
 
-/** What the picker shows before it has ever had a color. */
 const DEFAULT_HEX = '#000000';
 
-/** What was typed, with the `#` a hex is so often typed without. */
 const withHash = (text: string): string => (text.startsWith('#') ? text : `#${text}`);
 
 /**
@@ -19,7 +17,6 @@ const withHash = (text: string): string => (text.startsWith('#') ? text : `#${te
  */
 export type ColorFieldLayout = 'inline' | 'stacked';
 
-/** What the label is: hidden from the eye, a field's name beside it, or a group's over it. */
 const labelClass = (layout: ColorFieldLayout, hideLabel: boolean | undefined): string => {
 	if (hideLabel === true) return 'visually-hidden';
 	return layout === 'stacked' ? 'field-legend' : 'field-label';
@@ -54,12 +51,8 @@ export const ColorField = ({
 	const pickerId = useId();
 	const none = isNone(value);
 	const hex = toHex(value);
-	// The color the picker goes on showing while the value is `none`: the
-	// last one it had, so that None and back is a round trip. Adjusted as the
-	// value changes, during the render that sees it change.
 	const [held, setHeld] = useState(hex ?? DEFAULT_HEX);
 	if (hex !== undefined && hex !== held) setHeld(hex);
-	// What has been typed into the hex field and not yet committed.
 	const [draft, setDraft] = useState<string | undefined>(undefined);
 
 	const commit = (text: string) => {
@@ -75,8 +68,6 @@ export const ColorField = ({
 			event.preventDefault();
 			commit(event.currentTarget.value);
 		}
-		// Taken only when there is a draft to drop: otherwise Escape is the
-		// sheet's or the drawer's the field is in.
 		if (event.key === 'Escape' && draft !== undefined) {
 			event.preventDefault();
 			setDraft(undefined);
@@ -88,9 +79,7 @@ export const ColorField = ({
 			<label htmlFor={pickerId} className={labelClass(layout, hideLabel)}>
 				{label}
 			</label>
-			{/* One row, never broken: the swatch, the hex and None. */}
 			<div className="color-field-row">
-				{/* The swatch is drawn in `currentColor` under a picker that cannot be seen but takes the press. */}
 				<span
 					className={classes('color-swatch', none && 'is-none')}
 					style={{ color: hex ?? held }}
@@ -139,7 +128,6 @@ export const ColorField = ({
 								key={color}
 								type="button"
 								className="color-recent-swatch"
-								// The swatch is drawn in `currentColor`, so the color is the one style set here.
 								style={{ color: swatch }}
 								aria-label={t('ui.recentColor', { hex: swatch })}
 								aria-pressed={swatch === hex}

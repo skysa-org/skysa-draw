@@ -2,10 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { pileMoveMessage } from '../../src/components/sources/connect/ConnectButton.js';
 
-/**
- * What the question before a connect says will move. Counted, so the user can
- * tell it is their drawings being talked about, and without a count of nothing.
- */
 describe('pileMoveMessage', () => {
 	it('counts folders and drawings both', () => {
 		expect(pileMoveMessage({ folders: 2, drawings: 5 }, 'Dropbox')).toBe(

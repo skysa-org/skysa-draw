@@ -11,18 +11,6 @@ import { imageMenuItems, useImageMenu } from '../../src/drawing/panels/imageMenu
 import type { LayerExtent } from '../../src/drawing/tools/common/align.js';
 import { layerExtentIn } from '../../src/drawing/viewport/layerExtent.js';
 
-/**
- * The Image operations under More (docs/decisions/0004-the-interface.md):
- * the items in Photoshop's order, the dialogs they open in the frame's place
- * for them, and what each asks of `canvasOps.ts`, whose own tests say what
- * that does to the drawing. A fixed turn or flip is executed at once as the
- * command it makes; a dialog's Apply makes and executes one, or runs the job
- * that measures first; a job that changed nothing says why. A dialog's
- * Apply is where its next opening starts, for the page's life, so the tests
- * run in their order, even in a shuffled run (`--sequence.shuffle`): Image
- * size… is first asked with Resample, as it first opens, and last without.
- */
-
 const ops = vi.hoisted(() => {
 	const command = (label: string) => ({
 		label,
@@ -48,7 +36,6 @@ vi.mock('../../src/drawing/viewport/layerExtent.js', () => ({
 	layerExtentIn: vi.fn(() => EXTENT),
 }));
 
-/** A drawing of 1600 × 1000, as the frame has it: only what the items read and what they execute. */
 const drawing = (): EditorDocument & { execute: ReturnType<typeof vi.fn> } => {
 	const root = window.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 	root.setAttribute('viewBox', '0 0 1600 1000');
@@ -70,7 +57,6 @@ const drawing = (): EditorDocument & { execute: ReturnType<typeof vi.fn> } => {
 	};
 };
 
-/** The items as buttons, a submenu's after its own, and the dialogs, as the frame places them. */
 const Harness = ({
 	document,
 	busy = false,
@@ -319,7 +305,6 @@ describe('the Image menu', { shuffle: false }, () => {
 		});
 	});
 
-	/** Work that settles when the test says. */
 	const deferred = () => {
 		const settle: { resolve?: (outcome: CanvasJob) => void } = {};
 		const promise = new Promise<CanvasJob>((resolve) => {
@@ -330,12 +315,6 @@ describe('the Image menu', { shuffle: false }, () => {
 
 	const cover = () => window.document.querySelector('.applying');
 
-	/**
-	 * Inside the frame's indicator (`components/ui/Applying.tsx`): the jobs that
-	 * read pixels are done under it, in their own words once they take a while,
-	 * and still ask of `canvasOps.ts` what they did and say what came of it;
-	 * Image size without Resample, which reads none, is done plainly.
-	 */
 	describe('the Image operations under the frame’s indicator', () => {
 		beforeEach(() => {
 			vi.mocked(canvasOps.resizeImage).mockReset().mockResolvedValue('done');
@@ -364,7 +343,6 @@ describe('the Image menu', { shuffle: false }, () => {
 			const { document, item, notify } = setupUnder();
 			fireEvent.click(item('Reveal all'));
 			expect(cover()).not.toBeNull();
-			// The work begins once the indicator is drawn.
 			expect(canvasOps.revealAll).not.toHaveBeenCalled();
 			await waitFor(() => expect(canvasOps.revealAll).toHaveBeenCalledWith(document, EXTENT));
 			await waitFor(() =>
@@ -390,7 +368,6 @@ describe('the Image menu', { shuffle: false }, () => {
 				expect(canvasOps.trimCanvas).toHaveBeenCalledWith(
 					document,
 					'transparent',
-					// The sides as the dialog last had them.
 					expect.any(Object),
 					EXTENT
 				)

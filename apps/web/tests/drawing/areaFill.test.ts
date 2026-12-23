@@ -35,21 +35,6 @@ import {
 	toolContext,
 } from './support/tools.js';
 
-/**
- * Fill… on a raster layer (docs/decisions/0004-the-interface.md, "The
- * context menu"; docs/ARCHITECTURE.md §7, "Tools"): the area filled with the
- * fill color, the stroke color, a color of its own or the picture around it
- * made again, in a blend mode, at an opacity, keeping transparency or not, by
- * one command undone to the bytes. Against a real document and the
- * compositing fake canvas (`fakeCanvas.ts`), so what is checked is the pixels
- * written into the layer's picture. The fake composites Porter–Duff's
- * operators; the two a fill adds, `source-atop` and `multiply`, are composited
- * here, by the spec's formulas, for the one way a fill draws them: a whole
- * canvas of the same size at the origin. The content-aware engine is a double
- * whose answer each test sets, so what is checked is what it is given and
- * what is done with what it makes; the engine has tests of its own.
- */
-
 const engine = vi.hoisted(() => ({
 	inpaint:
 		vi.fn<
@@ -64,14 +49,11 @@ const RED: Rgba = [255, 0, 0, 255];
 const GREEN: Rgba = [0, 255, 0, 255];
 const CLEAR: Rgba = [0, 0, 0, 0];
 
-/** The default fill color, `#111827`. */
 const INK: Rgba = [17, 24, 39, 255];
 
-/** A square from (10, 5) to (30, 25), as the marquee writes it. */
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
 const PLAIN: Region = { path: SQUARE, inverted: false, feather: 0 };
 
-/** Inside the square, and outside it. */
 const IN = [20, 15] as const;
 const OUT = [5, 15] as const;
 
@@ -98,7 +80,6 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup = {}): Fake => {
-	// The canvas is 40 × 30; `layer-2` is a raster layer with a picture the canvas's size.
 	const { document: editor, labels } = openRecording(
 		rasterDrawing({
 			picture: setup.picture ?? filled(WHITE),
@@ -137,7 +118,6 @@ const spec = (change: Partial<FillSpec> = {}): FillSpec => ({
 	...change,
 });
 
-/** Each channel within one of the other's, for a mix the canvas rounds. */
 const near = (actual: readonly number[], expected: readonly number[]): void => {
 	expect(actual).toHaveLength(expected.length);
 	actual.forEach((value, i) =>
@@ -145,11 +125,8 @@ const near = (actual: readonly number[], expected: readonly number[]): void => {
 	);
 };
 
-// ---- What the fake does not composite, composited here ---------------------
-
 type Px = readonly [number, number, number, number];
 
-/** `source-atop`, unpremultiplied: the destination's alpha, the source's color by as much as it has. */
 const atop = (s: Px, as: number, d: Px): Px => {
 	const ad = d[3] / 255;
 	if (ad === 0) return [0, 0, 0, 0];
@@ -157,7 +134,6 @@ const atop = (s: Px, as: number, d: Px): Px => {
 	return [mix(0), mix(1), mix(2), ad * 255];
 };
 
-/** `multiply`, composited `source-over` with the backdrop blended in by its alpha (Compositing and Blending 1, §5). */
 const multiply = (s: Px, as: number, d: Px): Px => {
 	const ad = d[3] / 255;
 	const alpha = as + ad * (1 - as);
@@ -174,22 +150,18 @@ const EXTRA: Readonly<Record<string, (s: Px, as: number, d: Px) => Px>> = {
 	multiply,
 };
 
-/** Every composite a fill drew a whole canvas with, in order. */
 let composites: string[] = [];
 
-/** The fake's context, with `drawImage` composited here for the operators it lacks. */
 const contexts = new WeakMap<HTMLCanvasElement, unknown>();
 const extended = (canvas: HTMLCanvasElement): unknown => {
 	const found = contexts.get(canvas);
 	if (found !== undefined) return found;
 	const fake = fakeOf(canvas);
-	// The fake's type names its state and what it adds; its methods are a 2D context's.
 	const own = fake as unknown as CanvasRenderingContext2D;
 	const drawImage = (image: HTMLCanvasElement, x: number, y: number) => {
 		const op = fake.globalCompositeOperation;
 		composites.push(op);
 		const blend = EXTRA[op];
-		// A blend mode the fake does not composite is laid over as `source-over`: what is checked of it is its name.
 		if (blend === undefined) {
 			if ((BLEND_MODES as readonly string[]).includes(op))
 				fake.globalCompositeOperation = 'source-over';
@@ -225,7 +197,6 @@ const extended = (canvas: HTMLCanvasElement): unknown => {
 	return made;
 };
 
-/** The engine's pixels as an `ImageData` would hold them, which jsdom has not. */
 class FakeImageData {
 	constructor(
 		readonly data: Uint8ClampedArray,
@@ -246,8 +217,6 @@ afterEach(() => {
 	uninstallFakeCanvas();
 	document.body.replaceChildren();
 });
-
-// ---- Colors -----------------------------------------------------------------
 
 describe('fill with a color', () => {
 	it('fills the area with the fill color, by one command undone to the bytes', async () => {
@@ -338,7 +307,6 @@ describe('fill with a color', () => {
 		near(fake.at(OUT), [...GRAY]);
 	});
 
-	// The canvas names two of CSS's modes its own way: `normal` is `source-over`, and `plus-lighter`, the sum, `lighter`.
 	const NAMED: Readonly<Partial<Record<(typeof BLEND_MODES)[number], string>>> = {
 		normal: 'source-over',
 		'plus-lighter': 'lighter',
@@ -352,7 +320,6 @@ describe('fill with a color', () => {
 	});
 
 	it('keeps each pixel’s alpha with preserve transparency', async () => {
-		// Transparent on the left, opaque white on the right, half there in a column of its own.
 		const layer = picture((x) => {
 			if (x < 20) return CLEAR;
 			return x === 25 ? [255, 255, 255, 128] : WHITE;
@@ -436,9 +403,6 @@ describe('canFillArea', () => {
 	});
 });
 
-// ---- Content-aware -----------------------------------------------------------
-
-/** An engine that makes the hole `rgba`, as told, and keeps the rest. */
 const makesHole =
 	(rgba: Rgba) =>
 	(image: Pixels, mask: Uint8Array): Promise<Uint8ClampedArray> =>
@@ -448,7 +412,6 @@ const makesHole =
 			)
 		);
 
-/** An engine that waits until it is let go, or aborted, as the real one is. */
 const waiting = () => {
 	const release = { current: noop as (data: Uint8ClampedArray) => void };
 	engine.inpaint.mockImplementation(
@@ -463,7 +426,6 @@ const waiting = () => {
 	return release;
 };
 
-/** Until the engine has been asked, which is after the picture decoded. */
 const asked = async (): Promise<void> => {
 	await vi.waitFor(() => expect(engine.inpaint).toHaveBeenCalled());
 };
@@ -486,10 +448,8 @@ describe('content-aware fill', () => {
 		expect(signal).toBeInstanceOf(AbortSignal);
 		const holeAt = (x: number, y: number) => mask?.[y * 40 + x];
 		expect(holeAt(20, 15)).toBe(1);
-		// Outside the outline, where the feather still reaches: made again too.
 		expect(holeAt(8, 15)).toBe(1);
 		expect(holeAt(1, 15)).toBe(0);
-		// Mixed back by the coverage: all of it inside, part of it at the edge, none far out.
 		expect(fake.at(IN)).toEqual([...GREEN]);
 		const edge = fake.at([10, 15]);
 		expect(edge[0]).toBeGreaterThan(0);
@@ -577,7 +537,6 @@ describe('content-aware fill', () => {
 		expect(fake.markup()).toBe(before);
 		expect(fake.notices).toEqual([t('selection.fill.stopped')]);
 		expect(progressIn(fake.host)).toBeNull();
-		// Once it has stopped, Escape is the canvas's again.
 		const later = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
 		window.dispatchEvent(later);
 		expect(later.defaultPrevented).toBe(false);

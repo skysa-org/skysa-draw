@@ -35,21 +35,6 @@ import {
 	toolContext,
 } from './support/tools.js';
 
-/**
- * The Remove tool on a raster layer (docs/decisions/0004-the-interface.md):
- * a stroke of a round, hard brush over what goes, shown live on the screen
- * canvas, and made again from the rest of the layer when it ends, by one
- * command undone to the bytes. Against a real document and the compositing
- * fake canvas (`fakeCanvas.ts`), which samples each pixel at its center, so
- * the footprint is the pixels whose centers the swept disk covers. The
- * content-aware engine is a double whose answer each test sets, as in
- * `areaFill.test.ts`, so what is checked is the hole it is given and what is
- * done with what it makes. The layer's `transform` is read through the SVG
- * DOM, which jsdom has not, so `space.ts` is a double here that scales the
- * layer when a test asks. What this cannot show is a real canvas's
- * anti-aliased edge, how the highlight looks, or the engine itself.
- */
-
 const engine = vi.hoisted(() => ({
 	inpaint:
 		vi.fn<
@@ -58,7 +43,6 @@ const engine = vi.hoisted(() => ({
 }));
 vi.mock('../../src/drawing/inpaint/index.js', () => ({ inpaint: engine.inpaint }));
 
-/** How much larger the layer's `transform` makes it, read by the double of `space.ts`. */
 const space = vi.hoisted(() => ({ scale: 1 }));
 vi.mock('../../src/drawing/tools/raster/space.js', () => ({
 	toLocal: (_layer: unknown, _root: unknown, x: number, y: number) => [
@@ -72,10 +56,8 @@ const RED: Rgba = [255, 0, 0, 255];
 const GREEN: Rgba = [0, 255, 0, 255];
 const CLEAR = [0, 0, 0, 0];
 
-/** The highlight, `#ff2d95`, opaque on the screen canvas, which is made half transparent. */
 const HIGHLIGHT = [255, 45, 149, 255];
 
-/** A square from (10, 5) to (30, 25), as the marquee writes it. */
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
 
 const filled = (rgba: Rgba, width = 40, height = 30): string =>
@@ -102,7 +84,6 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup = {}): Fake => {
-	// The canvas is 40 × 30; `layer-2` is a raster layer with a picture where `image` says.
 	const { document: editor, labels } = openRecording(
 		rasterDrawing({
 			picture: setup.picture ?? filled(RED),
@@ -114,7 +95,6 @@ const createFake = (setup: Setup = {}): Fake => {
 	const host = document.createElement('div');
 	document.body.append(host);
 	const overlay = document.createElementNS(SVG_NAMESPACE, 'svg');
-	// The screen canvas the canvas's size, one of its pixels a user unit.
 	const screen = screenCanvas();
 	const context = toolContext(editor, {
 		layer: layerOf(editor, 'layer-2'),
@@ -155,7 +135,6 @@ const sampleAt = (
 	primaryKey: false,
 });
 
-/** A stroke through `points`, begun at the first and ended at the last; one point is a click. */
 const stroke = (
 	behavior: ToolBehavior,
 	context: ToolContext,
@@ -167,7 +146,6 @@ const stroke = (
 	behavior.end(context, sampleAt(...(rest.at(-1) ?? first)));
 };
 
-/** An engine that makes the hole `rgba` and keeps the rest. */
 const makesHole =
 	(rgba: Rgba) =>
 	(image: Pixels, mask: Uint8Array): Promise<Uint8ClampedArray> =>
@@ -177,7 +155,6 @@ const makesHole =
 			)
 		);
 
-/** An engine that waits until it is let go, making the hole green then, or is aborted, as the real one is. */
 const waiting = () => {
 	const release = { current: noop as () => void };
 	engine.inpaint.mockImplementation(
@@ -194,12 +171,10 @@ const waiting = () => {
 	return release;
 };
 
-/** Until the engine has been asked `times`, which is after the picture decoded. */
 const asked = async (times = 1): Promise<void> => {
 	await vi.waitFor(() => expect(engine.inpaint).toHaveBeenCalledTimes(times));
 };
 
-/** Whether the hole the engine was given, on a layer `width` pixels across, holds a pixel. */
 const holeOf =
 	(call = 0, width = 40) =>
 	(x: number, y: number): number | undefined =>
@@ -207,11 +182,9 @@ const holeOf =
 
 const progressIn = (host: HTMLElement) => host.querySelector('.fill-progress');
 
-/** The brush's outline's parts, the tool's pointer (`tools/common/brushOutline.ts`). */
 const outlineIn = (overlay: SVGSVGElement) =>
 	Array.from(overlay.querySelector('[data-brush-outline]')?.children ?? []);
 
-/** The engine's pixels as an `ImageData` would hold them, which jsdom has not. */
 class FakeImageData {
 	constructor(
 		readonly data: Uint8ClampedArray,
@@ -227,7 +200,6 @@ beforeEach(() => {
 	space.scale = 1;
 });
 afterEach(() => {
-	// A test that failed with the engine still at work leaves it stopped, so the next test may stroke.
 	window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
 	uninstallFakeCanvas();
 	document.body.replaceChildren();
@@ -254,7 +226,6 @@ describe('the Remove tool', () => {
 		expect(image?.height).toBe(30);
 		expect(Array.from(image?.data.subarray(0, 4) ?? [])).toEqual([...RED]);
 		expect(signal).toBeInstanceOf(AbortSignal);
-		// A disk 6 across dragged from (10, 15) to (30, 15): every pixel whose center it covers.
 		const hole = holeOf();
 		expect([hole(7, 15), hole(20, 12), hole(20, 17), hole(32, 15)]).toEqual([1, 1, 1, 1]);
 		expect([hole(6, 15), hole(20, 11), hole(20, 18), hole(33, 15)]).toEqual([0, 0, 0, 0]);
@@ -278,7 +249,6 @@ describe('the Remove tool', () => {
 		]);
 		await fake.document.settle();
 		const hole = holeOf();
-		// On the line from (5, 5) to (35, 25), between the two samples, and off it.
 		[
 			[11, 9],
 			[17, 13],
@@ -305,7 +275,6 @@ describe('the Remove tool', () => {
 
 	it('lands in the layer’s own pixels, through its place and its transform', async () => {
 		engine.inpaint.mockImplementation(makesHole(GREEN));
-		// A picture of 20 × 20 placed at (10, 5): its pixel (0, 0) is the canvas's (10, 5).
 		const placed = createFake({
 			picture: filled(RED, 20, 20),
 			image: 'x="10" y="5" width="20" height="20"',
@@ -316,7 +285,6 @@ describe('the Remove tool', () => {
 		expect(engine.inpaint.mock.calls[0]?.[1]).toHaveLength(400);
 		expect([inPlace(10, 10), inPlace(12, 10), inPlace(13, 10)]).toEqual([1, 1, 0]);
 
-		// Scaled by 2, a unit of the canvas is half a pixel: the disk is 3 pixels across.
 		space.scale = 2;
 		const scaled = createFake();
 		stroke(removeBehavior(), scaled.context, [[40, 30]]);
@@ -446,7 +414,6 @@ describe('the Remove tool in an area', () => {
 			[38, 15],
 		]);
 		await feathered.document.settle();
-		// Past the outline, where the feather still reaches, made again too, and mixed back by it.
 		expect(holeOf(1)(8, 15)).toBe(1);
 		expect(feathered.at([20, 15])).toEqual([...GREEN]);
 		const edge = feathered.at([10, 15]);
@@ -509,7 +476,6 @@ describe('when the Remove tool paints nothing', () => {
 		expect(fake.markup()).toBe(before);
 		expect(fakeOf(fake.screen).at(20, 15)).toEqual(CLEAR);
 		expect(fake.screen.style.getPropertyValue('opacity')).toBe('');
-		// The pointer that lifts after a cancel ends nothing, and the next stroke is the tool's.
 		behavior.end(fake.context, sampleAt(30, 15));
 		stroke(behavior, fake.context, [[20, 15]]);
 		await fake.document.settle();

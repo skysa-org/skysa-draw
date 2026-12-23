@@ -4,6 +4,7 @@ dev-dist
 .wrangler
 **/routeTree.gen.ts
 **/worker-configuration.d.ts
+eslint-suppressions.json
 LICENSE
 
 # Prose is hand-formatted; Prettier rewrites markdown tables into unreadable diffs.

@@ -28,58 +28,6 @@ import { type CanvasBox, canvasBoxOf, cropCanvas } from './crop.js';
 import { layerElementsOf, layerKindOf } from './layers.js';
 import type { Command, EditorDocument } from './model.js';
 
-/**
- * The drawing's Image operations, as Photoshop's Image menu has them: Image
- * Size, Canvas Size, Image Rotation, Trim and Reveal All. Each is one command,
- * labeled `image.undo.*`, that undo takes back to the very bytes. The canvas
- * is set as the crop sets it (`cropCanvas`): the `viewBox`, and `width` and
- * `height` scaled in their own unit. Every size is in whole user units, which
- * are the drawing's pixels, and every new canvas edge falls on the old
- * canvas's grid of whole units, counted from its corner.
- *
- * Image Rotation turns or flips everything drawn with the canvas, by a matrix
- * in front of each `transform` at the root (`canvasTransform.ts`), so nothing
- * is resampled: a raster layer is turned by its transform, as a move moves
- * it. The canvas keeps its top left corner, in user units, and a quarter turn
- * swaps its width and height; Arbitrary… turns about the canvas's center and
- * grows the canvas to the box around the turned one, rounded up to whole
- * units, the turned canvas in its middle. A quarter turn asked of Arbitrary…
- * is the fixed one, exactly.
- *
- * Canvas Size sets the canvas to the size asked, placed by the anchor:
- * `topLeft` keeps the old top left corner where it was, `bottomRight` the
- * bottom right, and the middle anchors split the difference, the odd unit to
- * the right or the bottom. Nothing drawn moves, and what the canvas gains is
- * transparent, as every drawing's canvas is.
- *
- * Image Size scales everything drawn and the canvas about the canvas's
- * corner, by the new width over the old across and the new height over the
- * old down. Without resampling only the transforms and the canvas change, and
- * a raster layer's pixels are larger or smaller. With it, each raster layer's
- * picture is made again with as many pixels to a user unit as it had (a
- * `Resampler`), no more on its longer side than `RASTER_MAX_SIDE` or than it
- * had, and its box grows by as much in the layer's own units, so a tool that
- * paints it later finds every pixel. A picture that is an SVG, or is placed
- * by a `preserveAspectRatio` other than `none`, which no raster layer the app
- * writes has, is scaled and not made again. The pictures are made first, one
- * at a time, and the command runs once they all are, unless the drawing
- * changed meanwhile ('changed') or one would not decode ('unrenderable').
- *
- * Trim cuts the canvas, on the sides asked, to what is painted on it:
- * by transparency, to the box around every shown layer's paint as the move
- * tool's alignment measures it (`LayerExtent`), so a mask, a clip or a
- * filter's spread is not counted; by a corner's color, to the box around
- * every pixel of the drawing rendered as an export renders it (a
- * `Composite`) that is not exactly that corner's color. Reveal All grows the
- * canvas to hold every shown layer's paint. Both round outward to whole
- * units, and do nothing, 'nothing', where nothing is painted or the canvas
- * would stay as it is.
- *
- * What measures or renders first is work a save waits for, and is dropped,
- * 'changed', where the drawing changed before it was done, a stroke landing
- * from its encoding included, as a merge's render is (`merge.ts`).
- */
-
 /** Where the drawing stays as the canvas grows or shrinks around it: Photoshop's nine anchors. */
 export type Anchor =
 	| 'topLeft'
@@ -108,23 +56,13 @@ export type CanvasJob = 'done' | 'nothing' | 'changed' | 'unrenderable';
 /** A size in user units, which are the drawing's pixels. */
 export type Size = Readonly<{ width: number; height: number }>;
 
-/** Past float noise, two edges are the same, and an edge on a whole unit is on it. */
 const SLACK = 1e-6;
 
-/** A size asked for, in whole units and at least one; none for one that is not a size. */
 const wholeSize = (value: number): number | undefined =>
 	Number.isFinite(value) && value > 0 ? Math.max(1, Math.round(value)) : undefined;
 
-/** No change, which costs nothing and which the document does not record. */
 const unchanged = (label: string): Command => compound(label, []);
 
-/**
- * The canvas set to `to` and everything drawn moved by `matrix`, its
- * pictures remade as `remade` says, as one step, every clip of a layer
- * whose `transform` that changes kept true (`keepingClips`): its `<use>`
- * the inverse of the layer's new `transform`, which a picture remade
- * changes too.
- */
 const moveDrawing = (
 	label: string,
 	from: CanvasBox,
@@ -137,7 +75,6 @@ const moveDrawing = (
 		keepingClips(rewriteCommand(label, (live) => movedPlan(live, matrix, remade))),
 	]);
 
-/** Each fixed turn as the matrix that carries the canvas onto the turned one, its top left corner where it was. */
 const TURNS: Readonly<Record<CanvasTurn, (box: CanvasBox) => Mat>> = {
 	rotate180: ({ x, y, width, height }) => [-1, 0, 0, -1, 2 * x + width, 2 * y + height],
 	rotate90cw: ({ x, y, height }) => [0, 1, -1, 0, x + y + height, y - x],
@@ -158,7 +95,6 @@ export const turnCanvas = (root: SVGSVGElement, opened: DrawingSize, turn: Canva
 	return moveDrawing(label, from, to, TURNS[turn](from));
 };
 
-/** A whole number of quarter turns clockwise, by how many: none, then the three fixed turns. */
 const QUARTERS: readonly (CanvasTurn | undefined)[] = [
 	undefined,
 	'rotate90cw',
@@ -194,7 +130,6 @@ export const rotateCanvas = (
 	return moveDrawing(label, from, { ...from, width, height }, matrix);
 };
 
-/** How far across and down the old canvas the anchor holds still: 0, a half or all of it. */
 const ANCHORS: Readonly<Record<Anchor, readonly [number, number]>> = {
 	topLeft: [0, 0],
 	top: [0.5, 0],
@@ -207,11 +142,6 @@ const ANCHORS: Readonly<Record<Anchor, readonly [number, number]>> = {
 	bottomRight: [1, 1],
 };
 
-/**
- * How far the new canvas's near edge is from the old one's: none, the whole
- * difference, or half of it in whole units, so the odd unit falls to the far
- * side whether the canvas grows or shrinks.
- */
 const shift = (at: number, from: number, to: number): number =>
 	at === 0.5 ? Math.trunc((from - to) / 2) : at * (from - to);
 
@@ -237,7 +167,6 @@ export const resizeCanvas = (
 	return sameBox(from, to, SLACK) ? unchanged(label) : compound(label, [cropCanvas(to, from)]);
 };
 
-/** A picture to make again: its `<image>`, its `href`, and how much the scale stretches each of its axes. */
 type PictureJob = Readonly<{
 	image: Element;
 	href: string;
@@ -246,17 +175,11 @@ type PictureJob = Readonly<{
 
 const PLAIN_NUMBER = new RegExp(String.raw`^\s*${NUMBER_SOURCE}\s*$`);
 
-/** Whether the attribute is a plain number, or absent where `optional`. */
 const isPlain = (image: Element, name: string, optional: boolean): boolean => {
 	const value = image.getAttribute(name);
 	return value === null ? optional : PLAIN_NUMBER.test(value);
 };
 
-/**
- * Whether a raster layer's picture is made again by a scale: one of pixels,
- * not an SVG, stretched to its box as the app writes it, in plain numbers
- * and with no `transform` of its own.
- */
 const remakeable = (image: Element, href: string): boolean =>
 	!/^data:image\/svg\+xml[;,]/i.test(href) &&
 	(image.getAttribute('preserveAspectRatio') ?? '').trim() === 'none' &&
@@ -266,11 +189,9 @@ const remakeable = (image: Element, href: string): boolean =>
 	isPlain(image, 'width', false) &&
 	isPlain(image, 'height', false);
 
-/** How much `m` stretches the direction (`vx`, `vy`): its length after over its length before. */
 const stretch = (m: Mat, vx: number, vy: number): number =>
 	Math.hypot(m[0] * vx + m[2] * vy, m[1] * vx + m[3] * vy) / Math.hypot(vx, vy);
 
-/** The raster pictures `matrix` scales, each with how much along each of its own axes. */
 const pictureJobs = (root: SVGSVGElement, matrix: Mat): readonly PictureJob[] =>
 	layerElementsOf(root)
 		.filter((layer) => layerKindOf(layer) === 'raster')
@@ -287,11 +208,6 @@ const pictureJobs = (root: SVGSVGElement, matrix: Mat): readonly PictureJob[] =>
 			return sound ? [{ image, href, by }] : [];
 		});
 
-/**
- * The pixels a picture of `natural` size has once stretched `by`, its longer
- * side no more than a raster layer's, or than it had where it had more;
- * none where that is the size it has.
- */
 const remadeSize = (natural: Size, by: PictureJob['by']): Size | undefined => {
 	if (natural.width < 1 || natural.height < 1) throw new Error('the picture has no pixels');
 	const width = natural.width * by.x;
@@ -307,7 +223,6 @@ const remadeSize = (natural: Size, by: PictureJob['by']): Size | undefined => {
 
 type Made = readonly (readonly [Element, Remade])[];
 
-/** Every picture the scale makes again, one after another; none where one would not decode or encode. */
 const remadePictures = async (
 	root: SVGSVGElement,
 	matrix: Mat,
@@ -358,7 +273,6 @@ export const resizeImage = (
 	return job;
 };
 
-/** The box grown outward to whole units of the grid that starts at `origin`, at least one each way. */
 const wholeUnits = (box: Box, origin: Readonly<{ x: number; y: number }>): Box => {
 	const left = origin.x + Math.floor(box.x - origin.x + SLACK);
 	const top = origin.y + Math.floor(box.y - origin.y + SLACK);
@@ -374,7 +288,6 @@ const wholeUnits = (box: Box, origin: Readonly<{ x: number; y: number }>): Box =
 
 type Measured = Box | undefined | 'unrenderable';
 
-/** The box around what every shown layer at the root paints, groups with what is in them. */
 const paintedBox = async (document: EditorDocument, extent: LayerExtent): Promise<Measured> => {
 	const ids = document
 		.snapshot()
@@ -388,7 +301,6 @@ const paintedBox = async (document: EditorDocument, extent: LayerExtent): Promis
 	}
 };
 
-/** The box around every pixel of the canvas rendered that is not the corner's color, in user units. */
 const unlikeBox = async (
 	document: EditorDocument,
 	from: CanvasBox,
@@ -414,11 +326,6 @@ const unlikeBox = async (
 	}
 };
 
-/**
- * What measures the drawing, then `finish` of what it found and the canvas
- * it found it on, unless the drawing changed meanwhile: work a save waits
- * for.
- */
 const afterMeasure = (
 	document: EditorDocument,
 	measure: (from: CanvasBox) => Promise<Measured>,
@@ -435,7 +342,6 @@ const afterMeasure = (
 	return job;
 };
 
-/** The canvas set to `to`, as one command labeled `label`, where that changes it. */
 const setCanvas = (
 	document: EditorDocument,
 	label: string,
@@ -447,7 +353,6 @@ const setCanvas = (
 	return 'done';
 };
 
-/** The canvas's edges, each cut to the trimmed box's where its side is to be cut. */
 const trimmedSides = (from: CanvasBox, trim: Box, sides: Sides): CanvasBox => {
 	const left = sides.left ? trim.x : from.x;
 	const top = sides.top ? trim.y : from.y;

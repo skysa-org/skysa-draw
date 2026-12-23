@@ -2,13 +2,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * Small PDFs written here rather than kept as files: a PDF is objects and a
- * table of where each starts, which is little enough to write by hand. Every
- * byte is one character, so a stream's bytes are written as characters below
- * 256.
- */
-
 const pdfOf = (
 	objects: readonly string[],
 	header = '%PDF-1.6\n%âãÏÓ\n'
@@ -38,13 +31,11 @@ const pdfOf = (
 const streamOf = (dictionary: string, data: string): string =>
 	`<< ${dictionary} /Length ${data.length} >>\nstream\n${data}\nendstream`;
 
-/** The objects of a one-page document of `content`, 200 × 100 points, with `resources`; the last is its information. */
 const pageObjects = (
 	content: string,
 	resources = '',
 	{ catalog = '', pages = 1 }: Readonly<{ catalog?: string; pages?: number }> = {}
 ): readonly string[] => {
-	// Object 3 is the first page; any more are 3 + n, each with the same content.
 	const kids = Array.from({ length: pages }, (_, at) => (at === 0 ? 3 : 5 + at));
 	return [
 		`<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
@@ -124,7 +115,6 @@ export const pictureOf = (width: number, height: number): Uint8Array<ArrayBuffer
 		'<< >>',
 	]);
 
-/** A font pdf.js has outlines for, embedded: one of the standard fonts it ships, a Type 1 font, as the characters of its bytes. */
 const EMBEDDED_FONT = Array.from(
 	readFileSync(
 		join(
@@ -246,7 +236,6 @@ export const meshOfTriangles = (triangles: number): Uint8Array<ArrayBuffer> =>
 		'<< >>',
 	]);
 
-/** A page of `shapes` squares, each filled with one tiling pattern of `cell`: pdf.js sends the page's operators in parts of a thousand, and the pattern afresh in each. */
 const patternedPage = (shapes: number, cell: string): Uint8Array<ArrayBuffer> =>
 	pdfOf([
 		...pageObjects(
@@ -280,7 +269,6 @@ export const BROKEN_ARTBOARD = pdfOf([
 	'<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
 	'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << >> >>',
 	streamOf('', '1 0 0 rg 0 0 10 10 re f'),
-	// Its second page is a number, not a page.
 	'42',
 	'<< /Title (Harbor) >>',
 ]);

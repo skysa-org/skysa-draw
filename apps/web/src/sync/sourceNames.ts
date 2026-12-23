@@ -4,13 +4,6 @@ import { t } from '../i18n/t.js';
 import type { ConnectedSource } from '../store/connection.js';
 import { LOCAL_CONNECTION_ID } from '../store/db.js';
 
-/**
- * What the app calls a source, from what the device holds of it: the
- * provider's name, numbered where there are two, or the name the user gave
- * it. Apart from the rest of `account.ts`, which reaches the sync, so a page
- * that only names sources, the fill window, loads none of it.
- */
-
 export const PROVIDER_LABELS: Record<ProviderKind, string> = {
 	dropbox: 'Dropbox',
 	onedrive: 'OneDrive',
@@ -18,14 +11,12 @@ export const PROVIDER_LABELS: Record<ProviderKind, string> = {
 	webdav: 'WebDAV',
 };
 
-/** The device's own pile, which is not a connection and so has no provider. */
 const PILE_LABEL: string = t('connection.pile');
 
 /**
  * A source whose row no longer says which provider it was: one brought back by
- * a save landing after the connection went (skysa-notes' `ensureDetached`, not
- * yet carried over). It is not the
- * pile — it holds an account's work and can be reconnected — and calling it
+ * edits landing after the connection went (`sourceToHold`), whose editor had
+ * not yet read whose it was. It is not the pile — it holds an account's work and can be reconnected — and calling it
  * "This device" would put two tabs of that name side by side, which is exactly
  * the state this bar exists to prevent.
  */
@@ -87,7 +78,5 @@ export const inOrder = <T extends Pick<ConnectedSource, 'connectionId' | 'boundA
 ): T[] =>
 	[...sources].sort((left, right) => {
 		const when = (source: T) => source.boundAt ?? Number.MAX_SAFE_INTEGER;
-		// By id where two rows carry the same instant, so the order is total and
-		// a tab never swaps places with its neighbor between renders.
 		return when(left) - when(right) || left.connectionId.localeCompare(right.connectionId);
 	});

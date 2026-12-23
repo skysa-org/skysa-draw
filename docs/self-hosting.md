@@ -254,8 +254,12 @@ DRAW_BRAND="$PWD/../my-brand/brand.json" pnpm run deploy
 - The icon folder holds six PNGs at these names and sizes: `favicon-16x16.png`,
   `favicon-32x32.png`, `apple-touch-icon.png` (180), `pwa-192x192.png`,
   `pwa-512x512.png` and `pwa-maskable-512x512.png`, which keeps its artwork
-  inside the central 80% circle. To put the default artwork on your own
-  color, see `apps/web/brand/recolor.mjs`.
+  inside the central 80% circle. To draw the default artwork on your own
+  color, run `node apps/web/brand/icons.mjs <out dir> '#RRGGBB'`. For a set
+  drawn by hand, `node apps/web/brand/recolor.mjs <from dir> <to dir> <from
+  #RRGGBB> <to #RRGGBB>` moves its background to another color and leaves the
+  artwork on it as it is; it reads only 8-bit, non-interlaced RGB and RGBA
+  PNGs.
 - Fonts are `.woff2` files served from your instance, never from a font CDN,
   which the Content-Security-Policy would refuse.
 - A relative `DRAW_BRAND` is resolved from the directory the build runs in;

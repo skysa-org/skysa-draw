@@ -7,7 +7,6 @@ const env = {
 	SECRETS_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
 	ENABLED_PROVIDERS: 'webdav',
 	WEBDAV_ALLOW_PRIVATE: 'false',
-	// As a deployment of 0.1.0 has it (skysa-org/skysa-notes#118).
 	AUTH_MODE: 'storage-first',
 	RELAY: 'false',
 } as unknown as Parameters<typeof worker.fetch>[1];
@@ -19,13 +18,7 @@ afterEach(() => {
 });
 
 describe('the Worker entry', () => {
-	/**
-	 * Decided 2026-10-25 (#450), and kept when #118 stopped reading two of
-	 * them: the settings still boot, the operator is told once that they do
-	 * nothing, and webdav, whose connect answers 404, is not offered. One
-	 * test, because the entry builds its app once per isolate and keeps it.
-	 */
-	it('warns of settings that do nothing once, and does not offer webdav', async () => {
+	it('warns of settings that do nothing once, and does not offer webdav, alone in its file since the entry builds its app once per isolate', async () => {
 		const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const config = () =>
 			worker.fetch(new Request('https://draw.example.com/api/config'), env, ctx);

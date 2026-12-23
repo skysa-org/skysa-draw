@@ -1,3 +1,4 @@
+import { afterThis } from '@skysa/client';
 import { cell } from '@skysa/storage';
 
 import { canvasBoxOf } from '../../document/crop.js';
@@ -8,45 +9,6 @@ import type { PointerSample, ToolContext } from '../types.js';
 import { createSvg } from '../vector/svg.js';
 import type { LayerExtent, Offset } from './align.js';
 import { viewScale } from './view.js';
-
-/**
- * Snapping, as Photoshop's View › Snap with its smart guides
- * (docs/ARCHITECTURE.md §7, "The editor"): while the move tool drags, the box
- * of what moves is pulled onto the nearest line of the canvas or of another
- * layer within `SNAP_PX` on the screen. Across, the lines are each box's left
- * edge, center and right edge; down, its top, middle and bottom; any of the
- * moving box's three goes to any of a target's three. Each axis snaps on its
- * own, by the smallest pull within reach, the first found on a tie: the
- * canvas first, then what else is on the layer of elements that move, then
- * the layers as they were measured, and a target's near edge before its
- * center before its far edge.
- *
- * A guide shows each line the box sits on once it snapped, for as long as it
- * holds, in Photoshop's smart-guide magenta (`viewport.css`): along that
- * line, from the box to what it snapped to, which for the canvas is its whole
- * side. Every target with a line where the box's line now is shares the
- * guide, and every line of the box that meets one shows, so a box snapped
- * by its left edge whose right edge then meets another layer's shows both.
- * The guides are on the tools' overlay, in the root's user units, a hairline
- * whatever the zoom.
- *
- * What moves and what it may snap to are measured as the drag begins
- * (`DragSnap`), by what they paint, in the root's user units (`LayerExtent`,
- * `viewport/layerExtent.ts`). The measures are promises, since a raster
- * layer's picture is decoded to be measured, so a drag snaps once the box
- * that moves is in, and to each layer as its measure comes in; the canvas is
- * there from the start. The layers it may snap to are the others in sight:
- * not hidden, nor in a hidden group, and neither moving nor inside a layer
- * that moves nor a group that holds one, whose box would move with it. A
- * drag of elements on a vector layer snaps the box around them, as the
- * select tool measures it, to those and to the layer's other elements.
- *
- * A drag snaps once the pointer has gone `STILL_PX` from its press, so a
- * click moves nothing. With Snap off in the options a drag measures nothing
- * and never snaps, and Control held, on every platform, keeps it from
- * snapping for as long as it is held, as Photoshop's does; the arrows' nudge
- * never snaps.
- */
 
 /** How near on the screen, in CSS pixels, a line pulls the box onto it. */
 export const SNAP_PX = 6;
@@ -69,7 +31,6 @@ export type Guide = Readonly<{ axis: Axis; at: number; from: number; to: number 
 /** A drag's offset snapped, and the guides that show where it snapped. */
 export type Snapped = Readonly<{ offset: Offset; guides: readonly Guide[] }>;
 
-/** Two lines nearer than this, in user units, are one: the noise of sums of fractions. */
 const SAME = 1e-6;
 
 const STILL: Offset = [0, 0];
@@ -82,7 +43,6 @@ const endOf = (box: Box, axis: Axis): number => startOf(box, axis) + sizeOf(box,
 
 const across = (axis: Axis): Axis => (axis === 'x' ? 'y' : 'x');
 
-/** The box's three lines along `axis`: its near edge, its center and its far edge. */
 const linesOf = (box: Box, axis: Axis): readonly number[] => [
 	startOf(box, axis),
 	startOf(box, axis) + sizeOf(box, axis) / 2,
@@ -91,11 +51,6 @@ const linesOf = (box: Box, axis: Axis): readonly number[] => [
 
 const shifted = (box: Box, [dx, dy]: Offset): Box => ({ ...box, x: box.x + dx, y: box.y + dy });
 
-/**
- * How far along `axis` the box must go for one of its lines to sit on the
- * nearest line of `targets` within `reach`: the smallest pull, the first
- * found on a tie; none where every line is out of reach.
- */
 const pullAlong = (
 	box: Box,
 	targets: readonly Box[],
@@ -116,11 +71,6 @@ const pullAlong = (
 		);
 };
 
-/**
- * The guides along `axis` of the box where it is: one for each of its lines
- * that a target has too, spanning the box and every target with that line.
- * A box with no size along the axis has one line there, and one guide.
- */
 const guidesAlong = (box: Box, targets: readonly Box[], axis: Axis): readonly Guide[] => {
 	const other = across(axis);
 	return linesOf(box, axis)
@@ -170,7 +120,6 @@ export const snapOffset = (
 	};
 };
 
-/** `layer` and every group it is in, outward. */
 const lineageOf = (
 	byId: ReadonlyMap<string, LayerInfo>,
 	layer: LayerInfo
@@ -204,7 +153,6 @@ export const snapTargetIds = (
 		.map((layer) => layer.id);
 };
 
-/** The attribute that marks the guides on the overlay. */
 const GUIDES_MARK = 'data-snap-guides';
 
 const guidesOf = (overlay: SVGSVGElement): Element | null =>
@@ -278,10 +226,8 @@ export type DragSnap = Readonly<{
 	cancel: (context: ToolContext) => void;
 }>;
 
-/** How many times, at most, what moves is measured before the drag goes on without snapping. */
 const MEASURES = 3;
 
-/** What a layer paints, as a drag found it: a box, or none for nothing; none at all where it could not be told. */
 type Found = readonly Box[] | undefined;
 
 /**
@@ -291,17 +237,12 @@ type Found = readonly Box[] | undefined;
  */
 export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => {
 	const serial = cell(0);
-	/** The box of what moves, where it was as the drag began; none until it is measured. */
 	const moving = cell<Box | undefined>(undefined);
 	const targets = cell<readonly Box[]>([]);
-	/** The offset last given, which the drag has moved its layers by, live. */
 	const applied = cell<Offset>(STILL);
-	/** How many steps the drags have made, which a measure of what moves is read against. */
 	const steps = cell(0);
-	/** Whether the pointer has gone `STILL_PX` from its press, after which the drag snaps. */
 	const away = cell(false);
 
-	/** The drag before, if any, let go of, and a new one numbered, with the canvas to snap to. */
 	const restart = (context: ToolContext): number => {
 		serial.current = serial.current + 1;
 		moving.current = undefined;
@@ -311,7 +252,6 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 		return serial.current;
 	};
 
-	/** The layers `ids`, measured one by one, each joining the drag's targets as it comes in. */
 	const join = (drag: number, extent: LayerExtent, ids: readonly string[]): void => {
 		ids.forEach((id) => {
 			void extent(id)
@@ -324,16 +264,6 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 		});
 	};
 
-	/**
-	 * Where what `id` paints was as the drag began. The drag moves the layer
-	 * live, and a measure says where it is at some moment between its asking
-	 * and its answer, which it does not say: a raster layer's picture may be
-	 * decoded meanwhile. So a measure is taken only where no step of the drag
-	 * came between the two, and then by the offset the drag had all the
-	 * while; where one did, it is asked again, `MEASURES` times in all, and
-	 * after that what moves is not known. Not known either for a drag that
-	 * ended before it was in.
-	 */
 	const asItBegan = (
 		drag: number,
 		extent: LayerExtent,
@@ -378,7 +308,6 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 			if (!context.options.snap) return;
 			const extent = extentOf(context.document);
 			const layers = context.document.snapshot().layers;
-			// What moves is asked first, so its pictures are read before the targets'.
 			const found = ids.map((id) => asItBegan(drag, extent, id));
 			void Promise.all(found).then((each) => {
 				if (serial.current !== drag || each.some((boxes) => boxes === undefined)) return;
@@ -390,10 +319,7 @@ export const createDragSnap = (extentOf: ExtentOf = layerExtentIn): DragSnap => 
 			const drag = restart(context);
 			if (!context.options.snap) return;
 			targets.current = [...targets.current, ...beside];
-			// Once the press's turn is over, as a layer's measure would come in,
-			// so a drag of elements snaps as a drag of layers does: from its
-			// first move, never in the turn that began it.
-			void Promise.resolve().then(() => {
+			afterThis(() => {
 				if (serial.current === drag) moving.current = box;
 			});
 			const layers = context.document.snapshot().layers;

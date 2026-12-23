@@ -19,34 +19,13 @@ import {
 	sizeText,
 } from './SizeFields.js';
 
-/**
- * Image size… (docs/decisions/0004-the-interface.md), as Photoshop's Image >
- * Image Size asks it: the canvas's size now, then a width and a height in
- * pixels, which start at it, linked by Constrain proportions, on at first as
- * Photoshop's link is, and Resample, on at first, which makes a raster
- * layer's pixels again at the new size rather than stretching them
- * (`resizeImage`). Linked, a side typed sets the other in the canvas's own
- * proportions, to the nearest pixel, and the link turned on sets the height
- * from the width. Apply, or Enter, asks for the size and closes; Cancel,
- * Escape or a tap beside it leave the drawing as it was. The focus starts on
- * the width, its text selected.
- *
- * The link and Resample start each time at what was last applied, for the
- * page's life, as Photoshop's do, and the sizes at the canvas's: the memory
- * is this module's (`lastApplied`), written on Apply alone. In a sheet on
- * compact and a drawer elsewhere, as the frame places it.
- */
-
 /** What Apply asks for: the new size, and whether raster layers are resampled to it. */
 export type ImageSizeRequest = Size & Readonly<{ resample: boolean }>;
 
-/** What the dialog keeps from one opening to the next. */
 type SizeChoices = Readonly<{ constrain: boolean; resample: boolean }>;
 
-/** The choices last applied, for the page's life: Photoshop's first, both on, until then. */
 const lastApplied = cell<SizeChoices>({ constrain: true, resample: true });
 
-/** The form, mounted while the dialog is open, so each opening starts from the canvas as it is. */
 const ImageSizeForm = ({
 	canvas,
 	onApply,
@@ -62,7 +41,6 @@ const ImageSizeForm = ({
 	const height = numberIn(text.height);
 	const valid = { width: isSide(width), height: isSide(height) };
 
-	/** The other side, for `side` at `n`, in the canvas's proportions, a whole pixel and no fewer than one. */
 	const linked = (side: Side, n: number): string => {
 		const ratio = canvas[side] > 0 ? canvas[otherSide(side)] / canvas[side] : 1;
 		return fieldText(Math.max(SIDE.min, Math.round(n * ratio)));
@@ -122,7 +100,6 @@ export const ImageSizeDialog = ({
 }: Readonly<{
 	placement: Floating;
 	open: boolean;
-	/** The canvas's size now, in the drawing's pixels, where the fields start. */
 	canvas: Size;
 	onApply: (request: ImageSizeRequest) => void;
 	onClose: () => void;

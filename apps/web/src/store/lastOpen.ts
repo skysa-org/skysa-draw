@@ -3,17 +3,6 @@ import { z } from 'zod';
 import type { DrawDatabase } from './db.js';
 import { readJson, sourceKey } from './prefs.js';
 
-/**
- * Where the user was, per source, on this device: the folder open last, which
- * the app opens when nothing more specific asks, the URL naming nothing or a
- * source just shown (docs/decisions/0007-folders.md, "Kept on this device").
- * In `prefs`, so it never leaves the device: two devices reading the same
- * drawings are two places. Carried over, the folder only, from skysa-notes'
- * `store/lastOpen.ts` at `2e8d6a3528b203d7825576c53fbf1d581af22325`, which
- * also keeps the note open last in each notebook: a drawing here opens only
- * when it is chosen.
- */
-
 const stored = z.object({ folder: z.string().optional() });
 
 const keyFor = (connectionId: string): string => sourceKey('lastOpen', connectionId);

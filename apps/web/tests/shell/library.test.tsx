@@ -13,25 +13,17 @@ import { DatabaseProvider } from '../../src/store/database.js';
 import { activeConnectionId, type DrawDatabase, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
 import { createDrawing } from '../../src/store/drawings.js';
 import { createFolder } from '../../src/store/folders.js';
+import { keptElsewhere } from '../../src/store/keptElsewhere.js';
 import { rememberFolder } from '../../src/store/lastOpen.js';
 import { stubWindowWidth, type Width } from '../drawing/support/window.js';
 import { holdCredential } from '../support/connection.js';
 import { freshDatabase } from '../support/db.js';
 import { openIn, placeOf } from '../support/place.js';
 
-/**
- * The library framed by the window's size class (docs/decisions/0009-the-sources-bar.md):
- * the sources as tabs across the top on an expanded window, with the search at
- * the bar's end; the path bar, its steps opening panels, on a medium or
- * compact one and in the editor's drawer; and `Mod+Shift+F` putting the
- * cursor in the search wherever the library is.
- */
-
 afterEach(() => {
 	Reflect.deleteProperty(window, 'matchMedia');
 });
 
-// jsdom has no `scrollIntoView`, which brings the search's highlight into view.
 beforeAll(() => {
 	Object.defineProperty(Element.prototype, 'scrollIntoView', {
 		value: () => undefined,
@@ -56,22 +48,18 @@ const renderApp = (width: Width, path: string, db: DrawDatabase) => {
 	return router;
 };
 
-/** A Dropbox account connected and showing, with a drawing of its own, and one on this device. */
 const twoSources = async () => {
 	const db = freshDatabase();
 	await bindConnection(db, { connectionId: 'c1', provider: 'dropbox', accountId: 'dbid:1' });
 	await finishImport(db, 'c1');
-	// Held, or the account's check lets the source go for having none.
 	await holdCredential(db, 'c1');
 	await createDrawing(db, { title: 'Cloud plan', connectionId: 'c1' });
-	// Made after the connect, which takes in what this device held before it.
 	await createDrawing(db, { title: 'Pile sketch', connectionId: LOCAL_CONNECTION_ID });
 	return db;
 };
 
 const searchField = () => screen.getByRole('combobox', { name: 'Search drawings' });
 const pathBar = () => screen.findByRole('navigation', { name: 'Where you are' });
-/** The search key: the primary key with Shift and F, Ctrl here, as jsdom is no Mac. */
 const searchKey = '{Control>}{Shift>}F{/Shift}{/Control}';
 
 describe('the library on an expanded window', () => {
@@ -84,7 +72,6 @@ describe('the library on an expanded window', () => {
 			expect(
 				within(tabs)
 					.getAllByRole('button', { name: /^(This device|Dropbox)$/ })
-					// The words shown, not the hidden bold copy that holds the tab's width.
 					.map(
 						(tab) =>
 							tab.querySelector('.source-tab-name > span:first-child')?.textContent
@@ -97,7 +84,6 @@ describe('the library on an expanded window', () => {
 		const bar = tabs.closest('.source-bar');
 		expect(bar?.contains(searchField())).toBe(true);
 		expect(screen.queryByRole('navigation', { name: 'Where you are' })).toBeNull();
-		// The folders are a column of their own, beside the drawings.
 		expect(screen.getByRole('navigation', { name: 'Folders' })).toBeDefined();
 		expect(await screen.findByRole('button', { name: /^Cloud plan/ })).toBeDefined();
 	});
@@ -218,7 +204,6 @@ describe('the library on a compact or medium window', () => {
 		expect(screen.queryByRole('navigation', { name: 'Sources' })).toBeNull();
 		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
 		expect(screen.queryByRole('region', { name: 'Drawing' })).toBeNull();
-		// The search is a button on a compact bar, not a field.
 		expect(screen.queryByRole('combobox', { name: 'Search drawings' })).toBeNull();
 		expect(within(bar).getByRole('button', { name: 'Search' })).toBeDefined();
 	});
@@ -242,7 +227,6 @@ describe('the library on a compact or medium window', () => {
 		});
 		expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
 		const chosen = within(await pathBar()).getByRole('button', { name: 'Folder: Work' });
-		// The focus goes back to the step, rather than falling to the page.
 		expect(document.activeElement).toBe(chosen);
 		expect(chosen.hasAttribute('aria-haspopup')).toBe(false);
 	});
@@ -359,6 +343,21 @@ describe('the library on a compact or medium window', () => {
 });
 
 describe('the library in the editor', () => {
+	it('says what was kept elsewhere over the library alone, and keeps it for the way back', async () => {
+		const db = await twoSources();
+		const [pile] = await db.drawings.where({ connectionId: LOCAL_CONNECTION_ID }).toArray();
+		const router = renderApp('compact', `/#${LOCAL_CONNECTION_ID}/${pile?.id ?? ''}`, db);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		act(() => keptElsewhere.add({ title: 'Harbor', connectionId: 'c1' }));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		expect(screen.queryByText(/Your edits were kept as/)).toBeNull();
+
+		await act(() => router.navigate({ to: '/', hash: `${LOCAL_CONNECTION_ID}/` }));
+
+		expect(await screen.findByText(/Your edits were kept as “Harbor”/)).toBeDefined();
+		act(() => keptElsewhere.clear());
+	});
+
 	it('opens its drawer with the cursor in the search at Mod+Shift+F', async () => {
 		const user = userEvent.setup();
 		const db = freshDatabase();
@@ -372,12 +371,10 @@ describe('the library in the editor', () => {
 		});
 
 		const drawer = await screen.findByRole('dialog', { name: 'Drawings' });
-		// The path bar, not the tabs, however wide the window: a drawer is a column.
 		expect(within(drawer).getByRole('navigation', { name: 'Where you are' })).toBeDefined();
 		await waitFor(() => {
 			expect(document.activeElement).toBe(within(drawer).getByRole('combobox'));
 		});
-		// Escape empties the field and puts it away, leaving the drawer.
 		await user.keyboard('{Escape}');
 		expect(screen.getByRole('dialog', { name: 'Drawings' })).toBeDefined();
 	});
@@ -402,11 +399,9 @@ describe('the library in the editor', () => {
 	});
 });
 
-/** The router's position in the tab's history: a push moves it on, Back back, a replace nowhere. */
 const indexIn = (router: ReturnType<typeof renderApp>): number =>
 	router.history.location.state.__TSR_index;
 
-/** Back, as the browser's button or a swipe gives it. */
 const back = async (router: ReturnType<typeof renderApp>) => {
 	await act(async () => {
 		router.history.back();
@@ -424,7 +419,6 @@ describe('the address and the history', () => {
 		await waitFor(() => {
 			expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: 'Work' });
 		});
-		// Read and taken out of the query, the place in the hash staying.
 		await waitFor(() => {
 			expect(router.state.location.search).toEqual({});
 		});
@@ -474,7 +468,6 @@ describe('the address and the history', () => {
 		});
 		expect(indexIn(router)).toBe(before);
 
-		// Nor for one put away by Escape.
 		await user.click(step);
 		await user.keyboard('{Escape}');
 		await waitFor(() => {
@@ -527,7 +520,6 @@ describe('the address and the history', () => {
 		expect(within(drawer).getByRole('navigation', { name: 'Folders' })).toBeDefined();
 		expect(indexIn(router)).toBe(before + 2);
 
-		// The panel in it first, then the drawer.
 		await back(router);
 		await waitFor(() => {
 			expect(screen.queryByRole('navigation', { name: 'Folders' })).toBeNull();
@@ -590,15 +582,12 @@ describe('the address and the history', () => {
 		await waitFor(() => {
 			expect(router.state.location.search).toEqual({});
 		});
-		// In the entry that asked, not a step over it: the entry before would be
-		// the address still asking, and Back to it would open the panel again.
 		expect(indexIn(router)).toBe(0);
 
 		await user.keyboard('{Escape}');
 		await waitFor(() => {
 			expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
 		});
-		// And stays put away, the ask gone from the address for good.
 		await new Promise((done) => setTimeout(done, 100));
 		expect(screen.queryByRole('region', { name: 'Sources' })).toBeNull();
 		expect(router.state.location.search).toEqual({});
@@ -619,7 +608,6 @@ describe('the address and the history', () => {
 		});
 		const top = indexIn(router);
 
-		// Forward before the source Back asked for has shown.
 		await act(async () => {
 			router.history.back();
 			await Promise.resolve();
@@ -634,7 +622,6 @@ describe('the address and the history', () => {
 			expect(await activeConnectionId(db)).toBe(LOCAL_CONNECTION_ID);
 		});
 		expect(placeOf(router)).toEqual({ source: LOCAL_CONNECTION_ID, folder: '' });
-		// No step pushed over the Forward history.
 		expect(indexIn(router)).toBe(top);
 		expect(router.history.length).toBe(top + 1);
 	});
@@ -665,7 +652,6 @@ const css = readFileSync(join(here, '../../src/styles/library.css'), 'utf8').rep
 	''
 );
 
-/** Every declaration of every rule whose selector list names `selector`. */
 const declarationsOf = (selector: string): string =>
 	[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
 		.filter(([, selectors]) =>

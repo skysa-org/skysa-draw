@@ -8,13 +8,6 @@ import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { useDocumentSnapshot } from '../../src/drawing/document/useDocument.js';
 import { drawingFixture } from '../fixtures/drawing/fixtures.js';
 
-/**
- * The editor's document (docs/ARCHITECTURE.md §7, "The editor"): what opens,
- * what a file from elsewhere has for layers (§3, "Layers"), and the rule that
- * the text is the opened string until a command runs, and again once every
- * command is undone, so a drawing opened and closed is the same bytes.
- */
-
 const ID = '11111111-2222-4333-8444-555555555555';
 
 const opened = (text: string): EditorDocument => {

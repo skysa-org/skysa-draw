@@ -5,12 +5,6 @@ import type { DrawDatabase } from '../../src/store/db.js';
 import { type HeldUp, heldUpOf } from '../../src/store/heldUp.js';
 import { watchedDatabase } from '../support/db.js';
 
-/**
- * A tab held up on another (`store/heldUp.ts`). The other tab is another
- * connection to the same database, holding a transaction open until it is let
- * go: as a frozen tab of the app did on a phone (2026-10-10).
- */
-
 const cleanups: (() => Promise<void> | void)[] = [];
 
 afterEach(async () => {
@@ -29,7 +23,6 @@ const thisTab = async (): Promise<{ db: DrawDatabase; held: HeldUp }> => {
 	return { db, held };
 };
 
-/** Another tab's transaction on `tables`, going until it is let go. */
 const anotherTab = async (
 	db: DrawDatabase,
 	tables: string[],
@@ -58,7 +51,6 @@ const anotherTab = async (
 	return release;
 };
 
-/** Long enough for any answer that is coming to have come. */
 const aMoment = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 describe('a tab held up on another', () => {
@@ -75,8 +67,6 @@ describe('a tab held up on another', () => {
 		await db.prefs.get('a');
 		await aMoment();
 
-		// Each waited a moment for its answer, as every transaction does; the
-		// last anyone was told is that nothing is waited on.
 		expect(seen.at(-1)).toBeUndefined();
 		expect(held.waiting()).toBeUndefined();
 	});
@@ -137,7 +127,6 @@ describe('a tab held up on another', () => {
 	});
 
 	it('counts no answer IndexedDB did not give: an empty write first', async () => {
-		// Dexie answers it without asking, so the transaction is still waiting.
 		const { db, held } = await thisTab();
 		const release = await anotherTab(db, ['drawings'], 'readwrite');
 
@@ -164,8 +153,6 @@ describe('a tab held up on another', () => {
 		expect(first).toEqual([]);
 		const release = await anotherTab(db, ['prefs'], 'readwrite');
 
-		// The same query again, which Dexie's cache answers, while its
-		// transaction waits behind the other tab's.
 		const again = await new Promise<unknown>((resolve) => {
 			const watching = liveQuery(query).subscribe({ next: resolve });
 			cleanups.push(() => {

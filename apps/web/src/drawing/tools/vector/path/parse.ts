@@ -4,29 +4,13 @@ import { lerpPoint, type Point } from '../../../geometry.js';
 import { NUMBER_SOURCE } from '../../../numbers.js';
 import type { Anchor, PathData, Subpath } from './model.js';
 
-/**
- * Any SVG path's `d` read into anchors (`model.ts`): every command, absolute
- * and relative, with implicit repeats, as SVG 2 defines them
- * (https://svgwg.org/svg2-draft/paths.html#PathData). Lines become cubics
- * with their handles on their anchors, quadratics are raised to cubics, which
- * is exact, and arcs are cut into cubics of a quarter turn or less, which is
- * finer than a screen shows. Data in error is read as far as the last command
- * that is whole, which is what a browser draws of it.
- */
-
 const SEPARATOR = String.raw`[\s,]*`;
 
-/** A command letter and everything up to the next: its parameters. */
+// https://svgwg.org/svg2-draft/paths.html#PathData
 const COMMAND = /([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/gi;
 
-/** A command's numbers, one after another, for as long as they run on. */
 const NUMBERS = new RegExp(`${SEPARATOR}(${NUMBER_SOURCE})`, 'gy');
 
-/**
- * An arc's seven parameters at a time. Its two flags are one character each
- * and may run into what follows, `a5 5 0 1010 10`, which a plain list of
- * numbers would read as `1010`.
- */
 const ARC = new RegExp(
 	[NUMBER_SOURCE, NUMBER_SOURCE, NUMBER_SOURCE, '[01]', '[01]', NUMBER_SOURCE, NUMBER_SOURCE]
 		.map((part) => `${SEPARATOR}(${part})`)
@@ -38,7 +22,6 @@ const ONLY_SEPARATORS = /^[\s,]*$/;
 
 const ONLY_SPACE = /^\s*$/;
 
-/** How many numbers each command takes at a time. */
 const ARITY: Readonly<Record<string, number>> = {
 	M: 2,
 	L: 2,
@@ -52,10 +35,8 @@ const ARITY: Readonly<Record<string, number>> = {
 	Z: 0,
 };
 
-/** One command with one set of parameters, an implicit repeat being a command of its own. */
 type Op = Readonly<{ letter: string; relative: boolean; args: readonly number[] }>;
 
-/** A command's ops, and whether it was whole: the reading stops after one that was not. */
 type Parsed = Readonly<{ ops: readonly Op[]; whole: boolean }>;
 
 const parseCommand = (letter: string, text: string): Parsed => {
@@ -69,7 +50,6 @@ const parseCommand = (letter: string, text: string): Parsed => {
 	const values = matches.flatMap((match) => match.slice(1).map(Number));
 	const count = Math.floor(values.length / arity);
 	const ops = Array.from({ length: count }, (_, group) => ({
-		// The pairs after a moveto's first are linetos, relative where it was.
 		letter: upper === 'M' && group > 0 ? 'L' : upper,
 		relative,
 		args: values.slice(group * arity, (group + 1) * arity),
@@ -79,7 +59,6 @@ const parseCommand = (letter: string, text: string): Parsed => {
 	return { ops, whole };
 };
 
-/** What the commands draw, in order, every point absolute. */
 type Curve = Readonly<{ c1: Point; c2: Point; to: Point }>;
 
 type Piece =
@@ -87,11 +66,6 @@ type Piece =
 	| (Readonly<{ kind: 'curve' }> & Curve)
 	| Readonly<{ kind: 'close' }>;
 
-/**
- * Where the reading is: the current point, where the subpath began, the last
- * control point of a cubic or a quadratic for an `S` or a `T` to reflect, and
- * whether the subpath was just closed.
- */
 type Cursor = Readonly<{
 	point: Point;
 	start: Point;
@@ -115,7 +89,6 @@ const pointOf = (args: readonly number[], at: number): Point => ({
 	y: args[at + 1] ?? 0,
 });
 
-/** An op's numbers made absolute: relative ones are from the current point, and only coordinates move. */
 const absolute = (op: Op, from: Point): readonly number[] => {
 	if (!op.relative) return op.args;
 	const [a = 0] = op.args;
@@ -127,21 +100,14 @@ const absolute = (op: Op, from: Point): readonly number[] => {
 	return op.args.map((value, i) => value + (i % 2 === 0 ? from.x : from.y));
 };
 
-/** A control point turned about `about`; `about` itself where there was none to turn. */
 const reflect = (control: Point | undefined, about: Point): Point =>
 	control === undefined ? about : { x: 2 * about.x - control.x, y: 2 * about.y - control.y };
 
-/** A line as a cubic: its handles on its ends, so it stays a line however its ends move. */
 const lineTo = (from: Point, to: Point): Curve => ({ c1: from, c2: to, to });
 
-/** Two points the same to well below anything drawn: a closed subpath that ends where it began. */
 const coincide = (a: Point, b: Point): boolean =>
 	Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
 
-/**
- * A quadratic raised to the cubic that draws it exactly; a line where its
- * control point is one of its ends, as a `T` with no quadratic before it has.
- */
 const elevate = (from: Point, control: Point, to: Point): Curve =>
 	coincide(control, from) || coincide(control, to)
 		? lineTo(from, to)
@@ -199,7 +165,6 @@ export const arcToCubics = (
 	const count = Math.max(1, Math.ceil(Math.abs(delta) / (Math.PI / 2) - 1e-9));
 	const step = delta / count;
 	const k = (4 / 3) * Math.tan(step / 4);
-	// A point of the unit circle onto the ellipse: scaled by the radii, turned, moved to the center.
 	const place = (p: Point): Point => ({
 		x: cx + cos * a * p.x - sin * b * p.y,
 		y: cy + sin * a * p.x + cos * b * p.y,
@@ -216,7 +181,6 @@ export const arcToCubics = (
 				x: Math.cos(end) + k * Math.sin(end),
 				y: Math.sin(end) - k * Math.cos(end),
 			}),
-			// The last piece ends where the arc was told to, exactly, so the next command starts there.
 			to: i === count - 1 ? to : place({ x: Math.cos(end), y: Math.sin(end) }),
 		};
 	});
@@ -224,7 +188,6 @@ export const arcToCubics = (
 
 type Drawn = Readonly<{ curves: readonly Curve[]; cubic?: Point; quad?: Point }>;
 
-/** What one drawing command adds from `cursor`, with its numbers absolute. */
 const drawn = (cursor: Cursor, letter: string, args: readonly number[]): Drawn => {
 	const from = cursor.point;
 	const [first = 0] = args;
@@ -269,7 +232,6 @@ type Step = Readonly<{ cursor: Cursor; pieces: readonly Piece[] }>;
 
 const step = (cursor: Cursor, op: Op): Step => {
 	if (op.letter === 'Z') {
-		// A second close in a row closes nothing new.
 		if (cursor.closed) return { cursor, pieces: [] };
 		return {
 			cursor: {
@@ -291,7 +253,6 @@ const step = (cursor: Cursor, op: Op): Step => {
 		};
 	}
 	const { curves, cubic, quad } = drawn(cursor, op.letter, args);
-	// A command after a close starts a new subpath where the closed one began.
 	const reopen: readonly Piece[] = cursor.closed ? [{ kind: 'move', to: cursor.start }] : [];
 	return {
 		cursor: {
@@ -305,7 +266,6 @@ const step = (cursor: Cursor, op: Op): Step => {
 	};
 };
 
-/** The ops read in order, each from where the last left the pen. */
 const piecesOf = (ops: readonly Op[]): readonly Piece[] => {
 	const cursor = cell(START);
 	return ops.flatMap((op) => {
@@ -315,11 +275,6 @@ const piecesOf = (ops: readonly Op[]): readonly Piece[] => {
 	});
 };
 
-/**
- * A closed subpath whose last anchor is its first again, as `… L 0 0 Z` and
- * every circle are written: the two are one anchor, which comes in by the
- * last one's handle, so the close adds no segment of no length.
- */
 const merged = (anchors: readonly Anchor[]): readonly Anchor[] => {
 	const first = anchors[0];
 	const last = anchors.at(-1);
@@ -331,7 +286,6 @@ const merged = (anchors: readonly Anchor[]): readonly Anchor[] => {
 const isCurve = (piece: Piece): piece is Extract<Piece, { kind: 'curve' }> =>
 	piece.kind === 'curve';
 
-/** One run of pieces from a move: its anchors, each with the handles of the curves either side. */
 const subpathOf = (run: readonly Piece[]): Subpath => {
 	const [move] = run;
 	if (move?.kind !== 'move') return { anchors: [], closed: false };

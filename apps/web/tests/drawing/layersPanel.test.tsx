@@ -35,12 +35,6 @@ import {
 import { t } from '../../src/i18n/t.js';
 import { chooseOption } from '../support/select.js';
 
-/**
- * The layers panel over a real document (docs/ARCHITECTURE.md §3, "Layers"):
- * what each control writes into the SVG, read back from `document.text()`.
- * A new drawing has one vector layer, `layer-1`, to draw on.
- */
-
 const DRAWING_ID = '11111111-2222-4333-8444-555555555555';
 
 const open = (text = emptyDrawing({ id: DRAWING_ID })): EditorDocument => {
@@ -49,11 +43,6 @@ const open = (text = emptyDrawing({ id: DRAWING_ID })): EditorDocument => {
 	return document;
 };
 
-/**
- * The panel as the frame holds it (`Editor.tsx`): the snapshot from the
- * document, the frame's own reducer, and the active layer and the choice
- * resolved against the document.
- */
 const Harness = ({
 	document,
 	onActivate = () => undefined,
@@ -67,11 +56,8 @@ const Harness = ({
 	onActivate?: (id: string) => void;
 	onSelect?: (selection: LayerSelection) => void;
 	onNotify?: (message: string) => void;
-	/** The selection the viewport would share, where a test sets it as the canvas would. */
 	selection?: ViewportSelection;
-	/** The tool in hand to begin with. */
 	tool?: ToolId;
-	/** The selection's actions, as the frame makes them for the canvas's menu. */
 	elementActions?: readonly MenuItem[];
 }>) => {
 	const snapshot = useDocumentSnapshot(document);
@@ -82,7 +68,6 @@ const Harness = ({
 	const active = activeLayerIn(snapshot.layers, state.activeLayerId);
 	return (
 		<>
-			{/* The tool in hand, as the frame's state has it. */}
 			<span data-testid="tool" data-tool={state.toolId} />
 			<LayersPanel
 				document={document}
@@ -117,22 +102,18 @@ const Harness = ({
 
 const list = () => screen.getByRole('list', { name: 'Layers' });
 
-/** The rows' names, top first, as the panel shows them. */
 const rows = () =>
 	within(list())
 		.getAllByRole('listitem')
 		.map((row) => row.textContent);
 
-/** The button that is the layer itself, in its row. */
 const pick = (name: string | RegExp) => within(list()).getByRole('button', { name });
 
-/** An item of one of the panel's menus, chosen. */
 const chooseIn = async (user: ReturnType<typeof userEvent.setup>, menu: string, name: string) => {
 	await user.click(screen.getByRole('button', { name: menu }));
 	await user.click(await screen.findByRole('menuitem', { name }));
 };
 
-/** The items of the layer actions menu, opened from its button and closed again: those that apply. */
 const offered = async (user: ReturnType<typeof userEvent.setup>) => {
 	await user.click(screen.getByRole('button', { name: 'Layer actions' }));
 	const menu = await screen.findByRole('menu', { name: 'Layer actions' });
@@ -143,7 +124,6 @@ const offered = async (user: ReturnType<typeof userEvent.setup>) => {
 	return items;
 };
 
-/** Something new from the panel's New menu, a vector layer unless it says. */
 const add = async (user: ReturnType<typeof userEvent.setup>, name = 'Vector layer') => {
 	await chooseIn(user, 'New', name);
 };
@@ -229,6 +209,22 @@ describe('the layers panel', () => {
 		expect(document.text()).toContain('draw:name="Sky"');
 		await waitFor(() => expect(rows()).toEqual(['Sky']));
 		expect(window.document.activeElement).toBe(pick('Sky'));
+	});
+
+	it('leaves the focus where a press ended the rename, and a row that comes takes none', async () => {
+		const user = userEvent.setup();
+		const document = open();
+		render(<Harness document={document} />);
+		expect(window.document.activeElement).toBe(window.document.body);
+
+		await user.dblClick(pick('Layer 1'));
+		const field = within(list()).getByRole('textbox', { name: 'Name' });
+		await user.type(field, 'Sky');
+		const lock = screen.getByRole('button', { name: 'Lock layer' });
+		await user.click(lock);
+
+		await waitFor(() => expect(rows()).toEqual(['Sky']));
+		expect(window.document.activeElement).toBe(lock);
 	});
 
 	it('renames with F2, and Escape leaves the name as it was', async () => {
@@ -335,7 +331,6 @@ describe('the layers panel', () => {
 		render(<Harness document={document} />);
 		await add(user);
 		await waitFor(() => expect(rows()).toEqual(['Layer 2', 'Layer 1']));
-		// The top layer is active: it can only go down.
 		expect(await offered(user)).not.toContain('Move up');
 		expect(await offered(user)).toContain('Move down');
 
@@ -451,7 +446,6 @@ describe('the layer actions menu', () => {
 			'Hidden layers cannot be merged. Show both layers first.'
 		);
 
-		// jsdom draws nothing on a canvas.
 		await choose(user, 'Rasterize layer');
 		await waitFor(() =>
 			expect(onNotify).toHaveBeenLastCalledWith(
@@ -466,12 +460,10 @@ describe('blendKey', () => {
 	it.each(BLEND_MODES)('names a message the catalog has for %s', (mode) => {
 		const key = blendKey(mode);
 		expect(key.startsWith('layers.blendModes.')).toBe(true);
-		// `t` answers a key it has no message for with the key itself.
 		expect(t(key)).not.toBe(key);
 	});
 });
 
-/** Layer 4 on top, the group Group 2 holding Layer 3, and Layer 1 at the bottom. */
 const stacked = (inside = '<g id="layer-3" draw:kind="vector"/>', group = '') =>
 	open(
 		emptyDrawing({ id: DRAWING_ID }).replace(
@@ -480,23 +472,19 @@ const stacked = (inside = '<g id="layer-3" draw:kind="vector"/>', group = '') =>
 		)
 	);
 
-/** The names of the rows, top first, of those that match `which` only where it is given. */
 const names = (which = '') =>
 	[...list().querySelectorAll(`.layer-row${which}`)].map(
 		(row) => row.querySelector('.layer-name')?.textContent
 	);
 
-/** The rows chosen, and the active one among them. */
 const chosen = () => names('[data-selected]');
 const activeName = () => names('[data-active]')[0];
 
-/** A row's depth, as the panel draws it. */
 const depthOf = (name: string) =>
 	[...list().querySelectorAll('.layer-row')]
 		.find((row) => row.querySelector('.layer-name')?.textContent === name)
 		?.getAttribute('data-depth');
 
-/** The layer's own button, whatever is said after its name. */
 const row = (name: string) => pick(new RegExp(`^${name}( |$)`));
 
 const click = (name: string, keys: Readonly<{ ctrlKey?: boolean; shiftKey?: boolean }> = {}) => {
@@ -617,7 +605,6 @@ describe('keys on a row', () => {
 });
 
 describe('the actions on the layers chosen', () => {
-	/** Three layers, Layer 3 on top. */
 	const three = async (user: ReturnType<typeof userEvent.setup>) => {
 		const document = open();
 		render(<Harness document={document} />);
@@ -665,7 +652,6 @@ describe('the actions on the layers chosen', () => {
 			expect(names()).toEqual(['Layer 5', 'Layer 3', 'Layer 4', 'Layer 2', 'Layer 1'])
 		);
 		expect(chosen()).toEqual(['Layer 5', 'Layer 4']);
-		// The copy of the active layer, Layer 2, is active.
 		expect(activeName()).toBe('Layer 4');
 	});
 });
@@ -755,11 +741,9 @@ describe('the layer actions menu, applying only where it can', () => {
 	it('lists only what applies to the layers chosen, with a rule between the kinds', async () => {
 		const user = userEvent.setup();
 		render(<Harness document={open()} />);
-		// One vector layer: nothing to ungroup, move, merge into or clip to.
 		expect(await offered(user)).toEqual(['Group layers', 'Rasterize layer']);
 		await user.click(screen.getByRole('button', { name: 'Layer actions' }));
 		const menu = await screen.findByRole('menu', { name: 'Layer actions' });
-		// A rule begins the second kind, none above the first.
 		expect([...menu.children].map((each) => each.getAttribute('role'))).toEqual([
 			'menuitem',
 			'separator',
@@ -806,7 +790,6 @@ describe('the layer actions menu over a row', () => {
 		expect(shownItems()).toEqual(['Group layers', 'Move up', 'Rasterize layer']);
 
 		await user.click(within(menu).getByRole('menuitem', { name: 'Move up' }));
-		// Past Group 2 whole, not into it.
 		await waitFor(() => expect(names()).toEqual(['Layer 4', 'Layer 1', 'Group 2', 'Layer 3']));
 		expect(depthOf('Layer 1')).toBe('0');
 		expect(screen.queryByRole('menu', { name: 'Layer actions' })).toBeNull();
@@ -846,7 +829,6 @@ describe('the layer actions menu over a row', () => {
 	it('leaves the browser its own menu in the rename field, and opens none from the grip', () => {
 		render(<Harness document={stacked()} />);
 		fireEvent.doubleClick(row('Layer 4'));
-		// The row's button is the field while it is renamed.
 		const field = list().querySelector('[data-layer-id="layer-4"] input');
 		if (field === null) throw new Error('a rename field');
 		const inField = createEvent.contextMenu(field);
@@ -866,7 +848,6 @@ describe('the layer actions menu over a row', () => {
 describe('dragging layers', () => {
 	const ROW_PX = 44;
 
-	// jsdom has no pointer capture; the browser has, and the drag asks for it.
 	const captured = vi.fn();
 	beforeAll(() => {
 		Object.defineProperty(Element.prototype, 'setPointerCapture', {
@@ -891,7 +872,6 @@ describe('dragging layers', () => {
 		toJSON: () => ({}),
 	});
 
-	/** Each row 44 px tall from the top of the page down, as a browser lays the list out and jsdom does not. */
 	const layOut = () => {
 		within(list())
 			.getAllByRole('listitem')
@@ -903,7 +883,6 @@ describe('dragging layers', () => {
 			});
 	};
 
-	/** The middle of row `at`'s height, or `share` of the way down it. */
 	const yOf = (at: number, share = 0.5) => at * ROW_PX + share * ROW_PX;
 
 	const pointer = (type: string, x: number, y: number, init: PointerEventInit = {}) =>
@@ -926,11 +905,6 @@ describe('dragging layers', () => {
 		});
 	};
 
-	/**
-	 * A press on `target`, a move past the few pixels a click may wander, and
-	 * a move to each point: every event to the element pressed, as the
-	 * pointer is captured.
-	 */
 	const drag = (
 		target: Element,
 		points: readonly (readonly [number, number])[],
@@ -945,7 +919,6 @@ describe('dragging layers', () => {
 	const lift = (target: Element, init: PointerEventInit = {}) =>
 		fire(target, pointer('pointerup', 0, 0, init));
 
-	/** The line a drop would go on, as the row it is drawn on and which edge. */
 	const line = () => {
 		const drawn = list().querySelector('.layer-drop-line');
 		return drawn === null
@@ -964,7 +937,6 @@ describe('dragging layers', () => {
 		layOut();
 		const from = row('Layer 4');
 
-		// Just under itself is where it is: nothing to show.
 		drag(from, [[100, yOf(0, 0.7)]]);
 		expect(list().getAttribute('data-dragging')).toBe('');
 		expect(names('[data-dragged]')).toEqual(['Layer 4']);
@@ -1002,10 +974,8 @@ describe('dragging layers', () => {
 		layOut();
 		const from = row('Layer 3');
 
-		// Under Layer 3, the last in its group, at its own depth: where it is.
 		drag(from, [[200, yOf(2, 0.8)]]);
 		expect(line()).toBeUndefined();
-		// Left of the group's indent: out of it, under the group.
 		fire(from, pointer('pointermove', 4, yOf(2, 0.8)));
 		expect(line()).toEqual(['Layer 1', 'before']);
 		lift(from);
@@ -1027,7 +997,6 @@ describe('dragging layers', () => {
 
 		await waitFor(() => expect(names()).toEqual(['Group 2', 'Layer 4', 'Layer 1', 'Layer 3']));
 		expect(chosen()).toEqual(['Layer 4', 'Layer 1']);
-		// Layer 1, Ctrl-clicked last, is active still.
 		expect(activeName()).toBe('Layer 1');
 	});
 
@@ -1100,6 +1069,42 @@ describe('dragging layers', () => {
 		expect(document.text()).toBe(before);
 	});
 
+	it('takes the Escape that puts a drag down before anything on the page hears it', () => {
+		render(<Harness document={stacked()} />);
+		layOut();
+		const heard = vi.fn();
+		window.addEventListener('keydown', heard);
+		const from = row('Layer 4');
+
+		drag(from, [[100, yOf(3, 0.8)]]);
+		fireEvent.keyDown(from, { key: 'Escape' });
+		expect(list().getAttribute('data-dragging')).toBeNull();
+		expect(heard).not.toHaveBeenCalled();
+		lift(from);
+
+		fireEvent.keyDown(from, { key: 'Escape' });
+		expect(heard).toHaveBeenCalledTimes(1);
+		window.removeEventListener('keydown', heard);
+	});
+
+	it('leaves no frame of scrolling waiting once the panel is put away mid-drag', async () => {
+		const { unmount } = render(<Harness document={stacked()} />);
+		layOut();
+		const asked = vi.spyOn(globalThis, 'requestAnimationFrame');
+		const cancelled = vi.spyOn(globalThis, 'cancelAnimationFrame');
+		const from = row('Layer 4');
+
+		drag(from, [[100, yOf(3, 0.8)]]);
+		expect(asked).toHaveBeenCalledTimes(1);
+		unmount();
+
+		expect(cancelled).toHaveBeenCalledTimes(1);
+		await new Promise((done) => setTimeout(done, 50));
+		expect(asked).toHaveBeenCalledTimes(1);
+		asked.mockRestore();
+		cancelled.mockRestore();
+	});
+
 	it('leaves a finger on the layer to scroll the list, and drags by the grip', async () => {
 		render(<Harness document={stacked()} />);
 		layOut();
@@ -1143,7 +1148,6 @@ describe('dragging layers', () => {
 	});
 
 	describe('past an expanded vector layer', () => {
-		/** Layer 3 on top; Layer 2, a vector layer of two items, expanded; Layer 1 at the bottom. */
 		const expandedIn = (middle: boolean) => {
 			const items = '<rect width="1" height="1"/><circle r="1"/>';
 			const document = open(
@@ -1167,7 +1171,6 @@ describe('dragging layers', () => {
 			expect(names()).toEqual(['Layer 3', 'Layer 2', 'Ellipse', 'Rectangle', 'Layer 1']);
 			const from = row('Layer 3');
 
-			// Over either item, the gap under Layer 2, drawn over Layer 1.
 			drag(from, [[100, yOf(2, 0.2)]]);
 			expect(line()).toEqual(['Layer 1', 'before']);
 			expect(lit()).toEqual([]);
@@ -1184,7 +1187,6 @@ describe('dragging layers', () => {
 			expandedIn(true);
 			const from = row('Layer 1');
 
-			// Under Layer 2, from the bottom of its row or over its items, is where Layer 1 is.
 			drag(from, [[100, yOf(1, 0.7)]]);
 			expect(line()).toBeUndefined();
 			fire(from, pointer('pointermove', 100, yOf(3, 0.5)));
@@ -1225,12 +1227,6 @@ describe('dragging layers', () => {
 	});
 
 	describe('a vector layer’s items', () => {
-		/**
-		 * Top first: Layer 6, a vector layer of one polyline; Layer 5, a locked
-		 * vector layer of an image and a clone; Group 3 holding Layer 4, a vector
-		 * layer of a path and a polygon; Layer 2, raster; and Layer 1, a vector
-		 * layer of a rectangle, a circle and a line.
-		 */
 		const withItems = () =>
 			open(
 				emptyDrawing({ id: DRAWING_ID }).replace(
@@ -1245,7 +1241,6 @@ describe('dragging layers', () => {
 				)
 			);
 
-		/** Each named vector layer shown expanded, then the rows laid out. */
 		const expand = (...layers: readonly string[]) => {
 			layers.forEach((name) => {
 				const control = row(name)
@@ -1257,7 +1252,6 @@ describe('dragging layers', () => {
 			layOut();
 		};
 
-		/** An item's button, by its name. */
 		const itemPick = (name: string) => {
 			const found = [...list().querySelectorAll('.layer-item .layer-pick')].find(
 				(each) => each.querySelector('.layer-name')?.textContent === name
@@ -1269,7 +1263,6 @@ describe('dragging layers', () => {
 		const kept = (document: EditorDocument, id: string) =>
 			[...(document.layer(id)?.children ?? [])].map((each) => each.localName);
 
-		/** How far in the line is drawn, as its style says it. */
 		const lineDepth = () => list().querySelector('.layer-drop-line')?.getAttribute('style');
 
 		it('drags an item to another place among its layer’s, the line over the row, and selects it there', async () => {
@@ -1292,7 +1285,6 @@ describe('dragging layers', () => {
 			const from = itemPick('Rectangle');
 			const canvas = canvasRegion();
 
-			// Under itself, or under the item over it, is where it is: nothing to show.
 			drag(from, [[100, yOf(8, 0.7)]]);
 			expect(list().getAttribute('data-dragging')).toBe('');
 			expect(names('[data-dragged]')).toEqual(['Rectangle']);
@@ -1300,13 +1292,11 @@ describe('dragging layers', () => {
 			expect(line()).toBeUndefined();
 			fire(from, pointer('pointermove', 100, yOf(7, 0.8)));
 			expect(line()).toBeUndefined();
-			// Over the top item: on top of them all, the line at the items' depth.
 			fire(from, pointer('pointermove', 100, yOf(6, 0.2)));
 			expect(line()).toEqual(['Line', 'before']);
 			expect(lineDepth()).toContain('calc(1 * var(--space-l))');
 			expect(lit()).toEqual([]);
 			lift(from);
-			// The click after the drag selects nothing, not what its row shows now.
 			fireEvent.click(from);
 
 			await waitFor(() =>
@@ -1317,7 +1307,6 @@ describe('dragging layers', () => {
 			expect(names('.layer-item[data-selected]')).toEqual(['Rectangle']);
 			expect(activeName()).toBe('Layer 1');
 			expect(list().getAttribute('data-dragging')).toBeNull();
-			// The keyboard is the canvas's after a drag, as after a press.
 			expect(window.document.activeElement).toBe(canvas);
 			canvas.remove();
 			act(() => document.undo());
@@ -1346,7 +1335,6 @@ describe('dragging layers', () => {
 			expect(selection.elements.get()).toEqual([document.layer('layer-4')?.children[0]]);
 			expect(activeName()).toBe('Layer 4');
 			expect(names(':not(.layer-item)[data-selected]')).toEqual(['Layer 4']);
-			// Both stay expanded, as they were.
 			expect(names('.layer-item')).toEqual([
 				'Polygon',
 				'Path',
@@ -1373,7 +1361,6 @@ describe('dragging layers', () => {
 			await waitFor(() => expect(kept(document, 'layer-6')).toEqual(['polyline', 'circle']));
 			expect(selection.elements.get()).toEqual([document.layer('layer-6')?.children[1]]);
 			expect(activeName()).toBe('Layer 6');
-			// Layer 6 has two items now, and is collapsed as it was.
 			expect(names('.layer-item')).toEqual(['Line', 'Rectangle']);
 		});
 
@@ -1421,7 +1408,6 @@ describe('dragging layers', () => {
 			const from = itemPick('Line');
 
 			drag(from, [[100, yOf(6, 0.5)]]);
-			// Raster, group, the held layer, its items, its own layer's top where it is, past the end.
 			[6, 4, 1, 2, 3, 7, 11].forEach((at) => {
 				fire(from, pointer('pointermove', 100, yOf(at, 0.5)));
 				expect([at, lit(), line()]).toEqual([at, [], undefined]);
@@ -1474,7 +1460,6 @@ describe('dragging layers', () => {
 });
 
 describe('collapsing groups', () => {
-	/** Layer 6 on top; Group 2 holding Layer 5 and Group 3, which holds Layer 4; Layer 1 at the bottom. */
 	const nested = () =>
 		open(
 			emptyDrawing({ id: DRAWING_ID }).replace(
@@ -1483,7 +1468,6 @@ describe('collapsing groups', () => {
 			)
 		);
 
-	/** The disclosure on a group's row. */
 	const disclosure = (name: string) => {
 		const found = [...list().querySelectorAll('.layer-row')]
 			.find((each) => each.querySelector('.layer-name')?.textContent === name)
@@ -1531,7 +1515,6 @@ describe('collapsing groups', () => {
 		render(<Harness document={nested()} />);
 		const groups = [...list().querySelectorAll('.layer-row[data-group]')];
 		expect(groups).toHaveLength(2);
-		// The folder is before the group's own button, in place of the kind inside it.
 		expect(
 			groups.every((each) => each.querySelector(':scope > .layer-disclosure') !== null)
 		).toBe(true);
@@ -1545,7 +1528,6 @@ describe('collapsing groups', () => {
 		expect(
 			list().querySelectorAll('.layer-row:not([data-group]) .layer-disclosure')
 		).toHaveLength(0);
-		// Its caret turns: down while open, across once shut.
 		const caret = () => disclosure('Group 3').querySelectorAll('path')[1]?.getAttribute('d');
 		const opened = caret();
 		fireEvent.click(disclosure('Group 3'));
@@ -1596,12 +1578,26 @@ describe('collapsing groups', () => {
 		expect(onActivate).not.toHaveBeenCalled();
 		expect(names()).toEqual(['Layer 6', 'Group 2', 'Layer 1']);
 		await waitFor(() => expect(window.document.activeElement).toBe(row('Group 2')));
-		// The properties under the list are still the active layer's.
 		expect(
 			screen
 				.getAllByRole('textbox', { name: 'Name' })
 				.some((field) => field.getAttribute('placeholder') === 'Layer 4')
 		).toBe(true);
+	});
+
+	it('gives the focus to the group once, and not again on a later change', async () => {
+		const document = nested();
+		render(<Harness document={document} />);
+		row('Layer 4').focus();
+
+		fireEvent.click(disclosure('Group 2'));
+		await waitFor(() => expect(window.document.activeElement).toBe(row('Group 2')));
+
+		row('Layer 6').focus();
+		fireEvent.click(screen.getAllByRole('button', { name: 'Lock layer' })[0] as HTMLElement);
+		row('Layer 6').focus();
+		await waitFor(() => expect(document.text()).toContain('draw:locked="true"'));
+		expect(window.document.activeElement).toBe(row('Layer 6'));
 	});
 
 	it('chooses every row shown with Ctrl A, and an active layer inside a collapsed group with them', () => {
@@ -1762,7 +1758,6 @@ describe('dropping on a collapsed group', () => {
 	});
 });
 
-/** The canvas's region, as the viewport draws it, which a press in the panel gives the keyboard back to. */
 const canvasRegion = (): HTMLElement => {
 	const region = window.document.createElement('div');
 	region.className = 'viewport';
@@ -1775,7 +1770,6 @@ const canvasRegion = (): HTMLElement => {
 describe('the previews, and a vector layer’s items', () => {
 	const INKSCAPE = 'http://www.inkscape.org/namespaces/inkscape';
 
-	/** Layer 3 on top, a vector layer holding `inside`; Layer 2, a vector layer of one rectangle; Layer 1, raster, at the bottom. */
 	const itemized = (inside = '<rect width="4" height="4"/><circle r="2"/>') =>
 		open(
 			emptyDrawing({ id: DRAWING_ID })
@@ -1786,7 +1780,6 @@ describe('the previews, and a vector layer’s items', () => {
 				)
 		);
 
-	/** A layer's row, by its name. */
 	const rowOf = (name: string) => {
 		const found = [...list().querySelectorAll('.layer-row:not(.layer-item)')].find(
 			(each) => each.querySelector('.layer-name')?.textContent === name
@@ -1795,7 +1788,6 @@ describe('the previews, and a vector layer’s items', () => {
 		return found;
 	};
 
-	/** The disclosure on a layer's row, if it has one. */
 	const disclosureOf = (name: string) => rowOf(name).querySelector(':scope > .layer-disclosure');
 
 	const toggle = (name: string) => {
@@ -1804,10 +1796,8 @@ describe('the previews, and a vector layer’s items', () => {
 		fireEvent.click(control);
 	};
 
-	/** The items' rows' names, top first. */
 	const itemNames = () => names('.layer-item');
 
-	/** The item's own button, by its name, whatever is said after it. */
 	const item = (name: string, nth = 0) => {
 		const found = within(list())
 			.getAllByRole('button', { name: new RegExp(`^${name}( |$)`) })
@@ -1820,7 +1810,6 @@ describe('the previews, and a vector layer’s items', () => {
 	const selectedItems = () => names('.layer-item[data-selected]');
 	const tool = () => screen.getByTestId('tool').getAttribute('data-tool');
 
-	/** The layer's elements, in paint order. */
 	const elementsOf = (document: EditorDocument, id: string) => [
 		...(document.layer(id)?.children ?? []),
 	];
@@ -1837,7 +1826,6 @@ describe('the previews, and a vector layer’s items', () => {
 			vector.querySelector('.layer-pick .layer-preview .layer-preview-mark')
 		).not.toBeNull();
 		expect(vector.querySelector('.layer-kind-icon')).toBeNull();
-		// The picture says nothing the name does not.
 		expect(pick('Layer 2').textContent).toBe('Layer 2');
 	});
 
@@ -1856,7 +1844,6 @@ describe('the previews, and a vector layer’s items', () => {
 		const control = disclosureOf('Layer 3');
 		expect(control?.getAttribute('aria-expanded')).toBe('false');
 		expect(control?.getAttribute('aria-label')).toBe('Expand layer');
-		// The preview is the disclosure, before the layer's button, with the caret and the mark on it.
 		expect(control?.querySelector('.layer-preview .layer-preview-caret')).not.toBeNull();
 		expect(control?.querySelector('.layer-preview .layer-preview-mark')).not.toBeNull();
 		expect(rowOf('Layer 3').querySelector('.layer-pick .layer-preview')).toBeNull();
@@ -1921,14 +1908,12 @@ describe('the previews, and a vector layer’s items', () => {
 			items.every((each) => each.style.paddingInlineStart === 'calc(1 * var(--space-l))')
 		).toBe(true);
 		expect(rowOf('Layer 3').style.paddingInlineStart).toBe('calc(0 * var(--space-l))');
-		// Where an eye is on a layer's row, an empty place, so the previews line up.
 		expect(
 			items.every((each) => each.querySelector(':scope > .layer-item-slot') !== null)
 		).toBe(true);
 		expect(
 			items.every((each) => each.querySelector('.layer-pick .layer-preview') !== null)
 		).toBe(true);
-		// None has an eye or a lock of its own: its one button is the item.
 		expect(items.every((each) => each.querySelectorAll('button').length === 1)).toBe(true);
 	});
 
@@ -1967,7 +1952,6 @@ describe('the previews, and a vector layer’s items', () => {
 		expect(selectedItems()).toEqual(['Ellipse']);
 		expect(item('Ellipse').textContent).toBe('Ellipse Selected');
 
-		// Shift adds, in paint order, and takes out again; Ctrl or ⌘ as well.
 		fireEvent.click(item('Rectangle'), { shiftKey: true });
 		expect(selection.elements.get()).toEqual([rect, circle]);
 		expect(selectedItems()).toEqual(['Ellipse', 'Rectangle']);
@@ -1977,7 +1961,6 @@ describe('the previews, and a vector layer’s items', () => {
 		expect(selection.elements.get()).toEqual([rect, circle]);
 		fireEvent.click(item('Rectangle'), { ctrlKey: true, metaKey: true });
 		expect(selectedItems()).toEqual(['Ellipse']);
-		// A plain press selects the one alone again.
 		fireEvent.click(item('Rectangle'));
 		expect(selection.elements.get()).toEqual([rect]);
 		expect(document.snapshot().dirty).toBe(false);
@@ -1991,7 +1974,6 @@ describe('the previews, and a vector layer’s items', () => {
 		toggle('Layer 3');
 		const [rect, circle] = elementsOf(document, 'layer-3');
 
-		// A pointer's click counts its presses; Enter's and Space's count none.
 		fireEvent.click(item('Ellipse'), { detail: 1 });
 		expect(selection.elements.get()).toEqual([circle]);
 		expect(window.document.activeElement).toBe(canvas);
@@ -2017,7 +1999,6 @@ describe('the previews, and a vector layer’s items', () => {
 		const [line] = elementsOf(document, 'layer-2').slice(1);
 
 		fireEvent.click(item('Line'));
-		// Shift on another layer's item selects it alone: a selection is one layer's.
 		fireEvent.click(item('Ellipse'), { shiftKey: true });
 
 		expect(tool()).toBe('marquee');
@@ -2060,7 +2041,6 @@ describe('the previews, and a vector layer’s items', () => {
 		expect(window.document.activeElement).toBe(item('Rectangle'));
 		expect(selection.elements.get()).toEqual([rect]);
 
-		// Past the last item, the next layer's row.
 		fireEvent.keyDown(item('Rectangle'), { key: 'ArrowDown' });
 		expect(activeName()).toBe('Layer 2');
 		expect(window.document.activeElement).toBe(row('Layer 2'));
@@ -2068,14 +2048,12 @@ describe('the previews, and a vector layer’s items', () => {
 		expect(window.document.activeElement).toBe(item('Rectangle'));
 		expect(activeName()).toBe('Layer 3');
 
-		// Left from an item goes to its layer's row; on the layer's, it shuts the layer.
 		fireEvent.keyDown(item('Rectangle'), { key: 'ArrowLeft' });
 		expect(window.document.activeElement).toBe(row('Layer 3'));
 		expect(chosenLayers()).toEqual(['Layer 3']);
 		fireEvent.keyDown(row('Layer 3'), { key: 'ArrowLeft' });
 		expect(itemNames()).toEqual([]);
 
-		// Shift with an arrow on an item does nothing here, and nothing on the canvas.
 		fireEvent.keyDown(row('Layer 3'), { key: 'ArrowRight' });
 		const nudge = createEvent.keyDown(item('Ellipse'), { key: 'ArrowUp', shiftKey: true });
 		fireEvent(item('Ellipse'), nudge);
@@ -2085,7 +2063,6 @@ describe('the previews, and a vector layer’s items', () => {
 
 	describe('an item’s menu', () => {
 		const deleted = vi.fn();
-		/** The selection's actions, as the frame would give them for elements selected. */
 		const ACTIONS: readonly MenuItem[] = [
 			{ id: 'deselect', label: 'Deselect', onSelect: () => undefined },
 			{ id: 'delete', label: 'Delete', onSelect: deleted },
@@ -2166,7 +2143,6 @@ describe('the previews, and a vector layer’s items', () => {
 			group: '',
 		} as const;
 
-		/** Layer 3 as `itemized` has it, locked, hidden, or in a group, Coast, that is locked. */
 		const heldBy = (how: keyof typeof HOLDS) => {
 			const held = `<g id="layer-3" draw:kind="vector"${HOLDS[how]}><rect width="4" height="4"/><circle r="2"/></g>`;
 			return open(
@@ -2206,7 +2182,6 @@ describe('the previews, and a vector layer’s items', () => {
 				expect(notified).toHaveBeenCalledWith(why);
 				expect(selection.elements.get()).toEqual(NO_SELECTION);
 				expect(selectedItems()).toEqual([]);
-				// The layer's own row is chosen, unlocked and shown as ever.
 				click('Layer 3');
 				expect(chosenLayers()).toEqual(['Layer 3']);
 			}
@@ -2242,7 +2217,6 @@ describe('the previews, and a vector layer’s items', () => {
 
 			fireEvent.keyDown(item('Rectangle'), { key: 'ArrowUp', altKey: true });
 			expect(document.text()).toBe(before);
-			// Past it, the next layer's row is chosen as ever.
 			fireEvent.keyDown(item('Rectangle'), { key: 'ArrowDown' });
 			expect(activeName()).toBe('Layer 2');
 		});
@@ -2275,7 +2249,6 @@ describe('the previews, and a vector layer’s items', () => {
 	});
 
 	describe('Alt with an arrow on an item', () => {
-		/** Layer 3 holding a rectangle, a circle and a line, bottom first. */
 		const three = () => itemized('<rect width="4" height="4"/><circle r="2"/><line x2="1"/>');
 
 		it('moves the item a step forward up the list and backward down it, selected, the focus with it', async () => {
@@ -2295,7 +2268,6 @@ describe('the previews, and a vector layer’s items', () => {
 			await waitFor(() => expect(itemNames()).toEqual(['Rectangle', 'Line', 'Ellipse']));
 			expect(window.document.activeElement).toBe(item('Rectangle'));
 
-			// At the top already: nothing to do.
 			const top = document.text();
 			fireEvent.keyDown(item('Rectangle'), { key: 'ArrowUp', altKey: true });
 			expect(document.text()).toBe(top);

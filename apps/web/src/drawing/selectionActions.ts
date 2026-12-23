@@ -6,29 +6,6 @@ import type { LayerInfo } from './document/model.js';
 import { type EditAction, shortcutFor } from './keys.js';
 import type { Region, ToolId } from './tools/types.js';
 
-/**
- * The selection's actions (docs/decisions/0004-the-interface.md, "The context
- * menu"): one list, built from what is selected, the active layer and the
- * history, which the canvas's context menu and the options strip's selection
- * bar both show, so the two cannot drift. Each item has its name in the
- * user's words, the key that does the same from the one map (`keys.ts`), and
- * whether it can be done here: an action that cannot is shown disabled rather
- * than hidden, so the menu keeps its shape and says what there is. What each
- * does is the viewport's (`viewport/selectionCommands.ts`), reached by its id,
- * since the viewport holds the selection and the tools' context.
- *
- * Arrange is a submenu, as Illustrator's Object › Arrange is: Bring to
- * front, Bring forward, Send backward and Send to back, among the layer's
- * own elements (`document/elements.ts`); Arrange itself does nothing but
- * open it, and the selection bar shows it as a menu button.
- *
- * Fill… opens the frame's dialog, which asks what the area is filled with
- * and how (`panels/FillDialog.tsx`). The two fills Photoshop does at once
- * from a key, with the fill color and with the stroke color, are actions
- * too, so a key reaches them by id as it reaches the rest, but no list shows
- * them: the menu has Fill…, as Photoshop's Edit menu does.
- */
-
 export const SELECTION_ACTIONS = [
 	'deselect',
 	'selectInverse',
@@ -92,26 +69,15 @@ export const selectionModeOf = (facts: SelectionFacts): SelectionMode => {
 	return facts.region === undefined ? 'nothing' : 'area';
 };
 
-/** Whether a layer's pixels may be read: a raster layer that is not hidden, locked or not. */
 const readable = (layer: LayerInfo | undefined): boolean =>
 	layer?.kind === 'raster' && !layer.hidden;
 
-/** Whether a layer's pixels may be changed: a readable one that is not locked. */
 const paintable = (layer: LayerInfo | undefined): boolean =>
 	readable(layer) && layer?.locked !== true;
 
-/** Whether a layer's elements may be changed. */
 const editable = (layer: LayerInfo | undefined): boolean =>
 	layer !== undefined && !layer.locked && !layer.hidden;
 
-/**
- * The key each action shares with the map; layer via copy is J, as the
- * layer's duplicate is. Fill… is Shift F5, Photoshop's, and Shift Backspace
- * too; Alt Backspace fills with the fill color and Ctrl or ⌘ Backspace with
- * the stroke color, as Photoshop's fill with the foreground and the
- * background. Arrange and Duplicate have none: Illustrator's Ctrl or ⌘ [ and
- * ] are a Mac browser's Back and Forward.
- */
 const KEYS: Readonly<Partial<Record<SelectionActionId, EditAction>>> = {
 	deselect: 'deselect',
 	selectInverse: 'selectInverse',
@@ -136,23 +102,15 @@ type Entry = Readonly<{
 	id: SelectionActionId;
 	enabled: boolean;
 	separatorBefore?: boolean;
-	/** The entries of a submenu the item opens, in place of an action of its own. */
 	submenu?: readonly Entry[];
 }>;
 
-/**
- * With an area: the area itself, then the pixels it takes to a layer of their
- * own, then what it does to them, then the canvas. Only a raster layer has
- * pixels, and a copy only reads them, which a locked layer allows; crop is to
- * the box around the outline, which an inverted area has none of its own.
- */
 const areaEntries = (facts: SelectionFacts, region: Region): readonly Entry[] => {
 	const pixels = paintable(facts.layer);
 	return [
 		{ id: 'deselect', enabled: true },
 		{ id: 'selectInverse', enabled: true },
 		{ id: 'modify', enabled: true },
-		// The outline's own box, which an inverse, the canvas outside it, has none of.
 		{ id: 'transformSelection', enabled: !region.inverted },
 		{ id: 'layerViaCopy', enabled: readable(facts.layer), separatorBefore: true },
 		{ id: 'layerViaCut', enabled: pixels },
@@ -162,7 +120,6 @@ const areaEntries = (facts: SelectionFacts, region: Region): readonly Entry[] =>
 	];
 };
 
-/** Where Arrange's submenu puts the elements, top to bottom as Illustrator lists them. */
 const ARRANGEMENTS: readonly SelectionActionId[] = [
 	'bringToFront',
 	'bringForward',
@@ -170,11 +127,6 @@ const ARRANGEMENTS: readonly SelectionActionId[] = [
 	'sendToBack',
 ];
 
-/**
- * With elements selected on a vector layer: the selection, where they are
- * among the layer's own and a copy of them, a layer of their own, and away
- * with them.
- */
 const elementEntries = (facts: SelectionFacts): readonly Entry[] => {
 	const changeable = editable(facts.layer);
 	return [
@@ -193,7 +145,6 @@ const elementEntries = (facts: SelectionFacts): readonly Entry[] => {
 	];
 };
 
-/** With nothing selected: a way to select, the history, and the layers. */
 const nothingEntries = (facts: SelectionFacts): readonly Entry[] => [
 	{ id: 'selectAll', enabled: true },
 	{ id: 'undo', enabled: facts.canUndo, separatorBefore: true },
@@ -202,7 +153,6 @@ const nothingEntries = (facts: SelectionFacts): readonly Entry[] => [
 	{ id: 'duplicateLayer', enabled: facts.layer !== undefined },
 ];
 
-/** While the outline is transformed: done, or put back as it was. */
 const transformEntries: readonly Entry[] = [
 	{ id: 'applyTransform', enabled: true },
 	{ id: 'cancelTransform', enabled: true },
@@ -216,7 +166,6 @@ const entriesFor = (facts: SelectionFacts): readonly Entry[] => {
 	return nothingEntries(facts);
 };
 
-/** An entry as a menu item, and its submenu's entries as the submenu's items. */
 const itemOf =
 	(run: (action: SelectionActionId) => void, isMac: boolean) =>
 	({ id, enabled, separatorBefore, submenu }: Entry): MenuItem => ({

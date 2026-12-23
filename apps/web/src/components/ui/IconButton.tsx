@@ -27,7 +27,6 @@ export const IconButton = ({
 	icon: ReactNode;
 	label: string;
 	shortcut?: string;
-	/** With the click, for a control that reads a key held with it, as a disclosure's Alt. */
 	onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 	disabled?: boolean;
 	pressed?: boolean;

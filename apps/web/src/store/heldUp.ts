@@ -1,3 +1,4 @@
+import { setTimer } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import type Dexie from 'dexie';
 import type {
@@ -7,8 +8,6 @@ import type {
 	DBCoreTable,
 	DBCoreTransaction,
 } from 'dexie';
-
-import { setTimer } from '../lib/timers.js';
 
 /**
  * Whether this tab is waiting on another connection to its database: another
@@ -57,27 +56,19 @@ const watched = new WeakMap<Dexie, HeldUp>();
 /** What `watchForHeldUp` follows for `db`, once it has been set up. */
 export const heldUpOf = (db: Dexie): HeldUp | undefined => watched.get(db);
 
-/**
- * Be told when a transaction ends, where it can say: it is an `IDBTransaction`
- * underneath, as IndexedDB makes it and as fake-indexeddb does. One that
- * cannot is not followed at all, since it would never be let go of.
- */
 const endsWith = (trans: DBCoreTransaction, end: () => void): boolean => {
 	if (!('addEventListener' in trans) || typeof trans.addEventListener !== 'function') {
 		return false;
 	}
 	const ended = trans as unknown as Pick<EventTarget, 'addEventListener'>;
-	// Not `oncomplete` and `onabort`, which are Dexie's own.
 	ended.addEventListener('complete', end);
 	ended.addEventListener('abort', end);
 	return true;
 };
 
-/** A read of no keys at all, which Dexie answers without asking IndexedDB. */
 const asksNothing = (req: DBCoreGetManyRequest): boolean =>
 	req.keys.every((key) => key === null || key === undefined);
 
-/** An empty write, which Dexie answers the same way. */
 const writesNothing = (req: DBCoreMutateRequest): boolean =>
 	req.type === 'deleteRange'
 		? false
@@ -85,20 +76,11 @@ const writesNothing = (req: DBCoreMutateRequest): boolean =>
 
 /** Follow `db`'s transactions, from before it opens (`watchTab`). */
 export const watchForHeldUp = (db: Dexie): void => {
-	/** This tab's transactions still going, oldest first, and whether each has had an answer. */
 	const going = new Map<DBCoreTransaction, { answered: boolean }>();
 	const wait = cell<DBCoreTransaction | undefined>(undefined);
 	const listeners = new Set<() => void>();
 	const told = cell(false);
 
-	/**
-	 * Listeners are told in a task of their own, once for however many changes
-	 * came before it, and read `waiting` then. Told where the change happened,
-	 * they would be inside Dexie: in a transaction being made, or a live
-	 * query's zone, where a write throws and a read joins the query; and one
-	 * that threw would fail whatever was being asked of the database. Most
-	 * waits are over before the task comes, and tell nobody anything.
-	 */
 	const tell = () => {
 		if (told.current) return;
 		told.current = true;
@@ -108,7 +90,6 @@ export const watchForHeldUp = (db: Dexie): void => {
 				try {
 					listener();
 				} catch {
-					// Its own to deal with: nothing here can.
 					return undefined;
 				}
 			});
@@ -130,7 +111,6 @@ export const watchForHeldUp = (db: Dexie): void => {
 			going.set(trans, { answered: true });
 			settle();
 		};
-		// A branch of its own: the answer is still the caller's to handle.
 		void answer.then(heard, heard);
 		return answer;
 	};
@@ -150,8 +130,6 @@ export const watchForHeldUp = (db: Dexie): void => {
 	db.use({
 		stack: 'dbcore',
 		name: 'heldUp',
-		// Under Dexie's own, the lowest of which is -1: what reaches this is
-		// what goes to IndexedDB.
 		level: -10,
 		create: (down: DBCore): DBCore => ({
 			...down,

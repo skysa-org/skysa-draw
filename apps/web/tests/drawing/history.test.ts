@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { createHistory, HISTORY_BYTES } from '../../src/drawing/document/history.js';
 import type { Command } from '../../src/drawing/document/model.js';
 
-/**
- * Undo and redo for one drawing (docs/ARCHITECTURE.md §7, "Commands and
- * history"): the order steps come back in, the redo branch a new step cuts
- * off, and the cap in bytes that lets the oldest steps go.
- */
-
 const command = (label: string, bytes = 1): Command => ({
 	label,
 	bytes,
@@ -72,7 +66,6 @@ describe('the history', () => {
 		expect(history.undo()).toBe(c);
 		expect(history.undo()).toBe(b);
 		expect(history.undo()).toBeUndefined();
-		// The opened state is out of reach once a step is gone, undone or not.
 		expect(history.atOrigin()).toBe(false);
 	});
 

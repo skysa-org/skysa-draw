@@ -5,10 +5,6 @@ import { t } from '../../i18n/t.js';
 import { InfoSheet } from './Question.js';
 import { lineStatus, statusMessage, type SyncCount } from './statusWords.js';
 
-/**
- * How full a run is (`runBar`), or, where it cannot say of how many, the
- * browser's own drawing of not knowing.
- */
 const RunBar = ({
 	bar,
 	label,
@@ -24,16 +20,8 @@ const RunBar = ({
 		<progress className={className} aria-label={label} value={bar.value} max={bar.max} />
 	);
 
-/** How much of a path's end is kept whole when it is cut. */
 const KEPT_END = 24;
 
-/**
- * A path too long for its line, cut in the middle: its start says where the
- * file is and its end which file it is, and the end is the half that matters.
- * CSS cuts only the end of a line, so the text is two spans and only the first
- * gives way (`.run-file-start`); a path that fits shows whole. Split by code
- * point, so a character outside the BMP is never cut in half.
- */
 const MiddleCut = ({ text }: Readonly<{ text: string }>) => {
 	const points = [...text];
 	const at = Math.max(0, points.length - KEPT_END);
@@ -45,17 +33,12 @@ const MiddleCut = ({ text }: Readonly<{ text: string }>) => {
 	);
 };
 
-/** The bar, and the file the run is on. `label` names the bar. */
 const RunProgress = ({ status, label }: Readonly<{ status: SchedulerStatus; label: string }>) => {
 	const progress = status.phase === 'syncing' ? status.progress : undefined;
 	const path = progress?.path;
 	return (
 		<>
 			<RunBar bar={runBar(progress)} label={label} className="run-bar" />
-			{/* Not live: it changes with every file, faster than anyone could
-			    listen, and the count above already says how far it has got. A
-			    space holds its line, so the buttons do not jump as it comes and
-			    goes. */}
 			<p className="run-file" title={path}>
 				{path === undefined ? ' ' : <MiddleCut text={path} />}
 			</p>
@@ -87,12 +70,6 @@ export const StatusLine = ({
 }: Readonly<{
 	text: string;
 	title: string | null;
-	/**
-	 * Given while the source syncs, but during a first import: the words are a
-	 * button that opens how syncing is going, and with which account
-	 * (`SyncDetails`). Inside the line rather than in its place, so the line is
-	 * the same element whatever it says.
-	 */
 	onDetails?: () => void;
 	children?: ReactNode;
 }>) => (
@@ -170,7 +147,6 @@ export const SyncDetails = ({
 	return (
 		<InfoSheet title={title()} onClose={onClose} actions={action()}>
 			<div className="run-body">
-				{/* Polite: it changes every few files. */}
 				<p role="status" aria-live="polite">
 					{statusMessage(status, label, syncable) ??
 						lineStatus(status, label, syncable).text}

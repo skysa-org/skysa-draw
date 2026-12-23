@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { attachmentName } from '../../src/names/slug.js';
 
-/**
- * The name a file beside a drawing is stored under (docs/ARCHITECTURE.md §10,
- * "Attachments beside a drawing"), as skysa-notes names one beside a note:
- * these are its tests, with a drawing where a note was.
- */
-
 const HASH = '3f9a1c2b7d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8';
 
 describe('attachmentName', () => {
@@ -100,9 +94,6 @@ describe('attachmentName', () => {
 	});
 
 	it('does not end a slug cut short on its hyphen', () => {
-		// Two characters of three bytes and a hyphen, 27 times, are the stem's
-		// 189 bytes exactly, so the cut falls just after a hyphen. Within the
-		// slug's own 120 code points, which an ASCII name meets first.
 		const name = attachmentName({ name: `${'写写 '.repeat(40)}.txt`, hash: HASH })!;
 		expect(name).toBe(`${'写写-'.repeat(27).slice(0, -1)}-3f9a1c2b.txt`);
 	});

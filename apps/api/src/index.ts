@@ -6,7 +6,6 @@
  * config is wrong, is new with the kit; an entry copied from 0.1.0's has its
  * own, which still works.
  */
-
 export {
 	type App,
 	type AppConfig,

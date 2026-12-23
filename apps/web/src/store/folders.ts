@@ -36,15 +36,6 @@ import { rowsOf } from './rows.js';
 import { isLive, isTombstone } from './rowStates.js';
 import { writerTables } from './scopes.js';
 
-/**
- * Folders are the provider's folders: a path, made on the provider at the next
- * push, with the drawings in it under its path (docs/ARCHITECTURE.md §3). The
- * root itself is never stored as a row — it is the empty path. Ported from
- * skysa-notes' `store/folders.ts` at 2e8d6a3528b203d7825576c53fbf1d581af22325
- * (docs/decisions/0007-folders.md), its notebooks this app's folders.
- */
-
-/** Every ancestor of a path, outermost first, excluding the root. */
 const ancestorsOf = (path: string): string[] => {
 	const normal = normalizePath(path);
 	return normal === ROOT ? [] : [...ancestorPaths(normal), normal];
@@ -60,8 +51,6 @@ const ancestorsOf = (path: string): string[] => {
  * reaches the remote.
  */
 export const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExtended<string[]> =>
-	// Dexie's own promises, which it follows through a transaction however
-	// deep the caller is (`queue.ts` says why).
 	rowsOf(db.folders, connectionId)
 		.toArray()
 		.then((folders) =>
@@ -75,13 +64,6 @@ export const folderPaths = (db: DrawDatabase, connectionId: string): PromiseExte
 				})
 		);
 
-/**
- * The spelling `existing` already uses for `path`, or `path` unchanged when it
- * names nothing yet. So a caller that asks for `work` when the store holds
- * `Work` gets `Work`, and nothing downstream has to fold to stay consistent
- * with a check that already did. As it is spelled first, where it is there:
- * Drive can hold `Work` and `work` both, made elsewhere, and each is its own.
- */
 const spellingOf = (
 	path: string,
 	existing: readonly string[],
@@ -170,12 +152,7 @@ export const createFolder = async (
 	const cleaned = sanitizeFolderName(name, unnamed);
 	return db.transaction('rw', writerTables(db), async () => {
 		const source = connectionId ?? (await activeConnectionId(db));
-		// Every folder the sidebar shows, which is not the same as every folder
-		// row: a drawing can arrive from a sync with no row for its folder.
 		const existing = await folderPaths(db, source);
-		// And the spelling the store already uses for the parent: handed `work`
-		// where the store holds `Work`, the folded check passes `work/Meetings`
-		// and the row `work` would be written beside `Work`.
 		const path = joinPath(spellingOf(parent, existing), cleaned);
 		const wanted = foldPath(path);
 		if (existing.some((folder) => foldPath(folder) === wanted)) return undefined;
@@ -197,14 +174,12 @@ export class FolderExistsError extends Error {
 
 	constructor(
 		readonly path: string,
-		/** The name as the user typed it, after sanitizing. */
 		readonly folderName: string
 	) {
 		super(`Folder already exists: ${path}`);
 	}
 }
 
-/** Every step in order, each after the one before, inside the caller's transaction. */
 const inTurn = <T>(items: readonly T[], step: (item: T, at: number) => Promise<unknown>) =>
 	items.reduce<Promise<void>>(async (pending, item, at) => {
 		await pending;
@@ -247,9 +222,6 @@ export const moveFolder = async (
 		const carried = files.filter((file) => isWithin(file.path, source));
 		if (moving.length === 0 && inside.length === 0 && carried.length === 0) return;
 
-		// A folder or a file already at the destination, or under it, folded.
-		// Live drawings under it are not in the way: one at a name taken gives
-		// way, below.
 		const occupying = [...folders, ...files].filter(
 			(each) =>
 				isWithin(foldPath(each.path), foldPath(target)) && !isWithin(each.path, source)
@@ -259,24 +231,16 @@ export const moveFolder = async (
 		const leaving = [...moving].sort((a, b) => pathDepth(a.path) - pathDepth(b.path));
 		await db.folders.bulkDelete(moving.map((folder) => [folder.connectionId, folder.path]));
 		const made = await ensureFolder(db, target, { connectionId });
-		// Without their `remoteId`: the folder that id names is still at the old
-		// path until the queued moves run, and a full scan meanwhile would read
-		// the id at the old path as a remote rename and put the folder back.
 		const moved = moving.map(({ remoteId: _remoteId, ...folder }): FolderRecord => {
 			const path = rebasePath(folder.path, source, target);
 			return { ...folder, path, name: basename(path) };
 		});
 		if (moved.length > 0) await db.folders.bulkPut(moved);
-		// Every folder at its new path, outermost first, so the empty ones exist
-		// on the remote too.
 		const paths = [...new Set([...made, ...moved].map((folder) => folder.path))].sort(
 			(a, b) => pathDepth(a) - pathDepth(b)
 		);
 		await inTurn(paths, (path) => queueMkdir(db, connectionId, path));
 
-		// Tombstones first, keeping whatever path they land on, since a delete
-		// aimed elsewhere would delete another file; then each live drawing at
-		// its path, or a free one beside it where something holds that already.
 		const outside = drawings.filter((drawing) => !isWithin(drawing.path, source));
 		const buried = inside
 			.filter(isTombstone)
@@ -294,8 +258,6 @@ export const moveFolder = async (
 				{ taken: [...outside, ...buried].map((drawing) => drawing.path), rows: buried }
 			).rows;
 
-		// The files beside the drawings go with them under the names they have,
-		// ahead of the drawings and of the `rmdir`s.
 		const rebased = carried.map((file): FileRecord => ({
 			...file,
 			path: rebasePath(file.path, source, target),
@@ -312,18 +274,9 @@ export const moveFolder = async (
 		);
 
 		await withdrawMkdirs(db, connectionId, source);
-		// Open and pinned where they are now, on this device (`store/folderPaths.ts`).
 		await moveOpenFolders(db, connectionId, source, target);
 		await moveFolderPins(db, connectionId, source, target);
 
-		// Last, so the drawings are out of them before the engine looks, and
-		// every directory left, outermost first: one queued op per directory is
-		// what lets a pull before the push see that the user left it. Never one
-		// a folder lands on, as the provider compares names (`store/caseRule.ts`):
-		// renamed `Work` to `work`, the directory on Dropbox and OneDrive is the
-		// folder itself, and with nothing in it the engine would remove it on
-		// every device; on Drive `work` is a directory of its own, and `Work`,
-		// left, would come back with the next pull.
 		const same = await sameDirectoryIn(db, connectionId);
 		await inTurn(
 			leaving.filter((folder) => !paths.some((path) => same(path, folder.path))),
@@ -409,16 +362,11 @@ export const deleteFolder = async (
 		});
 
 		await inTurn(leaving, (folder) => withdrawMkdirs(db, connectionId, folder.path));
-		// Neither open nor pinned, so one made later at the path starts as a new
-		// one does; a folder kept for a file in it keeps both.
 		await inTurn(leaving, (folder) =>
 			forgetOpenFolders(db, connectionId, folder.path).then(() =>
 				forgetFolderPins(db, connectionId, folder.path)
 			)
 		);
-		// Behind the deletes, which are what empty the directories. The engine
-		// refuses to remove one that still holds a file, so a drawing another
-		// device wrote into the folder meanwhile keeps it.
 		await inTurn(leaving, (folder) =>
 			queueRmdir(db, connectionId, folder.path, folder.remoteId)
 		);

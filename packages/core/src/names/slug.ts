@@ -12,80 +12,30 @@ import {
 import { DRAWING_EXTENSION } from '../config.js';
 import { isDrawingName } from './drawings.js';
 
-/**
- * Filenames are a slug of the title; `id` in the drawing's id is the stable identity,
- * so renaming a file is safe. See docs/ARCHITECTURE.md §3.
- */
-
-/** Illegal or hostile in a filename on Windows, macOS, or a provider API. */
 const UNSAFE = /[/\\:*?"<>|#%{}^[\]`~$&+=;@!'()]/g;
 
-/** C0 and C1 control characters, which no provider accepts in a name. */
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- these control characters are what the pattern finds
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
-/**
- * A surrogate with no partner. With the `u` flag a paired surrogate is read as
- * its code point, so this matches only the broken ones. A title can arrive
- * holding one — pasted, or cut by some other tool's truncation — and a name
- * that is not well-formed UTF-16 makes `encodeURIComponent` throw `URIError`
- * inside a provider adapter: a counted failure, on an op queue that is ordered.
- */
 const LONE_SURROGATE = /\p{Surrogate}/gu;
 
-/**
- * Reserved device names on Windows, which several providers also reject.
- *
- * `COM1`–`COM9` and `LPT1`–`LPT9`, and the superscript digits with them:
- * Windows reads the ISO 8859-1 characters `\u00b9`, `\u00b2` and `\u00b3` as
- * digits here, so `COM\u00b9` is as reserved as `COM1`.
- * https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
- *
- * `COM0` and `LPT0` are not on that page and are on OneDrive's, which refuses
- * "COM0 - COM9, LPT0 - LPT9" by name.
- * https://support.microsoft.com/en-us/office/restrictions-and-limitations-in-onedrive-and-sharepoint-64883a5d-228e-48f5-b3d2-eb39e07630fa
- */
-const RESERVED = /^(con|prn|aux|nul|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])$/i;
+// https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
+// https://support.microsoft.com/en-us/office/restrictions-and-limitations-in-onedrive-and-sharepoint-64883a5d-228e-48f5-b3d2-eb39e07630fa
+const RESERVED_ON_WINDOWS_AND_ONEDRIVE = /^(con|prn|aux|nul|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])$/i;
 
 /** Filename for a drawing with no usable title yet. */
 export const UNTITLED_SLUG = 'untitled';
 
-/**
- * Two caps, and a name has to fit both.
- *
- * Code points, because that is what a person would call the length: long
- * enough for any reasonable title.
- *
- * Bytes, because that is what a filesystem counts. ext4 and APFS allow a name
- * 255 bytes of UTF-8, and the folder does reach one: the provider's own desktop
- * client syncs it to a local disk. 120 characters says nothing about that —
- * 120 CJK characters are 360 bytes.
- *
- * The byte cap is what lets a name this app chose take one conflict suffix
- * whole. Beside the stem, in the 255:
- *
- *   ` (conflict 2026-09-15T14-32)`   28   the kit's `documentNames`
- *   `.svg`                            4
- *   `-999`                            4   `uniqueFilename`, telling two titles apart
- *   `-999`                            4   the same, for two conflicts in one minute
- *
- * 255 - 40 = 215. It promises nothing past that: a copy of a copy carries two
- * suffixes, and a name another tool chose was never capped at all. The 255 is
- * kept where those names are made — `conflictName` cuts the stem to fit, with
- * `fitBytes` below — and this cap is only why it seldom has to.
- */
 const MAX_SLUG_CODE_POINTS = 120;
-const MAX_SLUG_BYTES = 215;
+const CONFLICT_SUFFIX_BYTES = ' (conflict 2026-09-15T14-32)'.length;
+const COUNTER_BYTES = '-999'.length;
+const MAX_SLUG_BYTES =
+	MAX_NAME_BYTES - CONFLICT_SUFFIX_BYTES - DRAWING_EXTENSION.length - 2 * COUNTER_BYTES;
 
 const SLUG_CAPS: Caps = { points: MAX_SLUG_CODE_POINTS, bytes: MAX_SLUG_BYTES };
 
 const truncate = (text: string): string => cut(text, SLUG_CAPS);
 
-/**
- * Lowercase, hyphen-separated, safe on every provider. Non-Latin scripts are
- * kept rather than transliterated: a drawing titled in Japanese should not become
- * `untitled`.
- */
 const toSlug = (title: string): string =>
 	truncate(
 		title
@@ -94,18 +44,14 @@ const toSlug = (title: string): string =>
 			.replace(LONE_SURROGATE, ' ')
 			.replace(CONTROL, ' ')
 			.replace(UNSAFE, ' ')
-			// Whitespace and the punctuation people use as separators all collapse to
-			// a single hyphen.
 			.replace(/[\s._,-]+/g, '-')
-			// A leading dot hides the file; trailing dots and spaces are stripped
-			// silently by Windows, which would desynchronize the path we think we wrote.
 			.replace(/^[-.\s]+|[-.\s]+$/g, '')
 	).replace(/-+$/, '');
 
 export const slugify = (title: string): string => {
 	const slug = toSlug(title);
 	if (slug === '') return UNTITLED_SLUG;
-	return RESERVED.test(slug) ? `${slug}-drawing` : slug;
+	return RESERVED_ON_WINDOWS_AND_ONEDRIVE.test(slug) ? `${slug}-drawing` : slug;
 };
 
 /**
@@ -126,23 +72,16 @@ export const sanitizeFolderName = (name: string, unnamed = 'Untitled'): string =
 			.replace(CONTROL, ' ')
 			.replace(UNSAFE, ' ')
 			.replace(/\s+/g, ' ')
-			// A leading dot hides the folder; trailing dots and spaces are stripped
-			// silently by Windows, desynchronizing the path we think we wrote.
 			.replace(/^[.\s]+|[.\s]+$/g, '')
-		// Again, for whatever the cut left at the end.
 	).replace(/[.\s]+$/, '');
 
 	if (cleaned === '') return unnamed;
-	return RESERVED.test(cleaned) ? `${cleaned} folder` : cleaned;
+	return RESERVED_ON_WINDOWS_AND_ONEDRIVE.test(cleaned) ? `${cleaned} folder` : cleaned;
 };
 
 /** The filename for a drawing with this title, extension included. */
 export const drawingFilename = (title: string): string => `${slugify(title)}${DRAWING_EXTENSION}`;
 
-/**
- * Disambiguate against names already in the folder by appending `-2`, `-3`, and
- * so on — the convention every file manager uses.
- */
 const nextFreeName = (base: string, used: ReadonlySet<string>, n: number): string => {
 	const candidate = n === 1 ? `${base}${DRAWING_EXTENSION}` : `${base}-${n}${DRAWING_EXTENSION}`;
 	return used.has(foldName(candidate)) ? nextFreeName(base, used, n + 1) : candidate;
@@ -151,11 +90,6 @@ const nextFreeName = (base: string, used: ReadonlySet<string>, n: number): strin
 export const uniqueFilename = (title: string, taken: Iterable<string>): string =>
 	nextFreeName(slugify(title), new Set([...taken].map(foldName)), 1);
 
-/**
- * A file's own name, as the user gave it, but for what would break on a
- * provider or a disk: the characters a folder's name loses
- * (`sanitizeFolderName`), so its spaces and capitals stay.
- */
 const keptStem = (stem: string): string =>
 	stem
 		.normalize('NFC')
@@ -165,12 +99,14 @@ const keptStem = (stem: string): string =>
 		.replace(/\s+/g, ' ')
 		.trim();
 
-/**
- * The stem's share of an attachment's name, in bytes: the 255 a filesystem
- * allows, less a conflict suffix and its counter (28 + 4), less `-` and a hash
- * of up to 16 hex (17), less `.` and an extension of up to 16 (17).
- */
-const ATTACHMENT_STEM_BYTES = MAX_NAME_BYTES - 32 - 17 - 17;
+const HYPHEN_AND_LONGEST_HASH_BYTES = '-'.length + 16;
+const DOT_AND_LONGEST_EXTENSION_BYTES = '.'.length + 16;
+const ATTACHMENT_STEM_BYTES =
+	MAX_NAME_BYTES -
+	CONFLICT_SUFFIX_BYTES -
+	COUNTER_BYTES -
+	HYPHEN_AND_LONGEST_HASH_BYTES -
+	DOT_AND_LONGEST_EXTENSION_BYTES;
 
 /**
  * The name a file is stored under beside a drawing: `<slug of its name>-<hash>.<ext>`
@@ -228,7 +164,6 @@ export const attachmentName = ({
 	const nameless = pasted && isImageExtension(extension);
 	const given = nameless ? '' : name.slice(0, at);
 	const fitted = fitBytes(kept ? keptStem(given) : toSlug(given), ATTACHMENT_STEM_BYTES);
-	// What a cut leaves at the end: a space, or a slug's hyphen.
 	const stem =
 		fitted.replace(kept ? /\s+$/ : /-+$/, '') || (nameless ? 'pasted-image' : 'attachment');
 	return `${stem}-${hash.slice(0, hashLength).toLowerCase()}.${extension}`;

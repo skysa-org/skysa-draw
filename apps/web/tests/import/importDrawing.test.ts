@@ -8,14 +8,8 @@ import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
 import { fileOf, GIF, JPEG, PNG, SVG, WEBP } from './fixtures.js';
 
-/**
- * A file opened as a drawing of its own (docs/ARCHITECTURE.md §7, "Import"):
- * made in the folder asked, by the format its bytes are, owed a write.
- */
-
 const liveDrawings = async (db: DrawDatabase) => (await db.drawings.toArray()).filter(isLive);
 
-/** A format of a test's own: its files start with `marker`, and its converter answers `converted`. */
 const formatOf = (marker: number, converted: ImportFormat['load']): ImportFormat => ({
 	id: `test-${String(marker)}`,
 	label: 'importing.formats.png',
@@ -168,7 +162,6 @@ describe('importDrawing', () => {
 		});
 
 		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
-		// The first is the one opened.
 		expect(outcome.made.title).toBe('Plan – Artboard 1');
 		expect(outcome.lost).toEqual(['pagesDropped']);
 		expect(outcome.more.map(({ made, lost }) => [made.title, lost])).toEqual([
@@ -198,7 +191,6 @@ describe('importDrawing', () => {
 				Promise.resolve({ drawings: [board(1), board(2), board(3)] as const })
 			)
 		);
-		// The store refuses the second artboard's drawing, as a full disk would.
 		db.drawings.hook('creating', (_, record) => {
 			if (record.title.endsWith('Artboard 2')) throw new Error('full');
 		});
@@ -210,7 +202,6 @@ describe('importDrawing', () => {
 		if (!('made' in outcome)) throw new Error(`refused: ${outcome.refused}`);
 		expect(outcome.made.title).toBe('Plan – Artboard 1');
 		expect(outcome.lost).toEqual(['drawingsNotMade']);
-		// None made after the one that could not be: each made once, and none twice.
 		expect(outcome.more).toEqual([]);
 		expect((await liveDrawings(db)).map((made) => made.title)).toEqual(['Plan – Artboard 1']);
 	});

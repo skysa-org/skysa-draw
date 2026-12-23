@@ -8,7 +8,6 @@ import type { TabState } from '../../src/store/staleTab.js';
 
 const broken = vi.hoisted(() => ({ gate: false, prompt: false }));
 
-// The window's state, which a test changes by hand.
 const tab = vi.hoisted((): { state: TabState; heard: Set<() => void> } => ({
 	state: 'current',
 	heard: new Set(),
@@ -27,7 +26,6 @@ const Broken = () => {
 	throw new Error('the bar broke');
 };
 
-// The real bars, but for a test that has one fail as it renders.
 vi.mock('../../src/components/shell/StaleTabGate.js', async (importOriginal) => {
 	const real = await importOriginal<typeof Gate>();
 	return {
@@ -43,7 +41,6 @@ vi.mock('../../src/components/shell/UpdatePrompt.js', async (importOriginal) => 
 	};
 });
 
-/** One bar broken, and React's word on what a boundary caught, which here is meant, kept quiet. */
 const breaking = (bar: 'gate' | 'prompt') => {
 	broken[bar] = true;
 	const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -58,7 +55,6 @@ describe("the bars along the window's foot", () => {
 		const { container } = render(<AppFoot />);
 
 		const foot = container.querySelector('.app-foot');
-		// The gate's status is there before it has anything to say.
 		expect(foot?.firstElementChild).toBe(screen.getByRole('status'));
 	});
 

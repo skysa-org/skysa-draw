@@ -20,15 +20,6 @@ import { rowsOf } from './rows.js';
 import { isLive, isTombstone } from './rowStates.js';
 import { writerTables } from './scopes.js';
 
-/**
- * Taking a delete back, from the notice that offers it for a few seconds
- * (docs/ARCHITECTURE.md §7, "Folders"; skysa-notes' `undeleteNote`, at
- * 2e8d6a3528b203d7825576c53fbf1d581af22325). There is no trash: a deleted
- * drawing is a tombstone until its delete is sent, and gone from the device
- * after, so the notice holds the drawing as it was deleted and is the only way
- * back. Each undo is one transaction.
- */
-
 /** The source a drawing was deleted from has gone from the device since. */
 export class SourceGoneError extends Error {
 	override readonly name = 'SourceGoneError';
@@ -38,39 +29,21 @@ export class SourceGoneError extends Error {
 	}
 }
 
-/** Every step in order, each after the one before, inside the caller's transaction. */
 const inTurn = <T>(items: readonly T[], step: (item: T) => Promise<unknown>) =>
 	items.reduce<Promise<void>>(async (pending, item) => {
 		await pending;
 		await step(item);
 	}, Promise.resolve());
 
-/**
- * The row a deleted drawing has now: under its own key, or where a move of
- * its source took it (`movedRows`), live or a tombstone; none once the delete
- * has been sent and the tombstone purged.
- */
 const rowNow = async (
 	db: DrawDatabase,
 	deleted: DrawingRecord
 ): Promise<DrawingRecord | undefined> => {
-	const forwarded = movedRows.whereNow(deleted);
-	return (
-		(forwarded === undefined ? undefined : await db.drawings.get(forwarded)) ??
-		db.drawings.get(drawingKey(deleted))
-	);
+	const own = await db.drawings.get(drawingKey(deleted));
+	const forwarded = own === undefined ? await movedRows.whereNow(db, deleted) : undefined;
+	return forwarded === undefined ? own : db.drawings.get(forwarded);
 };
 
-/**
- * Whatever has taken a restored drawing's path since moves to a free name
- * beside it, its folder compared as the provider compares (`sameDirectoryIn`)
- * and its filename folded, as the library compares names: a deleted
- * drawing's name is free at once, so deleting `plan.svg`, making a new drawing
- * and undoing is all it takes, and two live drawings at one path are one file
- * on the remote. The restored one keeps the path, since the remote still has
- * its file there. Each name chosen is taken before the next is chosen, so two
- * case twins in the way, which only Drive tells apart, get one each.
- */
 const makeRoomFor = async (
 	db: DrawDatabase,
 	restored: DrawingRecord,
@@ -96,29 +69,13 @@ const makeRoomFor = async (
 	);
 };
 
-/** A drawing back, and whether this undo is what brought it back. */
 type Back = Readonly<{ row: DrawingRecord; broughtBack: boolean }>;
 
-/**
- * The drawing back, inside the caller's transaction. A tombstone is restored,
- * which withdraws a delete still queued and owes the remote a write either way.
- * Once it has gone the drawing is made again from `deleted`: the same id, cut
- * loose from the file that was removed, dirty, a write queued, at its path or
- * a free one beside it, in the source it was deleted from. Never into another
- * source: one that has gone from the device meanwhile is refused.
- */
 const bringBack = async (db: DrawDatabase, deleted: DrawingRecord, at: number): Promise<Back> => {
 	deletedHere.delete(deleted);
 	const row = await rowNow(db, deleted);
-	// Back already, by an undo pressed before this one: nothing more to do,
-	// and no second copy of the edit to keep (`keepBeside`).
 	if (row !== undefined && isLive(row)) return { row, broughtBack: false };
 	if (row !== undefined && isTombstone(row)) {
-		// Into its folder as the source spells it now: one made again meanwhile
-		// as `work` is the folder a tombstone of `Work` goes into, or the two
-		// would be twins a provider cannot tell apart. Moved there where the
-		// remote has its file under the old spelling. On Drive, which tells
-		// them apart, `work` beside `Work` is a folder of its own, not this one.
 		const same = await sameDirectoryIn(db, row.connectionId);
 		const folder = await storedSpelling(db, row.connectionId, parentPath(row.path), same);
 		const restored: DrawingRecord = {
@@ -140,8 +97,6 @@ const bringBack = async (db: DrawDatabase, deleted: DrawingRecord, at: number): 
 	}
 	const same = await sameDirectoryIn(db, source);
 	const folder = await storedSpelling(db, source, parentPath(deleted.path), same);
-	// Only the drawings in that folder, as the provider tells folders apart:
-	// on Drive a twin `work` holding `plan.svg` does not take `Work`'s.
 	const taken = (await rowsOf(db.drawings, source).toArray())
 		.filter((each) => isLive(each) && same(parentPath(each.path), folder))
 		.map((each) => each.path);
@@ -160,19 +115,11 @@ const bringBack = async (db: DrawDatabase, deleted: DrawingRecord, at: number): 
 	};
 	if (folder !== ROOT) await ensureFolder(db, folder, { connectionId: source });
 	await db.drawings.put(made);
+	await movedRows.forget(db, made);
 	await queueWrite(db, made);
 	return { row: made, broughtBack: true };
 };
 
-/**
- * The text the drawing was deleted holding, beside the restored drawing as a
- * conflict copy, where a pull put other text into its tombstone meanwhile and
- * that text was the user's edit, never sent. The restored drawing is what the
- * remote has; the copy is what only this device had. In the transaction that
- * brings the drawing back, and only by the undo that did: a second press of
- * Undo finds the drawing back and makes no second copy, and a copy that cannot
- * be made leaves the drawing as deleted as it was.
- */
 const keepBeside = async (
 	db: DrawDatabase,
 	{ row: restored, broughtBack }: Back,
@@ -190,10 +137,6 @@ const keepBeside = async (
 	});
 };
 
-/**
- * The copy `keepBeside` would keep, hashed ahead of the transaction, under an
- * id of its own: only of a drawing deleted holding an edit never sent.
- */
 const copyOf = async (deleted: DrawingRecord): Promise<DigestedDrawing | undefined> => {
 	if (deleted.dirty === 0) return undefined;
 	const id = crypto.randomUUID();

@@ -1,18 +1,6 @@
-/**
- * Where a raster layer is (docs/ARCHITECTURE.md §7, "The editor": a
- * `transform` on a raster layer is a transform, never a resample): the root's
- * user units, in which the pointer arrives, into a layer's own, and a move in
- * the root's units into the units of the layer's parent. Read through the SVG
- * DOM, which a browser has and jsdom does not; where the DOM cannot say, every
- * space is taken as the root's.
- */
-
 type Point2 = readonly [number, number];
 
-/**
- * An element's own `transform` as one matrix. The list is multiplied, never
- * consolidated, since `consolidate()` rewrites the attribute.
- */
+// https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransformList__consolidate
 const ownMatrix = (element: SVGGraphicsElement): DOMMatrix | undefined => {
 	if (!('transform' in element)) return undefined;
 	return Array.from(element.transform.baseVal).reduce(
@@ -21,7 +9,6 @@ const ownMatrix = (element: SVGGraphicsElement): DOMMatrix | undefined => {
 	);
 };
 
-/** The matrix from an element's user units to the root's, through every group above it. */
 const matrixToRoot = (element: SVGGraphicsElement, root: SVGSVGElement): DOMMatrix | undefined => {
 	const own = ownMatrix(element);
 	const parent = element.parentNode;
@@ -30,7 +17,6 @@ const matrixToRoot = (element: SVGGraphicsElement, root: SVGSVGElement): DOMMatr
 	return above === undefined ? undefined : above.multiply(own);
 };
 
-/** `matrix` undone, applied to a point (`translate` true) or to a vector; `undefined` where it cannot be undone. */
 const undone = (
 	matrix: DOMMatrix,
 	x: number,

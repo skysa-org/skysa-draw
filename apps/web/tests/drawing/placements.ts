@@ -11,18 +11,8 @@ import {
 	translate,
 } from '../../src/drawing/geometry.js';
 
-/**
- * The placements a layer is given that are more than a move, for the tests of
- * what a vector tool draws on one (`newElementSpace`, `tools/vector/guard.ts`):
- * the `transform`s the Image operations write on the default canvas
- * (`document/canvasOps.ts`), a quarter turn clockwise, a flip across and a
- * turn of 30° about the middle with the canvas grown to hold it, Image size
- * at half without resampling, and Free Transform scaling a layer more one way
- * than the other.
- */
 const { width, height } = DEFAULT_DRAWING_SIZE;
 
-/** The canvas a 30° turn grows the default one to, as `rotateCanvas` works it out. */
 const TURNED_WIDTH = Math.ceil(width * Math.cos(Math.PI / 6) + height * Math.sin(Math.PI / 6));
 const TURNED_HEIGHT = Math.ceil(width * Math.sin(Math.PI / 6) + height * Math.cos(Math.PI / 6));
 

@@ -1,6 +1,4 @@
 import { AnnotationMode, ImageKind, PDFWorker } from 'pdfjs-dist/legacy/build/pdf.mjs';
-// pdf.js's worker as a chunk of the app's own, served from its origin
-// (`worker-src 'self'`) and cached with the rest of it for use offline.
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?worker&url';
 
 import { onCanvas } from '../../drawing/document/canvasPixels.js';
@@ -8,15 +6,6 @@ import { canvasToPng } from '../../drawing/pictures/encode.js';
 import type { ImportConverter } from '../formats.js';
 import { type PdfImage, type PdfPlatform, readIllustrator } from '../pdf/read.js';
 
-/**
- * An Illustrator file opened as a drawing (§7, "Import"): `readIllustrator`
- * over pdf.js, with the browser's canvas to encode its pictures and stencils
- * and paint the text it cannot write as outlines. The legacy build of pdf.js, which runs in the browsers a phone has
- * rather than only the newest, and which, like the modern one, evaluates no
- * code at run time, as the page's policy requires (`script-src 'self'`).
- */
-
-/** pdf.js's pixels as RGBA: one bit a pixel, rows whole bytes, set is white; three bytes; or four. */
 const rgbaOf = (
 	image: PdfImage,
 	data: Uint8Array | Uint8ClampedArray
@@ -38,7 +27,6 @@ const rgbaOf = (
 	});
 };
 
-/** A stencil's pixels as RGBA: one bit a pixel, rows whole bytes, clear where it paints; white there, and clear elsewhere. */
 const stencilRgba = (
 	image: PdfImage,
 	data: Uint8Array | Uint8ClampedArray
@@ -53,7 +41,6 @@ const stencilRgba = (
 	});
 };
 
-/** A canvas of `width` × `height` pixels as a PNG, once `draw` has drawn on it. */
 const pngOf = (
 	width: number,
 	height: number,
@@ -67,7 +54,6 @@ const pngOf = (
 		}
 	);
 
-/** A stencil's bitmap, opaque where it paints, made white there and drawn. */
 const whitened = (ctx: CanvasRenderingContext2D, bitmap: ImageBitmap): Promise<void> => {
 	const { width, height } = bitmap;
 	ctx.drawImage(bitmap, 0, 0);

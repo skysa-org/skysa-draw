@@ -19,17 +19,6 @@ import { observable } from '../../src/drawing/viewport/observable.js';
 import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { noop, openDrawing } from './support/tools.js';
 
-/**
- * The move tool's alignment of the elements selected on a vector layer
- * (`tools/vector/alignElements.ts`), as Photoshop's path selection tool
- * aligns paths: a text, a shape and a line lined up with each other, each by
- * its own `transform`, in one command, and what decides whether a press
- * arranges the elements or the layers (`tools/common/arrange.ts`). jsdom has
- * no SVG geometry, so the elements are measured from their attributes, a
- * text by a box given for it.
- */
-
-/** A shape, a line and a text on one vector layer, and a layer over it. */
 const LAYERS = [
 	'<g id="layer-1" draw:kind="vector">',
 	'<rect id="shape" x="10" y="10" width="40" height="20"/>',
@@ -41,7 +30,6 @@ const LAYERS = [
 
 const open = (layers = LAYERS): EditorDocument => openDrawing(layers, { width: 200, height: 200 });
 
-/** The browser's measure, as the attributes give it, and a text as 60 by 24 above its baseline. */
 const measure: Measure = (element) =>
 	element.localName === 'text'
 		? {
@@ -82,7 +70,6 @@ const contextFor = (
 	return { context, notify, selection };
 };
 
-/** Where an element is seen on the canvas: its box, after its own `transform` and its layer's. */
 const seen = (editor: EditorDocument, id: string): Box => {
 	const element = editor.root.querySelector(`[id="${id}"]`);
 	if (element === null) throw new Error(`${id} is in the drawing`);
@@ -109,9 +96,7 @@ describe('aligning the elements selected on a vector layer', () => {
 		expect(arrangeElements(context, align('centerX'), 'selection', measure)).toBe(true);
 		expect(execute).toHaveBeenCalledTimes(1);
 		expect(execute.mock.calls[0]?.[0].label).toBe('tools.align.aligned');
-		// The box around them all runs from the line's left, 0, to the text's right, 110.
 		ALL.forEach((id) => expect(centerX(seen(editor, id))).toBeCloseTo(55, 6));
-		// Across the other way, nothing moved.
 		expect(seen(editor, 'shape').y).toBe(10);
 		expect(seen(editor, 'line').y).toBe(60);
 		expect(editor.root.querySelector('#layer-1')?.hasAttribute('transform')).toBe(false);

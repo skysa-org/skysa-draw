@@ -1,4 +1,3 @@
-// The worker's entry, loaded here as a worker loads it: it listens on `self`.
 import '../../src/store/digest.worker.js';
 
 import { searchableText, withDrawingId, withDrawingTitle } from '@skysa/draw-core';
@@ -10,26 +9,10 @@ import { answer, type DigestReply, type DigestRequest } from '../../src/store/di
 import { createDrawing, getDrawing, renameDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * A drawing's digest off the page's thread (`store/digest.ts`): the same hash
- * as the kit's `contentHash` for every text, in the worker or here; the drawing's
- * id written in as `withDrawingId` writes it; and every way a worker can fail
- * ending in a digest here rather than in a lost save. jsdom has no `Worker`,
- * so a fake stands in for one where a test needs it, passing messages through
- * `structuredClone` as a real one does, and running the worker's own `answer`.
- */
-
 type Behavior = 'answer' | 'reverse' | 'slow' | 'never' | 'fail' | 'garble' | 'cannot' | 'refuse';
 
-/** How long a `slow` fake takes over each request, one after another. */
 const SLOW_MS = 20_000;
 
-/**
- * What a `slow` fake answers, by text, worked out before the test's clock is
- * faked: a digest is real work on a real thread, which fake time does not wait
- * for, so a fake that digested as it went would answer after the time it was
- * meant to answer by.
- */
 const known = new Map<string, string>();
 
 interface Fake {
@@ -41,14 +24,8 @@ interface Fake {
 
 const fakes: Fake[] = [];
 
-/**
- * Every request any fake was sent, since the last test. A worker outlives the
- * test that started it where the module is not loaded afresh, as the store's
- * own is not, so its requests are counted here and not on its `Fake`.
- */
 const sent: DigestRequest[] = [];
 
-/** A stand-in for `Worker` that runs `answer`, or does as `behavior` says. */
 const fakeWorker = (behavior: Behavior) => {
 	const make = (url: URL, options?: WorkerOptions) => {
 		if (behavior === 'refuse') throw new Error('no workers here');
@@ -72,7 +49,6 @@ const fakeWorker = (behavior: Behavior) => {
 				sent.push(request);
 				if (behavior === 'answer') void answer(request).then(reply);
 				if (behavior === 'reverse') {
-					// Held until two are waiting, then answered last first.
 					void answer(request).then((done) => {
 						held.push(done);
 						if (held.length === 2) [...held].reverse().forEach(reply);
@@ -99,7 +75,6 @@ const fakeWorker = (behavior: Behavior) => {
 			},
 		});
 	};
-	// A class whose constructor returns the fake, since `new` needs a constructor.
 	return class {
 		// eslint-disable-next-line functional/prefer-tacit -- `new` needs a constructor, which cannot be passed point-free
 		constructor(url: URL, options?: WorkerOptions) {
@@ -108,17 +83,13 @@ const fakeWorker = (behavior: Behavior) => {
 	};
 };
 
-/** The module afresh, so a test starts with no worker running and none failed. */
 const fresh = (): Promise<typeof Digest> => import('../../src/store/digest.js');
 
-/** Long enough to be digested in the worker: 64 KB and more. */
 const PAD = 'A'.repeat(70 * 1024);
 
-/** A drawing big enough for the worker, with `title` in it. */
 const bigDrawing = (title: string): string =>
 	`<svg xmlns="http://www.w3.org/2000/svg"><title>${title}</title><image href="data:image/png;base64,${PAD}"/></svg>\n`;
 
-/** Texts whose UTF-8 is more than one byte a character, or is not their characters at all. */
 const EDGES: Readonly<Record<string, string>> = {
 	ascii: 'a drawing, plainly',
 	nonAscii: 'café — naïve ’quoted’',
@@ -167,7 +138,6 @@ describe('the worker’s answer', () => {
 			hash: await contentHash(file),
 			text: file,
 		});
-		// A text that has the id already is its own file, and is not sent back.
 		expect(await answer({ seq: 5, text: file, id: 'drawing-1', compact: false })).toEqual({
 			seq: 5,
 			hash: await contentHash(file),
@@ -240,7 +210,6 @@ describe('digesting where there is no worker', () => {
 	});
 
 	it('is the kit’s contentHash, for a text of any size', async () => {
-		// jsdom has none, nor has Node: the premise of every test here.
 		expect(typeof Worker).toBe('undefined');
 		const { digestText, hashText } = await fresh();
 		const texts = Object.values(EDGES).flatMap((edge) => [edge, `${PAD}${edge}${PAD}`]);
@@ -281,7 +250,6 @@ describe('digesting in a worker', () => {
 		expect(fakes[0]?.url).toMatch(/\/digest\.worker\.ts(\?|$)/);
 		expect(fakes[0]?.options).toEqual({ type: 'module' });
 		expect(fakes[0]?.posted).toHaveLength(Object.keys(EDGES).length * 2);
-		// Only a text that is to be stored is offered back compacted.
 		expect(
 			fakes[0]?.posted
 				.map((request) => ('compact' in request ? request.compact : undefined))
@@ -434,14 +402,12 @@ describe('a drawing saved through the worker', () => {
 			expect(saved?.text).toBe(withDrawingId(edited, made.id));
 			expect(saved?.contentHash).toBe(await contentHash(withDrawingId(edited, made.id)));
 
-			// Pushed, say: clean. The same text again writes nothing and leaves it clean.
 			await db.drawings.update([made.connectionId, made.id], { dirty: 0 });
 			expect(await saveDrawing(db, made.id, edited)).toBe('unchanged');
 			expect(await saveDrawing(db, made.id, withDrawingId(edited, made.id))).toBe(
 				'unchanged'
 			);
 			expect((await getDrawing(db, made.id))?.dirty).toBe(0);
-			// Each of them through the worker, the drawing's id with it.
 			expect(sent.map((request) => ('id' in request ? request.id : undefined))).toEqual([
 				made.id,
 				made.id,
