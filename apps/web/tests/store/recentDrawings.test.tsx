@@ -9,7 +9,7 @@ import {
 	finishImport,
 } from '../../src/store/connection.js';
 import { db, drawingRef, LOCAL_CONNECTION_ID } from '../../src/store/db.js';
-import { createDrawing, deleteDrawing } from '../../src/store/drawings.js';
+import { createDrawing, deleteDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { useRecentDrawings } from '../../src/store/hooks.js';
 import {
 	carryRecent,
@@ -22,13 +22,6 @@ import {
 } from '../../src/store/recentDrawings.js';
 import { freshDatabase } from '../support/db.js';
 import { svgOf } from '../support/drawingRows.js';
-
-/**
- * The drawings opened lately on this device (`store/recentDrawings.ts`,
- * docs/decisions/0008-search.md): newest first, each once, kept in prefs,
- * and listed for the empty search field less what is gone and what is on
- * screen.
- */
 
 describe('the drawings opened lately', () => {
 	it('puts the one opened at the head, each once', async () => {
@@ -89,7 +82,6 @@ describe('the drawings opened lately', () => {
 			{ length: RECENT_SHOWN + 3 },
 			(_, n) => `D${String(n)}`
 		).reduce(async (before, title) => {
-			// One after another, so the order they are opened in is the order made.
 			const earlier = await before;
 			const drawing = await createDrawing(db, { title });
 			await rememberRecent(db, LOCAL_CONNECTION_ID, drawing.id);
@@ -113,6 +105,26 @@ describe('the drawings opened lately', () => {
 		await waitFor(() => {
 			expect(result.current?.map((each) => each.title)).toEqual(['Recent']);
 		});
+	});
+
+	it('is told of a drawing once, as its row first comes, and not again as the row changes', async () => {
+		const first = await createDrawing(db, { title: 'First' });
+		const second = await createDrawing(db, { title: 'Second' });
+		const { result } = renderHook(() => useOpenDrawing(first.id));
+		await waitFor(async () => {
+			expect(await getRecentKeys(db)).toEqual([[LOCAL_CONNECTION_ID, first.id]]);
+		});
+		await rememberRecent(db, LOCAL_CONNECTION_ID, second.id);
+		const changed = first.text.replace('</svg>', '<g id="layer-9"/></svg>');
+		await saveDrawing(db, first.id, changed);
+		await waitFor(() => {
+			expect(result.current.row?.text).toBe(changed);
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(await getRecentKeys(db)).toEqual([
+			[LOCAL_CONNECTION_ID, second.id],
+			[LOCAL_CONNECTION_ID, first.id],
+		]);
 	});
 
 	it('is told of a drawing as the editor opens it', async () => {
@@ -159,7 +171,6 @@ describe('the drawings opened lately, as sources come and go', () => {
 			moved: new Map([['2', '9']]),
 			kept: true,
 		});
-		// Held under both while the rows are in both; named twice, the newer place kept.
 		expect(await getRecentKeys(fresh)).toEqual([
 			['a', '2'],
 			['c', '9'],

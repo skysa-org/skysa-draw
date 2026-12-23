@@ -16,12 +16,6 @@ import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
 import { stylesOf } from '../../src/import/formats/psdStyles.js';
 import { drawingText, type ImportedDrawing, type ImportedLayer } from '../../src/import/layers.js';
 
-/**
- * A Photoshop file opened as a drawing (§7, "Import"), each file written here
- * by `ag-psd` itself rather than kept as bytes in the repository.
- */
-
-/** Pixels of one colour, `width` by `height`. */
 const filled = (width: number, height: number, rgba: readonly number[]) => ({
 	width,
 	height,
@@ -31,7 +25,6 @@ const filled = (width: number, height: number, rgba: readonly number[]) => ({
 	),
 });
 
-/** A layer of one colour at `left`, `top`. */
 const pixelLayer = (
 	name: string,
 	left: number,
@@ -50,7 +43,6 @@ const pixelLayer = (
 	...more,
 });
 
-/** The bytes of a `data:image/png;base64,` URL. */
 const bytesOf = (href: string | undefined): Uint8Array => {
 	expect(href?.startsWith('data:image/png;base64,')).toBe(true);
 	return Uint8Array.from(atob(href?.slice('data:image/png;base64,'.length) ?? ''), (character) =>
@@ -58,7 +50,6 @@ const bytesOf = (href: string | undefined): Uint8Array => {
 	);
 };
 
-/** CRC-32, as PNG has it, computed the slow way, to check the converter's own. */
 const crc32 = (bytes: Uint8Array): number => {
 	let crc = 0xffffffff;
 	for (const byte of bytes) {
@@ -68,11 +59,6 @@ const crc32 = (bytes: Uint8Array): number => {
 	return (crc ^ 0xffffffff) >>> 0;
 };
 
-/**
- * A PNG the converter wrote, read back as any reader would: its signature,
- * each chunk's CRC, its header (8-bit RGBA, no interlace) and its rows, each
- * filtered with None, as RGBA.
- */
 const decoded = (href: string | undefined) => {
 	const bytes = bytesOf(href);
 	expect(Array.from(bytes.subarray(0, 8))).toEqual([
@@ -105,13 +91,11 @@ const decoded = (href: string | undefined) => {
 	return { width, height, pixelAt };
 };
 
-/** An image's size and its first pixel. */
 const seen = (href: string | undefined) => {
 	const png = decoded(href);
 	return { width: png.width, height: png.height, rgba: png.pixelAt(0, 0) };
 };
 
-/** The file read as the worker reads it (`./psdWorker.test.ts` has the worker itself). */
 const convert = (bytes: Uint8Array, stem = 'Harbor'): Promise<ImportedDrawing | ImportedText> => {
 	try {
 		return Promise.resolve(readPsdDrawing(bytes, stem));
@@ -129,16 +113,19 @@ const drawingOf = async (psd: Psd, options: WriteOptions = {}): Promise<Imported
 	return result;
 };
 
-/** A big-endian unsigned number of `size` bytes at `at`. */
 const uint = (bytes: Uint8Array, at: number, size: number): number =>
 	Array.from(bytes.subarray(at, at + size)).reduce((sum, byte) => sum * 256 + byte, 0);
 
-/**
- * The name in a PSD's first layer record, read from its bytes as the
- * specification lays them out, not by `ag-psd`, so that the order the
- * converter keeps is checked against the file's own and not only against
- * the library's.
- */
+// https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/
+const HEADER_VERSION_LOW_BYTE = 5;
+const HEADER_HEIGHT_LOW_HALF = 16;
+const HEADER_WIDTH_LOW_HALF = 20;
+const HEADER_MODE_LOW_BYTE = 25;
+const LAB_MODE = 9;
+const RECORD_BOTTOM_LOW_HALF = 10;
+const RECORD_RIGHT_LOW_HALF = 14;
+const NINE_THOUSAND = [0x23, 0x28] as const;
+
 const firstRecordName = (bytes: Uint8Array): string => {
 	const resources = 26 + 4 + uint(bytes, 26, 4);
 	const layerInfo = resources + 4 + uint(bytes, resources, 4) + 4;
@@ -153,7 +140,6 @@ const firstRecordName = (bytes: Uint8Array): string => {
 
 const refusalFor = (bytes: Uint8Array) => convert(bytes).then(() => undefined, refusalOf);
 
-/** The file, its byte at `at` changed: the header's fields are big-endian. */
 const patched = (bytes: Uint8Array, at: number, value: number): Uint8Array =>
 	Uint8Array.from(bytes, (byte, index) => (index === at ? value : byte));
 
@@ -168,7 +154,6 @@ describe('a Photoshop file', () => {
 		const drawing = await drawingOf({
 			width: 6,
 			height: 4,
-			// Bottom first, as `ag-psd` has them: the file's first layer record.
 			children: [
 				pixelLayer('Sea', 0, 0, 6, 4, [0, 0, 255, 255]),
 				pixelLayer('Boat', 2, 1, 3, 2, [255, 0, 0, 255]),
@@ -232,7 +217,6 @@ describe('a Photoshop file', () => {
 		expect(hidden?.blend).toBe(undefined);
 		expect(locked).toMatchObject({ name: 'Locked', locked: true });
 		expect(glaze?.blend).toBe('color-burn');
-		// Each is a byte in the file: 128/255, twice.
 		expect(glaze?.opacity).toBeCloseTo(0.25, 2);
 		expect(drawing.lost).toBe(undefined);
 	});
@@ -277,7 +261,6 @@ describe('a Photoshop file', () => {
 		expect(sea?.name).toBe('Sea');
 		if (boats?.kind !== 'group') throw new Error('the group is not a group');
 		expect(boats.name).toBe('Boats');
-		// Pass through is how an SVG group blends already.
 		expect(boats.blend).toBe(undefined);
 		expect(boats.children.map((layer) => layer.name)).toEqual(['Hull', 'Sail']);
 		expect(drawing.lost).toBe(undefined);
@@ -424,7 +407,6 @@ describe('a Photoshop file', () => {
 		});
 
 		const [faded] = drawing.layers;
-		// Only the overlay shows, at half: the fill's opacity is in the pixels, not the layer's.
 		expect(faded?.opacity).toBeCloseTo(0.5, 2);
 		expect(faded?.kind === 'raster' && seen(faded.image?.href).rgba).toEqual([200, 0, 0, 128]);
 	});
@@ -508,7 +490,6 @@ describe('a Photoshop file', () => {
 	});
 
 	it('takes a 16-bit or a 32-bit file’s pixels to 8 bits, row by row', async () => {
-		/** A 3 × 2 layer, every pixel `first` but the last, which is `last`. */
 		const deep = (
 			bitsPerChannel: number,
 			make: (values: readonly number[]) => Uint16Array | Float32Array,
@@ -552,7 +533,6 @@ describe('a Photoshop file', () => {
 			[255, 128, 0, 255],
 			[1, 0, 127, 128],
 		]);
-		// Linear light, given the gamma a screen's pixels have.
 		expect(
 			await pixels(
 				deep(32, (values) => Float32Array.from(values), [1, 0.5, 0, 1], [0, 0, 1, 0.5])
@@ -589,23 +569,28 @@ describe('a Photoshop file', () => {
 	it('is refused as of a version the app cannot read for a version or colour mode it does not know', async () => {
 		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
 
-		// The version, after `8BPS`.
-		expect(await refusalFor(patched(bytes, 5, 3))).toBe('unsupported-version');
-		// The colour mode, the header's last field: 9 is Lab.
-		expect(await refusalFor(patched(bytes, 25, 9))).toBe('unsupported-version');
+		expect(await refusalFor(patched(bytes, HEADER_VERSION_LOW_BYTE, 3))).toBe(
+			'unsupported-version'
+		);
+		expect(await refusalFor(patched(bytes, HEADER_MODE_LOW_BYTE, LAB_MODE))).toBe(
+			'unsupported-version'
+		);
 	});
 
 	it('is refused as too large where a layer says it is larger than one is decoded', async () => {
 		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
-		// The layer's record: its top, left, bottom and right, each 32 bits.
 		const bounds = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 6];
 		const at = bytes.findIndex((_, index) =>
 			bounds.every((byte, offset) => bytes[index + offset] === byte)
 		);
 		expect(at).toBeGreaterThan(26);
-		// A bottom and a right of 9000, 0x2328: far more pixels than the file holds.
-		const huge = [10, 14].reduce(
-			(sofar, offset) => patched(patched(sofar, at + offset, 0x23), at + offset + 1, 0x28),
+		const huge = [RECORD_BOTTOM_LOW_HALF, RECORD_RIGHT_LOW_HALF].reduce(
+			(sofar, offset) =>
+				patched(
+					patched(sofar, at + offset, NINE_THOUSAND[0]),
+					at + offset + 1,
+					NINE_THOUSAND[1]
+				),
 			bytes
 		);
 
@@ -613,8 +598,6 @@ describe('a Photoshop file', () => {
 	});
 
 	it('is refused as too large where its layers together say they are more than a drawing holds', async () => {
-		// Three layers of one pixel, each then made to say it is 8192 × 8192:
-		// each within what one layer may be, 768 MiB of pixels together.
 		const one = (name: string) => pixelLayer(name, 0, 0, 1, 1, [1, 2, 3, 255]);
 		const bytes = writePsdUint8Array(
 			{ width: 16, height: 16, children: [one('A'), one('B'), one('C')] },
@@ -625,9 +608,13 @@ describe('a Photoshop file', () => {
 			bounds.every((byte, offset) => bytes[index + offset] === byte)
 		);
 		expect(starts).toHaveLength(3);
-		// Each bottom and right, the low half of its 32 bits, made 0x2000.
 		const claiming = starts
-			.flatMap((at) => [at + 10, at + 11, at + 14, at + 15])
+			.flatMap((at) => [
+				at + RECORD_BOTTOM_LOW_HALF,
+				at + RECORD_BOTTOM_LOW_HALF + 1,
+				at + RECORD_RIGHT_LOW_HALF,
+				at + RECORD_RIGHT_LOW_HALF + 1,
+			])
 			.reduce((sofar, at, index) => patched(sofar, at, index % 2 === 0 ? 0x20 : 0), bytes);
 
 		expect(await refusalFor(claiming)).toBe('too-large');
@@ -635,9 +622,8 @@ describe('a Photoshop file', () => {
 
 	it('is refused as too large where its canvas is, layers or none', async () => {
 		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
-		// The canvas's height and width, at 14 and 18: 9000 each.
-		const huge = [16, 20].reduce(
-			(sofar, at) => patched(patched(sofar, at, 0x23), at + 1, 0x28),
+		const huge = [HEADER_HEIGHT_LOW_HALF, HEADER_WIDTH_LOW_HALF].reduce(
+			(sofar, at) => patched(patched(sofar, at, NINE_THOUSAND[0]), at + 1, NINE_THOUSAND[1]),
 			bytes
 		);
 
@@ -678,17 +664,13 @@ describe('a Photoshop file', () => {
 
 	it('is refused as unreadable where its canvas is no wider or taller than nothing', async () => {
 		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
-		// The canvas's width, at 18: its low byte, 6, made 0.
-		expect(bytes[21]).toBe(6);
+		expect(bytes[HEADER_WIDTH_LOW_HALF + 1]).toBe(6);
 
-		expect(await refusalFor(patched(bytes, 21, 0))).toBe('unreadable');
-		// And its height, at 14.
-		expect(await refusalFor(patched(bytes, 17, 0))).toBe('unreadable');
+		expect(await refusalFor(patched(bytes, HEADER_WIDTH_LOW_HALF + 1, 0))).toBe('unreadable');
+		expect(await refusalFor(patched(bytes, HEADER_HEIGHT_LOW_HALF + 1, 0))).toBe('unreadable');
 	});
 
 	it('opens a file with patterns too large to decode, without decoding them', async () => {
-		// Two 4096 × 4096 patterns, 64 MiB each decoded, past what reading the
-		// file's structure may take: skipped, not decoded.
 		const side = 4096;
 		const data = new Uint8Array(side * side * 4);
 		const patterns = ['a', 'b'].map((id) => ({
@@ -709,7 +691,6 @@ describe('a Photoshop file', () => {
 
 const pixels = (value: number) => ({ units: 'Pixels' as const, value });
 
-/** The layer's filter's primitives, or the empty string where it has none. */
 const filterOf = (layer: ImportedLayer | undefined): string => layer?.filter?.body ?? '';
 
 describe('a Photoshop file’s clipping, masks and styles', () => {
@@ -795,7 +776,6 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		const [sea] = drawing.layers;
 		expect(drawing.lost).toBe(undefined);
 		expect(sea?.mask?.image).toMatchObject({ x: 2, y: 0, width: 2, height: 2 });
-		// 255 − ½ × (255 − 100), the density a byte in the file, and black past it at half: a grey of a half.
 		const grey = seen(sea?.mask?.image?.href);
 		expect(grey).toMatchObject({ width: 2, height: 2 });
 		expect(grey.rgba[0]).toBe(177);
@@ -931,14 +911,12 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		);
 		expect(body).toContain('dx="0" dy="10"');
 		expect(body).toContain('flood-color="#000000" flood-opacity="0.5"');
-		// The layer knocks its shadow out, and its paint is at the fill's opacity.
 		expect(body).toContain('in2="SourceAlpha" operator="out"');
 		expect(body).toContain('<feFuncA type="linear" slope="0.502"/>');
 		expect(body).toMatch(
 			/<feMerge><feMergeNode in="drop-shadow-1-out"\/><feMergeNode in="content"\/><\/feMerge>$/
 		);
 		expect(boat?.filter?.margin).toBe(18);
-		// Multiply in black is normal blend in black.
 		expect(drawing.lost).toBe(undefined);
 		const text = drawingText(drawing);
 		const document = openDocument(text);
@@ -1052,9 +1030,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 
 		const [lamp, dodged] = drawing.layers;
 		const body = filterOf(lamp);
-		// A range of a half doubles the blurred edge.
 		expect(body).toContain('<feFuncA type="linear" slope="2"/>');
-		// From the centre: the shape itself blurred, not its outside.
 		expect(body).not.toContain('inner-glow-inverse');
 		const merged = (result: string): readonly string[] =>
 			[
@@ -1062,10 +1038,6 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 					body.match(new RegExp(`<feMerge${result}>(.*?)</feMerge>`))?.[1] ?? ''
 				).matchAll(/<feMergeNode in="([^"]+)"\/>/g),
 			].map(([, each]) => each ?? '');
-		// The paint made opaque, the styles inside it merged over it, and the whole
-		// kept to the layer's alpha once, so its alpha is at most the layer's: each
-		// style cut on its own and merged over the paint would make an edge pixel of
-		// alpha ½ three quarters opaque, and the stroke added to it more than whole.
 		expect(body).toContain(
 			'<feComponentTransfer in="SourceGraphic" result="opaque"><feFuncA type="linear" slope="255"/></feComponentTransfer>'
 		);
@@ -1074,12 +1046,7 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 			'<feComposite in="merged" in2="SourceAlpha" operator="in" result="content"/>'
 		);
 		expect(body).not.toMatch(/in="inner-(glow|shadow-1)" in2="SourceAlpha"/);
-		// Then the outside stroke added to it, over the outer glow.
 		expect(merged('')).toEqual(['outer-glow', 'edged']);
-		// An outside stroke is the grown shape cut to outside the layer's, so it
-		// shows through no pixel of it, and added to the paint rather than laid
-		// over it, so an edge pixel of alpha a has 1 − a of it and a of the
-		// paint and no seam: laid over, it would leave 0.75 at a half.
 		expect(body).toContain(
 			'<feComposite in="stroke-1" in2="SourceAlpha" operator="out" result="outside-ring"/>'
 		);
@@ -1088,7 +1055,6 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 		);
 		expect(filterOf(dodged)).toContain('flood-color="#ff0000"');
 		expect(drawing.lost).toEqual(['effectsDropped']);
-		// The editor's sanitizer keeps every primitive, and every attribute of each.
 		const root = openDocument(drawingText(drawing))?.root;
 		const kept = [...(root?.querySelectorAll('#style-layer-1 *') ?? [])];
 		expect(kept.map((each) => each.localName)).toEqual(
@@ -1151,19 +1117,15 @@ describe('a Photoshop file’s clipping, masks and styles', () => {
 			);
 
 		it('cuts the outside ones together and adds them to the paint faded by its fill, where they are under the others', async () => {
-			// Photoshop lists the top first: the centred one is over both outside ones.
 			const body = await bodyOf([
 				line('center', 2, 128),
 				line('outside', 1, 255),
 				line('outside', 2, 0),
 			]);
 
-			// Merged first and cut once, so where two overlap they are no more than
-			// the 1 − a a pixel of the layer leaves them.
 			expect(body).toContain(
 				'<feMerge result="outside-strokes"><feMergeNode in="stroke-1"/><feMergeNode in="stroke-2"/></feMerge><feComposite in="outside-strokes" in2="SourceAlpha" operator="out" result="outside-ring"/>'
 			);
-			// Added to the paint at half its fill, not to the paint as it is in the file.
 			expect(body).toContain(
 				'<feComposite in="outside-ring" in2="content" operator="arithmetic" k2="1" k3="1" result="edged"/>'
 			);
@@ -1310,7 +1272,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 	const BLACK = { r: 0, g: 0, b: 0 };
 	const WHITE = { r: 255, g: 255, b: 255 };
 
-	/** A gradient of colour stops at their locations, opaque unless opacity stops are given. */
 	const gradient = (
 		colors: readonly Readonly<{ color: Color; location: number; midpoint?: number }>[],
 		opacities: readonly Readonly<{ opacity: number; location: number }>[] = [
@@ -1343,7 +1304,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 		...more,
 	});
 
-	/** One layer of `width` by `height` at `left`, `top`, with gradient overlays, as the app paints it. */
 	const painted = async (
 		styles: readonly LayerEffectGradientOverlay[],
 		{
@@ -1378,7 +1338,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 		return { drawing, layer, at: png.pixelAt };
 	};
 
-	/** A grey's channel, the gradient's place times 255, within a step. */
 	const grey = (value: number) => [value, value, value, 255];
 	const near = (pixel: readonly number[], expected: readonly number[]) =>
 		pixel.forEach((channel, index) =>
@@ -1388,7 +1347,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 	it('paints a linear gradient into the pixels it covers, from its start to its end across the layer', async () => {
 		const { drawing, at } = await painted([overlay()]);
 
-		// Each pixel takes the gradient at its centre: the 26th pixel is a quarter along.
 		near(at(0, 0), grey(1));
 		near(at(25, 0), grey(65));
 		near(at(75, 0), grey(192));
@@ -1403,7 +1361,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 			height: 100,
 		});
 
-		// At 90° the gradient starts at the bottom, as Photoshop's does.
 		near(upward.at(0, 99), grey(1));
 		near(upward.at(0, 0), grey(254));
 		near(reversed.at(0, 0), grey(1));
@@ -1416,7 +1373,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 		const downward = await painted([overlay({ angle: 270 })], box);
 		const across = await painted([overlay({ angle: 0 })], box);
 
-		// Up a box wider than it is tall, the gradient runs its whole height, not its width.
 		near(upward.at(200, 49), grey(3));
 		near(upward.at(200, 24), grey(129));
 		near(upward.at(200, 0), grey(252));
@@ -1431,11 +1387,9 @@ describe('a Photoshop file’s gradient overlays', () => {
 		const half = await painted([overlay({ scale: 0.5 })]);
 		const moved = await painted([overlay({ offset: { x: 0.25, y: 0 } })]);
 
-		// Half as long: from a quarter of the way to three quarters.
 		near(half.at(10, 0), grey(0));
 		near(half.at(50, 0), grey(130));
 		near(half.at(90, 0), grey(255));
-		// Moved a quarter of the layer's width on: still a ramp the layer's width long.
 		near(moved.at(20, 0), grey(0));
 		near(moved.at(75, 0), grey(130));
 	});
@@ -1447,7 +1401,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 			canvas: { width: 100, height: 1 },
 		});
 
-		// The layer's first pixel is the canvas's 51st, half along the canvas's gradient.
 		near(at(0, 0), grey(129));
 		near(at(49, 0), grey(254));
 	});
@@ -1458,33 +1411,27 @@ describe('a Photoshop file’s gradient overlays', () => {
 		const reflected = await painted([overlay({ type: 'reflected' })], box);
 		const diamond = await painted([overlay({ type: 'diamond' })], box);
 
-		// The start at the centre; the end half the gradient's length out, the box's half width.
 		near(radial.at(50, 50), grey(0));
 		near(radial.at(75, 50), grey(126));
 		near(radial.at(90, 90), grey(255));
 		near(reflected.at(25, 30), grey(126));
 		near(reflected.at(75, 90), grey(126));
-		// The diamond's edge is as far as its corners, along the axes, are.
 		near(diamond.at(75, 50), grey(126));
 		near(diamond.at(62, 62), grey(121));
 		expect(radial.drawing.lost).toBe(undefined);
 	});
 
 	it('mixes the colours as the gradient says: in sRGB, in linear light or perceptually, about each midpoint', async () => {
-		// The 50th pixel's centre half way along, with the gradient moved back half a pixel.
 		const at = async (method: LayerEffectGradientOverlay['interpolationMethod']) =>
 			(
 				await painted([
 					overlay({ interpolationMethod: method, offset: { x: -0.005, y: 0 } }),
 				])
 			).at(49, 0);
-		// Half way, 0.5 of each channel in sRGB; 0.5 in linear light is sRGB's 188; Oklab's
-		// lightness half way is a linear 0.125, sRGB's 99.
 		near(await at('classic'), grey(128));
 		near(await at('linear'), grey(188));
 		near(await at('perceptual'), grey(99));
 
-		// A midpoint a quarter of the way along puts half and half there.
 		const { at: early } = await painted([
 			overlay({
 				gradient: gradient([
@@ -1518,7 +1465,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 		);
 
 		near(at(0, 0), [1, 0, 254, 255]);
-		// Half way, a quarter of red over the blue.
 		near(at(49, 0), [63, 0, 192, 255]);
 		near(at(99, 0), [127, 0, 128, 255]);
 		expect(drawing.lost).toBe(undefined);
@@ -1544,7 +1490,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 		});
 
 		expect(layer?.opacity).toBeCloseTo(0.5, 2);
-		// Only the gradient shows, at half: its alpha, and its own colour.
 		near(at(0, 0), [1, 1, 1, 128]);
 		near(at(99, 0), [254, 254, 254, 128]);
 	});
@@ -1615,7 +1560,6 @@ describe('a Photoshop file’s gradient overlays', () => {
 		const full = await painted([uneven], { more: { effects: stroked } });
 
 		expect(faded.drawing.lost).toEqual(['effectsDropped']);
-		// With the fill whole, the paint is opaque wherever the layer is, as the filter takes it.
 		expect(full.drawing.lost).toBe(undefined);
 		near(full.at(99, 0), [254, 254, 255, 255]);
 	});

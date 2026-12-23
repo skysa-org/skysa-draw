@@ -44,27 +44,11 @@ import {
 	vectorDrawing,
 } from './support/tools.js';
 
-/**
- * The magic wand (docs/decisions/0004-the-interface.md): on a raster layer
- * the pixels of a color as the area selection, through the compositing fake
- * canvas (`fakeCanvas.ts`) and a real document, the area held as the
- * viewport holds it (`regionControl`); on a vector layer the elements of a
- * color, against a real SVG document. The outline itself is `trace.test.ts`.
- *
- * jsdom has no SVG transforms, so where a layer's `transform` is read here it
- * is read from the attribute, as a browser reads one on a layer at the root.
- *
- * What the wand's outline makes of the area in each mode is `combineAreas`'s;
- * here the area is checked against what it makes of the same inputs, and a
- * spy that passes every call through says which mode the click asked for.
- */
-
 vi.mock('../../src/drawing/tools/raster/areaOps.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof AreaOps>();
 	return { ...actual, combineAreas: vi.fn(actual.combineAreas) };
 });
 
-/** What the wand last asked `combineAreas` for: the area there, the outline made, the mode. */
 const lastMet = () => vi.mocked(combineAreas).mock.lastCall;
 
 vi.mock('../../src/drawing/tools/raster/space.js', async (importOriginal) => {
@@ -100,13 +84,11 @@ const sample = (x: number, y: number, overrides: Partial<PointerSample> = {}): P
 	...overrides,
 });
 
-/** A click: pressed and lifted at the same point. */
 const click = (tool: ToolBehavior, context: ToolContext, at: PointerSample): void => {
 	tool.begin(context, at);
 	tool.end(context, at);
 };
 
-/** Every promise the click began, settled. */
 const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const RED = [255, 0, 0, 255] as const;
@@ -131,7 +113,6 @@ const selectedOf = (mask: { selected: Uint8Array } | undefined): number[] => [
 ];
 
 describe('wandMask', () => {
-	// Two red runs, the second a shade off, apart; a clear pixel between them.
 	const row = pixelsOf(7, 1, (x) => [RED, RED, CLEAR, NEAR_RED, NEAR_RED, BLUE, RED][x] ?? CLEAR);
 
 	it('selects the pixels joined to the one clicked by their sides, within the tolerance', () => {
@@ -148,7 +129,6 @@ describe('wandMask', () => {
 		const strip = pixelsOf(4, 1, (x) => [CLEAR, faint, RED, CLEAR][x] ?? CLEAR);
 		expect(selectedOf(wandMask(strip, 0, 0, 0.1, false))).toEqual([1, 1, 0, 1]);
 		expect(selectedOf(wandMask(strip, 0, 0, 0.01, false))).toEqual([1, 0, 0, 1]);
-		// 30 of 510 is just under 0.06.
 		expect(selectedOf(wandMask(strip, 0, 0, 0.058, false))).toEqual([1, 0, 0, 1]);
 		expect(selectedOf(wandMask(strip, 0, 0, 0.059, false))).toEqual([1, 1, 0, 1]);
 	});
@@ -161,7 +141,6 @@ describe('wandMask', () => {
 
 	it('always selects the pixel clicked, and nothing for a point outside the pixels', () => {
 		expect(selectedOf(wandMask(row, 5.9, 0.2, 0, true))).toEqual([0, 0, 0, 0, 0, 1, 0]);
-		// A tolerance under 0 is 0: the same color only.
 		expect(selectedOf(wandMask(row, 0, 0, -1, true))).toEqual([1, 1, 0, 0, 0, 0, 0]);
 		[
 			[-0.1, 0],
@@ -183,11 +162,6 @@ describe('wandMask', () => {
 	});
 });
 
-/**
- * 40 × 30 pixels at (5, 7): a red square at pixels 10 to 19 by 5 to 14, a
- * near-red one at 25 to 34 by the same, a blue strip across rows 20 to 24,
- * and nothing anywhere else.
- */
 const picture = (): string =>
 	registerPicture(40, 30, (x, y) => {
 		if (y >= 20 && y < 25) return [...BLUE];
@@ -196,11 +170,9 @@ const picture = (): string =>
 		return [...CLEAR];
 	});
 
-/** The red square, as the area selection: its pixels' edges in user units. */
 const RED_SQUARE = 'M 15 12 L 25 12 L 25 22 L 15 22 Z';
 const NEAR_RED_SQUARE = 'M 30 12 L 40 12 L 40 22 L 30 22 Z';
 
-/** A point on a pixel of the layer, in user units. */
 const onPixel = (x: number, y: number, overrides: Partial<PointerSample> = {}): PointerSample =>
 	sample(5 + x + 0.5, 7 + y + 0.5, overrides);
 
@@ -271,7 +243,6 @@ describe('the magic wand on a raster layer', () => {
 		const fake = rasterFake();
 		click(wandBehavior(), fake.context, onPixel(1, 1));
 		await settled();
-		// The clear pixels above the blue strip, clockwise, and the two squares in them the other way.
 		expect(fake.region()?.path).toBe(
 			'M 5 7 L 45 7 L 45 27 L 5 27 Z M 15 12 L 15 22 L 25 22 L 25 12 Z M 30 12 L 30 22 L 40 22 L 40 12 Z'
 		);
@@ -400,7 +371,6 @@ describe('the magic wand on a raster layer', () => {
 		const flipped = rasterFake({ layerAttributes: ' transform="scale(-1 1)"' });
 		click(wandBehavior(), flipped.context, sample(-17.5, 15.5));
 		await settled();
-		// Written backward, so the outline is still clockwise in the drawing’s units.
 		expect(flipped.region()?.path).toBe('M -15 22 L -25 22 L -25 12 L -15 12 Z');
 	});
 
@@ -448,9 +418,7 @@ describe('the area a wand makes, as the raster tools read it', () => {
 		fake.context.region.update({ inverted: true });
 		const area = areaOf(fake.context);
 		if (area === undefined) throw new Error('there is an area');
-		// Inside the red square, a hole in the clear pixels' outline: outside the outline, so selected.
 		expect(reachesArea(area, { x: 18, y: 15, width: 2, height: 2 })).toBe(true);
-		// On the clear pixels, inside the outline: not selected.
 		expect(reachesArea(area, { x: 6, y: 8, width: 2, height: 2 })).toBe(false);
 	});
 
@@ -480,12 +448,6 @@ type VectorFake = Readonly<{
 	layer: Element;
 }>;
 
-/**
- * `layer-1` holds, left to right: three filled squares, red, near red and
- * blue; two unfilled lines, red and near red, and a `<line>`, red; a square
- * whose `style` makes it red over a blue attribute; a picture; a square with
- * no fill of its own; and a square filled by a gradient with a green stroke.
- */
 const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	red: { tag: 'rect', x: '0', y: '0', width: '10', height: '10', fill: '#ff0000' },
 	nearRed: { tag: 'rect', x: '20', y: '0', width: '10', height: '10', fill: 'rgb(248, 0, 0)' },
@@ -521,11 +483,12 @@ const vectorFake = (
 		selected?: readonly string[];
 		options?: Partial<ToolOptions>;
 		layerFill?: string;
+		more?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 	}> = {}
 ): VectorFake => {
 	const { root, layer, owner } = vectorDrawing();
 	if (setup.layerFill !== undefined) layer.setAttribute('fill', setup.layerFill);
-	Object.entries(SHAPES).forEach(([id, { tag = 'rect', ...attributes }]) =>
+	Object.entries({ ...SHAPES, ...setup.more }).forEach(([id, { tag = 'rect', ...attributes }]) =>
 		layer.appendChild(svgElement(owner, tag, { id, ...attributes }))
 	);
 	const info = layerInfo('layer-1', setup.layer);
@@ -551,7 +514,6 @@ const vectorFake = (
 	};
 };
 
-/** The middle of a shape of the table, by the box the tool measures it by. */
 const on = (id: string, overrides: Partial<PointerSample> = {}): PointerSample => {
 	const { tag = 'rect', ...attributes } = SHAPES[id] ?? {};
 	const element = document.createElementNS(SVG_NAMESPACE, tag);
@@ -591,6 +553,39 @@ describe('the magic wand on a vector layer', () => {
 		const red = vectorFake({ layerFill: '#ff0000' });
 		click(tool, red.context, on('red'));
 		expect(red.selected()).toEqual(['red', 'nearRed', 'styled', 'unfilled']);
+	});
+
+	it('matches a color however the file writes it: by name, as hsl() or as the element’s own color', () => {
+		const at = { x: '0', y: '100', width: '10', height: '10' };
+		const fake = vectorFake({
+			options: { tolerance: 0 },
+			more: {
+				named: { ...at, x: '20', fill: 'Red' },
+				hsl: { ...at, x: '40', style: 'fill: hsl(0, 100%, 50%)' },
+				current: { ...at, x: '60', fill: 'currentColor', color: 'red' },
+				currentBlack: { ...at, x: '80', fill: 'currentColor' },
+			},
+		});
+		const found = ['red', 'styled', 'named', 'hsl', 'current'];
+		click(tool, fake.context, on('red'));
+		expect(fake.selected()).toEqual(found);
+		click(tool, fake.context, sample(25, 105));
+		expect(fake.selected()).toEqual(found);
+		click(tool, fake.context, sample(85, 105));
+		expect(fake.selected()).toEqual(['unfilled', 'currentBlack']);
+	});
+
+	it('matches an element whose fill shows nothing by its stroke, as one with none', () => {
+		const at = { y: '100', width: '10', height: '10', stroke: 'red' };
+		const fake = vectorFake({
+			options: { tolerance: 0 },
+			more: {
+				transparent: { ...at, x: '20', fill: 'transparent' },
+				clear: { ...at, x: '40', fill: 'rgba(255, 0, 0, 0)' },
+			},
+		});
+		click(tool, fake.context, sample(25, 105));
+		expect(fake.selected()).toEqual(['redLine', 'line', 'transparent', 'clear']);
 	});
 
 	it('selects a picture alone, which is painted with no color', () => {

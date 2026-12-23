@@ -4,16 +4,9 @@ import { fileURLToPath } from 'node:url';
 import type { PwaApp } from '@skysa/pwa';
 
 /**
- * What this app hands the build of its own: its one route (`PwaApp`, the kit's
- * `@skysa/pwa`), and the brand it builds with when a deployment names none
- * (the kit's `loadBrand`).
- */
-
-/**
  * The brand the app is built with when `DRAW_BRAND` names none: `brand/`'s,
  * "Draw", in gray, on the system fonts (docs/ARCHITECTURE.md §8, "Brand").
  */
-// Not `new URL(…, import.meta.url)`, which Vite would read as an asset to serve.
 export const DEFAULT_BRAND = join(dirname(fileURLToPath(import.meta.url)), 'brand/brand.json');
 
 /**

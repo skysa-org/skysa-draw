@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-
+import { useListener } from '../../hooks/useListener.js';
 import { useDb } from '../../store/database.js';
 import { keeping } from '../../store/keeping.js';
 
@@ -11,13 +10,7 @@ import { keeping } from '../../store/keeping.js';
  */
 export const useKeepOnInstall = () => {
 	const db = useDb();
-	useEffect(() => {
-		const installed = () => {
-			void keeping.ask(db, 'installed');
-		};
-		window.addEventListener('appinstalled', installed);
-		return () => {
-			window.removeEventListener('appinstalled', installed);
-		};
-	}, [db]);
+	useListener('window', 'appinstalled', () => {
+		void keeping.ask(db, 'installed');
+	});
 };

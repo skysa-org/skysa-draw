@@ -5,19 +5,6 @@ import { fileKey, heldBytesAreCurrent } from './files.js';
 import { isLiveSource } from './rowStates.js';
 
 /**
- * The bytes of files beside drawings that this device has read (skysa-notes #187): a cache,
- * filled the first time a file is shown and emptied least recently used first.
- *
- * Only bytes it can read again are in it. Pinned bytes — added here and not up
- * yet — are the only copy there is and are never let go of here; a pull or an
- * upload unpins them once they are up (`sync/store.ts`). So are the bytes of a
- * source that cannot read again, or may hold the only copy: a detached one has
- * no credential left to download with, and one resumed and not yet checked
- * against its remote may hold what the remote lost (`Unsynced.unverified`).
- * The budget is `CACHE_BUDGET_BYTES`, below.
- */
-
-/**
  * How much of other devices' files one device keeps for showing again offline:
  * ten of the largest file skysa-notes takes as an attachment (25 MB), and a
  * few hundred photos. Counted from the rows' sizes, not the stored values, so a
@@ -40,11 +27,6 @@ export interface HeldFile {
 	bytes?: ArrayBuffer;
 }
 
-/**
- * Write a use back, read again inside its own transaction so nothing written
- * since is put back over. Not for pinned bytes, which the cache never lets go
- * of and so has no order to keep for.
- */
 const touch = (db: DrawDatabase, key: FileKey, now: number): Promise<void> =>
 	db.transaction('rw', db.fileBytes, async () => {
 		const held = await db.fileBytes.get(key);
@@ -153,7 +135,6 @@ export const evictCache = (
 			const row = rows[index];
 			return row === undefined || spared.has(key[0]) ? [] : [{ key, size: row.size }];
 		});
-		// Written to as it goes, oldest first, which is the order of the index.
 		const left = cell(sized.reduce((sum, { size }) => sum + size, 0));
 		const evicted = sized
 			.filter(({ size }) => {

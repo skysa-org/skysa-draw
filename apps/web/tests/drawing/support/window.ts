@@ -1,14 +1,5 @@
-/**
- * A window of a known width, for the frame's tests: jsdom has no
- * `matchMedia`, and the size class is read from one (docs/ARCHITECTURE.md §7,
- * "The interface"). The stub answers width queries against the width given,
- * in the forms a hook is likely to write them in, and `false` to anything
- * else (a `prefers-*`, a pointer).
- */
-
 export type Width = 'compact' | 'medium' | 'expanded' | number;
 
-/** A width well inside each class; expanded is past the 1200 px the dock opens at. */
 const WIDTHS = { compact: 400, medium: 700, expanded: 1300 } as const;
 
 const PX_PER_REM = 16;

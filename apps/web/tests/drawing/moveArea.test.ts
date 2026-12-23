@@ -35,29 +35,15 @@ import {
 	VECTOR_LAYER,
 } from './support/tools.js';
 
-/**
- * The move tool over an area on a raster layer (docs/ARCHITECTURE.md §7,
- * "Tools"): the area's pixels moved by the drag, by their coverage, with the
- * marching ants, in one command, and afloat while nothing else changes the
- * layer or the area. Against a real document and its real commands, so that
- * undo to the bytes is the document's own, and the compositing fake canvas
- * (`fakeCanvas.ts`), so the pixels each move leaves are read back from the
- * layer's `href`. jsdom has no SVG geometry, so every layer is in the root's
- * units here, one pixel to a unit.
- */
-
 const RED = [255, 0, 0, 255];
 const BLUE = [0, 0, 255, 255];
 const CLEAR = [0, 0, 0, 0];
 
-/** A square from (5, 5) to (15, 15), as the marquee writes it: in the red half of the picture. */
 const SQUARE = 'M 5 5 L 15 5 L 15 15 L 5 15 Z';
 
-/** Red where x < 20, blue elsewhere, over the whole 40 × 30 canvas. */
 const halves = (): string =>
 	registerPicture(40, 30, (x) => (x < 20 ? [255, 0, 0, 255] : [0, 0, 255, 255]));
 
-/** Red where x < 20, and nothing elsewhere. */
 const redLeft = (): string =>
 	registerPicture(40, 30, (x) => (x < 20 ? [255, 0, 0, 255] : [0, 0, 0, 0]));
 
@@ -75,23 +61,17 @@ type Fake = Readonly<{
 	document: EditorDocument;
 	labels: string[];
 	notices: string[];
-	/** The area now. */
 	region: () => Region | undefined;
-	/** The area replaced, as another tool would. */
 	setRegion: (region: Region | undefined) => void;
-	/** Every outline the area was given, in turn. */
 	outlines: string[];
-	/** The markup of the whole drawing now, as the DOM has it. */
 	markup: () => string;
 	hrefOf: (id?: string) => string | null | undefined;
-	/** The tools' context, on another layer. */
 	on: (id: string) => ToolContext;
 }>;
 
 type Setup = Readonly<{
 	picture?: string;
 	region?: Region | null;
-	/** Attributes for `layer-2`. */
 	attributes?: string;
 }>;
 
@@ -149,7 +129,6 @@ const select = (): ToolBehavior => {
 	return behavior;
 };
 
-/** A drag with the move tool: begin at the first step, move through the rest, end at the last. */
 const drag = (context: ToolContext, steps: readonly Step[]): void => {
 	const [first, ...rest] = steps;
 	if (first === undefined) return;
@@ -159,12 +138,10 @@ const drag = (context: ToolContext, steps: readonly Step[]): void => {
 	select().end(context, at(last.x, last.y, last));
 };
 
-/** The layer's picture decoded, as it is once any tool has touched it. */
 const decoded = async (context: ToolContext): Promise<void> => {
 	await surfaceFor(context)?.ready;
 };
 
-/** A drag on a decoded layer, landed. */
 const moved = async (fake: Fake, steps: readonly Step[], context = fake.context) => {
 	await decoded(context);
 	drag(context, steps);
@@ -197,7 +174,6 @@ describe('the move tool over an area', () => {
 			inverted: false,
 			feather: 0,
 		});
-		// Live, as the pointer went.
 		expect(fake.outlines).toEqual([
 			'M 9 6 L 19 6 L 19 16 L 9 16 Z',
 			'M 15 7 L 25 7 L 25 17 L 15 17 Z',
@@ -208,7 +184,6 @@ describe('the move tool over an area', () => {
 
 	it('undoes to the bytes, and redoes to the same', async () => {
 		const fake = createFake();
-		// A step first, so the undo is not only the history back at its origin.
 		fake.document.execute(renameLayer('layer-1', 'Ink'));
 		const before = fake.markup();
 		await moved(fake, [
@@ -238,7 +213,6 @@ describe('the move tool over an area', () => {
 		expect(taken).toBeGreaterThan(0);
 		expect(left).toBeGreaterThan(0);
 		expect(Math.abs(taken + left - 255)).toBeLessThanOrEqual(1);
-		// The middle, five units in from an edge feathered by four, nearly all of it.
 		expect(pictureAt(href, 30, 10)[3]).toBeGreaterThan(240);
 		expect(fake.region()?.feather).toBe(4);
 	});
@@ -296,12 +270,9 @@ describe('the move tool over an area', () => {
 			{ x: 35, y: 25 },
 		]);
 		const href = fake.hrefOf();
-		// The strip the move left at the canvas's edge, selected and empty.
 		expect(pictureAt(href, 2, 10)).toEqual(CLEAR);
 		expect(pictureAt(href, 2, 20)).toEqual(CLEAR);
-		// The outline's inside stays where it was.
 		expect(pictureAt(href, 10, 10)).toEqual(RED);
-		// What moved in from the hole is nothing; what moved from beside it is the picture.
 		expect(pictureAt(href, 17, 10)).toEqual(CLEAR);
 		expect(pictureAt(href, 22, 10)).toEqual(RED);
 		expect(pictureAt(href, 27, 10)).toEqual(BLUE);
@@ -315,7 +286,6 @@ describe('the move tool over an area', () => {
 });
 
 describe('the pixels afloat', () => {
-	/** Two moves right, of ten each: the second over the place the first covered. */
 	const twice = async (fake: Fake, between: () => void | Promise<void> = noop) => {
 		await moved(fake, [
 			{ x: 10, y: 10 },
@@ -400,7 +370,6 @@ describe('the pixels afloat', () => {
 		const fake = createFake();
 		await twice(fake, () => fake.document.undo());
 		const href = fake.hrefOf();
-		// The undo put the square back; the ants stayed where the move took them.
 		expect(pictureAt(href, 10, 10)).toEqual(RED);
 		expect(pictureAt(href, 17, 10)).toEqual(CLEAR);
 		expect(pictureAt(href, 22, 10)).toEqual(CLEAR);
@@ -539,7 +508,6 @@ describe('what the move tool over an area does not do', () => {
 			{ x: 10, y: 10 },
 			{ x: 20, y: 10 },
 		]);
-		// The move is encoding; the picture is put back by hand, as an undo would.
 		fake.document
 			.layer('layer-2')
 			?.querySelector('image')
@@ -550,7 +518,6 @@ describe('what the move tool over an area does not do', () => {
 		await fake.document.settle();
 		expect(fake.labels).toEqual([]);
 		expect(fake.notices).toEqual([t('raster.failed')]);
-		// The ants go back to where the pixels still are.
 		expect(fake.region()?.path).toBe(SQUARE);
 	});
 
@@ -596,7 +563,6 @@ describe('the move’s live preview', () => {
 			{ x: 20, y: 10 },
 		]);
 		expect(screen.at(22, 6)).toEqual(RED);
-		// Afloat at once, before the first has landed.
 		select().begin(fake.context, at(20, 10));
 		select().move(fake.context, at(20, 13));
 		expect(screen.at(22, 6)).toEqual(CLEAR);
@@ -677,7 +643,6 @@ describe('the move’s live preview', () => {
 });
 
 describe('the arrow keys’ nudge', () => {
-	/** The x of the area's left edge now. */
 	const leftOf = (fake: Fake): number => Number(fake.region()?.path.split(' ')[1]);
 
 	it('moves the area’s pixels by the layer’s pixels it is given, with the ants, by one command each', async () => {
@@ -717,7 +682,6 @@ describe('the arrow keys’ nudge', () => {
 		await fake.document.settle();
 		expect(pictureAt(fake.hrefOf(), 22, 10)).toEqual(BLUE);
 		expect(pictureAt(fake.hrefOf(), 30, 10)).toEqual(RED);
-		// And a drag after the nudges goes on from where they left the pixels.
 		nudgeArea(fake.context, 0, 10);
 		await moved(fake, [
 			{ x: 30, y: 20 },
@@ -731,7 +695,6 @@ describe('the arrow keys’ nudge', () => {
 	it('lands a burst in the order it was made, whichever encoding finishes first, and undoes a nudge at a time', async () => {
 		const fake = createFake();
 		await decoded(fake.context);
-		// The fake's own spy, given back by a second `spyOn`.
 		const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob');
 		const encode = toBlob.getMockImplementation();
 		const delays = [40, 30, 20, 10, 0];

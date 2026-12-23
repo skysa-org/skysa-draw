@@ -64,7 +64,6 @@ export const createRenamings = (): Renamings => {
 	};
 };
 
-/** What is typed, once there is something: an empty name is never given. */
 const typed = (renaming: Renaming): string | undefined => {
 	const text = renaming.text.trim();
 	return text === '' ? undefined : text;

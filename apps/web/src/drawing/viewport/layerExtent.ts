@@ -27,44 +27,6 @@ import {
 } from '../tools/raster/surface.js';
 import { type Measure, measureOf } from '../tools/vector/measure.js';
 
-/**
- * What each layer paints, measured, for the move tool's alignment
- * (`tools/common/align.ts`): the box of it in the root's user units, the
- * drawing's `viewBox` units, so the view's zoom and pan change nothing.
- * Photoshop aligns a layer by its pixels that are not transparent, and this
- * is that, as near as each kind of layer can say it.
- *
- * A vector layer is the box around what its elements draw: each one's box as
- * the browser measures it (`measureOf`), larger by half its stroke where it
- * has one, since a stroke paints half outside the outline, and the box around
- * its four corners where its own `transform` and every one above it put
- * them. What draws nothing is passed over: an element not displayed or not
- * visible, a shape with neither a fill nor a stroke, and everything that only
- * defines things, `<defs>`, a mask, a clip, a pattern, a marker, a symbol,
- * and `<title>`, `<desc>`, `<metadata>` and `<style>`. A marker, a miter's
- * point and a filter's spread past the outline are not counted, and a mask
- * or a clip does not cut the box.
- *
- * A raster layer is the box around its pixels with any alpha (`inkBox`): from
- * its surface where a tool decoded it already (`cachedSurface`), which holds a
- * stroke still being encoded, and otherwise from its picture, decoded and
- * placed as a surface places it; once for the same pixels, which are then
- * only placed again (`measuredInk`). A picture that will not decode, or will
- * not be read back, is taken as its whole box, as Auto-Select takes it
- * (`probe.ts`), so the layer is aligned by where it is rather than not at
- * all. A group is the box around the layers in it that are displayed. A
- * layer that is not displayed, or is in a group that is not, paints nothing.
- *
- * Places are read from the `transform` attributes, as everywhere the app
- * moves a layer (docs/ARCHITECTURE.md §3, "Layers": position is `transform`),
- * and not from the browser's `getScreenCTM()`, whose matrices are single
- * precision: under a zoomed stage, Firefox gave back a `translate(1234.5
- * 567.25)` as 567.24994, which an alignment would write as a move of a layer
- * already in place. What is asked of the browser, the boxes, the computed
- * style and the pixels, is asked through `ExtentReaders`, which the tests
- * answer in its place: jsdom has none of them.
- */
-
 /** How an element paints, by its computed style. */
 export type Paint = Readonly<{
 	/** Not `display: none`, which takes everything inside the element with it. */
@@ -114,7 +76,6 @@ export type ExtentReaders = Readonly<{
 	picture: (image: Element, grid: PixelGrid) => Promise<ReadPixels>;
 }>;
 
-/** Nine places, past which a sine of a right angle is noise. */
 const clean = (value: number): number => Math.round(value * 1e9) / 1e9 || 0;
 
 const cleanBox = (box: Box): Box => ({
@@ -124,10 +85,8 @@ const cleanBox = (box: Box): Box => ({
 	height: clean(box.height),
 });
 
-/** How many pixels are read at once, at most: a band of a picture, 1 MB of RGBA. */
 const BAND = 1 << 18;
 
-/** The ink of the first of `count` boxes, `boxAt(0)` first, that has any. */
 const firstInked = (
 	read: ReadPixels,
 	count: number,
@@ -139,10 +98,6 @@ const firstInked = (
 	return inkExtent(read(box), box) ?? firstInked(read, count, boxAt, index + 1);
 };
 
-/**
- * `[from, to)` cut in bands of `step`, from its start or from its end: how
- * many, and the start and length of each by its place in that order.
- */
 const bandsOf = (
 	from: number,
 	to: number,
@@ -199,7 +154,6 @@ export const inkBox = (
 	return { x: left.x, y, width: right.x + right.width - left.x, height: tall };
 };
 
-/** What computed style says of how an element paints. A width in percent, which the app never writes, is not read. */
 const paintOf = (element: Element): Paint => {
 	const style = getComputedStyle(element);
 	const visibility = style.getPropertyValue('visibility');
@@ -214,10 +168,6 @@ const paintOf = (element: Element): Paint => {
 	};
 };
 
-/**
- * The surface's pixels, once it has decoded them, where it is still the
- * layer's and they can be read: a surface whose picture failed has none.
- */
 const surfacePixels = async (
 	editor: EditorDocument,
 	layerId: string
@@ -237,11 +187,6 @@ const surfacePixels = async (
 	};
 };
 
-/**
- * The picture decoded as a surface decodes it, placed on the grid by its
- * `preserveAspectRatio`, and each box of it drawn onto a canvas of that box
- * alone and read back, so a band of a large picture costs a band.
- */
 const pictureOf = async (image: Element, grid: PixelGrid): Promise<ReadPixels> => {
 	const img = await decodePicture(hrefOf(image) ?? '');
 	const natural = { width: img.naturalWidth, height: img.naturalHeight };
@@ -269,10 +214,8 @@ const BROWSER: ExtentReaders = {
 	picture: pictureOf,
 };
 
-/** What groups the elements in a layer, and so is looked into. */
 const CONTAINERS: ReadonlySet<string> = new Set(['g', 'a']);
 
-/** What paints by its fill and its stroke. */
 const SHAPES: ReadonlySet<string> = new Set([
 	'path',
 	'rect',
@@ -284,13 +227,8 @@ const SHAPES: ReadonlySet<string> = new Set([
 	'text',
 ]);
 
-/** What paints its box, whatever its own fill and stroke. */
 const BOXED: ReadonlySet<string> = new Set(['image', 'use', 'svg', 'switch', 'foreignObject']);
 
-/**
- * Where the user units of `element` are in the root's: the `transform`
- * written on it and on every element above it short of the root.
- */
 const placeOf = (root: Element, element: Element | null): Mat =>
 	element === null || element === root
 		? IDENTITY
@@ -299,7 +237,6 @@ const placeOf = (root: Element, element: Element | null): Mat =>
 				parseTransform(element.getAttribute('transform'))
 			);
 
-/** Where one element that draws paints, in its own user units: none where it paints nothing. */
 const ownPaint = (readers: ExtentReaders, element: Element): Box | undefined => {
 	const name = element.localName;
 	const shape = SHAPES.has(name);
@@ -309,14 +246,9 @@ const ownPaint = (readers: ExtentReaders, element: Element): Box | undefined => 
 	const box = readers.measure(element);
 	if (!shape) return box.width > 0 || box.height > 0 ? box : undefined;
 	if (paint.stroke > 0) return padded(box, paint.stroke / 2);
-	// A fill needs an inside, which a line never has.
 	return paint.filled && name !== 'line' && box.width > 0 && box.height > 0 ? box : undefined;
 };
 
-/**
- * The boxes, in the root's user units, of what `element` and everything in
- * it paint, where `above` places its parent's user units in the root's.
- */
 const paintedBoxes = (readers: ExtentReaders, element: Element, above: Mat): readonly Box[] => {
 	if (element.namespaceURI !== SVG_NAMESPACE) return [];
 	const place = multiply(above, parseTransform(element.getAttribute('transform')));
@@ -329,7 +261,6 @@ const paintedBoxes = (readers: ExtentReaders, element: Element, above: Mat): rea
 	return box === undefined ? [] : [transformBox(place, box)];
 };
 
-/** From a grid's pixels to the units of the box it is stretched to. */
 const gridToBox = (grid: PixelGrid, box: Box): Mat => [
 	box.width / grid.width,
 	0,
@@ -339,11 +270,6 @@ const gridToBox = (grid: PixelGrid, box: Box): Mat => [
 	box.y,
 ];
 
-/**
- * What a picture's pixels were measured from: its `href`, the grid it was
- * drawn on and how it was placed there, and the surface it was read from, by
- * a number, and that surface's writes then; none for the picture itself.
- */
 type Source = Readonly<{
 	href: string;
 	grid: string;
@@ -352,24 +278,10 @@ type Source = Readonly<{
 	writes: number | undefined;
 }>;
 
-/** The ink of a picture, in the pixels it was read from, and what it was read from. */
 type Measured = Readonly<{ source: Source; ink: Box | undefined }>;
 
-/**
- * Each picture's ink as last measured, by its `<image>`, so the move tool,
- * which measures every layer as a drag begins, decodes and reads a picture
- * once and not on every drag. Kept in the picture's own pixels, so a layer
- * moved or turned since is only placed again; measured again once its
- * `href` changed, or its grid, or, read from a surface, the surface did or
- * was asked to write, since it composites a stroke before the `href` it is
- * encoded as lands.
- */
 const measuredInk = new WeakMap<Element, Measured>();
 
-/**
- * A number for each surface, to tell one from another in `measuredInk`
- * without holding the surface, whose canvases would outlive it there.
- */
 const holders = new WeakMap<object, number>();
 const holdersSeen = cell(0);
 
@@ -388,12 +300,6 @@ const sameSource = (one: Source, other: Source): boolean =>
 	one.holder === other.holder &&
 	one.writes === other.writes;
 
-/**
- * The ink of a picture in the pixels it is read from, the surface's where
- * there is one, the grid's otherwise; all of them where they cannot be
- * decoded or read, a picture from another origin or a browser with no 2D
- * canvas.
- */
 const inkOf = async (
 	readers: ExtentReaders,
 	image: Element,
@@ -409,11 +315,6 @@ const inkOf = async (
 	}
 };
 
-/**
- * What a raster layer paints: its pixels with any alpha, from its surface or
- * from its picture, as measured already where they are the same pixels; none
- * for a layer with no picture yet, or one not seen.
- */
 const rasterExtent = async (
 	editor: EditorDocument,
 	readers: ExtentReaders,
@@ -445,7 +346,6 @@ const rasterExtent = async (
 	return transformBox(toRoot, ink);
 };
 
-/** Whether every group above `element`, short of the root, is displayed. */
 const displayedAbove = (readers: ExtentReaders, root: Element, element: Element): boolean => {
 	const parent = element.parentElement;
 	return (
@@ -464,8 +364,6 @@ export const layerExtentIn = (
 	given: Partial<ExtentReaders> = {}
 ): LayerExtent => {
 	const readers: ExtentReaders = { ...BROWSER, ...given };
-	// The raster layer last read, so the next is read after it rather than
-	// beside it: a picture of 4096 × 3072 is 48 MB once decoded.
 	const last = cell<Promise<unknown>>(Promise.resolve());
 	const inTurn = <T>(read: () => Promise<T>): Promise<T> => {
 		const next = last.current.then(read);

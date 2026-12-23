@@ -1,21 +1,16 @@
-import {
-	type KeyboardEvent,
-	useEffect,
-	useEffectEvent,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from 'react';
+import { type KeyboardEvent, useCallback, useId, useRef, useState } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
+import { useListener } from '../../hooks/useListener.js';
 import {
 	type Closing,
-	focusFirst,
+	firstChoosable,
 	MARGIN,
 	type MenuItem,
 	MenuList,
 	raise,
 	type Spot,
+	useBothRefs,
 } from './MenuList.js';
 import { useFocusReturn } from './useFocusReturn.js';
 import { usePressAway } from './usePressAway.js';
@@ -23,25 +18,16 @@ import { usePressAway } from './usePressAway.js';
 /** Where a context menu opens: a point in the window, in CSS pixels from its top left. */
 export type MenuPoint = Readonly<{ x: number; y: number }>;
 
-/** The element with the focus, inside the shadow roots it is in: the canvas keeps one. */
 const focused = (root: DocumentOrShadowRoot): Element | null => {
 	const inner = root.activeElement?.shadowRoot;
 	return inner?.activeElement instanceof Element ? focused(inner) : root.activeElement;
 };
 
-/** What had the focus as the menu opened, but the body, which is no place to give it back to. */
 const opener = (): Element | null => {
 	const was = focused(document);
 	return was === document.body ? null : was;
 };
 
-/**
- * Where a menu `size` long starts along one axis, opened at `at` and going
- * `toward` the end of that axis, or back from it: ahead where there is the
- * room ahead, behind where there is the room only behind, and where there is
- * neither, as little short of ahead as the window needs. Never past `MARGIN`
- * nor `far`, whatever the room; a point outside the window comes in.
- */
 const along = (at: number, size: number, far: number, toward: 1 | -1): number => {
 	const ahead = toward === 1 ? at : at - size;
 	const behind = toward === 1 ? at - size : at;
@@ -50,13 +36,10 @@ const along = (at: number, size: number, far: number, toward: 1 | -1): number =>
 	return Math.max(MARGIN, Math.min(start, far - size));
 };
 
-/** Where the menu goes for `at`, measured as it is: as tall as fits, the rest scrolling. */
 const spotFor = (at: MenuPoint, list: HTMLElement): Spot => {
 	const view = document.documentElement;
 	const end = view.clientWidth - MARGIN;
 	const foot = view.clientHeight - MARGIN;
-	// Across, toward the end of the line: rightward, or leftward in a
-	// right-to-left language; down, under the point.
 	const rtl = getComputedStyle(list).direction === 'rtl';
 	const left = along(at.x, list.offsetWidth, end, rtl ? -1 : 1);
 	const top = along(at.y, list.scrollHeight, foot, 1);
@@ -107,10 +90,6 @@ export const ContextMenu = ({
 	const x = at?.x;
 	const y = at?.y;
 
-	// Before the menu takes the focus: what had it, to have it back however
-	// the menu closes, by its own keys, by the caller, or by being unmounted;
-	// if the menu has it still or took it when it went, and not if it has
-	// gone somewhere since, as to what a press outside landed on.
 	const giveBack = useFocusReturn({
 		enabled: open,
 		from: opener,
@@ -119,50 +98,37 @@ export const ContextMenu = ({
 		timing: 'early',
 	});
 
-	// Placed before it is painted, and again if it is opened at another point.
-	useLayoutEffect(() => {
-		if (x === undefined || y === undefined || list.current === null) return;
-		raise(list.current);
-		setSpot(spotFor({ x, y }, list.current));
-	}, [x, y]);
+	const place = useCallback(
+		(element: HTMLDivElement) => {
+			if (x !== undefined && y !== undefined) {
+				raise(element);
+				setSpot(spotFor({ x, y }, element));
+			}
+			return () => undefined;
+		},
+		[x, y]
+	);
+	const ref = useBothRefs(list, place);
 
-	// The first item that can be chosen; the list itself where none can, so
-	// that Escape still closes it.
-	useEffect(() => {
-		if (x === undefined || y === undefined || list.current === null) return;
-		focusFirst(list.current);
-	}, [x, y]);
+	useFocusOnMount(list, {
+		enabled: open,
+		on: x === undefined || y === undefined ? undefined : `${String(x)},${String(y)}`,
+		pick: firstChoosable,
+	});
 
-	// In the capture phase: before the canvas, which may keep a press to
-	// itself, and not for the press that opened the menu, gone by already.
 	usePressAway([list], onClose, open, { capture: true });
 
-	// Placed once, at its point: when what is under it moves, or the window
-	// does, it closes rather than float away from what it was about.
-	const dismiss = useEffectEvent(() => {
+	const onOutside = (event: Event) => {
+		if (list.current !== null && event.composedPath().includes(list.current)) return;
 		onClose();
-	});
-	useEffect(() => {
-		if (!open) return undefined;
-		const onOutside = (event: Event) => {
-			// By its path, not its target, which a shadow root retargets to its host.
-			if (list.current !== null && event.composedPath().includes(list.current)) return;
-			dismiss();
-		};
-		const onWindow = () => {
-			dismiss();
-		};
-		document.addEventListener('scroll', onOutside, true);
-		document.addEventListener('wheel', onOutside, { capture: true, passive: true });
-		window.addEventListener('resize', onWindow);
-		window.addEventListener('blur', onWindow);
-		return () => {
-			document.removeEventListener('scroll', onOutside, true);
-			document.removeEventListener('wheel', onOutside, true);
-			window.removeEventListener('resize', onWindow);
-			window.removeEventListener('blur', onWindow);
-		};
-	}, [open]);
+	};
+	const onWindow = () => {
+		onClose();
+	};
+	useListener('document', 'scroll', onOutside, { capture: true, enabled: open });
+	useListener('document', 'wheel', onOutside, { capture: true, passive: true, enabled: open });
+	useListener('window', 'resize', onWindow, { enabled: open });
+	useListener('window', 'blur', onWindow, { enabled: open });
 
 	if (at === undefined) return null;
 
@@ -174,7 +140,7 @@ export const ContextMenu = ({
 
 	return (
 		<MenuList
-			ref={list}
+			ref={ref}
 			id={id}
 			label={label}
 			items={items}

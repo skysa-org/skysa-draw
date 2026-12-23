@@ -30,16 +30,8 @@ import {
 import { arcToCubics, parsePath } from '../../src/drawing/tools/vector/path/parse.js';
 import { hasPoints, pathDataOf } from '../../src/drawing/tools/vector/path/shapes.js';
 
-/**
- * A path's points (docs/decisions/0004-the-interface.md), as arithmetic: any
- * `d` read into anchors with handles and written back compactly, the shapes
- * as the paths they draw, and the geometry the pen and the node tool hit-test
- * and edit with.
- */
-
 const p = (x: number, y: number): Point => ({ x, y });
 
-/** The anchors' points of each subpath, rounded to the hundredth. */
 const pointsOf = (data: PathData): number[][][] =>
 	data.map((subpath) =>
 		subpath.anchors.map((anchor) => [
@@ -48,7 +40,6 @@ const pointsOf = (data: PathData): number[][][] =>
 		])
 	);
 
-/** What `d` reads as, written back. */
 const normal = (d: string): string => formatPath(parsePath(d));
 
 const element = (localName: string, attributes: Record<string, string>) => ({
@@ -86,7 +77,6 @@ describe('reading a path', () => {
 	});
 
 	it('raises quadratics to cubics, and reflects for T', () => {
-		// Q 15 15 30 0 from 0 0: the handles two-thirds of the way to the control point.
 		expect(normal('M 0 0 Q 15 15 30 0')).toBe('M 0 0 C 10 10 20 10 30 0');
 		expect(normal('M 0 0 q 15 15 30 0 t 30 0')).toBe(
 			'M 0 0 C 10 10 20 10 30 0 C 40 -10 50 -10 60 0'
@@ -178,11 +168,9 @@ describe('arcs', () => {
 
 	it('goes the other way around without the sweep flag, and the long way with the large one', () => {
 		const short = parsePath('M 10 0 A 10 10 0 0 0 0 10');
-		// Counterclockwise on screen from (10, 0) to (0, 10), about (10, 10): the handle leaves to the left.
 		expect(short[0]?.anchors[0]?.out.x).toBeCloseTo(10 - 10 * K, 6);
 		expect(short[0]?.anchors[0]?.out.y).toBeCloseTo(0, 6);
 		const long = parsePath('M 10 0 A 10 10 0 1 1 0 10');
-		// Three quarters of a turn about (10, 10): three pieces.
 		expect(long[0]?.anchors).toHaveLength(4);
 		const middle = long[0]?.anchors.slice(1, -1).map((anchor) => anchor.point) ?? [];
 		middle.forEach((point) => {
@@ -208,7 +196,6 @@ describe('arcs', () => {
 	it('grows radii too small to reach, draws a line for a zero radius and nothing between equal ends', () => {
 		const grown = parsePath('M 0 0 A 1 1 0 0 1 20 0');
 		const top = grown[0]?.anchors[1]?.point;
-		// A half circle of radius 10, its middle 10 from the center (10, 0).
 		expect(top === undefined ? undefined : distance(top, p(10, 0))).toBeCloseTo(10, 6);
 		expect(normal('M 0 0 A 0 5 0 0 1 20 0')).toBe('M 0 0 L 20 0');
 		expect(arcToCubics(p(3, 3), { rx: 5, ry: 5 }, 0, false, true, p(3, 3))).toEqual([]);
@@ -217,7 +204,6 @@ describe('arcs', () => {
 
 	it('turns the ellipse by its rotation', () => {
 		const turned = parsePath('M 0 0 A 20 10 90 0 1 0 40');
-		// Turned a quarter, the long axis is upright, and clockwise from the top the half ellipse bulges right.
 		const middle = turned[0]?.anchors[1]?.point;
 		expect(middle?.x).toBeCloseTo(10, 6);
 		expect(middle?.y).toBeCloseTo(20, 6);
@@ -291,10 +277,8 @@ describe('shapes as paths', () => {
 			[35, 0],
 			[40, 5],
 		]);
-		// ry from rx, and at half the height: the short sides are all corner.
 		const pill = pathDataOf(element('rect', { width: '40', height: '20', rx: '10' }));
 		expect(pill?.[0]?.anchors).toHaveLength(6);
-		// Both clamped to half a side: an ellipse.
 		const oval = pathDataOf(element('rect', { width: '40', height: '20', ry: '50' }));
 		expect(oval?.[0]?.anchors).toHaveLength(4);
 		const circle = pathDataOf(element('rect', { width: '20', height: '20', rx: '10' }));
@@ -389,7 +373,6 @@ describe('hitting and editing points', () => {
 			index: 1,
 			side: 'out',
 		});
-		// A corner has no handles to show.
 		expect(shownHandles(square, [{ subpath: 0, index: 0 }])).toEqual([]);
 	});
 
@@ -405,7 +388,6 @@ describe('hitting and editing points', () => {
 	it('tells the inside of a fill from the outside', () => {
 		expect(insideFill(square, p(50, 50))).toBe(true);
 		expect(insideFill(square, p(150, 50))).toBe(false);
-		// An open path is filled as though closed.
 		expect(insideFill(parsePath('M 0 0 L 100 0 L 100 100'), p(80, 20))).toBe(true);
 	});
 
@@ -446,13 +428,11 @@ describe('hitting and editing points', () => {
 		const handle = { subpath: 0, index: 1, side: 'out' as const };
 		const smooth = moveHandle(wave, handle, p(40, 40), true);
 		const turned: Anchor | undefined = smooth[0]?.anchors[1];
-		// The handles were 20 either side: kept equal, so the in handle mirrors the out.
 		expect(turned?.out).toEqual(p(40, 40));
 		expect(turned?.in.x).toBeCloseTo(40, 9);
 		expect(turned?.in.y).toBeCloseTo(-40, 9);
 		const broken = moveHandle(wave, handle, p(60, 20), false);
 		expect(broken[0]?.anchors[1]?.in).toEqual(p(40, -20));
-		// Of unequal lengths, the other handle turns and keeps its own.
 		const uneven = moveHandle(
 			parsePath('M 0 0 C 0 0 40 -10 40 0 C 40 30 80 0 80 0'),
 			handle,

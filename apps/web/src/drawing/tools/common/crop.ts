@@ -7,32 +7,14 @@ import { sameBox } from '../../geometry.js';
 import { isTyping } from '../../keys.js';
 import type { PointerSample, ToolBehavior, ToolContext } from '../types.js';
 
-/**
- * The crop, on any layer (docs/decisions/0004-the-interface.md: "Crop C: the
- * canvas's `viewBox`"): a box dragged on the canvas, shown with the outside
- * darkened and a handle at each corner and side, moved by its inside and
- * sized by its handles; Enter or a double-click applies it, Escape and
- * another tool let it go. Applying is one command that sets the root's
- * `viewBox` (`cropCanvas`); nothing drawn is resampled. With the constrain
- * option the box keeps the canvas's proportions.
- *
- * Before a box is drawn the canvas is the box, so its edges and corners can
- * be dragged in at once; a press anywhere else starts a new one. The box
- * outlives the stroke that drew it, held per overlay, and lives as long as its
- * marks are in the overlay: the viewport empties the overlay when the tool or
- * the layer changes, and the box goes with it.
- */
-
 type Point = Readonly<{ x: number; y: number }>;
 
 type CropHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
-/** What a press is on: a handle, the box's inside, or outside it. */
 type CropGrip = CropHandle | 'inside' | 'outside';
 
 const HANDLES: readonly CropHandle[] = ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w'];
 
-/** Where each handle is along the box, 0 at its start and 1 at its end. */
 const ALONG: Readonly<Record<CropHandle, Point>> = {
 	nw: { x: 0, y: 0 },
 	n: { x: 0.5, y: 0 },
@@ -44,11 +26,8 @@ const ALONG: Readonly<Record<CropHandle, Point>> = {
 	w: { x: 0, y: 0.5 },
 };
 
-/** How near a handle, on screen, a press takes it. */
 const GRIP_PX = 16;
-/** A handle's size on screen. */
 const HANDLE_PX = 10;
-/** A box smaller than this on screen, either way, is a click, not a box. */
 const MIN_PX = 4;
 
 const near = (a: number, b: number, tolerance: number): boolean => Math.abs(a - b) <= tolerance;
@@ -78,7 +57,6 @@ export const gripAt = (box: CanvasBox, point: Point, tolerance: number): CropGri
 	return inX && inY ? 'inside' : 'outside';
 };
 
-/** A box from two corners in any order. */
 const between = (a: Point, b: Point): CanvasBox => ({
 	x: Math.min(a.x, b.x),
 	y: Math.min(a.y, b.y),
@@ -88,10 +66,6 @@ const between = (a: Point, b: Point): CanvasBox => ({
 
 const signOf = (value: number): number => (value < 0 ? -1 : 1);
 
-/**
- * From a fixed corner to a moving one, kept to `aspect` (width over height)
- * where there is one: the longer way the pointer went decides the size.
- */
 const fromCorner = (fixed: Point, moving: Point, aspect: number | undefined): CanvasBox => {
 	const dx = moving.x - fixed.x;
 	const dy = moving.y - fixed.y;
@@ -105,10 +79,6 @@ const fromCorner = (fixed: Point, moving: Point, aspect: number | undefined): Ca
 	});
 };
 
-/**
- * One side moved, kept to `aspect` by sizing the other way about the box's
- * middle, as every editor's constrained side handle does.
- */
 const fromSide = (
 	from: CanvasBox,
 	handle: CropHandle,
@@ -130,14 +100,12 @@ const fromSide = (
 	return { ...moved, x: from.x + from.width / 2 - width / 2, width };
 };
 
-/** What a drag does: a new box from where it began, a move of the box, or a handle. */
 type CropDrag = Readonly<{
 	grip: CropHandle | 'inside' | 'new';
 	start: Point;
 	from: CanvasBox;
 }>;
 
-/** A drag under way, and whether there was a box on the canvas before it began. */
 type CropStroke = CropDrag & Readonly<{ had: boolean }>;
 
 /** The box a drag has made by the time the pointer is at `point`. */
@@ -160,7 +128,6 @@ export const draggedBox = (drag: CropDrag, point: Point, aspect: number | undefi
 	return fromCorner(fixed, moving, aspect);
 };
 
-/** A box as the file will hold it: to a thousandth of a unit. */
 const rounded = (box: CanvasBox): CanvasBox => ({
 	x: Number(box.x.toFixed(3)),
 	y: Number(box.y.toFixed(3)),
@@ -176,11 +143,6 @@ const svg = (name: string, attributes: Readonly<Record<string, string | number>>
 	return element;
 };
 
-/**
- * The box's marks, in user units: the outside darkened (a path with the box
- * cut out of a far larger one), the box's outline, its thirds, and a handle at
- * each corner and side, sized for the screen at the scale given.
- */
 const marks = (box: CanvasBox, scale: number): readonly SVGElement[] => {
 	const far = 100 * Math.max(box.width, box.height, 1) + 10_000;
 	const { x, y, width, height } = box;
@@ -212,7 +174,6 @@ const marks = (box: CanvasBox, scale: number): readonly SVGElement[] => {
 	return [shade, thirds, frame, ...handles];
 };
 
-/** One box being made, on one viewport's overlay. */
 type Session = Readonly<{
 	box: Cell<CanvasBox>;
 	group: SVGElement;
@@ -220,7 +181,6 @@ type Session = Readonly<{
 	dispose: () => void;
 }>;
 
-/** Whether a key went to the canvas, or to nothing in particular, rather than to a control. */
 const aimedAtCanvas = (event: KeyboardEvent, host: HTMLElement): boolean => {
 	const target = event.target;
 	if (!(target instanceof Element)) return true;
@@ -234,7 +194,6 @@ export const cropBehavior = (): ToolBehavior | undefined => {
 	const sessions = new WeakMap<SVGSVGElement, Session>();
 	const drags = new WeakMap<ToolContext, CropStroke>();
 
-	/** The overlay's box, while its marks are still there; one whose marks went is let go. */
 	const live = (overlay: SVGSVGElement): Session | undefined => {
 		const session = sessions.get(overlay);
 		if (session === undefined || overlay.contains(session.group)) return session;
@@ -292,7 +251,6 @@ export const cropBehavior = (): ToolBehavior | undefined => {
 		session.group.replaceChildren(...marks(box, context.viewport.scale));
 	};
 
-	/** The canvas's proportions, with the constrain option on. */
 	const aspectFor = (context: ToolContext): number | undefined => {
 		if (!context.options.constrain) return undefined;
 		const canvas = canvasBoxOf(context.document.root, context.document.size);
@@ -307,12 +265,10 @@ export const cropBehavior = (): ToolBehavior | undefined => {
 		const least = MIN_PX / Math.max(context.viewport.scale, Number.EPSILON);
 		const session = live(context.overlay);
 		if (box.width >= least && box.height >= least) {
-			// A press that did not move leaves no box behind where there was none.
 			if (drag.had || !sameBox(box, drag.from)) draw(context, box);
 			else session?.dispose();
 			return;
 		}
-		// A click, or a box squeezed to nothing: the box as it was, or none.
 		if (drag.had) draw(context, drag.from);
 		else session?.dispose();
 	};
@@ -337,9 +293,6 @@ export const cropBehavior = (): ToolBehavior | undefined => {
 			if (drag !== undefined) draw(context, draggedBox(drag, sample, aspectFor(context)));
 		},
 		end: atEnd,
-		// Mid-stroke, the drag is dropped and the box goes back to what it was
-		// before it; told once the stroke is over, as the viewport may when the
-		// tool is put down, the box goes.
 		cancel: (context) => {
 			const drag = drags.get(context);
 			drags.delete(context);

@@ -1,17 +1,6 @@
 import type { English } from '../i18n/t.js';
 import type { ImportedDrawing, ImportedDrawings, ImportLoss } from './layers.js';
 
-/**
- * The formats a file can be opened from as a drawing of its own (§7,
- * "Import"), one entry each in `IMPORT_FORMATS`. A format says how it knows
- * its files, from their first bytes and their name, and how it turns one into
- * a drawing (`ImportedDrawing`, written by `drawingText`). Its converter is
- * loaded only when a file of it is opened, so a format that needs a library
- * of its own puts it in a chunk of its own, and the app's first load is no
- * larger for it. A format is added by writing its module under `formats/` and
- * its entry here, with its words in the catalog's `importing.formats`.
- */
-
 /** What a format is handed: the file's bytes, and what its name and type say. */
 export type ImportInput = Readonly<{
 	bytes: Uint8Array;
@@ -49,7 +38,6 @@ export type ImportConverter = (
 	input: ImportInput
 ) => Promise<ImportedDrawing | ImportedDrawings | ImportedText>;
 
-/** A format's name in the catalog: each is a word with nothing to fill in. */
 type FormatLabel = `importing.formats.${keyof English['importing']['formats']}`;
 
 export type ImportFormat = Readonly<{

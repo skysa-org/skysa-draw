@@ -1,17 +1,5 @@
-/**
- * What the page and the pictures worker say to each other (`./index.ts` asks,
- * `./pictures.worker.ts` answers), and how both read a picture
- * (docs/ARCHITECTURE.md §7, "The editor"). A request is one of two: a
- * stand-in to make from a picture's `href`, for the layers panel's previews;
- * or a layer's pixels, an `ImageBitmap` transferred, to encode as PNG. The
- * reply, known by the request's id, is a `data:` URL, or why there is none,
- * with the pixels given back where the worker still has them.
- */
-
-/** A stand-in of `href` at `most` pixels on its longer side, or `href` itself where it is no larger. */
 type ShrinkRequest = Readonly<{ id: number; kind: 'shrink'; href: string; most: number }>;
 
-/** The pixels of `bitmap` as a PNG `data:` URL; the bitmap is the worker's from then on. */
 type EncodeRequest = Readonly<{ id: number; kind: 'encode'; bitmap: ImageBitmap }>;
 
 export type PictureRequest = ShrinkRequest | EncodeRequest;
@@ -55,12 +43,10 @@ export const decodesInWorker = (href: string): boolean => {
 	return type !== undefined && type !== 'image/svg+xml';
 };
 
-/** A picture's bytes and the media type its `data:` URL gave them. */
 type PictureBytes = Readonly<{ type: string; bytes: Uint8Array<ArrayBuffer> }>;
 
 type FromBase64 = Readonly<{ fromBase64?: (text: string) => Uint8Array<ArrayBuffer> }>;
 
-/** Base64 as bytes: by `Uint8Array.fromBase64` where the engine has it, newer than this app's lib, and by `atob` where not. */
 const decodeBase64 = (text: string): Uint8Array<ArrayBuffer> =>
 	(Uint8Array as FromBase64).fromBase64?.(text) ??
 	Uint8Array.from(atob(text), (char) => char.charCodeAt(0));

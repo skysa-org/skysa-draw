@@ -15,13 +15,6 @@ import { rememberRecent } from '../../src/store/recentDrawings.js';
 import { type DrawingHit, SEARCH_LIMIT } from '../../src/store/search.js';
 import type { FoundDrawing } from '../../src/store/words.js';
 
-/**
- * The search field and the list that hangs from it (`SearchField`,
- * docs/decisions/0008-search.md): a combobox over a listbox, drawn alone
- * here; where the frame places it is `tests/shell/library.test.tsx`.
- */
-
-// jsdom lays nothing out, and has no `scrollIntoView` to bring the highlight into view.
 const scrolled = vi.fn();
 beforeAll(() => {
 	Object.defineProperty(Element.prototype, 'scrollIntoView', {
@@ -51,7 +44,6 @@ const hit = (found: FoundDrawing, excerpt: DrawingHit['excerpt'] = []): DrawingH
 	excerpt,
 });
 
-/** The field, holding its own query, as the frame will. */
 const Field = (props: Omit<SearchFieldProps, 'query' | 'onQuery'> & { initial?: string }) => {
 	const [query, setQuery] = useState(props.initial ?? '');
 	return <SearchField {...props} query={query} onQuery={setQuery} />;
@@ -230,6 +222,19 @@ describe('SearchField', () => {
 		await user.click(field());
 		expect(options()).toHaveLength(1);
 	});
+
+	it('brings the highlight into view again where new results come under it, and not at every render', async () => {
+		const user = userEvent.setup();
+		const first = [hit(drawing('Map')), hit(drawing('Loose'))];
+		const { rerender } = render(<Field results={first} />);
+		await user.type(field(), 'm');
+		const times = scrolled.mock.calls.length;
+		rerender(<Field results={first} />);
+		expect(scrolled.mock.calls.length).toBe(times);
+
+		rerender(<Field results={[hit(drawing('Map')), hit(drawing('Moor'))]} />);
+		expect(scrolled.mock.calls.length).toBe(times + 1);
+	});
 });
 
 describe('DrawingSearchField', () => {
@@ -276,7 +281,6 @@ describe('DrawingSearchField', () => {
 	});
 });
 
-/** The field with the store's answers, holding its own query. */
 const Searching = (props: { onOpen: (drawing: FoundDrawing) => void; showing?: string }) => {
 	const [query, setQuery] = useState('');
 	return <DrawingSearchField {...props} query={query} onQuery={setQuery} />;

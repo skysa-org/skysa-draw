@@ -2,19 +2,6 @@ import type { Table } from 'dexie';
 
 import type { DrawDatabase } from './db.js';
 
-/**
- * The tables a transaction opens, for the transactions that open many (skysa-notes #452).
- * A writer that asks for a table its caller's transaction did not open fails
- * there with a `SubTransactionError`, so the ones that nest share a list
- * rather than each spelling theirs. A wider scope than the work needs holds
- * more of the database from other tabs and other work for longer, so a
- * transaction with less to do still names its own.
- */
-
-/**
- * Typed as plain tables: a transaction asks no more of them, and an inferred
- * list would make every record type in it part of this module's exports.
- */
 type Tables = Table[];
 
 /**

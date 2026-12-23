@@ -8,15 +8,6 @@ import {
 	syncCount,
 } from '../../src/components/account/statusWords.js';
 
-/**
- * What the storage panel says about how syncing is going, as tables: the
- * scheduler's status in, the words out (`components/account/statusWords.ts`). The panel's
- * own tests (`AccountPanel.test.tsx`) check that the line and its tooltip are
- * drawn, through a few of these words. Where the sentence above the line and
- * the bar are drawn has no test in this app; skysa-notes has one
- * (`AccountPanel.status.test.tsx`), not ported.
- */
-
 const status = (rest: Omit<SchedulerStatus, 'conflicts'>): SchedulerStatus => ({
 	conflicts: [],
 	...rest,
@@ -141,7 +132,6 @@ describe('the status line', () => {
 	});
 
 	it('gives the time of a sync today', () => {
-		// A clock that cannot cross midnight between the sync and the asking.
 		vi.useFakeTimers({ now: new Date('2026-03-04T12:00:00'), toFake: ['Date'] });
 		const at = new Date();
 		at.setHours(9, 5, 0, 0);

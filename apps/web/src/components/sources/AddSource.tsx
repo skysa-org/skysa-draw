@@ -7,35 +7,14 @@ import { ConnectChoice } from './connect/ConnectChoice.js';
 import { useAdding } from './useAdding.js';
 import type { useSourceChoices } from './useSourceChoices.js';
 
-/** What the control that opens it is told, to draw itself by. */
 interface AddButton {
 	readonly adding: boolean;
 	readonly toggle: () => void;
-	/** Nothing connected yet: the control has words, and the menu asks for a provider. */
 	readonly first: boolean;
-	/** Whether there is any provider to offer, which is whether the menu can open. */
 	readonly offering: boolean;
-	/** What connecting is called here (`connectLabel`). */
 	readonly label: string;
 }
 
-/**
- * What the `+` opens, hung under it. Closes on Escape and on a press anywhere
- * outside it, which is the whole of what a popover this small owes anyone:
- * the controls inside are ordinary controls, a form among them, so it is a
- * group and not a menu, and arrows do not move in it.
- *
- * `frame` is the element around both the popover and the control that opened
- * it, and it is what "inside" means. A press on the control is not a press
- * outside: the control closes the popover itself, and letting this close it
- * first had the control's own press open it straight back up. And Escape is
- * heard from the control as well as from the popover, since the control is
- * where the focus is when it has just been opened with the keyboard. A
- * question asked inside (`ConnectButton`'s) hears Escape first, and keeps it:
- * the key is listened for on the body, for a target in the frame, so that
- * whatever inside took it in React, which hears keys at its root inside the
- * body, has had it first.
- */
 const Popover = ({
 	children,
 	label,
@@ -51,14 +30,10 @@ const Popover = ({
 		'body',
 		() => {
 			onClose();
-			// The control that opened it, which is the frame's first: the
-			// focus was in what has just gone.
 			frame.current?.querySelector<HTMLElement>('button')?.focus();
 		},
 		{ inside: frame }
 	);
-	// Capturing, so a press on something that stops its own event is
-	// still a press outside.
 	usePressAway([frame], onClose, true, { capture: true });
 
 	return (
@@ -88,7 +63,6 @@ export const AddSource = ({
 			ReturnType<typeof useSourceChoices>,
 			'offerable' | 'gate' | 'live' | 'connectLabel' | 'first'
 		>;
-		/** How many times the app's URL has asked for the code field (`useAdding`). */
 		enterCode: number | undefined;
 		button: (control: AddButton) => ReactNode;
 	}>) => {

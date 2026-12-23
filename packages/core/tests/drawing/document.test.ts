@@ -17,7 +17,6 @@ import {
 
 const ID = '7f1b8c2e-4a7d-4d1f-9a3b-5c6d7e8f9a0b';
 
-/** An SVG as another tool saves one: a prolog, a doctype, and no id of ours. */
 const FOREIGN = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!-- Created with Inkscape (http://www.inkscape.org/) -->
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
@@ -33,7 +32,6 @@ const FOREIGN = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 </svg>
 `;
 
-/** An SVG as Illustrator saves one: a BOM, a comment, and a doctype with an internal subset. */
 const WITH_SUBSET = `\uFEFF<?xml version="1.0" encoding="utf-8"?>
 <!-- Generator: Adobe Illustrator -->
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
@@ -42,7 +40,6 @@ const WITH_SUBSET = `\uFEFF<?xml version="1.0" encoding="utf-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>
 `;
 
-/** The root tag and everything after it: what a prolog is not. */
 const fromRoot = (text: string): string => text.slice(text.indexOf('<svg'));
 
 describe('isDrawingText', () => {
@@ -84,8 +81,6 @@ describe('isDrawingText', () => {
 	});
 
 	it('answers at once of a doctype that never closes', () => {
-		// The whitespace in it could be read two ways, and each was tried: a
-		// pattern quadratic in it, which for this text was seconds.
 		const unclosed = `<!DOCTYPE svg${' '.repeat(200_000)}`;
 		const started = performance.now();
 		expect(isDrawingText(unclosed)).toBe(false);
@@ -95,8 +90,6 @@ describe('isDrawingText', () => {
 	});
 
 	it('reads a prolog of a great many doctypes in time to their length', () => {
-		// Each doctype's `[` was once looked for to the end of the file, so 400,000
-		// of them were seconds.
 		const text = `${'<!DOCTYPE>'.repeat(400_000)}<svg xmlns="http://www.w3.org/2000/svg"/>`;
 		const started = performance.now();
 		expect(isDrawingText(text)).toBe(true);
@@ -238,7 +231,6 @@ describe('withDrawingId', () => {
 	});
 
 	it('adds the id after the last attribute at once, however much whitespace the tag holds', () => {
-		// A pattern for the whitespace before the tag's close took seconds over this.
 		const text = `<svg xmlns="${SVG_NAMESPACE}"${' '.repeat(50_000)}a="b" \n/>`;
 		const started = performance.now();
 		expect(withDrawingId(text, ID)).toBe(
@@ -248,8 +240,6 @@ describe('withDrawingId', () => {
 	});
 
 	it('reads a bare value’s slash before the root’s > as the value’s, and writes after it', () => {
-		// XML would not have the value bare. HTML reads the slash so, and so did
-		// the pattern this had; the rewrites now read it as the reader does.
 		const text = `<svg xmlns="${SVG_NAMESPACE}" width=10 height=10/>`;
 		expect(readDrawingSize(text)).toBeUndefined();
 		expect(withDrawingId(text, ID)).toBe(
@@ -259,27 +249,21 @@ describe('withDrawingId', () => {
 		const bare = `<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" draw:id=z/>`;
 		expect(readDrawingId(bare)).toBeUndefined();
 		expect(withDrawingId(bare, ID)).toBe(bare.replace('draw:id=z/', `draw:id="${ID}"`));
-		// Whatever follows: its end tag, or content and none, as a file cut short has.
 		const based = `<svg xmlns="${SVG_NAMESPACE}" xml:base=http://a/b/>`;
 		expect(withDrawingId(`${based}<g/></svg>`, ID)).toBe(
 			`${based.slice(0, -1)} xmlns:draw="${DRAWING_NAMESPACE}" draw:id="${ID}"><g/></svg>`
 		);
 		expect(readDrawingTitle(`${text}\n<title>Kept</title><g id="layer-1">`)).toBe('Kept');
-		// A namespace with the slash in it is not SVG's.
 		const slashed = `<svg xmlns=${SVG_NAMESPACE}/>`;
 		expect(isDrawingText(slashed)).toBe(false);
 		expect(() => withDrawingId(slashed, ID)).toThrow(RangeError);
 	});
 
 	it('reads the id under the first prefix bound to the namespace, and writes it there', () => {
-		// As it was always read, so the id a file is known by does not change.
 		const both = `<svg xmlns="${SVG_NAMESPACE}" xmlns:a="${DRAWING_NAMESPACE}" xmlns:b="${DRAWING_NAMESPACE}"`;
 		const two = `${both} a:id="first" b:id="second"/>`;
 		expect(readDrawingId(two)).toBe('first');
 		expect(withDrawingId(two, ID)).toBe(two.replace('a:id="first"', `a:id="${ID}"`));
-		// One under another prefix alone is not read, as it never was, and the
-		// new one takes its place: beside it, the root would have two attributes
-		// of one expanded name, which an XML parser refuses.
 		const other = `${both} b:id="other"/>`;
 		expect(readDrawingId(other)).toBeUndefined();
 		const given = withDrawingId(other, ID);
@@ -289,7 +273,6 @@ describe('withDrawingId', () => {
 	});
 
 	it('keeps the bytes of a root that has the id it is given, however it is written', () => {
-		// A save of a drawing undone back to what it was is then no change.
 		for (const written of [`draw:id = "${ID}"`, `draw:id='${ID}'`, `draw:id\n=\n"${ID}"`]) {
 			const text = `<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" ${written}><g/></svg>`;
 			expect(withDrawingId(text, ID)).toBe(text);
@@ -297,7 +280,6 @@ describe('withDrawingId', () => {
 	});
 
 	it('gives the id at once however many prefixes bind the namespace', () => {
-		// Each attribute was once looked for among every prefix's id.
 		const bound = Array.from(
 			{ length: 50_000 },
 			(_, n) => ` xmlns:p${n}="${DRAWING_NAMESPACE}"`
@@ -390,7 +372,6 @@ describe('readDrawingSize', () => {
 	});
 
 	it('answers at once of a width that is a long run of digits or spaces and then not a length', () => {
-		// Each could be read many ways by the pattern this had, and each was tried.
 		const started = performance.now();
 		for (const width of [`1${' '.repeat(50_000)}x`, `${'1'.repeat(50_000)}x`]) {
 			expect(
@@ -438,8 +419,6 @@ describe('readDrawingTitle', () => {
 	});
 
 	it('ends a comment before it at its first close, as XML does', () => {
-		// What follows that close is text, not a comment, so the title is not the
-		// root's first child. A pattern once read past it to find one.
 		expect(
 			readDrawingTitle(`<svg xmlns="${SVG_NAMESPACE}"><!-- a --> b --><title>t</title></svg>`)
 		).toBeUndefined();
@@ -451,15 +430,10 @@ describe('readDrawingTitle', () => {
 	it('ends at its end tag, space before its > and all, and not where a malformed one is', () => {
 		const root = `<svg xmlns="${SVG_NAMESPACE}">`;
 		expect(readDrawingTitle(`${root}<title>a</title\n><g/></svg>`)).toBe('a');
-		// An HTML parser ends it at `</title b>`, and XML at neither: it is not
-		// read, and a rename puts a new title ahead of it and takes nothing away.
 		for (const rest of [
 			'<title>a</title b> c</title\n><g/></svg>',
 			'<title>a</title/>c</title><g/></svg>',
-			// An end tag of another name to an HTML parser, and none to XML.
 			'<title>a</title\u00a0>b</title><g/></svg>',
-			// An end tag of its name to an HTML parser, which reads names in
-			// any case, and of another to XML.
 			'<title>a</TITLE> b</title><g/></svg>',
 			'<title>a</Title\n> b</title><g/></svg>',
 		]) {
@@ -485,7 +459,6 @@ describe('readDrawingTitle', () => {
 	});
 
 	it('is nothing for a title that closes itself, and reads nothing past it', () => {
-		// Its end tag was once looked for past it, and found in a layer's own title.
 		for (const tag of ['<title/>', '<title id="t" />', '<title id=t/>']) {
 			expect(
 				readDrawingTitle(
@@ -528,25 +501,18 @@ describe('readDrawingTitle', () => {
 	});
 
 	it('answers of a first child with a great many attributes, without running out of stack', () => {
-		// Its start tag was once read whole before its name was looked at.
 		const text = `<svg xmlns="${SVG_NAMESPACE}"><g${' a'.repeat(4_000_000)}/></svg>`;
 		expect(readDrawingTitle(text)).toBeUndefined();
 		expect(withDrawingTitle(text, '')).toBe(text);
 	});
 
 	it('reads no root or title of more attributes than the pattern before it could, but what it writes', () => {
-		// Each is kept while the tag is read; millions ran a tab out of memory.
-		// A tag of a million is read in a fraction of a second, but there are
-		// several here, and a slow runner is given room for them.
 		const many = (count: number) => ' a="b"'.repeat(count);
 		const root = `<svg xmlns="${SVG_NAMESPACE}"${many(999_999)}`;
 		expect(isDrawingText(`${root} c="d"><g/></svg>`)).toBe(false);
-		// The namespace and the id are not counted, so a root given an id is
-		// read as it was, and the id with it.
 		const given = withDrawingId(`${root}><g/></svg>`, ID);
 		expect(readDrawingId(given)).toBe(ID);
 		expect(isDrawingText(given.replace(' a="b"', ' a="b" c="d"'))).toBe(false);
-		// Nor is a title's `xmlns`, so one a rename makes SVG's is read again.
 		const titled = (count: number) => `<title${many(count)}>Name</title>`;
 		const prefixed = `<svg:svg xmlns:svg="${SVG_NAMESPACE}">`;
 		expect(readDrawingTitle(`${prefixed}${titled(1_000_001)}</svg:svg>`)).toBeUndefined();
@@ -556,10 +522,6 @@ describe('readDrawingTitle', () => {
 	}, 20_000);
 
 	it('reads a root and a title with a great many attributes, as it always did', () => {
-		// A pattern for the tag ran out of stack over millions; the scanner has
-		// none. A file the pattern read is read still, and keeps the id it is
-		// known by, but for one of more than a million without values, which is
-		// not XML (above).
 		const many = ' a'.repeat(200_000);
 		const text = `<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}"${many} draw:id="${ID}"><title${many}>Name</title></svg>`;
 		expect(readDrawingId(text)).toBe(ID);
@@ -567,8 +529,6 @@ describe('readDrawingTitle', () => {
 	});
 
 	it('answers at once of what leads to no title, however long', () => {
-		// Whitespace and comments before a title could each be read many ways by
-		// the pattern this had, and each was tried: seconds for these.
 		const root = `<svg xmlns="${SVG_NAMESPACE}">`;
 		const started = performance.now();
 		for (const rest of [
@@ -679,7 +639,6 @@ describe('withDrawingTitle', () => {
 		expect(titled).toContain(
 			'>\n  <title>Plan &amp; &lt;sketch&gt;</title>\n  <g id="layer-1" draw:kind="vector"/>\n</svg>'
 		);
-		// Before the first layer, so a title given later is the same bytes as one given at birth.
 		expect(titled).toBe(emptyDrawing({ id: ID, title: 'Plan & <sketch>' }));
 		expect(withDrawingId(titled, ID)).toBe(titled);
 	});
@@ -697,7 +656,6 @@ describe('withDrawingTitle', () => {
 	});
 
 	it('opens a self-closing root with a long run of whitespace in it at once', () => {
-		// A pattern for the whitespace before its close took seconds over this.
 		const text = `<svg xmlns="${SVG_NAMESPACE}"${' '.repeat(50_000)}a="b"  />`;
 		const started = performance.now();
 		expect(withDrawingTitle(text, 'T')).toBe(`${text.slice(0, -4)}><title>T</title></svg>`);
@@ -714,8 +672,6 @@ describe('withDrawingTitle', () => {
 	});
 
 	it('takes nothing away around a title whose bare value runs into its />', () => {
-		// It may close itself, or its value end in a slash: so it is not the title,
-		// and a new one goes ahead of it.
 		const root = `<svg xmlns="${SVG_NAMESPACE}">`;
 		const layer = '<g id="layer-1"><path d="M0 0"><title>tip</title></path></g>';
 		for (const rest of [
@@ -731,8 +687,6 @@ describe('withDrawingTitle', () => {
 	});
 
 	it('keeps a bare value’s slash its own where a rename opens or rebuilds a tag', () => {
-		// Written straight before the `>`, the slash would make a tag that might
-		// close itself, and the title would not be read back.
 		const svg = `<svg xmlns="${SVG_NAMESPACE}">`;
 		const prefixed = `<svg:svg xmlns:svg="${SVG_NAMESPACE}">`;
 		for (const [text, renamed] of [
@@ -763,8 +717,6 @@ describe('withDrawingTitle', () => {
 	});
 
 	it('names a title in no namespace as SVG’s, where it was, and keeps its attributes', () => {
-		// As 0.1.0 wrote one. SVG's namespace is made its default, in place of its
-		// own `xmlns`, so no prefix, and no attribute's meaning, changes.
 		const root = `<svg:svg xmlns:svg="${SVG_NAMESPACE}" aria-labelledby="t">`;
 		const svg = `xmlns="${SVG_NAMESPACE}"`;
 		for (const [open, renamed] of [
@@ -790,8 +742,6 @@ describe('withDrawingTitle', () => {
 	});
 
 	it('reads no title whose first end tag something in it holds: a comment, CDATA, an instruction, a tag, a title, an HTML text', () => {
-		// XML ends it at a later one, and a tool that knows none of them at that
-		// one: it is not read, and a rename puts a new title ahead of it.
 		const root = `<svg xmlns="${SVG_NAMESPACE}">`;
 		const layer = '<g id="layer-1"><!-- c --><path d="M0 0"><title>tip</title></path></g>';
 		for (const rest of [
@@ -802,8 +752,6 @@ describe('withDrawingTitle', () => {
 			`<title>x <![CDATA[ y</title>${layer}<style><![CDATA[a{}]]></style></svg>`,
 			`<title>A<!-- </title> x</svg>`,
 			`<title>Doc <title xmlns="http://www.w3.org/1999/xhtml">x</title> end</title>${layer}</svg>`,
-			// An HTML parser opens one of these, slash and all, and reads what
-			// follows as text, up to its own end tag.
 			`<title>A<title/>B</title>${layer}</svg>`,
 			`<title>A<title id="x" />B</title>${layer}</svg>`,
 			`<title>A<title a=">" b/>B</title>${layer}</svg>`,
@@ -813,15 +761,12 @@ describe('withDrawingTitle', () => {
 			`<title>a<xmp></title></xmp></title>${layer}</svg>`,
 			`<title>A<a title="see </title>"/>B</title>${layer}</svg>`,
 			`<title>a<b</title>${layer}</svg>`,
-			// A comment to an HTML parser, to the next `>`, and no markup to XML.
 			`<title>a<!X </title> >b</title>${layer}</svg>`,
 			`<title>a</ </title> >b</title>${layer}</svg>`,
 			`<title>a</é </title> >b</title>${layer}</svg>`,
 			`<title>a</× </title> >b</title>${layer}</svg>`,
-			// An end tag holds what a start tag does, to an HTML parser.
 			`<title>A</b x="</title>">B</title>${layer}</svg>`,
 			`<title>A</b</title>B</title>${layer}</svg>`,
-			// A comment or an instruction that an HTML parser ends sooner.
 			`<title>A<?p > <b x="?>B</title>">C</title>${layer}</svg>`,
 			`<title>A<!-- --!><b x=" -->B</title>">C</title>${layer}</svg>`,
 			`<title>A<!--><b x=" -->B</title>">C</title>${layer}</svg>`,
@@ -833,8 +778,6 @@ describe('withDrawingTitle', () => {
 			);
 			expect(withDrawingTitle(`${root}${rest}`, '')).toBe(`${root}${rest}`);
 		}
-		// One that closes before the end tag is read as part of the text, as it
-		// always was.
 		for (const inner of [
 			'A<!-- c -->B',
 			'A<!-- a > b --!- -->B',
@@ -846,7 +789,6 @@ describe('withDrawingTitle', () => {
 			'A<textareas>x</textareas>B',
 			'x < y',
 			'1<2 or a<-b',
-			// No name in XML starts with these, so no tag does.
 			'2<×3',
 			'a <　b',
 			'a< b',
@@ -872,20 +814,15 @@ describe('withDrawingTitle', () => {
 		);
 		expect(withDrawingTitle(emptyDrawing({ id: ID, title: 'x' }), '\u0002 ')).toBe(text);
 		expect(emptyDrawing({ id: ID, title: '\u0000' })).toBe(text);
-		// A tab, a line break, and a character beyond the BMP are XML's.
 		expect(readDrawingTitle(withDrawingTitle(text, 'a\tb\nc 🎉'))).toBe('a\tb\nc 🎉');
-		// Nor is one read where a reference spells it, so a title read is one written.
 		const root = `<svg xmlns="${SVG_NAMESPACE}">`;
 		expect(readDrawingTitle(`${root}<title>Plan&#1;&#xD800;</title></svg>`)).toBe('Plan');
 		expect(readDrawingTitle(`${root}<title>&#x7;</title></svg>`)).toBeUndefined();
-		// Nor does a reference to each half of a surrogate pair make one character.
 		expect(readDrawingTitle(`${root}<title>a&#xD83D;&#xDE00;b</title></svg>`)).toBe('ab');
 		expect(readDrawingTitle(`${root}<title>a&#55357;&#56832;b</title></svg>`)).toBe('ab');
 	});
 
 	it('names SVG’s title under a prefix `title` where SVG is the root’s default, as the editor keeps it', () => {
-		// The editor's sanitizer takes elements under a prefix away, so a title
-		// kept as `s:title` would go with the first edit.
 		const root = `<svg xmlns="${SVG_NAMESPACE}" xmlns:s="${SVG_NAMESPACE}">`;
 		for (const [open, renamed] of [
 			['<s:title id="t">', '<title id="t">'],
@@ -922,13 +859,10 @@ describe('withDrawingTitle', () => {
 		expect(untitled).toBe(FOREIGN.replace('\n  <title>A4 sheet</title>', ''));
 		const plain = emptyDrawing({ id: ID });
 		expect(withDrawingTitle(plain, '  ')).toBe(plain);
-		// The layer line stays where it was, so an untitled drawing is the same bytes either way.
 		expect(withDrawingTitle(emptyDrawing({ id: ID, title: 'Logo' }), '')).toBe(plain);
 	});
 
 	it('takes a title away at once after a long run of whitespace, and the run with it', () => {
-		// The run before a comment stays. A pattern trimming the lead took
-		// seconds over that one, looking for whitespace that ends the lead.
 		const root = `<svg xmlns="${SVG_NAMESPACE}">`;
 		const run = ' '.repeat(50_000);
 		const started = performance.now();

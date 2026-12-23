@@ -2,13 +2,6 @@ import type { Point } from '../../../geometry.js';
 import { rounded } from '../../../numbers.js';
 import { type Cubic, isLine, type PathData, segmentsOf, type Subpath } from './model.js';
 
-/**
- * Anchors written back as a compact `d`: a moveto for each subpath, an `L` for
- * a segment whose handles sit on its anchors and a `C` for any other, and a
- * `Z` for a closed one, whose last segment is the `Z` itself where it is
- * straight. Every number to two decimals, as the other vector tools write
- * them (`geometry.ts`).
- */
 const coords = (p: Point): string => `${rounded(p.x)} ${rounded(p.y)}`;
 
 const segmentText = (c: Cubic): string =>

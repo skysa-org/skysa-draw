@@ -1,7 +1,7 @@
+import { useLatest } from '@skysa/client';
 import { ROOT } from '@skysa/storage';
 import { useEffect, useRef } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import { useDb } from '../../store/database.js';
 import { folderPaths } from '../../store/folders.js';
 import { useShowing } from '../../store/hooks.js';
@@ -27,11 +27,7 @@ export const useOpenPlace = (
 ): void => {
 	const db = useDb();
 	const showing = useShowing();
-	// The source whose place has been put back, and the folder open as each
-	// effect ran: a place read back after the user has moved is not put over
-	// where they went.
 	const placed = useRef<string | undefined>(undefined);
-	// Best effort: a place not remembered, with the tab closing, costs nothing.
 	const remember = (connectionId: string, folder: string) =>
 		void rememberFolder(db, connectionId, folder).catch(() => undefined);
 	const latest = useLatest(folderPath);
@@ -47,13 +43,11 @@ export const useOpenPlace = (
 		void Promise.all([getLastFolder(db, showing), folderPaths(db, showing)]).then(
 			([folder, there]) => {
 				const place = folder !== undefined && there.includes(folder) ? folder : ROOT;
-				if (latest.current !== asked || placed.current !== showing) return;
+				if (latest() !== asked || placed.current !== showing) return;
 				open(place);
 			},
 			() => undefined
 		);
-		// Asked again only as the source, the address's or the folder change:
-		// `named` and `open` are read as they are then.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- asked again only as the source, the address's or the folder change; named and open are read as they are then
 	}, [db, showing, source, folderPath]);
 };

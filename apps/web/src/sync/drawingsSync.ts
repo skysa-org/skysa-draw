@@ -9,13 +9,6 @@ import type { DrawDatabase } from '../store/db.js';
 import { clientStoreOf } from './dexiePorts.js';
 import { createFileReader, type FileReader } from './fileReads.js';
 
-/**
- * This app's sync: the scheduler, which is the kit's and knows nothing of
- * drawings (skysa-notes' record 0018), over this app's database, and
- * the files beside drawings read through the session it runs, as they are
- * opened.
- */
-
 export interface DrawingsSyncOptions extends Omit<SyncSchedulerOptions, 'store'> {
 	/** The app's database, which the scheduler reaches through `clientStoreOf`. */
 	db: DrawDatabase;

@@ -25,23 +25,11 @@ import {
 	updateDrawing,
 } from '../support/drawingRows.js';
 
-/**
- * Taking what one source never sent into another one (docs/ARCHITECTURE.md §10).
- *
- * The only operation in the app that carries a user's writing from one storage
- * account into another, so what it takes, what it leaves and what it says about
- * either is the whole subject here. It moves what could be anywhere — the drawings
- * the remote never had in full, and the folders around them — as new writing;
- * it leaves everything that is about the account being left; and it can reach
- * only what the user was shown (`seen`).
- */
-
 const ADA = { connectionId: 'c-ada', provider: 'dropbox', accountId: 'dbid:ada' } as const;
 const BOB = { connectionId: 'c-bob', provider: 'onedrive', accountId: 'ms:bob' } as const;
 const ada = { connectionId: ADA.connectionId };
 const bob = { connectionId: BOB.connectionId };
 
-/** Bob's source live, Ada's still connected: the caller decides when it goes. */
 const twoSources = async () => {
 	const db = freshDatabase();
 	await bindConnection(db, BOB);
@@ -52,11 +40,9 @@ const twoSources = async () => {
 	return db;
 };
 
-/** A drawing as a pull leaves it: clean, with a file, nothing queued. */
 const pushed = (db: DrawDatabase, path: string, connectionId: string = ADA.connectionId) =>
 	pushedTo(db, path, connectionId);
 
-/** Ada's source, let go, holding whatever `hold` put in it. */
 const detached = async (db: DrawDatabase) => {
 	expect(await detachConnection(db, { connectionId: ADA.connectionId })).toBe(true);
 	return seenIn(await unsyncedIn(db, ADA.connectionId));
@@ -74,12 +60,9 @@ const moving = (db: DrawDatabase, seen: Seen) =>
 describe('moving what a source never sent into another source', () => {
 	it('takes the drawings as new writing, and leaves the source behind for good', async () => {
 		const db = await twoSources();
-		// Edited since it was pushed: the file is on Ada's remote in an older
-		// version, and the edit is nowhere.
 		const edited = await pushed(db, 'edited.svg');
 		await updateDrawing(db, edited.id, { syncedHash: 'hash-1' });
 		await saveDrawing(db, edited.id, svgOf('# edited\n\nmore\n'), ada);
-		// Never pushed at all.
 		await createDrawing(db, {
 			...ada,
 			title: 'Fresh',
@@ -92,20 +75,16 @@ describe('moving what a source never sent into another source', () => {
 
 		const landed = await drawingById(db, edited.id);
 		expect(landed?.connectionId).toBe(BOB.connectionId);
-		// Bob's storage has never heard of it: no file, no version, no agreement
-		// about either, and owed a write.
 		expect(landed?.remoteId).toBeUndefined();
 		expect(landed?.remoteVersion).toBeUndefined();
 		expect(landed?.syncedHash).toBeUndefined();
 		expect(landed?.dirty).toBe(1);
-		// The bytes it had, so the engine sends the file the user drew.
 		expect(landed?.text).toBe(before?.text);
 		expect(landed?.createdAt).toBe(before?.createdAt);
 		expect(await opsUnder(db, BOB.connectionId)).toEqual([
 			'write edited.svg',
 			'write fresh.svg',
 		]);
-		// And Ada's source is gone entirely: rows, ops, row and credential.
 		expect(await db.drawings.where('connectionId').equals(ADA.connectionId).count()).toBe(0);
 		expect(await db.opQueue.where('connectionId').equals(ADA.connectionId).count()).toBe(0);
 		expect(await db.syncState.get(ADA.connectionId)).toBeUndefined();
@@ -115,12 +94,9 @@ describe('moving what a source never sent into another source', () => {
 
 	it('carries the folders the drawings are in, and asks Bob only for the ones he lacks', async () => {
 		const db = await twoSources();
-		// Bob already has a folder of this name, in his own spelling.
 		await db.folders.put(
 			folderOf({ ...bob, path: 'Work', remoteId: 'f:bob:work', createdAt: 0 })
 		);
-		// Ada's: one the remote never made, and one it did, each holding an
-		// unsent drawing.
 		await createFolder(db, 'work', ada);
 		await createDrawing(db, { ...ada, folderPath: 'work', title: 'Plan' });
 		await db.folders.put(
@@ -131,10 +107,8 @@ describe('moving what a source never sent into another source', () => {
 
 		expect(await moving(db, seen)).toBe('released');
 
-		// One folder, in Bob's spelling, with the drawing in it.
 		expect(await foldersUnder(db, BOB.connectionId)).toEqual(['Sent', 'Work']);
 		expect(await pathsUnder(db, BOB.connectionId)).toEqual(['Sent/draft.svg', 'Work/plan.svg']);
-		// Bob already has `Work`; `Sent` is a directory he has never heard of.
 		const sent = await db.folders.get([BOB.connectionId, 'Sent']);
 		expect(sent?.remoteId).toBeUndefined();
 		expect(await opsUnder(db, BOB.connectionId)).toEqual([
@@ -157,7 +131,6 @@ describe('moving what a source never sent into another source', () => {
 		expect(await moving(db, seen)).toBe('released');
 
 		const landed = await drawingById(db, mine.id);
-		// One directory on every provider, and two files in it.
 		expect(parentPath(landed?.path ?? '')).toBe('Work');
 		expect(foldPath(landed?.path ?? '')).not.toBe('work/plan.svg');
 		expect(await pathsUnder(db, BOB.connectionId)).toHaveLength(2);
@@ -167,15 +140,11 @@ describe('moving what a source never sent into another source', () => {
 		const db = await twoSources();
 		const listed = await createDrawing(db, { ...ada, title: 'Listed' });
 		const seen = await detached(db);
-		// Another tab, while the question was open: a chapter into a listed drawing,
-		// and a drawing the list never had.
 		await saveDrawing(db, listed.id, svgOf('# Listed\n\nan hour of work\n'), ada);
 		const late = await createDrawing(db, { ...ada, title: 'Late' });
 
 		expect(await moving(db, seen)).toBe('detached');
 
-		// Neither moved, and neither let go: the user answered about a list that
-		// did not stand for either of them.
 		expect((await drawingById(db, listed.id))?.connectionId).toBe(ADA.connectionId);
 		expect((await drawingById(db, listed.id))?.text).toContain('# Listed\n\nan hour of work\n');
 		expect((await drawingById(db, late.id))?.connectionId).toBe(ADA.connectionId);
@@ -199,7 +168,6 @@ describe('moving what a source never sent into another source', () => {
 		expect((await drawingById(db, late.id))?.connectionId).toBe(ADA.connectionId);
 		expect(await pathsUnder(db, ADA.connectionId)).toEqual(['late.svg']);
 		expect(await opsUnder(db, BOB.connectionId)).toEqual(['write shown.svg']);
-		// The one left still owes Ada's remote its write, for when it comes back.
 		expect(await opsUnder(db, ADA.connectionId)).toEqual(['write late.svg']);
 	});
 
@@ -212,7 +180,6 @@ describe('moving what a source never sent into another source', () => {
 		});
 		await updateDrawing(db, theirs.id, { remoteId: 'r:bob:theirs', dirty: 0 });
 		await db.opQueue.where('drawingId').equals(theirs.id).delete();
-		// A third source, which is nobody's business here.
 		await bindConnection(db, { connectionId: 'c-third', provider: 'gdrive', accountId: 'g:1' });
 		await holdCredential(db, 'c-third');
 		const third = await createDrawing(db, {
@@ -236,8 +203,6 @@ describe('moving what a source never sent into another source', () => {
 
 	it('drops what the source owed its own remote, and owes Bob a write instead', async () => {
 		const db = await twoSources();
-		// Clean, pushed, and still owed a write: the op is addressed to Ada's
-		// file, which Bob's account does not have.
 		const owed = await pushed(db, 'owed.svg');
 		await queueWrite(db, owed);
 		const seen = await detached(db);
@@ -251,16 +216,11 @@ describe('moving what a source never sent into another source', () => {
 		const ops = await db.opQueue.toArray();
 		expect(ops).toHaveLength(1);
 		expect(ops[0]?.connectionId).toBe(BOB.connectionId);
-		// A fresh op, not the old one re-pointed at another account.
 		expect(wasQueued).not.toContain(ops[0]?.seq);
 	});
 
 	it('refuses a list with nothing in it that a move is for, rather than discarding it', async () => {
 		const db = await twoSources();
-		// Everything unsent here is about a file only Ada's account has: a rename
-		// it never heard of, and a delete it can never be told about now. There is
-		// nothing to carry, so "Move" would be a discard of both under a button
-		// that says otherwise.
 		const renamed = await pushed(db, 'renamed.svg');
 		await updateDrawing(db, renamed.id, { path: 'moved.svg' });
 		await queueMove(db, (await drawingById(db, renamed.id))!, 'renamed.svg');
@@ -270,7 +230,6 @@ describe('moving what a source never sent into another source', () => {
 
 		expect(await moving(db, seen)).toBe('nothing-to-move');
 
-		// Nothing touched, on either side: the source is still here holding both.
 		expect(await db.drawings.where('connectionId').equals(BOB.connectionId).count()).toBe(0);
 		expect((await db.syncState.get(ADA.connectionId))?.detached).toBeDefined();
 		expect((await drawingById(db, renamed.id))?.path).toBe('moved.svg');
@@ -279,10 +238,6 @@ describe('moving what a source never sent into another source', () => {
 
 	it('refuses to move a source whose files have not been checked against its remote', async () => {
 		const db = await twoSources();
-		// A whole library, pushed and clean, resumed from an earlier bind. Until
-		// `verifyResume` has looked for the files, "clean, with a remote id" is a
-		// memory and every row reads as unsent (`Unsynced.unverified`) — and a
-		// move made on that would copy the lot into a stranger's account.
 		await pushed(db, 'one.svg');
 		await pushed(db, 'two.svg');
 		await db.syncState.update(ADA.connectionId, { resumeUnverified: true });
@@ -306,8 +261,6 @@ describe('moving what a source never sent into another source', () => {
 		});
 		const seen = await detached(db);
 
-		// A save of `held` that the store would not take, found by the settle
-		// immediately before this: the row is not the whole of what was written.
 		expect(
 			await moveUnsyncedTo(db, {
 				connectionId: ADA.connectionId,
@@ -318,7 +271,6 @@ describe('moving what a source never sent into another source', () => {
 		).toBe('holding');
 
 		expect((await drawingById(db, going.id))?.connectionId).toBe(BOB.connectionId);
-		// Left where its editor can still write into it, under a source that stays.
 		expect((await drawingById(db, held.id))?.connectionId).toBe(ADA.connectionId);
 		expect((await db.syncState.get(ADA.connectionId))?.detached).toBeDefined();
 	});

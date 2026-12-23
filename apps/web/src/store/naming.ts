@@ -11,16 +11,6 @@ import {
 } from '@skysa/storage';
 
 /**
- * Finding a free name for a drawing, shared by every writer that puts one
- * somewhere it might already be occupied.
- *
- * Shared rather than written twice because the hard part is not the naming, it
- * is the comparison, and getting that wrong in one writer is as bad as getting
- * it wrong in all of them: the whole point is that two drawings never end up at
- * one path.
- */
-
-/**
  * How two names are compared when the question is whether they are the same
  * file — which is the only question asked here.
  *
@@ -41,12 +31,7 @@ import {
  */
 export const foldPath = (path: string): string => foldName(normalizePath(path));
 
-/** The name without its `.svg`, which is what `uniqueFilename` takes. */
 const stemOf = (filename: string): string =>
-	// Case-insensitively: `.SVG` is ordinary from Windows tools, and matching it
-	// exactly would leave the extension in the stem to be slugified into the
-	// name — `Report.SVG` becoming `report-svg.svg`. `titleFromFilename` in core
-	// asks the same question the same way, through `isDrawingName`.
 	foldName(filename).endsWith(DRAWING_EXTENSION)
 		? filename.slice(0, -DRAWING_EXTENSION.length)
 		: filename;
@@ -72,16 +57,6 @@ export const freeName = (wanted: string, taken: Iterable<string>): string =>
 export const freePath = (wanted: string, taken: Iterable<string>): string => {
 	if (!occupied(wanted, taken)) return wanted;
 
-	// Only the names in the folder it is landing in. `uniqueFilename` compares
-	// bare filenames, so paths from anywhere else would have it stepping over
-	// names that are not actually in its way.
-	//
-	// Folded, like everything else here. Comparing the folders exactly would
-	// drop the very entry the check above just found — its folder spelled
-	// `Archive` where this one says `archive` — leaving `freeName` nothing to
-	// avoid, so it would hand back the path this function has already proved is
-	// taken. A check that fails open at the moment it finds something is worse
-	// than no check: the caller is entitled to believe the answer.
 	const folder = foldPath(parentPath(wanted));
 	const siblings = [...taken]
 		.filter((path) => foldPath(parentPath(path)) === folder)

@@ -61,7 +61,6 @@ export const lazily = (db: DrawDatabase, id: string, text: string): Promise<Draw
 		return row;
 	});
 
-/** Text as character data: what would end it or start markup in it, escaped. */
 const escaped = (text: string): string =>
 	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

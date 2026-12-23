@@ -77,7 +77,6 @@ describe('a file as this device holds it', () => {
 		expect((await db.fileBytes.get(['c1', 'a']))?.lastUsedAt).toBe(1000);
 		await heldFile(db, 'c1', 'a', 1000 + TOUCH_AFTER_MS);
 		expect((await db.fileBytes.get(['c1', 'a']))?.lastUsedAt).toBe(1000 + TOUCH_AFTER_MS);
-		// The bytes come back unharmed by the write.
 		expect(text((await db.fileBytes.get(['c1', 'a']))?.bytes)).toBe('a');
 	});
 
@@ -232,7 +231,6 @@ describe('the cache budget', () => {
 		await cached(db, 'u', { connectionId: 'unsure' });
 		await cached(db, 'a', { lastUsedAt: 50 });
 
-		// Not counted: the cache alone is within ten.
 		expect(await evictCache(db, 10)).toBe(0);
 		expect(await evictCache(db, 0)).toBe(1);
 		expect(await heldIds(db)).toEqual(['d', 'u']);

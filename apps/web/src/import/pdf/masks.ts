@@ -31,12 +31,6 @@ import {
 } from './walk.js';
 
 /**
- * A PDF page's soft masks and stencils (`page.ts`): a soft mask's group
- * walked into a `<mask>`, and a picture used as a stencil a mask of its bits
- * over the fill.
- */
-
-/**
  * A picture used as a stencil, on the unit square of each of `placements` in
  * user space: the fill painted through a mask of its bits, the mask written
  * once in the scope and used each time.
@@ -56,13 +50,11 @@ export const paintStencil = (
 		const defs = context.defined.has(defined)
 			? ''
 			: `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"><image href="${escape(href)}" width="1" height="1" preserveAspectRatio="none"/></mask>`;
-		// Upside down in user space, as a picture is.
 		const placed = transform(transform(save(sofar), placement), [1, 0, 0, -1, 0, 1]);
 		const painted = paintPath(placed, UNIT_SQUARE, 'nonzero', false, context, {
 			attributes: ` mask="url(#${id})"`,
 			defs,
 		});
-		// Defined once it is written: a stencil painted with nothing is not.
 		if (painted.written !== placed.written) context.defined.add(defined);
 		return restore(painted);
 	}, walk);
@@ -121,9 +113,6 @@ export const beginGroup: Handler = (walk, args, _index, context) => {
 	const opened = isSoftMaskGroup(args)
 		? beginMask(saved, options.smask, context)
 		: {
-				// A transparency group is composited with the alpha it was painted
-				// with, and its content starts opaque: carried here into each
-				// element's own opacity, which is the same where they do not overlap.
 				...withGraphics(saved, {
 					groupAlpha: walk.graphics.groupAlpha * walk.graphics.fillAlpha,
 					fillAlpha: 1,
@@ -131,8 +120,6 @@ export const beginGroup: Handler = (walk, args, _index, context) => {
 				}),
 				groups: [...saved.groups, undefined],
 			};
-	// Its box, in the form's space, which the form's matrix, applied
-	// next, takes to the page's, clips it.
 	return setClip(
 		opened,
 		rectangle(numbersOf(options.bbox)),
@@ -141,7 +128,6 @@ export const beginGroup: Handler = (walk, args, _index, context) => {
 	);
 };
 
-/** A soft mask's transfer function, as pdf.js hands it over: the value each of 256 maps to; `undefined` for none, and `false` for one that is not that. */
 const transferOf = (transferMap: unknown): readonly number[] | false | undefined => {
 	if (transferMap === undefined || transferMap === null) return undefined;
 	const table = numbersOf(transferMap);
@@ -150,11 +136,6 @@ const transferOf = (transferMap: unknown): readonly number[] | false | undefined
 		: false;
 };
 
-/**
- * A soft mask's group begun (`beginGroup`). A luminosity mask's backdrop is
- * under its content where it is not black, and where the mask has a transfer
- * function, which maps black too.
- */
 const beginMask = (walk: Walk, smask: unknown, context: Context): Walk => {
 	const { subtype, backdrop, transferMap } =
 		typeof smask === 'object' && smask !== null
@@ -182,7 +163,6 @@ const beginMask = (walk: Walk, smask: unknown, context: Context): Walk => {
 		serial: walk.serial + 1,
 		groups: [...walk.groups, capture],
 		run: { ...walk.run, body: '' },
-		// A transfer function that is not a table of 256 is not one the walk can write.
 		effectsDropped: walk.effectsDropped || transfer === false,
 	};
 	const color = typeof backdrop === 'string' ? backdrop : '#000000';
@@ -208,7 +188,6 @@ export const endGroup: Handler = (walk, args, _index, context) => {
 	return {
 		...ended,
 		run: { ...ended.run, body: capture.outer },
-		// Written again where the mask is defined, and counted there.
 		written: ended.written - content.length,
 		pendingMask: {
 			serial: capture.serial,

@@ -1,5 +1,6 @@
 import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { db } from '../../src/store/db.js';
@@ -8,16 +9,12 @@ import { createDrawing, renameDrawing } from '../../src/store/drawings.js';
 import { useDrawingSearch } from '../../src/store/hooks.js';
 import type * as Search from '../../src/store/search.js';
 
-/**
- * The index behind a search (`useDrawingSearch`, docs/ARCHITECTURE.md §7,
- * "Search"): made as the field takes the cursor, from every drawing in every
- * source, following them while it is open, and let go when the field has
- * neither the cursor nor a query.
- */
+const made = vi.hoisted(() => ({
+	indexes: 0,
+	stops: 0,
+	stale: undefined as Promise<void> | undefined,
+}));
 
-const made = vi.hoisted(() => ({ indexes: 0, stops: 0 }));
-
-/** Where set, a big drawing's words are not read until it is let through. */
 const gate = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined }));
 
 vi.mock('../../src/store/digest.js', async (importOriginal) => {
@@ -38,6 +35,19 @@ vi.mock('../../src/store/search.js', async (importOriginal) => {
 		createDrawingSearch: (): Search.DrawingSearch => {
 			made.indexes += 1;
 			const search = actual.createDrawingSearch();
+			const stale = made.stale;
+			made.stale = undefined;
+			if (stale !== undefined)
+				return {
+					refresh: async () => {
+						await stale;
+						return true;
+					},
+					stop: () => {
+						made.stops += 1;
+					},
+					find: () => [{ drawing: { title: 'Stale' } } as Search.DrawingHit],
+				};
 			return {
 				...search,
 				stop: () => {
@@ -51,6 +61,7 @@ vi.mock('../../src/store/search.js', async (importOriginal) => {
 
 afterEach(() => {
 	gate.held = undefined;
+	made.stale = undefined;
 });
 
 const titles = (hits: readonly Search.DrawingHit[] | undefined) =>
@@ -73,7 +84,6 @@ describe('the index behind a search', () => {
 	it('is made as the field takes the cursor, and answers from every source', async () => {
 		made.indexes = 0;
 		const here = await createDrawing(db, { title: 'Harbour here', folderPath: 'trips' });
-		// Another source's drawing, of the same id: two sources can each hold one.
 		await db.drawings.put({
 			...here,
 			connectionId: 'c1',
@@ -148,5 +158,49 @@ describe('the index behind a search', () => {
 		await waitFor(() => {
 			expect(titles(result.current)).toEqual(['Holiday']);
 		});
+	});
+
+	it('drops a late answer from a search that has been replaced', async () => {
+		made.indexes = 0;
+		const late = Promise.withResolvers<void>();
+		made.stale = late.promise;
+		await createDrawing(db, { title: 'Anything' });
+		const { result, rerender } = searching({ query: 'any', focused: true });
+		await waitFor(() => {
+			expect(made.indexes).toBe(1);
+		});
+		rerender({ query: '', focused: false });
+		rerender({ query: 'any', focused: true });
+		await waitFor(() => {
+			expect(titles(result.current)).toEqual(['Anything']);
+		});
+		await act(async () => {
+			late.resolve();
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(titles(result.current)).toEqual(['Anything']);
+	});
+
+	it('is stopped once when the field goes, not when StrictMode subscribes again', async () => {
+		made.stops = 0;
+		await createDrawing(db, { title: 'Anything' });
+		const { result, unmount } = renderHook(() => useDrawingSearch('any', true), {
+			wrapper: StrictMode,
+		});
+		await waitFor(() => {
+			expect(titles(result.current)).toEqual(['Anything']);
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(made.stops).toBe(0);
+		unmount();
+		await waitFor(() => {
+			expect(made.stops).toBe(1);
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(made.stops).toBe(1);
 	});
 });

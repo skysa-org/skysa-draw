@@ -28,10 +28,8 @@ export type LibraryPlace = 'screen' | 'drawer';
 export const hasTabs = (place: LibraryPlace, sizeClass: SizeClass): boolean =>
 	place === 'screen' && sizeClass === 'expanded';
 
-/** The sources on this device, in the order the tabs show them, as they change. */
 const useSources = () => inOrder(useConnectedSources() ?? []);
 
-/** The search field, holding what is typed in it, which goes when the field does. */
 const LibrarySearch = ({
 	fieldRef,
 	onDismiss,
@@ -59,7 +57,6 @@ const LibrarySearch = ({
 	);
 };
 
-/** The open drawing's name for the path bar, once its row is read. */
 const useDrawingName = (id: string | undefined): string | undefined => {
 	const found = useDrawing(id ?? '');
 	if (id === undefined || typeof found === 'string') return undefined;
@@ -107,45 +104,27 @@ export const Library = ({
 	place: LibraryPlace;
 	sizeClass: SizeClass;
 	folderPath: string;
-	/** The drawing open, if one is. */
 	openId?: string | undefined;
-	/** How many times the app's URL has asked for the code field (`useEnterCode`). */
 	enterCode: number;
 	searchWanted?: boolean;
 	onSearchTaken?: () => void;
-	/** The path bar's panel open, and how one is opened or put away (`useLayers`). */
 	panel: LibraryPane | null;
 	onPanel: (panel: LibraryPane | null, how?: Readonly<{ inPlace?: boolean }>) => void;
 	onOpenFolder: (path: string) => void;
 	onOpenDrawing: (id: string) => void;
-	/** A folder deleted, for the notice that offers it back (`useUndoDelete`). */
 	onFolderDeleted?: (deleted: DeletedFolder) => void;
-	/** A drawing chosen from the search, in the source that now shows. */
 	onFound: (drawing: FoundDrawing) => void;
-	/** What comes after the drawings on an expanded screen: the drawing pane. */
 	aside?: ReactNode;
 }>) => {
 	const tabs = hasTabs(place, sizeClass);
-	// Back to exactly here from the provider's consent page, minus the outcome
-	// of any connect before this one.
 	const returnTo = returnPath(useRouterState({ select: (state) => state.location.href }));
 	const sources = useSources();
 	const showing = sources.find((source) => source.active);
 	const reconnect = useNeedsReconnect();
 	const drawingName = useDrawingName(openId);
 	const fieldRef = useRef<HTMLInputElement>(null);
-	// The account panel's place at the head of the folders' column, once it is
-	// drawn: state, so the tabs draw the panel into it once it is there.
 	const [accountIn, setAccountIn] = useState<HTMLDivElement | null>(null);
 
-	// A source shown or a folder opened puts the panel away by the step it
-	// is (`go` in `useAddress`): the place it leaves is the entry Back comes to.
-
-	// The URL asking for the code field (`?enter=code`): the `+` that has it is
-	// in the sources' panel, which opens for it, in the entry that asked rather
-	// than as a step over it: the entry before would be the address still
-	// asking, and Back to it would open the panel again, for good. A drawer
-	// opened later does not take an ask the screen took before it.
 	const codeWas = useRef(place === 'screen' ? 0 : enterCode);
 	useEffect(() => {
 		if (enterCode <= codeWas.current) return;
@@ -153,14 +132,12 @@ export const Library = ({
 		if (!tabs) onPanel('sources', { inPlace: true });
 	}, [enterCode, tabs, onPanel]);
 
-	// The tabs' field is always there: the key's ask only puts the cursor in it.
 	useEffect(() => {
 		if (!tabs || !searchWanted) return;
 		onSearchTaken?.();
 		fieldRef.current?.focus();
 	}, [tabs, searchWanted, onSearchTaken]);
 
-	// Named by source only where there is more than one to tell apart.
 	const sourceName = (connectionId: string): string | undefined => {
 		if (sources.length < 2) return undefined;
 		const source = sources.find((each) => each.connectionId === connectionId);

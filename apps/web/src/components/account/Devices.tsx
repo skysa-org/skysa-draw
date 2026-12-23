@@ -1,5 +1,13 @@
-import { answer, type ApiClient, type Asked, credentialFor, type Grant } from '@skysa/client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+	answer,
+	type ApiClient,
+	type Asked,
+	createStore,
+	credentialFor,
+	type Grant,
+} from '@skysa/client';
+import { cell } from '@skysa/storage';
+import { useState, useSyncExternalStore } from 'react';
 
 import { failedAt, saying } from '../../errors/reached.js';
 import { t } from '../../i18n/t.js';
@@ -10,7 +18,6 @@ import type { Client } from './clients.js';
 import { InfoSheet } from './Question.js';
 import { when } from './statusWords.js';
 
-/** The client, presenting the credential this device holds for one source. */
 const withHeld = async (
 	database: DrawDatabase,
 	client: Client,
@@ -20,6 +27,53 @@ const withHeld = async (
 	return held === undefined ? undefined : client.withCredential(held.credential);
 };
 
+export interface Grants {
+	readonly get: () => Asked<Grant[]>;
+	readonly subscribe: (listener: () => void) => () => void;
+	readonly refresh: () => void;
+}
+
+export const createGrants = (ask: () => Promise<Asked<Grant[]>>): Grants => {
+	const grants = createStore<Asked<Grant[]>>({ kind: 'asking' });
+	const question = cell(0);
+	const looking = cell(0);
+	const refresh = () => {
+		question.current += 1;
+		const mine = question.current;
+		void ask().then((next) => {
+			if (question.current === mine) grants.set(next);
+		});
+	};
+	return {
+		get: grants.get,
+		subscribe: (listener) => {
+			const stop = grants.subscribe(listener);
+			looking.current += 1;
+			if (looking.current === 1) refresh();
+			return () => {
+				stop();
+				looking.current -= 1;
+				if (looking.current === 0) question.current += 1;
+			};
+		},
+		refresh,
+	};
+};
+
+const askGrants = (
+	database: DrawDatabase,
+	client: Client,
+	connectionId: string
+): Promise<Asked<Grant[]>> =>
+	withHeld(database, client, connectionId)
+		.then((authed) => (authed === undefined ? undefined : authed.grants()))
+		.then((result): Asked<Grant[]> =>
+			result === undefined || !result.ok
+				? { kind: 'unreachable' }
+				: { kind: 'answered', value: result.value }
+		)
+		.catch((): Asked<Grant[]> => ({ kind: 'unreachable' }));
+
 /**
  * The devices holding a source's connection, as the server lists them. The
  * device list shows them; the disconnect question counts them, since what it
@@ -27,40 +81,19 @@ const withHeld = async (
  */
 export const useGrants = (client: Client, connectionId: string) => {
 	const database = useDb();
-	const [grants, setGrants] = useState<Asked<Grant[]>>({ kind: 'asking' });
-
-	// Only the newest question's answer is kept, and none once the source has
-	// changed or the panel has gone. A slow answer about one source landing
-	// under another's name is a list of grant ids the source on screen has
-	// never heard of, each with a Remove button.
-	const question = useRef(0);
-	const ask = useCallback(() => {
-		question.current += 1;
-		const mine = question.current;
-		const settle = (next: Asked<Grant[]>) => {
-			if (question.current === mine) setGrants(next);
-		};
-		void withHeld(database, client, connectionId)
-			.then((authed) => (authed === undefined ? undefined : authed.grants()))
-			.then((result) => {
-				settle(
-					result === undefined || !result.ok
-						? { kind: 'unreachable' }
-						: { kind: 'answered', value: result.value }
-				);
-			})
-			.catch(() => {
-				settle({ kind: 'unreachable' });
-			});
-	}, [client, database, connectionId]);
-	useEffect(() => {
-		ask();
-		return () => {
-			question.current += 1;
-		};
-	}, [ask]);
-
-	return { grants, ask };
+	const fresh = () => ({
+		database,
+		client,
+		connectionId,
+		store: createGrants(() => askGrants(database, client, connectionId)),
+	});
+	const [held, setHeld] = useState(fresh);
+	const same =
+		held.database === database && held.client === client && held.connectionId === connectionId;
+	const current = same ? held : fresh();
+	if (!same) setHeld(current);
+	const grants = useSyncExternalStore(current.store.subscribe, current.store.get);
+	return { grants, ask: current.store.refresh };
 };
 
 /**
@@ -74,7 +107,6 @@ export const stillSignedIn = (grants: Asked<Grant[]>): number | undefined =>
 
 const devicesLine = (count: number): string => t('account.devices.count', { count });
 
-/** Taking a device off the connection, and what went wrong if it did not come off. */
 const useRevoke = (client: Client, connectionId: string, onChanged: () => void) => {
 	const database = useDb();
 	const [busy, setBusy] = useState<string | null>(null);
@@ -82,11 +114,6 @@ const useRevoke = (client: Client, connectionId: string, onChanged: () => void) 
 	const revoke = (grantId: string) => {
 		setBusy(grantId);
 		setProblem(null);
-		// Each half labeled as it is called: the credential is read from this
-		// device and the grant is revoked on the server, and a failure of the
-		// first has nothing to do with a connection. The device half runs
-		// strictly before the server is asked, which is what lets its wording say
-		// that nothing was removed.
 		void failedAt('device', () => withHeld(database, client, connectionId))
 			.then((authed) =>
 				authed === undefined
@@ -106,8 +133,6 @@ const useRevoke = (client: Client, connectionId: string, onChanged: () => void) 
 						answered: t('account.devices.failed.answered'),
 						unreachable: t('account.devices.failed.unreachable'),
 						device: t('account.devices.failed.device'),
-						// Neither call, so it happened after the revoke had already
-						// done whatever it did.
 						unknown: t('account.devices.failed.unknown'),
 					})
 				);
@@ -119,11 +144,6 @@ const useRevoke = (client: Client, connectionId: string, onChanged: () => void) 
 	return { busy, problem, revoke };
 };
 
-/**
- * What a device's row says of it: what its browser called it, where it called
- * it anything, when it was last used, and whether the server has signed it out
- * for being idle.
- */
 const deviceRow = ({ device, lastUsedAt, expired }: Grant): string => {
 	const used = when(lastUsedAt);
 	if (device === undefined) {
@@ -136,7 +156,6 @@ const deviceRow = ({ device, lastUsedAt, expired }: Grant): string => {
 		: t('account.devices.named', { device, when: used });
 };
 
-/** A row per other device, each with its Remove, and what went wrong with one. */
 const DeviceRows = ({
 	others,
 	revoking,
@@ -194,30 +213,14 @@ export const Devices = ({
 	onChanged,
 }: Readonly<{
 	client: Client;
-	/**
-	 * Which source these are the devices of. Named rather than looked up: it
-	 * pins every call in this component to one source, rather than re-reading
-	 * "whichever is in front" between asking and revoking.
-	 */
 	connectionId: string;
-	/**
-	 * Asked by the panel (`useGrants`), keyed by the same source, which is what
-	 * keeps the list from staying on the previous source's devices after a
-	 * switch, with a Remove sending a grant id the new connection has never
-	 * heard of. The panel's because the disconnect question counts them too.
-	 */
 	grants: Asked<Grant[]>;
-	/** A device was removed: ask again. */
 	onChanged: () => void;
 }>) => {
 	const revoking = useRevoke(client, connectionId, onChanged);
 	const [open, setOpen] = useState(false);
 
-	// This one is not listed: it cannot be removed from itself (disconnecting
-	// is that), and "this device" is the one thing about it the user knows.
 	const others = (answer(grants) ?? []).filter((grant) => !grant.current);
-	// Kept open after the last other device is removed, saying so, rather than
-	// taken away from under the focus.
 	if (others.length === 0 && !open) return null;
 
 	return (

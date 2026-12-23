@@ -8,13 +8,6 @@ import { readPsdDrawing } from '../../src/import/formats/psdRead.js';
 import { textBodyOf } from '../../src/import/formats/psdText.js';
 import { drawingText, type ImportedDrawing, type ImportedLayer } from '../../src/import/layers.js';
 
-/**
- * A Photoshop text layer opened as the editor's own text (§7, "Import"),
- * each file written here by `ag-psd` itself rather than kept as bytes in the
- * repository.
- */
-
-/** A text layer, its pixels one colour over its bounds, as Photoshop keeps a text's. */
 const textLayer = (
 	text: LayerTextData,
 	bounds: Readonly<{ left: number; top: number; width: number; height: number }> = {
@@ -55,7 +48,6 @@ const STYLE = {
 	fillColor: { r: 200, g: 30, b: 10 },
 };
 
-/** The drawing's one `<text>`, as the editor opens it. */
 const openedText = (drawing: ImportedDrawing) => {
 	const document = openDocument(drawingText(drawing, 'Poster'));
 	const text = document?.root.querySelector('text');
@@ -103,7 +95,6 @@ describe('a Photoshop text layer', () => {
 			),
 		]);
 
-		// A blank line is the next line's extra leading, as the text tool writes one.
 		expect(vectorBody(auto.layers[0])).toContain(
 			'>One<tspan x="20" dy="1.2em">Two</tspan><tspan x="20" dy="2.4em">Four</tspan></text>'
 		);
@@ -320,7 +311,6 @@ describe('a Photoshop text layer', () => {
 					shapeType: 'box',
 					boxBounds: [0, 0, 100, 60],
 				},
-				// Two lines of ink, where the text has one.
 				{ left: 50, top: 12, width: 100, height: 44 }
 			),
 		]);
@@ -439,7 +429,6 @@ describe('a Photoshop text layer', () => {
 	});
 });
 
-/** The text's markup from text data built by hand, as a file may hold it whatever its types. */
 const readOf = (
 	data: Record<string, unknown>,
 	ink?: Readonly<{ x: number; y: number; width: number; height: number }>
@@ -458,7 +447,6 @@ const bodyOf = (
 	return read;
 };
 
-/** The editor's lines of a body, opened as the editor opens a drawing. */
 const linesOfBody = (body: string): readonly string[] => {
 	const document = openDocument(
 		drawingText({ size: { width: 200, height: 100 }, layers: [{ kind: 'vector', body }] })

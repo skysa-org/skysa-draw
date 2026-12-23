@@ -1,5 +1,5 @@
 import { parentPath, ROOT } from '@skysa/storage';
-import { type RefObject, useDeferredValue, useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useDeferredValue, useId, useRef, useState } from 'react';
 
 import { t } from '../../i18n/t.js';
 import { showConnection } from '../../store/connection.js';
@@ -67,7 +67,6 @@ export interface SearchFieldProps {
 	readonly onFocusChange?: (focused: boolean) => void;
 }
 
-/** What the list says about itself, above the matches or instead of them. */
 const statusFor = (query: string, results: readonly DrawingHit[] | undefined): string => {
 	if (results === undefined) return t('search.searching');
 	if (results.length === 0) return t('search.noMatch', { query });
@@ -83,10 +82,8 @@ const statusFor = (query: string, results: readonly DrawingHit[] | undefined): s
  */
 export const SEARCH_SHOWN = 50;
 
-/** The matched words marked in place, with `<mark>`, which forced colours keep. */
 const Excerpt = ({ hit }: { hit: DrawingHit }) => (
 	<span className="search-excerpt">
-		{/* The runs are one string decomposed, in order: where they sit is the only key. */}
 		{hit.excerpt.map((run, index) =>
 			run.hit ? (
 				<mark key={`${String(index)}:${run.text}`}>{run.text}</mark>
@@ -97,21 +94,28 @@ const Excerpt = ({ hit }: { hit: DrawingHit }) => (
 	</span>
 );
 
-/** The folder a drawing is in, as a row says it: its path, or the root's name. */
 const folderLabel = (drawing: FoundDrawing): string => {
 	const folder = parentPath(drawing.path);
 	return folder === ROOT ? t('folders.all') : folder;
 };
 
-/**
- * A drawing in the list: a match, with its excerpt, or one opened lately. The
- * row is the option, with nothing focusable in it.
- */
+const scrollNearest = (element: Element | null) => {
+	element?.scrollIntoView({ block: 'nearest' });
+};
+
+const scrollers = new WeakMap<FoundDrawing, (element: Element | null) => void>();
+
+const scrollerFor = (drawing: FoundDrawing): ((element: Element | null) => void) =>
+	scrollers.get(drawing) ??
+	scrollers.set(drawing, scrollNearest.bind(undefined)).get(drawing) ??
+	scrollNearest;
+
 const Row = ({
 	id,
 	drawing,
 	hit,
 	active,
+	scrollTo,
 	sourceName,
 	onChoose,
 	onPoint,
@@ -120,11 +124,13 @@ const Row = ({
 	drawing: FoundDrawing;
 	hit: DrawingHit | undefined;
 	active: boolean;
+	scrollTo: (element: Element | null) => void;
 	sourceName: SearchFieldProps['sourceName'];
 	onChoose: (drawing: FoundDrawing) => void;
 	onPoint: (event: { clientX: number; clientY: number }) => void;
 }) => (
 	<li
+		ref={active ? scrollTo : undefined}
 		id={id}
 		role="option"
 		aria-selected={active}
@@ -136,8 +142,6 @@ const Row = ({
 		onMouseMove={onPoint}
 	>
 		<span className="search-title">{titleShown(drawing.title)}</span>
-		{/* Which source and which folder: the list crosses all of them, and two
-		    drawings can share a name. */}
 		<span className="search-meta">
 			{[sourceName?.(drawing.connectionId), folderLabel(drawing)]
 				.filter((part) => part !== undefined)
@@ -147,7 +151,6 @@ const Row = ({
 	</li>
 );
 
-/** What the list offers: while there is a search, its matches; before, the drawings opened lately. */
 const offered = (
 	query: string,
 	asked: string,
@@ -155,13 +158,9 @@ const offered = (
 	recent: readonly FoundDrawing[] | undefined
 ) => {
 	const typed = query.trim() !== '';
-	// Both: the answers are for `asked`, and an empty field is no search
-	// whatever was last asked.
 	const searching = typed && asked.trim() !== '';
 	const hits = searching ? (results ?? []).slice(0, SEARCH_SHOWN) : [];
 	const recents = typed ? [] : (recent ?? []);
-	// The first letter, its answers a draw behind it: where the drawings opened
-	// lately were listed, the list stays, empty, until the answers fill it.
 	const waiting = typed && !searching && (recent?.length ?? 0) > 0;
 	return {
 		searching,
@@ -199,19 +198,11 @@ export const SearchField = ({
 	const id = useId();
 
 	const { searching, waiting, hits, options } = offered(query, asked, results, recent);
-	// A search that matched nothing is still a list, which says so; no drawings
-	// opened lately are none.
 	const listed = open && (searching || waiting || options.length > 0);
 	const cursor = options.length === 0 ? 0 : Math.min(at, options.length - 1);
 	const active = listed ? options[cursor] : undefined;
 	const optionId = (drawing: FoundDrawing) => `${id}-${drawingRef(drawing)}`;
-
-	// The highlight is an `aria-activedescendant`, so nothing scrolls it into view by itself.
-	useEffect(() => {
-		if (active === undefined) return;
-		document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- `optionId` is `id` and `active`
-	}, [active, id]);
+	const scrollTo = active === undefined ? scrollNearest : scrollerFor(active);
 
 	const close = () => {
 		onQuery('');
@@ -222,12 +213,10 @@ export const SearchField = ({
 
 	const choose = (drawing: FoundDrawing) => {
 		close();
-		// Put away, so a phone's keyboard goes with the list.
 		field.current?.blur();
 		onChoose?.(drawing);
 	};
 
-	/** Back to the top as the list comes back: Enter opens what it is on. */
 	const reopen = () => {
 		if (!open) setAt(0);
 		setOpen(true);
@@ -259,14 +248,12 @@ export const SearchField = ({
 					}}
 					onClick={reopen}
 					onBlur={(event) => {
-						// Not when the window lost the focus and the field kept it.
 						if (!document.hasFocus() && document.activeElement === event.currentTarget)
 							return;
 						onFocusChange?.(false);
 					}}
 					onKeyDown={(event) => {
 						if (event.key === 'Escape') {
-							// The field's: not also a drawer's the field is in.
 							event.preventDefault();
 							close();
 							return;
@@ -292,9 +279,6 @@ export const SearchField = ({
 
 			{listed && (
 				<div className="search-results">
-					{/* Spoken when it changes, and always here while the list is,
-					    empty when there is nothing to say: a region that appears
-					    with its words already in it is often not spoken. */}
 					<p className="search-status" role="status">
 						{searching ? statusFor(asked, results) : ''}
 					</p>
@@ -317,6 +301,7 @@ export const SearchField = ({
 									drawing={drawing}
 									hit={hits[index]}
 									active={index === cursor}
+									scrollTo={scrollTo}
 									sourceName={sourceName}
 									onChoose={choose}
 									onPoint={(event) => {
@@ -350,9 +335,7 @@ export const DrawingSearchField = ({
 	...props
 }: Omit<SearchFieldProps, 'results' | 'recent' | 'asked' | 'onFocusChange' | 'onChoose'> &
 	Readonly<{
-		/** The drawing on screen, as a `drawingRef`, if one is. */
 		showing?: string | undefined;
-		/** A drawing to open, in the source that now shows. */
 		onOpen: (drawing: FoundDrawing) => void;
 	}>) => {
 	const db = useDb();
@@ -373,7 +356,6 @@ export const DrawingSearchField = ({
 					onOpen(drawing);
 					return;
 				}
-				// A source this device no longer has opens nothing.
 				showConnection(db, drawing.connectionId).then(
 					(shown) => {
 						if (shown) onOpen(drawing);

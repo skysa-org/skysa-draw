@@ -14,15 +14,11 @@ import { dexieDevice } from '../support/dexieDevice.js';
 import { svgOf } from '../support/drawingRows.js';
 import { bound, editArmed, started } from '../support/scheduler.js';
 
-// A sync failing, over this app's database and with its own scheduler: the
-// suite the kit runs over the ports in memory (`scheduler.failures.test.ts`).
 describeFailures('over the app’s database', dexieDevice);
 
 afterEach(stopSchedulers);
 
 describe('failures, in this app', () => {
-	// This app's own allowance (`MAX_OP_ATTEMPTS`), which its port hands the
-	// scheduler (`ClientStore.maxAttempts`).
 	it('gives an op eight tries by default', async () => {
 		const db = await bound();
 		const drawing = await createDrawing(db, { title: 'Stuck' });
@@ -44,15 +40,11 @@ describe('failures, in this app', () => {
 		expect(phases).toEqual([...Array<SyncPhase>(8).fill('retrying'), 'attention']);
 	});
 
-	// This app's row keeps what the account is called beside the sync's own
-	// fields, each written by a different writer.
 	it('keeps what the account is called, through a sync and through the re-scan', async () => {
 		const db = await bound();
 		await db.syncState.update('c1', { displayName: 'ada@example.com' });
 		const h = started(db);
 		await reaches(h.scheduler, 'idle');
-		// A token, a root, a cursor and a time have all been written to the
-		// row by now, each by a different writer.
 		const synced = await db.syncState.get('c1');
 		expect(synced?.accessToken).toBeDefined();
 		expect(synced?.rootId).toBeDefined();
@@ -81,16 +73,11 @@ describe('failures, in this app', () => {
 				await nextTimer(h);
 			}, Promise.resolve());
 			expect(h.scheduler.status().phase).toBe('attention');
-			// The outage ends.
 			h.remote.fake.setFault(undefined);
 			return { ...h, drawing };
 		};
 
-		// A row this app's database holds from a later version of it.
 		it('names a row this version cannot read as one, not by a kind it has no words for (skysa-notes #447)', async () => {
-			// A kind a later version queued: the engine fails it until the push
-			// stops on it, and the panel has a sentence for `malformed`, where
-			// it had none for the row's own kind.
 			const db = await bound();
 			const h = started(db, { maxAttempts: 2 });
 			await reaches(h.scheduler, 'idle');
@@ -113,12 +100,9 @@ describe('failures, in this app', () => {
 			});
 		});
 
-		// Over this app's database, whose transaction is made to fail.
 		it('is not left looking busy when trying it again fails', async () => {
 			const h = await blockedHarness({ blockedRetryMs: 0 });
 			const original = h.db.transaction.bind(h.db);
-			// Only the one that gives the op its attempts back, which is over the
-			// queue alone; the sync store's own span several tables.
 			const transaction = vi
 				.spyOn(h.db, 'transaction')
 				.mockImplementation(((...args: unknown[]) =>

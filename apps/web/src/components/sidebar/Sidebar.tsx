@@ -21,10 +21,8 @@ export const Sidebar = ({
 	onFolderDeleted,
 }: Readonly<{
 	folderPath: string;
-	/** What goes over the folders, where the frame puts something there. */
 	head?: ReactNode;
 	onOpen: (path: string) => void;
-	/** A folder deleted, for the notice that offers it back (`useUndoDelete`). */
 	onFolderDeleted?: (deleted: DeletedFolder) => void;
 }>) => {
 	const tree = useFolderTree();

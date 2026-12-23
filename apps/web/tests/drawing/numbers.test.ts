@@ -8,8 +8,6 @@ import {
 	roundTo,
 } from '../../src/drawing/numbers.js';
 
-/** How the editor writes a number into the file (`numbers.ts`): one rule for every tool. */
-
 describe('roundTo', () => {
 	it('rounds to the places asked for', () => {
 		expect(roundTo(1.23456, 3)).toBe(1.235);

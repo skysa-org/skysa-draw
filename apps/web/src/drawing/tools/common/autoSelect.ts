@@ -1,75 +1,19 @@
 import { clipBaseOf } from '../../document/clip.js';
+import { layerElementsOf } from '../../document/layers.js';
 import type { LayerInfo } from '../../document/model.js';
+import type { Point } from '../../geometry.js';
 import { coverageAt } from '../raster/probe.js';
+import { imageOf } from '../raster/surface.js';
 import type { PointerSample, Tool, ToolContext } from '../types.js';
 import type { Measure } from '../vector/measure.js';
-import { elementAt, onSelectionHandle } from '../vector/select.js';
+import { HIT_SLOP_PX, hitsAt, onSelectionHandle } from '../vector/select.js';
 import { movesWith } from './layersMove.js';
+import { masksIn, SEEN } from './maskAt.js';
 
-/**
- * The move tool's Auto-Select (docs/decisions/0004-the-interface.md), as
- * Photoshop's, in either of the modes of the menu beside it
- * (`ToolOptions.autoSelectMode`): with it on, a press picks the topmost layer
- * that has something under the pointer, or in Group mode the outermost group
- * that layer is in, the viewport makes it the active layer, and the press
- * goes on as the move tool's on that layer (`Tool.pick`), which for a group
- * moves it whole (`layersMove.ts`). Ctrl or ⌘ held as the press begins does
- * the other, so with it off they pick for that press, in the mode chosen,
- * and with it on they keep the active layer, as Photoshop's Ctrl and ⌘ do.
- *
- * The walk is the paint order from the top down, into every group, a group
- * itself never found, since what is under the pointer is a layer's paint; a
- * group is picked only in Group mode, for the layer found in it, and is
- * otherwise moved whole by choosing it in the panel. A hidden layer is passed
- * over, and so is every layer of a hidden group. A layer has something under
- * the pointer where it is more than half opaque there, as seen: Photoshop's
- * line, under which its move tool sees through a pixel to the layer below. A
- * vector layer has it where the select tool's own hit finds an element
- * (`elementAt`), a raster layer by the alpha of its pixel there
- * (`coverageAt`); either is times the layer's opacity and its groups', and a
- * layer clipped to the one below (`LayerInfo.clipped`), or in a group
- * clipped so, has paint only where that one has: the one its clip names
- * (`clipBaseOf`), which for a run of clipped layers from Photoshop is the
- * layer under the run. A mask or a filter of the
- * file's own is not read: a blur that spreads a layer's paint does not
- * spread where it is found.
- *
- * A locked layer is passed over, and so is every layer of a locked group, as
- * a click goes through a locked object in Illustrator and Figma: the press
- * finds what lies under it, which it may move. Photoshop picks a locked layer
- * and then refuses the move, so a locked layer took every press meant for
- * what lay on it or under it. Group mode keeps to that: a group with a locked
- * layer in it may not move whole (`layersMove.ts`), so the press picks the
- * outermost group the layer found is in that may, or the layer itself where
- * none may, rather than a group that would refuse every press on its other
- * layers. A hidden layer in a group does not keep it from moving.
- *
- * A press over nothing keeps the active layer, and the tool does with it
- * what it does; so does a press on a handle of the box around what is
- * selected, in either mode, which resizes or rotates that, but for one with
- * several layers chosen, where no box is shown and the press moves the
- * layers (`layersMove.ts`). The viewport keeps the choice where the layer
- * picked is one of them or inside one (`viewport/chosenLayers.ts`), and so
- * Group mode picks the layer found itself where it moves with them: a press
- * on what is chosen moves what is chosen, in either mode.
- */
+type Paint = Readonly<{ shown: number; at: Point; slop: number }>;
 
-/** How opaque a layer must be under the pointer, above which it is picked: half, as in Photoshop. */
-const SEEN = 0.5;
-
-/**
- * What Group mode picks for the layer a press found, as Photoshop's: the
- * outermost group it is in, or the layer itself where it is in none. Where
- * that group has a locked layer in it, and so may not move whole
- * (`layersMove.ts`), the pick is the outermost of the groups inside it,
- * toward the layer found, that may; the layer itself where even the group it
- * is directly in may not. A group with a locked layer in it has one in every
- * group it is in, so the groups that may move are the nearest ones, and the
- * pick is the last of them.
- */
 const groupPick = (layers: readonly LayerInfo[], found: LayerInfo): LayerInfo => {
 	const byId = new Map(layers.map((layer) => [layer.id, layer]));
-	/** The groups a layer is in, the nearest first. */
 	const groupsOf = (layer: LayerInfo): readonly LayerInfo[] => {
 		const parent = layer.parentId === undefined ? undefined : byId.get(layer.parentId);
 		return parent === undefined ? [] : [parent, ...groupsOf(parent)];
@@ -103,67 +47,122 @@ export const autoSelect =
 		const parentOf = (layer: LayerInfo): LayerInfo | undefined =>
 			layer.parentId === undefined ? undefined : byId.get(layer.parentId);
 
-		/** The layer's own paint here, before its opacity: an element hit, or a pixel's alpha. */
-		const ownPaint = (layer: LayerInfo): number => {
-			if (layer.kind === 'raster') return coverageAt(document, layer.id, point.x, point.y);
-			const element = document.layer(layer.id);
-			return element !== undefined &&
-				elementAt(measure, element, point, context.viewport.scale) !== undefined
-				? 1
-				: 0;
+		const UNPAINTED: Paint = { shown: 0, at: point, slop: 0 };
+
+		const elements = new Map(
+			[...layerElementsOf(document.root)]
+				.reverse()
+				.map((element) => [element.getAttribute('id') ?? '', element])
+		);
+		const elementOf = (layer: LayerInfo): SVGGraphicsElement | undefined =>
+			elements.get(layer.id);
+
+		const { scale } = context.viewport;
+		const masks = masksIn(document.root, scale);
+		const masksRead = new Map<string, number>();
+
+		const maskOf = (layer: LayerInfo, { at, slop }: Paint): number => {
+			const key = `${at.x} ${at.y} ${slop} ${layer.id}`;
+			const known = masksRead.get(key);
+			if (known !== undefined) return known;
+			const element = elementOf(layer);
+			const lets =
+				element === undefined ? 1 : masks.own(element, at, slop, layer.clipped === true);
+			masksRead.set(key, lets);
+			return lets;
 		};
 
-		/** How far a clip lets a layer show here: as far as the layer it is clipped to has paint. */
+		const pictureShown = (layer: LayerInfo): Paint => {
+			const element = elementOf(layer);
+			const alpha =
+				element === undefined ? 0 : coverageAt(document, element, point.x, point.y);
+			const image =
+				element === undefined || layer.loose || alpha <= SEEN
+					? undefined
+					: imageOf(element);
+			const shown = image === undefined ? alpha : alpha * masks.within(image, point, 0);
+			return { shown, at: point, slop: 0 };
+		};
+
+		const elementShown = (layer: LayerInfo): Paint => {
+			const element = elementOf(layer);
+			const hits = element === undefined ? [] : hitsAt(measure, element, point, scale, masks);
+			return hits.reduceRight<Paint>(
+				(most, hit) => {
+					const shown = most.shown === 1 ? 0 : hit.shown();
+					return shown > most.shown ? { ...most, shown, at: hit.at } : most;
+				},
+				{ shown: 0, at: point, slop: HIT_SLOP_PX / scale }
+			);
+		};
+
+		const ownPaint = (layer: LayerInfo): Paint =>
+			layer.kind === 'raster' ? pictureShown(layer) : elementShown(layer);
+
+		const clipsRead = new Map<string, number>();
 		const clipOf = (layer: LayerInfo): number => {
 			if (layer.clipped !== true) return 1;
-			const element = document.layer(layer.id);
+			const known = clipsRead.get(layer.id);
+			if (known !== undefined) return known;
+			const lets = baseShown(layer);
+			clipsRead.set(layer.id, lets);
+			return lets;
+		};
+
+		const baseShown = (layer: LayerInfo): number => {
+			const element = elementOf(layer);
 			const base = element === undefined ? undefined : clipBaseOf(document.root, element);
 			const below = byId.get(base?.getAttribute('id') ?? '');
-			return below === undefined ? 0 : paintOf(below);
+			return below === undefined ? 0 : paintOf(below).shown;
 		};
 
-		/** How opaque a layer is here within its parent: a group as its most opaque layer. */
-		const paintOf = (layer: LayerInfo): number => {
-			if (layer.hidden) return 0;
-			const own =
-				layer.kind === 'group'
-					? Math.max(
-							0,
-							...layers.filter((each) => each.parentId === layer.id).map(paintOf)
-						)
-					: ownPaint(layer);
-			return own === 0 ? 0 : own * layer.opacity * clipOf(layer);
+		const groupPaint = (group: LayerInfo): Paint =>
+			layers
+				.filter((each) => each.parentId === group.id)
+				.map(paintOf)
+				.reduce((most, each) => (each.shown > most.shown ? each : most), UNPAINTED);
+
+		const paintsRead = new Map<string, Paint>();
+		const paintOf = (layer: LayerInfo): Paint => {
+			const known = paintsRead.get(layer.id);
+			if (known !== undefined) return known;
+			const paint = paintHere(layer);
+			paintsRead.set(layer.id, paint);
+			return paint;
 		};
 
-		/** What the groups a layer is in let through of it by their opacity: none for a hidden one. */
+		const paintHere = (layer: LayerInfo): Paint => {
+			if (layer.hidden) return UNPAINTED;
+			const own = layer.kind === 'group' ? groupPaint(layer) : ownPaint(layer);
+			const faint = own.shown * layer.opacity;
+			const masked = faint <= SEEN ? faint : faint * maskOf(layer, own);
+			return { ...own, shown: masked <= SEEN ? masked : masked * clipOf(layer) };
+		};
+
 		const opacityAbove = (layer: LayerInfo): number => {
 			const parent = parentOf(layer);
 			if (parent === undefined) return 1;
 			return parent.hidden ? 0 : parent.opacity * opacityAbove(parent);
 		};
 
-		/** Whether a layer is locked, or is in a group that is: passed over, never picked. */
 		const isLocked = (layer: LayerInfo): boolean => {
 			const parent = parentOf(layer);
 			return layer.locked || (parent !== undefined && isLocked(parent));
 		};
 
-		/** How far the clips of the groups a layer is in let it show here. */
-		const clipsAbove = (layer: LayerInfo): number => {
+		const clipsAbove = (layer: LayerInfo, paint: Paint): number => {
 			const parent = parentOf(layer);
-			return parent === undefined ? 1 : clipOf(parent) * clipsAbove(parent);
+			if (parent === undefined) return 1;
+			const lets = maskOf(parent, paint);
+			return lets <= SEEN ? lets : lets * clipOf(parent) * clipsAbove(parent, paint);
 		};
 
-		/**
-		 * How opaque a layer is here as seen, as far as it need be known: no
-		 * pixel is read of one too faint to pass at its most opaque, and no clip
-		 * above it once its own paint does not pass.
-		 */
 		const seen = (layer: LayerInfo): number => {
 			const above = opacityAbove(layer);
 			if (layer.opacity * above <= SEEN) return 0;
-			const paint = paintOf(layer) * above;
-			return paint <= SEEN ? paint : paint * clipsAbove(layer);
+			const paint = paintOf(layer);
+			const shown = paint.shown * above;
+			return shown <= SEEN ? shown : shown * clipsAbove(layer, paint);
 		};
 
 		const found = [...layers]
@@ -176,7 +175,6 @@ export const autoSelect =
 					seen(layer) > SEEN
 			);
 		if (found === undefined || context.options.autoSelectMode === 'layer') return found;
-		// A press on what moves with the layers chosen keeps them, in either mode.
 		return several && movesWith(layers, context.layers ?? [], found.id)
 			? found
 			: groupPick(layers, found);

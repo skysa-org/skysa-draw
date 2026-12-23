@@ -1,98 +1,72 @@
+import { useLatest } from '@skysa/client';
 import { isDrawingText } from '@skysa/draw-core';
-import { cell } from '@skysa/storage';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useDb } from '../../store/database.js';
-import { type ThumbnailTexts, thumbnailTextsOf } from './thumbnailTexts.js';
+import {
+	type AskedText,
+	askText,
+	type ThumbnailTexts,
+	thumbnailTextsOf,
+} from './thumbnailTexts.js';
 import { type ObjectUrlCache, thumbnailUrls } from './thumbnailUrls.js';
 
-/**
- * Whether the element has come near the screen, once: from then on it stays
- * so, and its picture with it, so a scroll back makes nothing again. Where
- * the browser has no `IntersectionObserver`, at once.
- */
-const useSeen = (box: RefObject<Element | null>): boolean => {
+const A_SCREEN_AHEAD = '100% 0px';
+
+const useSeen = (): readonly [boolean, (element: Element | null) => (() => void) | undefined] => {
 	const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
-	useEffect(() => {
-		const element = box.current;
-		if (seen || element === null) return undefined;
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (!entries.some((entry) => entry.isIntersecting)) return;
+	const box = useCallback(
+		(element: Element | null) => {
+			if (seen || element === null) return undefined;
+			const observer = new IntersectionObserver(
+				(entries) => {
+					if (!entries.some((entry) => entry.isIntersecting)) return;
+					observer.disconnect();
+					setSeen(true);
+				},
+				{ rootMargin: A_SCREEN_AHEAD }
+			);
+			observer.observe(element);
+			return () => {
 				observer.disconnect();
-				setSeen(true);
-			},
-			// A screen's worth ahead, so a picture is there as its row scrolls in.
-			{ rootMargin: '100% 0px' }
-		);
-		observer.observe(element);
-		return () => observer.disconnect();
-	}, [seen, box]);
-	return seen;
+			};
+		},
+		[seen]
+	);
+	return [seen, box];
 };
 
-/**
- * The text the picture is drawn from (`thumbnailTexts`), once `active`: the
- * drawing's own, or one with small stand-ins for its large pictures, once
- * that is made; `undefined` until then. Asked for again only for another
- * hash, as `useHeldUrl` makes a URL.
- */
+const unasked: AskedText = { subscribe: () => () => undefined, peek: () => undefined };
+
 const useThumbnailText = (
 	hash: string | undefined,
 	text: string,
 	texts: ThumbnailTexts
 ): string | undefined => {
-	const [made, setMade] = useState<Readonly<{ hash: string; text: string }>>();
-	const latestText = useRef(text);
-	useEffect(() => {
-		latestText.current = text;
-	});
-	useEffect(() => {
-		if (hash === undefined) return undefined;
-		const answer = texts.textOf(latestText.current, hash);
-		if (typeof answer === 'string') {
-			setMade({ hash, text: answer });
-			return undefined;
-		}
-		const live = cell(true);
-		void answer.then((madeText) => {
-			if (live.current) setMade({ hash, text: madeText });
-		});
-		return () => {
-			live.current = false;
-		};
-	}, [hash, texts]);
-	return made !== undefined && made.hash === hash ? made.text : undefined;
+	const latestText = useLatest(text);
+	const asked = useMemo(
+		() => (hash === undefined ? unasked : askText(texts, hash, latestText)),
+		[hash, texts, latestText]
+	);
+	return useSyncExternalStore(asked.subscribe, asked.peek);
 };
 
-/**
- * The URL for the drawing's text while the row holds it (`thumbnailUrls`),
- * made from `text` the first time `key` is asked for, and let go of as the
- * row goes or asks for another key: `undefined` until then, and for no key.
- */
 const useHeldUrl = (
 	key: string | undefined,
 	text: string,
 	urls: ObjectUrlCache
-): string | undefined => {
-	const [held, setHeld] = useState<Readonly<{ key: string; url: string }>>();
-	const latestText = useRef(text);
-	useEffect(() => {
-		latestText.current = text;
-	});
-	useEffect(() => {
-		if (key === undefined) return undefined;
-		const hold = urls.acquire(
-			key,
-			() => new Blob([latestText.current], { type: 'image/svg+xml' })
-		);
-		setHeld({ key, url: hold.url });
-		return () => {
-			hold.release();
-		};
-	}, [key, urls]);
-	return held !== undefined && held.key === key ? held.url : undefined;
-};
+): ((img: HTMLImageElement | null) => (() => void) | undefined) =>
+	useCallback(
+		(img: HTMLImageElement | null) => {
+			if (key === undefined || img === null) return undefined;
+			const hold = urls.acquire(key, () => new Blob([text], { type: 'image/svg+xml' }));
+			img.setAttribute('src', hold.url);
+			return () => {
+				hold.release();
+			};
+		},
+		[key, text, urls]
+	);
 
 /**
  * A drawing's picture in its row of the list
@@ -120,23 +94,19 @@ export const Thumbnail = ({
 	texts,
 }: Readonly<{
 	text: string;
-	/** The text's hash, which names the picture made of it. */
 	hash: string;
 	urls?: ObjectUrlCache;
-	/** Where the text the picture is drawn from comes from; the database's, where not given. */
 	texts?: ThumbnailTexts;
 }>) => {
 	const db = useDb();
-	const box = useRef<HTMLSpanElement>(null);
-	const seen = useSeen(box);
+	const [seen, box] = useSeen();
 	const readable = useMemo(() => isDrawingText(text), [text]);
 	const drawn = useThumbnailText(
 		seen && readable ? hash : undefined,
 		text,
 		texts ?? thumbnailTextsOf(db)
 	);
-	const url = useHeldUrl(drawn === undefined ? undefined : hash, drawn ?? '', urls);
-	// The hash whose picture the browser could not draw.
+	const held = useHeldUrl(drawn === undefined ? undefined : hash, drawn ?? '', urls);
 	const [broken, setBroken] = useState<string>();
 	const unreadable = !readable || broken === hash;
 	return (
@@ -146,9 +116,9 @@ export const Thumbnail = ({
 			data-unreadable={unreadable || undefined}
 			aria-hidden="true"
 		>
-			{url !== undefined && !unreadable && (
+			{drawn !== undefined && !unreadable && (
 				<img
-					src={url}
+					ref={held}
 					alt=""
 					decoding="async"
 					draggable={false}

@@ -22,23 +22,6 @@ import {
 import { wholePixelsWithin } from './pixelBox.js';
 import type { Point } from './pixels.js';
 
-/**
- * What a stroke of the Remove tool covers (docs/decisions/0004-the-interface.md;
- * `remove.ts`): a round, hard brush swept along the pointer's samples. It is
- * drawn twice from the same geometry, into a canvas the size of the layer's
- * pixels, whose alpha is the coverage the engine makes again, and onto the
- * screen canvas, where the user sees it while the stroke lasts. Each sample
- * adds the disk where it is and the band from the sample before, as wide as
- * the disk, so the stroke is the disk dragged along the path, joined however
- * far apart the samples are, with no row of stamps to space. Both are drawn
- * through an affine map from user units, so a layer scaled, turned or skewed
- * by its `transform` gets the ellipse the disk makes on its pixels.
- */
-
-/**
- * The frame whose x axis runs from `from` toward `to`, a unit of it a user
- * unit, in user units: where the band between them is a rectangle.
- */
 const alongSegment = (from: Point, to: Point, length: number): Mat => {
 	const cos = (to.x - from.x) / length;
 	const sin = (to.y - from.y) / length;
@@ -101,7 +84,6 @@ export const showSweep = (
 	ctx.save();
 	if (area !== undefined && !area.inverted) clipToArea(ctx, area, screen.toScreen);
 	if (inverse) {
-		// A pixel more than the sweep on every side, for its anti-aliased edge.
 		const near = grownBox(transformBox(matrix, segmentBox(from, to, radius)), 1);
 		clipToInverse(ctx, area, screen.toScreen, near);
 	}

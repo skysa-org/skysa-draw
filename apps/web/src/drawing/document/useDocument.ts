@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react';
 
 import type { DocumentSnapshot, EditorDocument } from './model.js';
 
-/** For no document: nothing to listen to. One function, so React keeps its subscription. */
 const NOTHING_TO_SUBSCRIBE = (): (() => void) => () => undefined;
 
 /**

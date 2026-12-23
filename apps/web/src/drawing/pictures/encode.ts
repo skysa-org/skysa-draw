@@ -1,12 +1,4 @@
 /**
- * Pictures on the page's thread: decoded from an `href` through an `<img>`,
- * and a canvas encoded back to a blob or a PNG `data:` URL. One module for
- * the export (`../export/render.ts`), the raster surface
- * (`../tools/raster/surface.ts`) and every other place that turns pixels into
- * a picture or a picture into pixels, so they encode the same way.
- */
-
-/**
  * The picture decoded, ready to draw. `src` is set as an attribute, and the
  * element never enters the page: it is decoded, drawn and dropped. A picture
  * the browser cannot decode rejects.

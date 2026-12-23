@@ -1,9 +1,3 @@
-/**
- * This app's scheduler under test: its database bound to a source, and its
- * scheduler made as the app makes it, with the files beside drawings
- * attached. The rest of a scheduler under test is the kit's
- * (`@skysa/client/testing`).
- */
 import { cleanups, schedulerDefaults } from '@skysa/client/testing';
 import { DRAW_FORMAT, syncsHidden } from '@skysa/draw-core';
 import { expect, vi } from 'vitest';
@@ -42,8 +36,6 @@ export const started = (
 	overrides: Partial<DrawingsSyncOptions> = {}
 ): Harness => {
 	const { env, server, remote, options } = schedulerDefaults();
-	// As the app makes it (`sync/runtime.ts`): with the files beside drawings
-	// attached.
 	const scheduler = createDrawingsSync({
 		lockName: SYNC_LOCK,
 		document: DRAW_FORMAT,

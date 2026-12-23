@@ -1,43 +1,23 @@
+import { sleep } from '@skysa/client';
+
 import type { InpaintReply, InpaintRequest } from './engine.js';
 import type { Pixels } from './level.js';
 
-/**
- * Content-aware fill (docs/ARCHITECTURE.md §7, "Tools"): the pixels under a
- * mask made again from the rest of the picture, as Photoshop's Edit > Fill >
- * Content-Aware does. The engine is `./engine.ts`; it runs in a worker of its
- * own (`./inpaint.worker.ts`), so the page never waits on it.
- */
-
 export type { Pixels } from './level.js';
 
-/** What a fill that was aborted rejects with, whatever reason the signal gave. */
 const aborted = (): DOMException => new DOMException('The fill was aborted.', 'AbortError');
 
-/**
- * The fill on this thread, where there is no `Worker` (a test, under jsdom or
- * Node): the same engine, loaded only then, yielding to the event loop
- * between its steps so an abort is heard.
- */
 const onThisThread = (
 	image: Pixels,
 	mask: Uint8Array,
 	signal: AbortSignal | undefined
 ): Promise<Uint8ClampedArray> =>
 	import('./engine.js').then(({ inpaintPixels }) =>
-		inpaintPixels(
-			image,
-			mask,
-			() =>
-				new Promise<void>((resolve, reject) => {
-					setTimeout(() => {
-						if (signal?.aborted === true) reject(aborted());
-						else resolve();
-					}, 0);
-				})
+		inpaintPixels(image, mask, () =>
+			sleep(0).then(() => (signal?.aborted === true ? Promise.reject(aborted()) : undefined))
 		)
 	);
 
-/** A worker running the engine, or undefined where one cannot be started. */
 const startWorker = (): Worker | undefined => {
 	try {
 		return new Worker(new URL('./inpaint.worker.ts', import.meta.url), { type: 'module' });
@@ -46,12 +26,6 @@ const startWorker = (): Worker | undefined => {
 	}
 };
 
-/**
- * The fill in a worker of its own: copies of the picture and the mask are
- * posted with their buffers transferred, the answer comes back the same way,
- * and the worker is terminated once it has answered, or as soon as `signal`
- * aborts, which stops the work where it is.
- */
 const inWorker = (
 	worker: Worker,
 	image: Pixels,
@@ -118,7 +92,6 @@ export const inpaint = (
 			new RangeError('The mask and the pixels must be the picture’s size.')
 		);
 	}
-	// Nothing to make again, or nothing to make it from: no worker is needed.
 	if (!mask.includes(0) || !mask.some((value) => value !== 0)) {
 		return Promise.resolve(new Uint8ClampedArray(image.data));
 	}

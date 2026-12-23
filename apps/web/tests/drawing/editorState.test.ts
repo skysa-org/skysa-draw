@@ -16,7 +16,6 @@ import {
 import { DEFAULT_TOOL_OPTIONS } from '../../src/drawing/tools/types.js';
 import { layerInfo } from './support/tools.js';
 
-/** The frame's state after each of `actions`, in order. */
 const after = (...actions: EditorAction[]) => actions.reduce(editorReducer, initialEditorState);
 
 const layer = (id: string, kind: LayerInfo['kind'] = 'vector'): LayerInfo =>
@@ -109,7 +108,6 @@ describe('the editor state', () => {
 		const off = after({ type: 'toggleSnap' });
 		expect(off.options.snap).toBe(false);
 		expect(editorReducer(off, { type: 'toggleSnap' }).options.snap).toBe(true);
-		// Nothing else of the options moves with it.
 		expect({ ...off.options, snap: true }).toEqual(initialEditorState.options);
 	});
 
@@ -163,7 +161,6 @@ describe('the editor state', () => {
 		const closed = editorReducer(opened, { type: 'togglePanel', panel: 'color' });
 		expect(closed.panel).toBeUndefined();
 		expect(closed.options).toBe(opened.options);
-		// The panel is not opened on either color: there is no color it remembers being opened on.
 		expect(Object.keys(initialEditorState)).not.toContain('colorSlot');
 	});
 
@@ -198,7 +195,6 @@ describe('the editor state', () => {
 	it('notes a notice, anew each time it is said, and clears it', () => {
 		const once = after({ type: 'notify', message: 'Locked.' });
 		expect(once.notice?.message).toBe('Locked.');
-		// The same words again are a new notice, so the frame's timer starts again.
 		expect(editorReducer(once, { type: 'notify', message: 'Locked.' }).notice).not.toBe(
 			once.notice
 		);
@@ -257,7 +253,6 @@ describe('the layers chosen', () => {
 		expect(
 			editorReducer(expanded, { type: 'setExpandedLayers', ids: [] }).expandedLayerIds
 		).toEqual([]);
-		// Neither changes the other.
 		expect(expanded.collapsedGroupIds).toEqual([]);
 	});
 
@@ -282,7 +277,6 @@ describe('the layers chosen', () => {
 	it('keeps only layers the document has, and always the active one', () => {
 		const layers = [layer('a'), layer('b'), layer('c')];
 		expect(selectedLayersIn(layers, ['c', 'gone', 'a'], 'a')).toEqual(['c', 'a']);
-		// The active layer fell back to one not chosen: that one alone.
 		expect(selectedLayersIn(layers, ['gone'], 'c')).toEqual(['c']);
 		expect(selectedLayersIn(layers, ['a', 'b'], 'c')).toEqual(['c']);
 		expect(selectedLayersIn([], ['a'], undefined)).toEqual([]);

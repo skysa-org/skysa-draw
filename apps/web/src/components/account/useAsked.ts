@@ -1,10 +1,9 @@
+import { useLatest } from '@skysa/client';
 import { useEffect, useRef } from 'react';
 
-import { useLatest } from '../../hooks/useLatest.js';
 import type { AccountSlot, SourceAsk } from '../sources/SourcePanel.js';
 import type { Offer } from './storageItems.js';
 
-/** What a panel answers an ask with: whether it offers it now, and doing it. */
 interface AskAnswer {
 	readonly offer: Offer;
 	readonly act: () => void;
@@ -27,14 +26,12 @@ export const useAsked = (
 	const offer = given?.offer;
 	const doing = useLatest(given?.act);
 	const onAsked = slot?.onAsked;
-	// The ask answered: an effect run twice over one ask — React's StrictMode
-	// mounts twice in development — does not do it twice.
 	const answered = useRef<SourceAsk | null>(null);
 	useEffect(() => {
 		if (asked === undefined || offer === 'not yet' || onAsked === undefined) return;
 		if (answered.current === asked) return;
 		answered.current = asked;
-		if (offer === 'yes') doing.current?.();
+		if (offer === 'yes') doing()?.();
 		onAsked();
 	}, [asked, offer, onAsked, doing]);
 };

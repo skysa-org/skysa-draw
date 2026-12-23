@@ -1,23 +1,3 @@
-/**
- * The drawing file (docs/decisions/0001-the-drawing-file.md): an SVG document,
- * which every browser, file manager and vector tool already opens, carrying
- * what this app needs to know about it as attributes in a namespace of its own
- * on the root element. The identity is `draw:id`, so a drawing renamed on one
- * device is the same drawing to another, as a note's frontmatter `id` was in
- * skysa-notes; the title is the SVG's own `<title>`, which other tools show.
- *
- * Read with a hand-rolled scanner rather than `DOMParser`: core runs in Node
- * and in Workers, where there is none, and nothing here needs the tree. Only
- * the prolog and the root's start tag are read, however large the drawing, and
- * the first `<title>` after it for the name. What is written changes only what
- * it is about: `withDrawingId` adds or replaces the id on the root tag, and
- * the namespace's declaration where it has none, and `withDrawingTitle` the
- * title's text, so a file another tool made keeps every other byte of its
- * own, but the whitespace before the `>` of a tag added to or opened. A title
- * a rename makes SVG's, and a root `withDrawingViewport` sizes for an export,
- * have their start tag written again, each attribute after one space.
- */
-
 import { LAYER_ATTRIBUTES, layerId, type LayerKind } from './layers.js';
 
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -25,19 +5,11 @@ export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 /** The namespace of this app's own attributes on a drawing's root element. */
 export const DRAWING_NAMESPACE = 'https://skysa.org/draw/1';
 
-/** The prefix this app binds the namespace to when the file has none yet. */
 const PREFERRED_PREFIX = 'draw';
 
-/**
- * What a drawing's id may look like: a UUID, or anything else that is safe in
- * an attribute value unquoted — so an id never has to be escaped, and a file
- * that holds something else at `draw:id` has no id rather than a strange one.
- */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-/** Whitespace, as `\s` reads it: the byte-order mark is among it; and what is not. */
 const SPACE = /\s/;
-/** What XML does not count as whitespace, as `\s` does a no-break space. */
 const NOT_XML_SPACE = /[^ \t\r\n]/;
 const NOT_SPACE = /\S/;
 
@@ -59,9 +31,9 @@ export const skipped = (
 	from: number,
 	item: (text: string, at: number) => number | undefined
 ): number => {
-	// eslint-disable-next-line functional/no-let -- see above: linear, and no stack to run out of
+	// eslint-disable-next-line functional/no-let -- a loop, so a scan is linear in the text and runs out of no stack
 	let at = from;
-	// eslint-disable-next-line functional/no-loop-statements -- see above
+	// eslint-disable-next-line functional/no-loop-statements -- a loop, so a scan is linear in the text and runs out of no stack
 	for (;;) {
 		const next = item(text, at);
 		if (next === undefined || next <= at) return at;
@@ -69,37 +41,24 @@ export const skipped = (
 	}
 };
 
-/**
- * Where a run from `from` of what `stop` does not match ends: `from` itself
- * where there is none. One search, not a test of each character: `stop`
- * matches a single character, so it has nothing to backtrack over.
- */
 const runEnd = (text: string, from: number, stop: RegExp): number => {
 	const at = text.slice(from).search(stop);
 	return at === -1 ? Math.max(from, text.length) : from + at;
 };
 
-/** Where a run of whitespace from `from` ends. */
 const spaceEnd = (text: string, from: number): number => runEnd(text, from, NOT_SPACE);
 
-/** Just past the first `close` from `from`, or `undefined` where there is none. */
 const closedBy = (text: string, close: string, from: number): number | undefined => {
 	const at = text.indexOf(close, from);
 	return at === -1 ? undefined : at + close.length;
 };
 
-/** Just past `mark`, whitespace and a `>` at `at`, where they are there. */
 const markClosedAt = (text: string, mark: string, at: number): number | undefined => {
 	if (at === -1 || !text.startsWith(mark, at)) return undefined;
 	const after = spaceEnd(text, at + mark.length);
 	return text.charAt(after) === '>' ? after + 1 : undefined;
 };
 
-/**
- * The first `mark` from `from` that nothing but whitespace separates from a
- * `>`: where it starts, and just past the `>`. The whitespace after one `mark`
- * ends before the next, so each is read once.
- */
 const markThenClose = (
 	text: string,
 	mark: string,
@@ -114,21 +73,9 @@ const markThenClose = (
 	return end === undefined ? undefined : { at, end };
 };
 
-/**
- * Just past a doctype's internal subset and its `>`, from inside its `[`: the
- * first `]` that nothing but whitespace separates from a `>`. A `]` followed
- * by anything else, as one in a quoted value may be, does not end it; one in
- * a quoted value followed by `>` does, as it did when a pattern read this.
- */
 const subsetEnd = (text: string, from: number): number | undefined =>
 	markThenClose(text, ']', from)?.end;
 
-/**
- * Just past a doctype, from after its `<!DOCTYPE`: its `>`, or its subset's
- * where a `[` comes before that `>`. With no `>` ahead it is never closed,
- * subset or not. The `[` is looked for only up to the `>`, so that each of a
- * great many doctypes costs its own length, not the rest of the file's.
- */
 const doctypeEnd = (text: string, from: number): number | undefined => {
 	const close = text.indexOf('>', from);
 	if (close === -1) return undefined;
@@ -136,45 +83,20 @@ const doctypeEnd = (text: string, from: number): number | undefined => {
 	return open === -1 ? close + 1 : subsetEnd(text, from + open + 1);
 };
 
-/**
- * Just past a comment or a processing instruction that starts at `at`, each
- * ending at its first close as XML's do. `undefined` where neither starts
- * there, or one never ends.
- */
 const commentOrInstructionEnd = (text: string, at: number): number | undefined => {
 	if (text.startsWith('<!--', at)) return closedBy(text, '-->', at + 4);
 	if (text.startsWith('<?', at)) return closedBy(text, '?>', at + 2);
 	return undefined;
 };
 
-/**
- * Just past whitespace, a comment or a processing instruction that starts at
- * `at`: what XML calls "Misc", which may come before the root, and between it
- * and its title. `undefined` where none starts there, or one never ends.
- */
 const miscEnd = (text: string, at: number): number | undefined =>
 	SPACE.test(text.charAt(at)) ? spaceEnd(text, at) : commentOrInstructionEnd(text, at);
 
-/**
- * Just past what the prolog may hold that starts at `at`: whitespace, a
- * processing instruction or the XML declaration, a comment, or a doctype.
- * `undefined` where none starts there, or one starts and never ends.
- */
 const prologItemEnd = (text: string, at: number): number | undefined =>
 	text.startsWith('<!DOCTYPE', at) ? doctypeEnd(text, at + 9) : miscEnd(text, at);
 
-/**
- * Where the prolog ends: everything XML allows before the root element, a BOM,
- * whitespace, the XML declaration and processing instructions, comments and a
- * document type declaration with or without an internal subset. Each ends at
- * the first close that fits, as XML's own do.
- */
 const prologEnd = (text: string): number => skipped(text, 0, prologItemEnd);
 
-/**
- * The run of things from `from` that `item` reads one after another, as
- * `skipped` reads it, and each of them: no more than `most`, where it stops.
- */
 const readRun = <T extends Readonly<{ end: number }>>(
 	text: string,
 	from: number,
@@ -192,41 +114,14 @@ const readRun = <T extends Readonly<{ end: number }>>(
 	return { items, end };
 };
 
-/**
- * The most attributes a root this reads may have, but the app's own
- * (`appAttributes`), and a title, but its `xmlns`: more, and it is not read.
- * Those are not counted, so that what this app writes to one it reads, an id
- * or SVG's namespace on a title, is read again. Each one read is kept, as a
- * few numbers, so memory grows with them, and without a bound a root of
- * millions ran a tab out of memory. The root's pattern this replaced ran out
- * of stack before a million that had values, so no root it read that XML
- * reads is refused: only one of more than a million without values, which no
- * XML parser reads. Its title's pattern had no such limit, so a title of more
- * than a million that it read is not read now, as any title this cannot read.
- */
 const MOST_ATTRIBUTES = 1_000_000;
 
-/** What a name cannot hold, and what a value without quotes cannot. */
 const NOT_NAME = /[\s"'<>/=]/;
-/**
- * What HTML reads an end tag's name as starting with after `</`: anything else
- * there starts what it reads as a comment, to the next `>`.
- */
 const ASCII_LETTER = /[A-Za-z]/;
-/**
- * What a name can start with, as XML has it (`NameStartChar`): after a `<`,
- * what starts a tag, not text. A character past the BMP is read by the first
- * half of its surrogate pair.
- */
 const NAME_START =
 	/[:A-Z_a-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c-\u200d\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\ud800-\udb7f\uf900-\ufdcf\ufdf0-\ufffd]/;
 const NOT_BARE = /[\s"'=<>`]/;
 
-/**
- * An attribute where it is in the text: from its name to the end of its value,
- * where its name ends, and where its value begins and ends, inside its quotes.
- * Places, not strings, so a tag of a great many holds a few numbers for each.
- */
 interface Attribute {
 	readonly start: number;
 	readonly end: number;
@@ -235,16 +130,6 @@ interface Attribute {
 	readonly valueEnd: number;
 }
 
-/**
- * The attribute after whitespace at `at`: its name, and `=` and a value where
- * they follow, with whitespace about the `=`. The value is in double or single
- * quotes, or bare up to whitespace or what else such a value cannot hold. A
- * bare value takes a slash before the tag's `>`, as HTML reads one, and as
- * the pattern this replaced did: XML has every value quoted, so the tag may
- * have been meant to close itself, and `firstTitle` does not read a title
- * that ends so (`endsInBareSlash`). `undefined` where there is no whitespace
- * there, or no attribute after it, or an `=` with no value.
- */
 const spacedAttributeAt = (text: string, at: number): Attribute | undefined => {
 	const start = spaceEnd(text, at);
 	const nameEnd = runEnd(text, start, NOT_NAME);
@@ -265,11 +150,6 @@ const spacedAttributeAt = (text: string, at: number): Attribute | undefined => {
 	return end === from ? undefined : { start, end, nameEnd, valueStart: from, valueEnd: end };
 };
 
-/**
- * Just past where a tag whose attributes end at `attributesEnd` closes, with
- * `>` or `/>` and any whitespace before it, and which; `undefined` where
- * neither follows.
- */
 const tagClose = (
 	text: string,
 	attributesEnd: number
@@ -280,32 +160,16 @@ const tagClose = (
 };
 
 interface StartTag {
-	/** The text it is in, which its attributes' places are in. */
 	readonly text: string;
-	/** Where the tag begins and ends in the text, so it can be put back. */
 	readonly start: number;
 	readonly end: number;
-	/**
-	 * Where its last attribute ends, or its name where it has none: what
-	 * follows is how it closes, `>` or `/>` with any whitespace before it.
-	 */
 	readonly attributesEnd: number;
-	/** The element's name as written, and its prefix where it has one: `svg:svg` is `svg`. */
 	readonly name: string;
 	readonly prefix: string | undefined;
-	/** Each attribute where it is, in order. */
 	readonly attributeList: readonly Attribute[];
 	readonly selfClosing: boolean;
 }
 
-/**
- * The start tag at `start` of an element named `localName`, with one prefix
- * or none, as XML's namespaces allow: its name, attributes each after
- * whitespace (`spacedAttributeAt`), and `>` or `/>` with any whitespace
- * before it. `undefined` where there is another element there, or something
- * else. Scanned in a loop, as the prolog is: a pattern for it ran out of
- * stack over a great many attributes.
- */
 const startTagAt = (
 	text: string,
 	start: number,
@@ -332,46 +196,32 @@ const startTagAt = (
 	};
 };
 
-/** An attribute's name, and its value without its quotes. */
 const nameOf = (tag: StartTag, attribute: Attribute): string =>
 	tag.text.slice(attribute.start, attribute.nameEnd);
 const valueOf = (tag: StartTag, attribute: Attribute): string =>
 	tag.text.slice(attribute.valueStart, attribute.valueEnd);
 
-/** Whether an attribute is named `name`, read where it is rather than sliced out. */
 const isNamed = (tag: StartTag, attribute: Attribute, name: string): boolean =>
 	attribute.nameEnd - attribute.start === name.length &&
 	tag.text.startsWith(name, attribute.start);
 
-/** The last of a tag's attributes named `name`: the one read where it is there twice. */
 const lastNamed = (tag: StartTag, name: string): Attribute | undefined =>
 	tag.attributeList.filter((attribute) => isNamed(tag, attribute, name)).at(-1);
 
-/** The value of a tag's attribute named `name`, the last where it is there twice. */
 const valueNamed = (tag: StartTag, name: string): string | undefined => {
 	const attribute = lastNamed(tag, name);
 	return attribute === undefined ? undefined : valueOf(tag, attribute);
 };
 
-/** A tag's attributes as the text has them, each after one space, but those `dropped` names. */
 const attributesText = (tag: StartTag, dropped: ReadonlySet<string>): string =>
 	tag.attributeList
 		.filter((attribute) => !dropped.has(nameOf(tag, attribute)))
 		.map((attribute) => ` ${tag.text.slice(attribute.start, attribute.end)}`)
 		.join('');
 
-/**
- * Whether a tag that does not close itself ends in a bare value's slash and
- * its `>`, as `height=10/>` does: one its author may have meant to close
- * itself, or one whose value ends in a slash.
- */
 const endsInBareSlash = (tag: StartTag): boolean =>
 	!tag.selfClosing && tag.text.charAt(tag.end - 2) === '/';
 
-/**
- * Each prefix the root binds, and the namespace it binds it to, in order: one
- * declared twice where it was first, with the last one's namespace.
- */
 const prefixBindings = (root: StartTag): readonly (readonly [string, string])[] => [
 	...new Map(
 		root.attributeList
@@ -383,56 +233,30 @@ const prefixBindings = (root: StartTag): readonly (readonly [string, string])[] 
 	),
 ];
 
-/** The prefixes the root binds to `DRAWING_NAMESPACE`, in order. */
 const drawingPrefixes = (root: StartTag): readonly string[] =>
 	prefixBindings(root)
 		.filter(([, namespace]) => namespace === DRAWING_NAMESPACE)
 		.map(([prefix]) => prefix);
 
-/**
- * How many of the root's attributes are the app's own: the first prefix bound
- * to its namespace, and that prefix's `id`, which are what `withDrawingId`
- * adds. Neither counts against `MOST_ATTRIBUTES`, so a root given an id is
- * read as it was before, however many it has.
- */
 const appAttributes = (root: StartTag): number => {
 	const [prefix] = drawingPrefixes(root);
 	if (prefix === undefined) return 0;
 	return lastNamed(root, `${prefix}:id`) === undefined ? 1 : 2;
 };
 
-/**
- * The root's start tag, where the prolog is followed by an `svg`, with or
- * without a prefix, and its attributes but the app's own are no more than
- * `MOST_ATTRIBUTES`. A bare value that runs into its `/>` keeps the slash, so
- * the root is open, as it always was read here; the rewrites read it so too.
- */
 const rootTagOf = (text: string): StartTag | undefined => {
 	const root = startTagAt(text, prologEnd(text), 'svg', MOST_ATTRIBUTES + 2);
 	if (root === undefined) return undefined;
-	// The app's own are looked for only past the bound, so a root within it is
-	// not walked again.
 	const count = root.attributeList.length;
 	return count > MOST_ATTRIBUTES && count - appAttributes(root) > MOST_ATTRIBUTES
 		? undefined
 		: root;
 };
 
-/**
- * A start tag opened up to its last attribute, without the whitespace and the
- * `>` or `/>` after it: where an attribute is added, or a tag that closes
- * itself is opened.
- */
 const openedTag = (tag: StartTag): string => tag.text.slice(tag.start, tag.attributesEnd);
 
-/**
- * `head`, a start tag up to its attributes, closed with `>`: after a space
- * where its last value is bare and ends in a slash, so the slash stays the
- * value's, and the tag is not one that might close itself (`endsInBareSlash`).
- */
 const closedTag = (head: string): string => `${head}${head.endsWith('/') ? ' ' : ''}>`;
 
-/** The root is an `svg` element in the SVG namespace, however it is declared. */
 const isSvgRoot = (root: StartTag): boolean =>
 	valueNamed(root, root.prefix === undefined ? 'xmlns' : `xmlns:${root.prefix}`) ===
 	SVG_NAMESPACE;
@@ -487,7 +311,6 @@ export const freeDrawingPrefixAmong = (bound: ReadonlySet<string>): string => {
 	const numbered = (n: number): string =>
 		n === 1 ? PREFERRED_PREFIX : `${PREFERRED_PREFIX}${n}`;
 	const candidates = Array.from({ length: bound.size + 1 }, (_, index) => numbered(index + 1));
-	// One of them is free, so what follows `??` never runs: it is there for the type.
 	return candidates.find((candidate) => !bound.has(candidate)) ?? numbered(bound.size + 1);
 };
 
@@ -508,14 +331,6 @@ export const withDrawingId = (text: string, id: string): string => {
 	const prefixes = drawingPrefixes(root);
 	const prefix = prefixes[0] ?? freePrefix(root);
 	const declaration = prefixes.length === 0 ? `xmlns:${prefix}="${DRAWING_NAMESPACE}" ` : '';
-	// In place of the one read (`readDrawingId`), or one under the prefix about
-	// to be declared, so a file given its id once is the same bytes given it
-	// again, and one that has it already keeps its bytes. Where there is none,
-	// in place of the last under another prefix bound to the namespace, which
-	// is not read, and never was: beside it, the new one would be a second
-	// attribute of the same expanded name, which XML's namespaces refuse.
-	// Found among the attributes, so the same characters in another
-	// attribute's value are not taken for it. At the end of the tag otherwise.
 	const read = lastNamed(root, `${prefix}:id`);
 	if (declaration === '' && read !== undefined && valueOf(root, read) === id) return text;
 	const others = new Set(prefixes.slice(1).map((other) => `${other}:id`));
@@ -540,13 +355,6 @@ export interface DrawingSize {
 
 const positive = (value: number): boolean => Number.isFinite(value) && value > 0;
 
-/**
- * A length in user units: a number, with or without `px`. Anything else is not.
- * Trimmed first, and each part read one way only, so a long value is answered
- * in time to its length: whitespace on both sides of an optional `px` was two
- * runs that could split a run of spaces, and `\d+\.?\d*` two that could split
- * a run of digits.
- */
 const USER_UNITS = /^([+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:\s*px)?$/i;
 
 const userUnits = (value: string | undefined): number | undefined => {
@@ -580,7 +388,6 @@ export const readDrawingSize = (text: string): DrawingSize | undefined => {
 		: undefined;
 };
 
-/** The root's attributes `withDrawingViewport` sets, and so takes away first. */
 const VIEWPORT: ReadonlySet<string> = new Set(['viewBox', 'width', 'height']);
 
 /**
@@ -621,46 +428,23 @@ export const decodeReferences = (text: string): string =>
 		return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 	});
 
-/**
- * The namespace a start tag's name is in: its prefix's, or the default where
- * it has none, as the tag itself or the root binds it. `''` where neither
- * binds it, or `xmlns=""` takes the default away: no namespace.
- */
 const namespaceOf = (tag: StartTag, root: StartTag): string => {
 	const binding = tag.prefix === undefined ? 'xmlns' : `xmlns:${tag.prefix}`;
 	return valueNamed(tag, binding) ?? valueNamed(root, binding) ?? '';
 };
 
-/**
- * Whether SVG is the root's default namespace, so that a `title` with no
- * prefix is SVG's.
- */
 const svgIsDefault = (root: StartTag): boolean => valueNamed(root, 'xmlns') === SVG_NAMESPACE;
 
-/**
- * The name this app writes a title under: `title` where SVG is the root's
- * default namespace, and under the root's own prefix where it is not, so the
- * title is SVG's in a file whose root is `svg:svg`.
- */
 const titleName = (root: StartTag): string =>
 	root.prefix === undefined || svgIsDefault(root) ? 'title' : `${root.prefix}:title`;
 
 interface TitleElement {
-	/** Its start tag, which begins where what leads to it ends, and its text begins where it ends. */
 	readonly tag: StartTag;
-	/** Whether it is SVG's title, rather than one in no namespace (`firstTitle`). */
 	readonly svg: boolean;
-	/** Where its text ends, and just past its end tag. */
 	readonly end: number;
 	readonly close: number;
 }
 
-/**
- * The elements whose content HTML reads as text, markup and all, up to an end
- * tag of their own name, `title` among them. HTML opens one at its start tag
- * whether or not a slash comes before its `>`, where XML reads `<textarea/>`
- * as empty.
- */
 const RAW_TEXT: ReadonlySet<string> = new Set([
 	'iframe',
 	'noembed',
@@ -674,30 +458,11 @@ const RAW_TEXT: ReadonlySet<string> = new Set([
 	'xmp',
 ]);
 
-/** A tag's name as HTML compares one: its ASCII letters in lower case, and nothing else changed. */
 const htmlName = (name: string): string =>
 	name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
-/**
- * Whether a title named `name` that opens before `from` ends at `until`, where
- * its first `</name>` starts, as XML reads it: whether no comment, CDATA
- * section, processing instruction or tag in its text, start or end, holds that
- * end tag, as a quoted value can, or starts before it and never closes; no
- * comment or instruction ends where HTML ends it and XML does not, as
- * `<?a > b?>` and `<!-- a --!>`; no tag of its own name opens in it, in any
- * case, closing itself or not, nor one of an element HTML reads as text
- * (`RAW_TEXT`): the end tag would be that one's, to XML or to HTML, or text to
- * HTML; and no end tag of its name comes first that HTML ends it at and XML
- * does not, as `</TITLE>`, or `</title x>`, which a `>` does not close.
- * A `<` before a name that starts no tag a `>` closes is one a tool could read
- * either way, so it is not passed either. Walked from `<` to `<`, each tag
- * once, no further than `until`.
- */
 const endsAt = (text: string, name: string, from: number, until: number): boolean => {
 	const own = htmlName(name);
-	// Just past a tag whose name ends at `nameEnd`, its attributes passed over
-	// rather than kept, as `startTagAt` keeps them. An end tag's are read too,
-	// as HTML reads them, so a quoted value in one holds what it holds.
 	const tagEnd = (nameEnd: number): number | undefined => {
 		const attributesEnd = skipped(
 			text,
@@ -706,17 +471,12 @@ const endsAt = (text: string, name: string, from: number, until: number): boolea
 		);
 		return tagClose(text, attributesEnd)?.end;
 	};
-	// Just past a start tag at `at`; one character where no name starts.
 	const startTagEnd = (at: number): number | undefined => {
 		if (!NAME_START.test(text.charAt(at + 1))) return at + 1;
 		const nameEnd = runEnd(text, at + 1, NOT_NAME);
 		const tagName = htmlName(text.slice(at + 1, nameEnd));
 		return tagName === own || RAW_TEXT.has(tagName) ? undefined : tagEnd(nameEnd);
 	};
-	// Just past a comment or an instruction at `at`, where XML and HTML end it
-	// at once. HTML ends an instruction at its first `>`, and a comment at the
-	// first `--!>` as well as `-->`, or at once as `<!-->` and `<!--->`. Each
-	// looks no further than XML's end, so a run of them costs their length.
 	const sectionEnd = (at: number): number | undefined => {
 		const end = commentOrInstructionEnd(text, at);
 		if (end === undefined) return undefined;
@@ -727,11 +487,6 @@ const endsAt = (text: string, name: string, from: number, until: number): boolea
 			: text.slice(at + 2, end - 1).includes('>');
 		return endsEarlier ? undefined : end;
 	};
-	// Past what starts at a `<`: a section or a tag; `undefined` where it does
-	// not end, or is an end tag of the title's name in any case before `until`,
-	// or is a `<!`, or a `</` before anything but an ASCII letter, which an
-	// HTML parser reads as a comment to the next `>`, and XML as no markup, or
-	// an end tag that no start tag in the title opened.
 	const past = (at: number): number | undefined => {
 		const ownEnd =
 			htmlName(text.slice(at, at + name.length + 2)) === `</${own}` &&
@@ -753,30 +508,6 @@ const endsAt = (text: string, name: string, from: number, until: number): boolea
 	return reached === until;
 };
 
-/**
- * The first `<title>` after the root tag, which is where SVG puts a document's
- * name and where this app writes it: past whatever whitespace, comments and
- * processing instructions lead to it (`miscEnd`). Its start tag is read as the
- * root's is, so a `>` in a quoted value does not end it, and one that closes
- * itself is an empty title.
- *
- * Where it could end in two places, it is not read, and a rename puts a new
- * title ahead of it and takes nothing away: one whose last value is bare and
- * runs into `/>` (`endsInBareSlash`) may close itself or not; and where a
- * comment, CDATA section, processing instruction or tag's quoted value in it
- * holds its first `</title>`, or starts before it and never closes, XML ends
- * it elsewhere (`endsAt`), and a tool that knows none of them there; and where
- * a comment or instruction in it ends earlier to HTML than to XML, as
- * `<?a > b?>`, what follows may hold it to one and not the other. So does
- * one that holds a tag of its own name in any case, or of one whose text HTML
- * reads as text, as `<textarea>`, or an end tag of its name that XML does not
- * end it at, as `</TITLE>` or `</title x>`, which HTML does.
- *
- * SVG's title, under whatever prefix binds SVG; or a `title` with no prefix
- * in no namespace, as this app's 0.1.0 wrote one under an `svg:svg` root, and
- * which `withDrawingTitle` writes as SVG's. `undefined` where the root's first
- * child is something else, or the title never closes.
- */
 const firstTitle = (text: string, root: StartTag): TitleElement | undefined => {
 	const tag = startTagAt(text, skipped(text, root.end, miscEnd), 'title', MOST_ATTRIBUTES + 1);
 	if (tag === undefined || endsInBareSlash(tag)) return undefined;
@@ -790,8 +521,6 @@ const firstTitle = (text: string, root: StartTag): TitleElement | undefined => {
 	if (tag.selfClosing) return { tag, svg, end: tag.end, close: tag.end };
 	const end = markThenClose(text, `</${tag.name}`, tag.end);
 	if (end === undefined || !endsAt(text, tag.name, tag.end, end.at)) return undefined;
-	// Only XML's whitespace before its `>`: with another space there, as a
-	// no-break one, an HTML parser reads an end tag of another name.
 	if (NOT_XML_SPACE.test(text.slice(end.at + tag.name.length + 2, end.end - 1))) return undefined;
 	return { tag, svg, end: end.at, close: end.end };
 };
@@ -812,12 +541,7 @@ export const readDrawingTitle = (text: string): string | undefined => {
 	return title === '' ? undefined : title;
 };
 
-/**
- * What XML 1.0 has no place for in text: the control characters but tab, line
- * feed and carriage return, U+FFFE and U+FFFF, and a surrogate with no
- * partner. A title holding one would leave a file no XML parser reads.
- */
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- these control characters are what the pattern finds
 const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Surrogate}/gu;
 
 /**
@@ -827,7 +551,6 @@ const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Surroga
  */
 export const cleanDrawingTitle = (title: string): string => title.replace(NOT_XML, '').trim();
 
-/** The attribute a rename replaces on a title it makes SVG's. */
 const DEFAULT_NAMESPACE: ReadonlySet<string> = new Set(['xmlns']);
 
 const escapeText = (text: string): string =>
@@ -858,12 +581,6 @@ export const withDrawingTitle = (text: string, title: string): string => {
 	const lead = text.slice(root.end, found.tag.start);
 	const after = text.slice(found.close);
 	if (trimmed === '') return `${before}${tag}${lead.trimEnd()}${after}`;
-	// The title keeps its attributes, so an `id` the root's `aria-labelledby`
-	// names still names it. SVG's keeps its start tag as it is, opened where it
-	// closed itself. One in no namespace has SVG's made its default, in place of
-	// its own `xmlns` where it has one: no prefix of an attribute changes, so
-	// neither does what it means. So does one under a prefix where SVG is the
-	// root's default, so that it is named `title`, as the editor keeps it.
 	const svgDefault = svgIsDefault(root);
 	if (!found.svg || (found.tag.prefix !== undefined && svgDefault)) {
 		const declared = svgDefault ? '' : ` xmlns="${SVG_NAMESPACE}"`;
@@ -879,7 +596,6 @@ export const withDrawingTitle = (text: string, title: string): string => {
 /** The size a new drawing is given where nothing says otherwise: a 16:10 canvas. */
 export const DEFAULT_DRAWING_SIZE: DrawingSize = { width: 1600, height: 1000 };
 
-/** The kind of the one layer a new drawing starts with: something to draw on. */
 const FIRST_LAYER_KIND: LayerKind = 'vector';
 
 /**
@@ -903,9 +619,6 @@ export const emptyDrawing = ({
 	}
 	const cleaned = title === undefined ? '' : cleanDrawingTitle(title);
 	const titled = cleaned === '' ? '' : `\n  <title>${escapeText(cleaned)}</title>`;
-	// After the title, as §3 shows it: the title is the root's first child, and
-	// the layer the first thing that draws. Its kind is written, not left to be
-	// inferred, so the file says what the app meant.
 	const layer = `\n  <g id="${layerId(1)}" ${PREFERRED_PREFIX}:${LAYER_ATTRIBUTES.kind}="${FIRST_LAYER_KIND}"/>`;
 	return [
 		'<?xml version="1.0" encoding="UTF-8"?>',

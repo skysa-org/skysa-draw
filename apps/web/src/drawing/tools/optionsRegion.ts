@@ -1,11 +1,3 @@
-/**
- * Where the tool in hand has its options set (docs/decisions/0004-the-interface.md,
- * "Text"): the options strip, the color panel, and the color pair in the
- * tool bar that opens it, each marked `data-tool-options` by the piece itself. What a tool
- * keeps open after its stroke, the text tool's field, stays open while the
- * focus is in one of them, so that an option changed there is a change to
- * what the tool holds, as a font size chosen while typing is in every editor.
- */
 const MARK = '[data-tool-options]';
 
 /**

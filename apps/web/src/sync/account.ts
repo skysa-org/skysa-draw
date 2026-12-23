@@ -15,7 +15,6 @@ import { failedAt } from '../errors/reached.js';
 import { t } from '../i18n/t.js';
 import {
 	abandonImport,
-	accountKey,
 	bindConnection,
 	bindingCount,
 	type ConnectedSource,
@@ -33,34 +32,11 @@ import {
 	LOCAL_CONNECTION_ID,
 	type SyncStateRecord,
 } from '../store/db.js';
+import { accountKey } from '../store/detached.js';
 import { settleEditors } from '../store/heldEdits.js';
 import { isLiveSource } from '../store/rowStates.js';
 import type { Seen } from '../store/unsynced.js';
 import { PROVIDER_LABELS } from './sourceNames.js';
-
-/**
- * The storage account, as the server knows it, reconciled with the device.
- *
- * The server is the authority on *whether* the connection this device's
- * credential reaches still exists; the device decides nothing but follows it.
- * Only providers this build has an adapter for.
- *
- * The question is now asked with a credential rather than a session, and that
- * changes what an answer means. There is no "signed out" — a credential either
- * reaches a connection or has stopped reaching anything, for ever. So the
- * device lets the source go on a definite answer *about its own connection*
- * (`credential_revoked`: revoked from another device, or the account
- * disconnected) and on nothing else. Offline, a 5xx or a body it cannot read
- * throws, and the device keeps what it has — which is the fix for the reconcile
- * race arriving from the other side, since there is no longer a list that can
- * fail to mention a connection (docs/ARCHITECTURE.md §6).
- *
- * Letting go is `detachConnection` on every path, the server's and the user's
- * alike: what the remote has leaves the device, and what it was never sent
- * stays under its own source, detached and in sight. Nobody is there to ask
- * when the server is the one that said so, which is exactly why nothing may be
- * discarded, and nothing moved into another account, on the way.
- */
 
 export { inOrder, PROVIDER_LABELS, tabName, UNKNOWN_LABEL } from './sourceNames.js';
 
@@ -157,14 +133,7 @@ export const connectedName = (source: Pick<SyncStateRecord, 'provider' | 'accoun
 		: t('connection.sourceName', { provider, account: source.accountId });
 };
 
-export type AccountState =
-	/** The connection the device is now bound to, as the server answers for it. */
-	| { kind: 'connected'; connection: Connection }
-	/**
-	 * Nothing the server answers for: nothing connected, or a source in front
-	 * that is detached, which has no credential to ask with.
-	 */
-	| { kind: 'none' };
+export type AccountState = { kind: 'connected'; connection: Connection } | { kind: 'none' };
 
 /**
  * Confirm the connection this device is bound to, with the credential it holds.
@@ -198,16 +167,9 @@ const reconcileOnce = async (
 	const since = await bindingCount(db);
 	const active = await activeConnectionId(db);
 	if (active === LOCAL_CONNECTION_ID) return { kind: 'none' };
-	// Already let go, and kept for what it never sent. There is no credential to
-	// ask with and nothing the answer could change; asking anyway would find none
-	// and detach it again, on every open, for as long as it is in front.
 	if ((await db.syncState.get(active))?.detached !== undefined) return { kind: 'none' };
 
 	const held = await credentialFor(db, active);
-	// Bound to a connection with no credential to ask about it. Nothing here can
-	// reach it again — a credential cannot be re-derived, and the server will
-	// never issue a second one for a connection already made — so the honest
-	// thing is to stop claiming the device is connected.
 	if (held === undefined) return settle(db, client, active, since, again);
 
 	const result = await client.withCredential(held.credential).connection();
@@ -220,10 +182,6 @@ const reconcileOnce = async (
 	}
 
 	const connection = result.value;
-	// A provider this build has no adapter for: a newer Worker in front of an
-	// older cached app. Not a reason to unbind — the connection is real and the
-	// next build will sync it — so the rows stay where they are and nothing here
-	// claims to be syncing them.
 	if (!CONNECTABLE.includes(connection.provider)) return { kind: 'none' };
 
 	const applied = await rememberAccount(db, {
@@ -236,16 +194,6 @@ const reconcileOnce = async (
 	return { kind: 'connected', connection };
 };
 
-/**
- * Let the source go, and answer `none` — or start over if the device moved
- * underneath. By name: the source the server was asked about, which need not be
- * the one in front by the time it has answered.
- *
- * The editors write first. Nobody chose this moment, so there may be a sentence
- * typed inside the autosave window that is in no row yet; unsaved, its drawing
- * would look clean, be removed with everything else the remote has, and the
- * sentence would go with it.
- */
 const settle = async (
 	db: DrawDatabase,
 	client: Pick<ApiClient, 'withCredential'>,
@@ -257,17 +205,6 @@ const settle = async (
 	return applied ? { kind: 'none' } : retry(db, client, again);
 };
 
-/**
- * The one way out for every path: the editors write, and then the source is
- * let go with what they could not write named, so that it is kept.
- *
- * Immediately before, not merely earlier. A disconnect waits on the server,
- * the confirm is not a modal, and a sentence typed while the server was
- * thinking is held by the editor and in no row: settled before the round trip
- * and not after, its drawing would look clean, go with the rest of what the
- * remote has, and take the sentence with it. "The remote has the drawing" is not
- * "the remote has the edit".
- */
 const letGo = async (
 	db: DrawDatabase,
 	connectionId: string,
@@ -283,11 +220,6 @@ const letGo = async (
 	});
 };
 
-/**
- * The device changed connection while the server was being asked — a disconnect
- * in another tab, or a flow finishing. What came back is about a device that no
- * longer exists, so it is asked again, once.
- */
 const retry = (
 	db: DrawDatabase,
 	client: Pick<ApiClient, 'withCredential'>,
@@ -324,14 +256,6 @@ export const claimConnection = async (
 
 	const result = await client.withCredential(pending.credential).connection();
 	if (!result.ok) {
-		// Not an answer about the flow. A credential the server has never seen
-		// and one whose flow is still out — consent page open in another tab —
-		// are the same refusal, and throwing it away on the second is the worst
-		// outcome the design has: the user consents, the server commits the
-		// connection and spends the hash for ever, and this device holds no
-		// plaintext for it. Unreachable, unrevokable, and holding a live refresh
-		// token. A flow the user really did abandon is swept by `PENDING_TTL_MS`
-		// instead, which cannot be wrong about it.
 		return reconcileAccount(db, client);
 	}
 
@@ -345,34 +269,12 @@ export const claimConnection = async (
 		accountId: connection.accountId,
 		displayName: connection.displayName,
 	});
-	// Last, and awaited: two calls to a server are not something to put between
-	// a credential kept and a device bound, where a closed tab leaves the one
-	// without the other — and let go of unawaited they die with the tab, and
-	// the old grant lingers after all.
 	if (previous !== undefined && previous.credential !== pending.credential) {
 		await retire(client, previous.credential, connection.id);
 	}
 	return { kind: 'connected', connection };
 };
 
-/**
- * Let go of any source here that is the same account as `connection` under
- * another connection id, before `connection` is bound: it is the account as it
- * was connected before, and this is it connected again.
- *
- * The server keeps one connection per account, so another id for the same
- * account is one it has deleted — the account was disconnected from another
- * device, and the credential here reaches nothing. Nothing on this device
- * finds that out until the source is asked about (`reconcileAccount`), and
- * "Connect again" is offered as soon as a sync is refused. Bound as it was,
- * the new connection was a second source beside the old one, "Google Drive 2",
- * until the old one was next opened and let itself go.
- *
- * Let go as the server would have it let go (`revoked`), which keeps what it
- * never sent, detached; the bind that follows then finds it detached and of
- * this account, and resumes it here (`bindingMode`). A source of an account
- * the API does not name is left alone: nothing says whose it is.
- */
 const supersede = async (db: DrawDatabase, connection: Connection): Promise<void> => {
 	const key = accountKey(connection.provider, connection.accountId);
 	if (key === undefined) return;
@@ -390,20 +292,6 @@ const supersede = async (db: DrawDatabase, connection: Connection): Promise<void
 	}, Promise.resolve());
 };
 
-/**
- * Sign out the credential this device held for the connection before it
- * connected again.
- *
- * The new credential has just replaced it here, so nothing will present it
- * again — but the server does not know that, and its grant would sit in the
- * device list as a device that is not one, and as one more live key to the
- * account, until it idled out half a year later. Only once the new one is
- * written down, so the device never holds none.
- *
- * Best effort, and silent. Most often the old credential is why the user is
- * connecting again — revoked, or expired — and the server refuses it: there is
- * nothing to retire. Offline, the grant idles out as it would have.
- */
 const retire = async (
 	client: Pick<ApiClient, 'withCredential'>,
 	credential: string,
@@ -413,8 +301,6 @@ const retire = async (
 	await old
 		.connection()
 		.then(async (seen) => {
-			// Asked, not assumed: the grant's id is the server's, and a credential
-			// filed under the wrong connection must not sign out somebody else's.
 			if (seen.ok && seen.value.id === connectionId)
 				await old.revokeGrant(seen.value.grantId);
 		})
@@ -456,26 +342,15 @@ export const disconnectAccount = async (
 ): Promise<DisconnectOutcome> => {
 	await settleEditors();
 	const held = await credentialFor(db, connectionId);
-	// No credential is the same position a disconnect leaves the device in, so
-	// finish the job here rather than refuse: the server cannot be asked, and
-	// the alternative is a binding the user cannot get rid of.
 	if (held !== undefined) {
-		// The one thing here that leaves the device, and said so, because a
-		// caller reporting a failure has two different true things to say and no
-		// other way to tell which (`errors/reached.ts`).
 		const result = await failedAt('server', () =>
 			client.withCredential(held.credential).signOut()
 		);
-		// Already gone on the server is what was asked for. So is a credential it
-		// no longer honors: whatever removed it did the disconnecting.
 		const done =
 			result.ok || result.refusal === 'not_found' || result.refusal === 'credential_revoked';
 		if (!done) return result;
 	}
 	await forgetCredential(db, connectionId);
-	// By name, not "whichever is in front": the answer can arrive after the user
-	// has turned to another source, and letting that one go would drop a
-	// connection nobody asked about while the one that was meant stays bound.
 	await letGo(db, connectionId, 'disconnected');
 	return { ok: true };
 };
@@ -493,13 +368,6 @@ export const stopSyncingHere = async (db: DrawDatabase, connectionId: string): P
 export type CancelImportResult =
 	{ ok: true; outcome: 'canceled' | 'imported' | 'written' } | { ok: false; refusal: Refusal };
 
-/**
- * Asks the server to sign this device out of an importing connection, and
- * answers with its refusal, or nothing once it is gone there: a connection the
- * server no longer has, or whose credential it no longer takes, is as gone as
- * one it has just let go. Only this device, as a disconnect is: the account
- * being imported here may be one another device was already syncing.
- */
 const serverRefuses = async (
 	db: DrawDatabase,
 	client: Pick<ApiClient, 'withCredential'>,

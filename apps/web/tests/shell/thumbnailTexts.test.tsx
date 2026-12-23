@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Thumbnail } from '../../src/components/list/Thumbnail.js';
 import {
+	askText,
 	createThumbnailTexts,
 	THUMBNAIL_MOST,
 	THUMBNAIL_PICTURE_LEAST,
@@ -22,17 +23,6 @@ import { type DrawDatabase, drawingKey } from '../../src/store/db.js';
 import { createDrawing, saveDrawing } from '../../src/store/drawings.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * The text the list's pictures are drawn from (`thumbnailTexts.ts`,
- * docs/decisions/0010-the-address-and-thumbnails.md): each large picture in
- * the drawing's own bytes swapped for a small stand-in, a drawing without one
- * drawn as it is, what is made kept by the text's hash on the page and in the
- * database, a picture that will not shrink standing for itself, and never a
- * write to the drawing. jsdom cannot decode a picture, so the shrink is a
- * fake that says what it was asked.
- */
-
-/** The list's own shrink, where a test sets one; the browser's, which jsdom has not, where not. */
 const held = vi.hoisted(() => ({ shrink: undefined as Shrink | undefined }));
 
 vi.mock('../../src/drawing/panels/previewPictures.js', async (importOriginal) => {
@@ -54,10 +44,8 @@ const image = (href: string) => `<image x="0" y="0" width="10" height="10" href=
 const svg = (inner: string) =>
 	`<svg xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" viewBox="0 0 10 10">${inner}</svg>`;
 
-/** The stand-in the fake makes of `href`. */
 const small = (href: string) => `data:image/png;base64,small-${href.slice(11, 15)}`;
 
-/** A shrink that says what it was asked, and makes a small stand-in, or fails, as told. */
 const fakeShrink = (fails: ReadonlySet<string> = new Set()) => {
 	const asked: { href: string; most: number }[] = [];
 	const shrink: Shrink = (href, most) => {
@@ -69,7 +57,6 @@ const fakeShrink = (fails: ReadonlySet<string> = new Set()) => {
 	return { asked, shrink };
 };
 
-/** Object URLs made, with the blob each was made of. */
 const factory = () => {
 	const made: { url: string; blob: Blob }[] = [];
 	const urls: ObjectUrlFactory = {
@@ -87,7 +74,6 @@ afterEach(() => {
 	held.shrink = undefined;
 });
 
-/** Drawings on the device with these hashes, as a text is stored only while one has its hash. */
 const drawn = (db: DrawDatabase, ...hashes: string[]) =>
 	db.drawings.bulkPut(
 		hashes.map((hash) => ({
@@ -125,7 +111,6 @@ describe('a thumbnail’s text', () => {
 				].join('')
 			)
 		);
-		// One stand-in for a picture drawn twice, at the thumbnail's size.
 		expect(asked).toEqual([
 			{ href: PHOTO, most: THUMBNAIL_MOST },
 			{ href: OTHER, most: THUMBNAIL_MOST },
@@ -158,11 +143,9 @@ describe('a thumbnail’s text', () => {
 		const text = svg(image(PHOTO) + image(OTHER));
 
 		expect(await texts.textOf(text, 'h1')).toBe(text);
-		// Asked again on the page: the row's own text, at once, and nothing tried again.
 		expect(texts.textOf(text, 'h1')).toBe(text);
 		expect(asked).toHaveLength(2);
 		expect(texts.hashes()).toEqual(['h1']);
-		// Not in the database: a reload tries again.
 		expect(await db.thumbnails.count()).toBe(0);
 	});
 
@@ -253,7 +236,6 @@ describe('a thumbnail’s text', () => {
 		await vi.waitFor(() => {
 			expect(waiting).toHaveLength(2);
 		});
-		// Let each go as it comes, until every one is made.
 		await vi.waitFor(() => {
 			waiting.splice(0).forEach((done) => {
 				done();
@@ -264,7 +246,53 @@ describe('a thumbnail’s text', () => {
 	});
 });
 
-// jsdom has no `IntersectionObserver`: each row is seen at once, as an old browser's would be.
+describe('a row’s ask for its thumbnail’s text', () => {
+	it('tells its subscriber once the text is made, and the made text is what it reads', async () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const asked = askText(texts, 'h1', () => svg(image(PHOTO)));
+		const told = vi.fn();
+
+		expect(asked.peek()).toBeUndefined();
+		asked.subscribe(told);
+		expect(asked.peek()).toBeUndefined();
+		await vi.waitFor(() => {
+			expect(told).toHaveBeenCalledTimes(1);
+		});
+		expect(asked.peek()).toBe(svg(image(small(PHOTO))));
+	});
+
+	it('is the text itself, told at once, where there is nothing to make', () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const text = svg('<rect width="5" height="5"/>');
+		const asked = askText(texts, 'h1', () => text);
+		const told = vi.fn();
+
+		asked.subscribe(told);
+		expect(told).toHaveBeenCalledTimes(1);
+		expect(asked.peek()).toBe(text);
+	});
+
+	it('tells nothing, and keeps nothing, of an answer that comes after it let go', async () => {
+		const db = freshDatabase();
+		const { shrink } = fakeShrink();
+		const texts = createThumbnailTexts({ store: db, shrink });
+		const text = svg(image(PHOTO));
+		const stale = askText(texts, 'h1', () => text);
+		const told = vi.fn();
+
+		const unsubscribe = stale.subscribe(told);
+		unsubscribe();
+		await texts.textOf(text, 'h1');
+		await Promise.resolve();
+		expect(told).not.toHaveBeenCalled();
+		expect(stale.peek()).toBeUndefined();
+	});
+});
+
 describe('a thumbnail of a drawing with a photo in it', () => {
 	it('is drawn from the smaller text, made once on the page and once across a reload', async () => {
 		const db = freshDatabase();
@@ -282,7 +310,6 @@ describe('a thumbnail of a drawing with a photo in it', () => {
 		expect(await made[0]?.blob.text()).toBe(svg(image(small(PHOTO))));
 		expect(asked).toHaveLength(1);
 
-		// A second row of it, and the first drawn again: nothing made.
 		const second = render(<Thumbnail text={text} hash="h1" urls={cache} texts={texts} />);
 		first.unmount();
 		await waitFor(() => {
@@ -296,7 +323,6 @@ describe('a thumbnail of a drawing with a photo in it', () => {
 		expect(asked).toHaveLength(1);
 		again.unmount();
 
-		// A reload: a page with nothing made, over the same database.
 		const reloaded = createThumbnailTexts({ store: db, shrink });
 		const after = render(<Thumbnail text={text} hash="h1" urls={cache} texts={reloaded} />);
 		await waitFor(() => {

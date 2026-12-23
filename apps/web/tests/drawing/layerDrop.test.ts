@@ -9,12 +9,6 @@ import {
 	scrollStep,
 } from '../../src/drawing/panels/layerDrop.js';
 
-/**
- * Where a drag in the layers panel drops, and where Alt with an arrow moves
- * the layers chosen (docs/ARCHITECTURE.md §7, "The interface"), over rows
- * built from a tree, top first, a group's layers under it.
- */
-
 type Tree = { id: string; holds?: Tree[] };
 
 const rowsOf = (trees: readonly Tree[], depth = 0, parentId?: string): DropRow[] =>
@@ -23,13 +17,11 @@ const rowsOf = (trees: readonly Tree[], depth = 0, parentId?: string): DropRow[]
 		...rowsOf(tree.holds ?? [], depth + 1, tree.id),
 	]);
 
-/** Each row 44 px tall, from the top of the page down. */
 const measured = (rows: readonly DropRow[]): MeasuredRow[] =>
 	rows.map((row, at) => ({ ...row, top: at * 44, bottom: at * 44 + 44 }));
 
 const INDENT = { left: 0, step: 16 };
 
-/** A layer, a group holding a group, an empty group, and a layer under them. */
 const TREE: Tree[] = [
 	{ id: 'a' },
 	{ id: 'g', holds: [{ id: 'h', holds: [{ id: 'h1' }, { id: 'h2' }] }, { id: 'g1' }] },
@@ -38,7 +30,6 @@ const TREE: Tree[] = [
 ];
 const ROWS = measured(rowsOf(TREE));
 
-/** The row's index in `ROWS`, and a point at `share` of its height, `x` across. */
 const over = (id: string, share: number, x = 200) => {
 	const at = ROWS.findIndex((row) => row.id === id);
 	return dropTargetAt(ROWS, { x, y: at * 44 + share * 44 }, INDENT);
@@ -63,7 +54,6 @@ describe('dropTargetAt', () => {
 			depth: 2,
 			place: place('h', 'h1'),
 		});
-		// Above the first row is above it too.
 		expect(dropTargetAt(ROWS, { x: 0, y: -10 }, INDENT)).toEqual(over('a', 0.2));
 	});
 
@@ -110,7 +100,6 @@ describe('dropTargetAt', () => {
 	});
 
 	it("chooses with x how far out of a group the foot of it drops, from the row's own depth to the next row's", () => {
-		// Under h2, the last of h, whose group g goes on with g1.
 		expect(over('h2', 0.8, 200)).toEqual({
 			kind: 'gap',
 			before: 5,
@@ -123,9 +112,7 @@ describe('dropTargetAt', () => {
 			depth: 1,
 			place: place('g', 'g1'),
 		});
-		// No further out than g1, the row under the gap.
 		expect(over('h2', 0.8, 2)).toEqual(over('h2', 0.8, 20));
-		// Under g1, the last of g: the foot of g, or below g at the root.
 		expect(over('g1', 0.8, 40)).toEqual({
 			kind: 'gap',
 			before: 6,
@@ -193,7 +180,6 @@ describe('nextPlace', () => {
 		);
 	};
 
-	/** Where the layer is, as `nextPlace` names a place: its group, and the layer under it. */
 	const placeOf = (trees: Tree[], id: string): LayerPlace => {
 		const rows = rowsOf(trees);
 		const row = rows.find((each) => each.id === id);
@@ -203,7 +189,6 @@ describe('nextPlace', () => {
 		return place(row?.parentId, under?.id);
 	};
 
-	/** Every place Alt with the arrow takes `id` to, one press at a time, until it goes no further. */
 	const walk = (start: Tree[], id: string, direction: 'up' | 'down'): LayerPlace[] => {
 		const places: LayerPlace[] = [];
 		let trees = start;
@@ -295,7 +280,6 @@ describe('scrollStep', () => {
 });
 
 describe('over a collapsed group', () => {
-	/** The group g collapsed: its row alone, which knows its top layer. */
 	const SHUT = measured([
 		{ id: 'a', depth: 0, parentId: undefined, group: false },
 		{ id: 'g', depth: 0, parentId: undefined, group: true, collapsed: true, topLayer: 'g2' },
@@ -326,14 +310,12 @@ describe('over a collapsed group', () => {
 });
 
 describe('over an expanded vector layer’s items', () => {
-	/** a over v, a vector layer whose two items' rows follow its own, which the drop reads as its foot, over b. */
 	const ROW_PX = 44;
 	const ITEMS = measured([
 		{ id: 'a', depth: 0, parentId: undefined, group: false },
 		{ id: 'v', depth: 0, parentId: undefined, group: false },
 		{ id: 'b', depth: 0, parentId: undefined, group: false },
 	]).map((row, at) => {
-		// Rows from v's on are pushed down by v's two items.
 		const shift = at > 1 ? 2 * ROW_PX : 0;
 		const moved = { ...row, top: row.top + shift, bottom: row.bottom + shift };
 		return row.id === 'v' ? { ...moved, foot: moved.bottom + 2 * ROW_PX } : moved;
@@ -355,7 +337,6 @@ describe('over an expanded vector layer’s items', () => {
 		expect(dropTargetAt(ITEMS, { x: 200, y: ROW_PX + 30 }, INDENT)).toEqual(under);
 		expect(dropTargetAt(ITEMS, { x: 200, y: 2 * ROW_PX + 2 }, INDENT)).toEqual(under);
 		expect(dropTargetAt(ITEMS, { x: 200, y: 4 * ROW_PX - 2 }, INDENT)).toEqual(under);
-		// The next layer's row is itself again.
 		expect(dropTargetAt(ITEMS, { x: 200, y: 4 * ROW_PX + 10 }, INDENT)).toEqual(under);
 		expect(dropTargetAt(ITEMS, { x: 200, y: 4 * ROW_PX + 30 }, INDENT)).toEqual({
 			kind: 'gap',
@@ -382,7 +363,6 @@ describe('over an expanded vector layer’s items', () => {
 			depth: 0,
 			place: place(undefined, undefined),
 		});
-		// Past the last item is the bottom of the drawing.
 		expect(dropTargetAt(NESTED, { x: 40, y: 180 }, INDENT)).toEqual({
 			kind: 'gap',
 			before: 2,

@@ -3,34 +3,6 @@ import type { Color, Justification, LayerTextData, ParagraphStyle, TextStyle } f
 import { escape } from '../layers.js';
 import type { Box } from './psdGradient.js';
 
-/**
- * A Photoshop text layer as the editor's own text (§7, "Import"): one
- * `<text>`, its first line its own words and each later line a `<tspan>` at
- * the text's `x`, moved down by `dy` in ems, as the text tool writes one
- * (`drawing/tools/vector/textMarkup.ts`), with `xml:space="preserve"`, so the
- * text tool opens it to edit as it opens its own. Placed by the layer's
- * transform: a scale alone, the same both ways, is taken into the sizes and
- * the place, and anything else is the text's own `transform`, as a text the
- * select tool turned has. Its face is the file's, named as CSS names a
- * family, with a generic family after it, so a device without the face
- * draws the nearest kind rather than the app's font. A style run that looks
- * different from the text's first is a `<tspan>` of its own in its line,
- * with only what differs.
- *
- * What the editor's text cannot say is either drawn near, said by `near`, or
- * not written at all, and the layer kept as its pixels, said by `undefined`:
- * `psdRead.ts` keeps the pixels beside a text drawn near, hidden, and the
- * pixels alone for one not written. The rule is that text is kept as text
- * where it would look as it did, give or take the face, and as its pixels
- * where it would look wrong: a warp, text on a path, vertical text, a
- * stroke or a fill turned off, text in a box whose lines Photoshop wraps,
- * which the file does not say where, or cuts at the box's bottom, or aligns
- * to its middle or bottom, a colour the app cannot read, and anything in the
- * file's text of a type or a size it should not be. The words are written as XML text, escaped,
- * never as markup: a `<` in the file is a `<` drawn.
- */
-
-/** A colour, 0 to 255 a channel. */
 type Rgb = Readonly<{ red: number; green: number; blue: number }>;
 
 /**
@@ -43,59 +15,32 @@ export type TextPaint = Readonly<{ recolour: (colour: Rgb) => Rgb; opacity: numb
 /** The text's markup, a vector layer's `body`, and whether it is drawn only near what Photoshop draws. */
 export type TextBody = Readonly<{ body: string; near: boolean }>;
 
-/** Photoshop's defaults where the file says nothing: a 12-point black face and auto leading of 120 %. */
 const DEFAULT_SIZE = 12;
 const AUTO_LEADING = 1.2;
-/** Photoshop's default sizes of a superscript and a subscript, of the size around them. */
 const SCRIPT_SIZE = 0.583;
 
-/**
- * Where the first baseline of text in a box is, below the box's top, in ems:
- * Photoshop puts it at the face's ascent, which the file does not hold, and
- * most faces' is near this. A text in a box is drawn near for it.
- */
 const ASCENT = 0.9;
 
-/**
- * How wide a character is taken to be, in ems, to tell whether a line is
- * wider than its box where the pixels cannot say (`wraps`): a little under
- * most faces' average, so that a line taken as fitting may still be wrapped
- * by Photoshop, but rarely one taken as wrapped is not.
- */
 const CHARACTER_WIDTH = 0.5;
 
-/**
- * The most lines, and the most style or paragraph runs, a text is written
- * with: each line asks every run where it starts, so a hostile file of a
- * hundred thousand of each would hold the worker for minutes. A text past
- * either is kept as its pixels; no text set by hand comes near.
- */
 const MOST_LINES = 2000;
 const MOST_RUNS = 2000;
 
-/** What ends a line, by its UTF-16 code: a paragraph's end, and the line break Shift Enter types. */
-const BREAKS: ReadonlySet<number> = new Set([0x0a, 0x0d, 0x03]);
+const LINE_FEED = 0x0a;
+const PARAGRAPH_END = 0x0d;
+const SHIFT_ENTER_BREAK = 0x03;
+const BREAKS: ReadonlySet<number> = new Set([LINE_FEED, PARAGRAPH_END, SHIFT_ENTER_BREAK]);
 
-/** User units to a thousandth, as `drawingText` writes them. */
 const tidy = (value: number): string => {
 	const rounded = Math.round(value * 1000) / 1000;
-	// A number too large to take to a thousandth is written as it is.
 	if (!Number.isFinite(rounded)) return String(value);
 	return String(rounded === 0 ? 0 : rounded);
 };
 
-/**
- * How far from the origin a place or a size the text is written with may
- * be, in user units: past what any drawing reaches (`MASK_REACH` in
- * `../layers.ts` is a million), so a number past it is the file's nonsense,
- * and the layer is kept as its pixels.
- */
 const FARTHEST = 1e9;
 
-/** A number the text may be written with: finite, and within `FARTHEST`. */
 const sane = (value: number): boolean => Number.isFinite(value) && Math.abs(value) <= FARTHEST;
 
-/** A size the text may be written with: sane, and not so small it is written as 0, which draws nothing and the text tool cannot size. */
 const sizable = (value: number): boolean => sane(value) && value > 0 && tidy(value) !== '0';
 
 const finite = (value: unknown): value is number =>
@@ -103,21 +48,14 @@ const finite = (value: unknown): value is number =>
 
 type Range = Readonly<{ start: number; end: number }>;
 
-/** A run of characters and its style: the whole text's, with the run's over it. */
 type Run<Style> = Range & Readonly<{ style: Style }>;
 
-/** A run as the file should give one: a length, and a style that is an object. */
 const isRun = (run: unknown): run is Readonly<{ length: number; style: object }> => {
 	if (typeof run !== 'object' || run === null) return false;
 	const { length, style } = run as Readonly<{ length?: unknown; style?: unknown }>;
 	return finite(length) && length >= 0 && typeof style === 'object' && style !== null;
 };
 
-/**
- * The runs over the text, each `length` characters (UTF-16 units, as
- * Photoshop counts them) after the one before, the last reaching to the
- * end; one run of the whole text's style where the file gives none.
- */
 const runsOf = <Style extends object>(
 	length: number,
 	base: Style,
@@ -134,20 +72,17 @@ const runsOf = <Style extends object>(
 			index === given.length - 1
 				? Math.max(length, starts[index + 1] ?? 0)
 				: (starts[index + 1] ?? 0),
-		// The file's own keys over the text's; what each says is checked where it is read.
 		style: { ...base, ...run.style },
 	}));
 	return made.length === 0 ? [{ start: 0, end: length, style: base }] : made;
 };
 
-/** The style of the character at `index`: the run's it is in, or past them all the last one's. */
 const styleAt = <Style>(runs: readonly Run<Style>[], index: number): Style => {
 	const found = runs.find((run) => index >= run.start && index < run.end) ?? runs.at(-1);
 	if (found === undefined) throw new RangeError('a text has a run');
 	return found.style;
 };
 
-/** The text's lines, each a range of it without the break that ends it. */
 const linesOf = (text: string): readonly Range[] => {
 	const breaks = Array.from({ length: text.length }, (_, at) => at).filter((at) =>
 		BREAKS.has(text.charCodeAt(at))
@@ -157,7 +92,6 @@ const linesOf = (text: string): readonly Range[] => {
 	return starts.map((start, index) => ({ start, end: ends[index] ?? text.length }));
 };
 
-/** The weights a PostScript name says, by the word in its style part. */
 const WEIGHTS: readonly (readonly [RegExp, number])[] = [
 	[/thin|hairline/i, 100],
 	[/(extra|ultra)light/i, 200],
@@ -171,11 +105,6 @@ const WEIGHTS: readonly (readonly [RegExp, number])[] = [
 
 type Face = Readonly<{ family: string; weight: number; italic: boolean }>;
 
-/**
- * The generic family a face falls back to: monospace and serif by the words
- * their names have, sans-serif for the rest, which most text set in
- * Photoshop is.
- */
 const genericOf = (name: string): string => {
 	if (/mono|courier|consol|menlo|code/i.test(name)) return 'monospace';
 	if (/sans/i.test(name)) return 'sans-serif';
@@ -189,14 +118,6 @@ const genericOf = (name: string): string => {
 	return 'sans-serif';
 };
 
-/**
- * A face from its PostScript name, as Photoshop names one: the family before
- * the hyphen, without Adobe's `MT` and `PS` marks, its words split where a
- * capital follows a small letter (`TimesNewRomanPSMT` is Times New Roman),
- * and its weight and slant from the style after it (`Roboto-BoldItalic`).
- * Only letters, digits and spaces are kept of it, so the family is never
- * more than a name in the attribute.
- */
 const faceOf = (postScript: string | undefined): Face => {
 	const [head = '', style = ''] = (postScript ?? '').split('-');
 	const family = head
@@ -209,7 +130,6 @@ const faceOf = (postScript: string | undefined): Face => {
 	return { family, weight, italic: /italic|oblique|^it$/i.test(style) };
 };
 
-/** The face's PostScript name, where the file gives one as a string. */
 const nameOf = (style: TextStyle): string | undefined => {
 	const font: unknown = style.font;
 	if (typeof font !== 'object' || font === null || !Object.hasOwn(font, 'name')) return undefined;
@@ -217,23 +137,15 @@ const nameOf = (style: TextStyle): string | undefined => {
 	return typeof name === 'string' ? name : undefined;
 };
 
-/** The family as CSS names it: the face's, quoted, then its generic one. */
 const familyOf = (face: Face, postScript: string | undefined): string => {
 	const generic = genericOf(postScript ?? '');
-	// Photoshop's own placeholder face, for a text with no face of its own.
 	return face.family === '' || /^Adobe ?Invis/.test(face.family)
 		? generic
 		: `'${face.family}', ${generic}`;
 };
 
-/** How near a colour comes: as it was, drawn near, or one the app cannot read. */
 type Read = Readonly<{ colour: Rgb; near: boolean }> | undefined;
 
-/**
- * A text's colour: red, green and blue as it was, but for an alpha of its
- * own, which the editor's text has none of; CMYK by the plain sum of its
- * inks, near; a grey or another mode is not read.
- */
 const colourOf = (color: Color | undefined): Read => {
 	if (color === undefined) return { colour: { red: 0, green: 0, blue: 0 }, near: false };
 	if (typeof color !== 'object' || (color as unknown) === null) return undefined;
@@ -257,7 +169,6 @@ const colourOf = (color: Color | undefined): Read => {
 	return undefined;
 };
 
-/** A colour as `#rrggbb`; none where a channel is not a number. */
 const hexOf = ({ red, green, blue }: Rgb): string | undefined =>
 	![red, green, blue].every(finite)
 		? undefined
@@ -269,7 +180,6 @@ const hexOf = ({ red, green, blue }: Rgb): string | undefined =>
 				)
 				.join('')}`;
 
-/** The attributes a run is drawn with, in the order they are written, and their defaults. */
 const LOOK = [
 	['font-family', ''],
 	['font-size', ''],
@@ -285,10 +195,8 @@ const LOOK = [
 type LookName = (typeof LOOK)[number][0];
 type Look = Readonly<Record<LookName, string>>;
 
-/** A run's look, its size in user units, and whether it is near; none for one that cannot be drawn. */
 type RunLook = Readonly<{ look: Look; size: number; upper: boolean; near: boolean }> | undefined;
 
-/** Whether a style asks what the editor's text draws only near: a scale, a shift, all caps. */
 const nearStyle = (style: TextStyle): boolean =>
 	(finite(style.horizontalScale) && style.horizontalScale !== 1) ||
 	(finite(style.verticalScale) && style.verticalScale !== 1) ||
@@ -310,17 +218,11 @@ const decorationOf = (style: TextStyle): string => {
 	return decorations.length === 0 ? 'none' : decorations.join(' ');
 };
 
-/** A superscript's or a subscript's shift, by Photoshop's `fontBaseline`; none for the baseline. */
 const shiftOf = (style: TextStyle): string | undefined => {
 	if (style.fontBaseline === 1) return 'super';
 	return style.fontBaseline === 2 ? 'sub' : undefined;
 };
 
-/**
- * A run's look, or `undefined` where the editor's text cannot draw it: a
- * size or a colour that is not a number, and a stroke or a fill turned off,
- * which a text with only a fill would draw as something else or as nothing.
- */
 const lookOf = (style: TextStyle, scale: number, paint: TextPaint): RunLook => {
 	if (style.fillFlag === false || style.strokeFlag === true) return undefined;
 	const points = sizeOf(style);
@@ -350,12 +252,6 @@ const lookOf = (style: TextStyle, scale: number, paint: TextPaint): RunLook => {
 	};
 };
 
-/**
- * The look's attributes that differ from `from`'s; with no `from`, those not
- * at their default but the three every text names. A decoration is never the
- * text's own (`baseOf`): one on an element is drawn through every element in
- * it, and no `none` inside takes it away.
- */
 const attributesOf = (look: Look, from?: Look): string =>
 	LOOK.filter(([name, fallback]) =>
 		from === undefined
@@ -368,13 +264,11 @@ const attributesOf = (look: Look, from?: Look): string =>
 		.map(([name]) => ` ${name}="${escape(look[name])}"`)
 		.join('');
 
-/** A style's size in points, NaN where the file's is not a number. */
 const sizeOf = (style: TextStyle): number => {
 	const size: unknown = style.fontSize ?? DEFAULT_SIZE;
 	return finite(size) ? size : NaN;
 };
 
-/** The leading of a style, baseline to baseline, in the text's own units. */
 const leadingOf = (style: TextStyle, paragraph: ParagraphStyle): number => {
 	const size = sizeOf(style);
 	const auto = (finite(paragraph.autoLeading) ? paragraph.autoLeading : AUTO_LEADING) * size;
@@ -391,7 +285,6 @@ const ANCHORS: Readonly<Record<Justification, string>> = {
 	'justify-right': 'end',
 };
 
-/** A paragraph's anchor: its justification's, where it is one Photoshop has. */
 const anchorFor = (paragraph: ParagraphStyle): string => {
 	const justification: unknown = paragraph.justification;
 	return typeof justification === 'string' && Object.hasOwn(ANCHORS, justification)
@@ -399,7 +292,6 @@ const anchorFor = (paragraph: ParagraphStyle): string => {
 		: 'start';
 };
 
-/** Whether a paragraph asks what the editor's text draws only near: justified lines, indents, space around it. */
 const nearParagraph = (paragraph: ParagraphStyle): boolean =>
 	(typeof paragraph.justification === 'string' &&
 		paragraph.justification.startsWith('justify')) ||
@@ -411,7 +303,6 @@ const nearParagraph = (paragraph: ParagraphStyle): boolean =>
 		paragraph.spaceAfter,
 	].some((value) => finite(value) && value !== 0);
 
-/** A line as it is written: its range, its runs' looks, its leading and its paragraph's anchor. */
 type Line = Range &
 	Readonly<{
 		segments: readonly Segment[];
@@ -422,11 +313,9 @@ type Line = Range &
 		near: boolean;
 	}>;
 
-/** Whether no line holds anything but spaces. */
 const blank = (text: string, line: Range): boolean =>
 	text.slice(line.start, line.end).trim() === '';
 
-/** The layer's transform: Photoshop's six numbers, as SVG's `matrix()` has them. */
 type Matrix = readonly [number, number, number, number, number, number];
 
 const matrixOf = (transform: unknown): Matrix | undefined => {
@@ -438,19 +327,12 @@ const matrixOf = (transform: unknown): Matrix | undefined => {
 	return Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]) > 1e-9 ? matrix : undefined;
 };
 
-/** The `transform` attribute a matrix is written as, unless its numbers, taken to a thousandth, flatten it to draw nothing. */
 const transformOf = (matrix: Matrix): string | undefined => {
 	const written = matrix.map(tidy);
 	const [a = 0, b = 0, c = 0, d = 0] = written.map(Number);
 	return a * d - b * c === 0 ? undefined : ` transform="matrix(${written.join(' ')})"`;
 };
 
-/**
- * Whether Photoshop wraps a line of a text in a box, which the file does not
- * say: where the text is upright and drawn, its pixels are taller than its
- * lines with their breaks alone would be; elsewhere, a line is wider than the
- * box at `CHARACTER_WIDTH` a character.
- */
 const wraps = (
 	text: string,
 	lines: readonly Line[],
@@ -470,17 +352,9 @@ const wraps = (
 	return shown.some((line) => line.width > width);
 };
 
-/** Where the first baseline of a text in a box is, in the text's own units. */
 const firstBaselineOf = (box: TextBox, lines: readonly Line[]): number =>
 	box.top + ASCENT * (lines[0]?.size ?? DEFAULT_SIZE);
 
-/**
- * Whether Photoshop leaves out lines of a text in a box, as it does those
- * past the box's bottom: the last line that holds anything, its descent
- * taken as a quarter em, is below the bottom; or, where the text is upright
- * and drawn, its pixels are much shorter than its lines span, as where the
- * box is shorter than its lines however the face is.
- */
 const overflows = (
 	text: string,
 	lines: readonly Line[],
@@ -496,7 +370,6 @@ const overflows = (
 	return lowest > box.bottom || (upright && ink.height / d < 0.75 * span);
 };
 
-/** The segments' markup: a run that looks as the text does as its words, any other a `<tspan>` of what differs. */
 const wordsOf = (line: Line, base: Look): string =>
 	line.segments
 		.map((segment) => {
@@ -506,7 +379,6 @@ const wordsOf = (line: Line, base: Look): string =>
 		})
 		.join('');
 
-/** The lines written: blank ones at the end dropped, and a blank one a `<tspan>`'s extra `dy`, as the text tool writes them. */
 const linesMarkup = (
 	lines: readonly Line[],
 	base: Look,
@@ -535,21 +407,14 @@ const linesMarkup = (
 		: undefined;
 };
 
-/** A run of a line's characters, its style and its look; no look for one that cannot be drawn. */
 type Piece = Range & Readonly<{ style: TextStyle; look: RunLook }>;
 
-/**
- * Whether a cut at `at` falls between the two halves of a character past
- * the Basic Multilingual Plane, an emoji, which a run counted in UTF-16 units
- * can: the character goes with the run it starts in, whole.
- */
 const splitsPair = (text: string, at: number): boolean => {
 	const before = text.charCodeAt(at - 1);
 	const after = text.charCodeAt(at);
 	return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 };
 
-/** The line's characters cut where a style run starts, never inside a character. */
 const piecesOf = (
 	text: string,
 	range: Range,
@@ -572,10 +437,8 @@ const piecesOf = (
 	});
 };
 
-/** Words in one look, and the size in points of the run they are of. */
 type Segment = Readonly<{ words: string; look: Look; points: number }>;
 
-/** The pieces' words, in capitals where they are all caps, and those that look the same run together. */
 const segmentsOf = (text: string, pieces: readonly Piece[]): readonly Segment[] =>
 	pieces
 		.flatMap((piece) => {
@@ -596,7 +459,6 @@ const segmentsOf = (text: string, pieces: readonly Piece[]): readonly Segment[] 
 				: [...merged, segment];
 		}, []);
 
-/** How wide the pieces are taken to be, at `CHARACTER_WIDTH` a character and their tracking, in the text's own units. */
 const widthOf = (pieces: readonly Piece[]): number =>
 	pieces.reduce(
 		(sum, piece) =>
@@ -608,7 +470,6 @@ const widthOf = (pieces: readonly Piece[]): number =>
 		0
 	);
 
-/** A line as it is written, or `undefined` where a run of it cannot be drawn. */
 const lineOf = (
 	text: string,
 	range: Range,
@@ -624,7 +485,6 @@ const lineOf = (
 		pieces.length === 0 ? [styleAt(styles, range.start)] : pieces.map((piece) => piece.style);
 	const leading = Math.max(...own.map((style) => leadingOf(style, paragraph)));
 	const size = Math.max(...own.map(sizeOf));
-	// A blank line has no piece to be refused by: its leading and size are asked here.
 	if (!sane(leading) || leading <= 0 || !sane(size) || size <= 0) return undefined;
 	return {
 		...range,
@@ -637,7 +497,6 @@ const lineOf = (
 	};
 };
 
-/** Whether the text can be written at all: placed by a transform that can be undone, upright, flat, and not empty. */
 const writable = (data: LayerTextData): Matrix | undefined => {
 	const warp: unknown = data.warp;
 	const warped =
@@ -653,15 +512,8 @@ const writable = (data: LayerTextData): Matrix | undefined => {
 		: undefined;
 };
 
-/** The box a text in a box is set in, in the text's own units; none for a point text. */
 type TextBox = Readonly<{ left: number; top: number; right: number; bottom: number }>;
 
-/**
- * The box a text in a box is set in, in the text's own units, `none` for a
- * point text, or `undefined` for one the app does not place: bounds that are
- * not four numbers, or aligned in the box other than to its top, by
- * `verticalAlignment`, whose other values the app does not place.
- */
 const boxOf = (data: LayerTextData): TextBox | 'none' | undefined => {
 	if (data.shapeType !== 'box') return 'none';
 	const bounds: unknown = data.boxBounds;
@@ -679,23 +531,19 @@ const boxOf = (data: LayerTextData): TextBox | 'none' | undefined => {
 		: undefined;
 };
 
-/** Where a line of the anchor `anchor` starts across, in the text's own units: at the box's edge or middle, or at its origin for a point text. */
 const acrossOf = (box: TextBox | undefined, anchor: string): number => {
 	if (box === undefined) return 0;
 	if (anchor === 'middle') return (box.left + box.right) / 2;
 	return anchor === 'end' ? box.right : box.left;
 };
 
-/** The text's anchor, where it is not the start. */
 const anchorOf = (anchor: string): string => (anchor === 'start' ? '' : ` text-anchor="${anchor}"`);
 
-/** The text's fill opacity, where the overlays give it one. */
 const opacityOf = (paint: TextPaint): string =>
 	paint.opacity === undefined || !(paint.opacity < 1)
 		? ''
 		: ` fill-opacity="${tidy(Math.max(0, paint.opacity))}"`;
 
-/** The text's lines and what places them, or `undefined` where a line cannot be drawn or Photoshop wraps them. */
 type Laid = Readonly<{
 	lines: readonly Line[];
 	styles: readonly Run<TextStyle>[];
@@ -723,7 +571,6 @@ const laidOf = (
 	const placed = boxOf(data);
 	if (lines.length !== made.length || placed === undefined) return undefined;
 	const box = placed === 'none' ? undefined : placed;
-	// Every partial sum of the leadings is under their whole, so one check holds for each `dy`.
 	const total = lines.reduce((sum, line) => sum + line.leading, 0);
 	const cut =
 		box !== undefined &&
@@ -732,14 +579,6 @@ const laidOf = (
 	return sane(total) && !cut ? { lines, styles, box } : undefined;
 };
 
-/**
- * The text's own look, which a run that looks as it does is written in
- * without a `<tspan>`, and its size in points, which the lines' `dy` is in
- * ems of: the first run on the baseline, so a text that starts with a
- * superscript is not all moved and spaced by it, and with no decoration,
- * which each run that has one carries itself (`attributesOf`). None for a
- * text with no run on the baseline.
- */
 const baseOf = (lines: readonly Line[]): Readonly<{ look: Look; points: number }> | undefined => {
 	const found = lines
 		.flatMap((line) => line.segments)
@@ -760,7 +599,6 @@ const bodyOf = (
 	const matrix = writable(data);
 	if (matrix === undefined) return undefined;
 	const [a, b, c, d, e, f] = matrix;
-	// A scale the same both ways is taken into the sizes, so the text needs no transform.
 	const folded = b === 0 && c === 0 && a === d && a > 0;
 	const laid = laidOf(data, matrix, folded ? a : 1, ink, paint);
 	const base = laid === undefined ? undefined : baseOf(laid.lines);

@@ -7,15 +7,6 @@ import type { CanvasBox } from './crop.js';
 import { idsReferencedIn, isSvgElement } from './dom.js';
 import { layerById } from './layers.js';
 
-/**
- * Layers drawn as pixels (docs/ARCHITECTURE.md §7, "Layers": merge down
- * "rasterizes where either side is raster, and rasterize … turns a vector
- * layer into a raster one by rendering it"): an SVG of their own, the root's
- * start tag, its `<defs>` and `<style>` and the layers, rendered as an export
- * is (`export/render.ts`) over the canvas, at the density a raster layer's
- * pixels have (`pixelGrid`), and encoded as PNG for an `<image>`.
- */
-
 export type RenderedImage = Readonly<{
 	href: string;
 	x: number;
@@ -24,16 +15,9 @@ export type RenderedImage = Readonly<{
 	height: number;
 }>;
 
-/** What the root holds that a layer may need: its definitions and its stylesheets. */
 const isShared = (element: Element): boolean =>
 	isSvgElement(element, 'defs') || isSvgElement(element, 'style');
 
-/**
- * The layers the drawn ones use and do not draw themselves: the layer below a
- * clipped one, which its mask `<use>`s, and whatever that one uses in turn.
- * Followed through the root's definitions, so a mask that names a layer by
- * `#id` brings that layer along.
- */
 const usedLayers = (
 	root: Element,
 	from: readonly Element[],
@@ -64,12 +48,6 @@ const usedLayers = (
 	return step(start, included, []);
 };
 
-/**
- * An SVG of the root's start tag, its definitions and stylesheets, and the
- * layers given, which are copies the caller may have changed: what of the
- * drawing a render of those layers alone needs. A layer they use without
- * drawing it goes in a `<defs>` of its own.
- */
 const layersSvgText = (root: SVGSVGElement, layers: readonly Element[]): string => {
 	const svg = root.cloneNode(false) as Element;
 	const shared = [...root.children].filter(isShared).map((element) => element.cloneNode(true));

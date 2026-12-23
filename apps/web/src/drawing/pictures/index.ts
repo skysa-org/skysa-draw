@@ -1,5 +1,7 @@
+import { setTimer } from '@skysa/client';
 import { type Cell, cell } from '@skysa/storage';
 
+import type { Cancel } from '../../lib/timers.js';
 import { releaseCanvas } from './encode.js';
 import {
 	decodesInWorker,
@@ -8,46 +10,10 @@ import {
 	type PictureRequest,
 } from './protocol.js';
 
-/**
- * Picture work off the page's thread (docs/ARCHITECTURE.md §7, "The
- * editor"): the layers panel's stand-ins (`../panels/previewPictures.ts`)
- * and a raster layer's pixels encoded as PNG (`../tools/raster/surface.ts`),
- * done in one worker (`./pictures.worker.ts`), so a stroke on a picture of
- * millions of pixels does not hold the page while its PNG is made, nor while
- * its preview's is. The worker is started the first time it is asked for and
- * kept for the page; the requests to it are told apart by an id, so they
- * may be answered in any order.
- *
- * Where there is no worker to ask, each of these says so at once, by giving
- * back nothing, and the caller does the work on this thread as it always
- * did: a browser without `Worker`, `OffscreenCanvas` or `createImageBitmap`,
- * jsdom among them, a picture the worker cannot decode, or a worker that
- * failed before it listened, after which none is started again. One that
- * fails once it listened is dropped, what it was asked fails, and the next
- * request starts another. A failure comes back to the caller as one, for a
- * stand-in, and is made good here, for pixels: the snapshot taken when the
- * encoding was asked for is encoded on this thread instead.
- *
- * A worker that stops answering, with no error to say so, fails the same
- * way once a request has waited past its patience (`PATIENCE`): a raster
- * layer's writes land in turn, so one encoding that never settled would hold
- * every stroke after it out of the file. The patience grows with the work,
- * and is wide enough that a slow device's encoding is not cut short; a reply
- * that comes after it is not heard.
- */
-
-/** A canvas's pixels as a PNG `data:` URL, on this thread. */
 type EncodeHere = (canvas: HTMLCanvasElement) => Promise<string>;
 
 type PictureWork = Readonly<{
-	/** The picture's stand-in made in the worker; nothing where it cannot be. Rejects where the worker failed. */
 	shrink: (href: string, most: number) => Promise<string> | undefined;
-	/**
-	 * The canvas's pixels as they are now, encoded as PNG in the worker, and by
-	 * `here` from a copy of them where the worker fails; nothing where there is
-	 * no worker to try, and the caller encodes them itself. Rejects only where
-	 * `here` does.
-	 */
 	encode: (canvas: HTMLCanvasElement, here: EncodeHere) => Promise<string> | undefined;
 }>;
 
@@ -63,11 +29,8 @@ type PictureWork = Readonly<{
  * 3000 is given 22 seconds.
  */
 export const PATIENCE = {
-	/** What any request is given, in milliseconds. */
 	floorMs: 10_000,
-	/** More for each megapixel encoded. */
 	msPerMegapixel: 1_000,
-	/** More for each million characters of the `href` a stand-in is made from. */
 	msPerMegabyte: 1_000,
 } as const;
 
@@ -81,25 +44,19 @@ export const shrinkPatience = (length: number): number =>
 
 type Waiter = Readonly<{
 	answer: (reply: PictureReply) => void;
-	/** Fails the worker once the request has waited past its patience. */
-	timer: ReturnType<typeof setTimeout>;
+	cancel: Cancel;
 }>;
 
 type Connection = Readonly<{
 	worker: Worker;
-	/** Settles once the worker listens, and never where it does not. */
 	ready: Promise<void>;
-	/** Whether it has said it listens. */
 	listening: Cell<boolean>;
-	/** What was asked and not answered, by the request's id. */
 	waiting: Map<number, Waiter>;
 }>;
 
-/** Whether this browser could run the work in a worker at all; where `Worker` is missing, `start` gives nothing. */
 const workable = (): boolean =>
 	typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function';
 
-/** A snapshot of the canvas's pixels, taken now, as `createImageBitmap` takes it when it is called. */
 const snapshotOf = (canvas: HTMLCanvasElement): Promise<ImageBitmap> => {
 	try {
 		return createImageBitmap(canvas);
@@ -108,7 +65,6 @@ const snapshotOf = (canvas: HTMLCanvasElement): Promise<ImageBitmap> => {
 	}
 };
 
-/** The bitmap's pixels encoded by `here` on a canvas of their own, let go of once they are. */
 const encodeBitmapHere = (bitmap: ImageBitmap, here: EncodeHere): Promise<string> => {
 	const canvas = document.createElement('canvas');
 	canvas.width = bitmap.width;
@@ -126,19 +82,17 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 	const refused = cell(false);
 	const lastId = cell(0);
 
-	/** The worker let go of, and what it was asked answered with `error`; a reply after this is not heard. */
 	const drop = (link: Connection, error: string): void => {
 		link.worker.terminate();
 		if (connection.current === link) connection.current = undefined;
 		const waiting = [...link.waiting];
 		link.waiting.clear();
 		waiting.forEach(([id, waiter]) => {
-			clearTimeout(waiter.timer);
+			waiter.cancel();
 			waiter.answer({ id, error });
 		});
 	};
 
-	/** The worker dropped; one that never listened will not, and no other is tried. */
 	const fail = (link: Connection, error: string): void => {
 		if (!link.listening.current) refused.current = true;
 		drop(link, error);
@@ -163,11 +117,10 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 						resolve();
 						return;
 					}
-					// One no request waits for, as one that came after its patience, is let be.
 					const waiter = waiting.get(message.id);
 					if (waiter === undefined) return;
 					waiting.delete(message.id);
-					clearTimeout(waiter.timer);
+					waiter.cancel();
 					waiter.answer(message);
 				}
 			);
@@ -183,12 +136,6 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 		return link;
 	};
 
-	/**
-	 * The worker's reply to the request `make` gives the next id; nothing where
-	 * there is no worker. Posted once the worker listens, and answered with an
-	 * error, never a rejection, where it fails, does not answer within
-	 * `patience` milliseconds, or the request cannot be posted.
-	 */
 	const ask = (
 		make: (id: number) => PictureRequest,
 		transfer: readonly Transferable[],
@@ -199,20 +146,20 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 		lastId.current += 1;
 		const id = lastId.current;
 		return new Promise<PictureReply>((resolve) => {
-			const timer = setTimeout(() => {
+			const cancel = setTimer(() => {
 				fail(
 					link,
 					`the pictures worker did not answer in ${String(Math.round(patience))} ms`
 				);
 			}, patience);
-			link.waiting.set(id, { answer: resolve, timer });
+			link.waiting.set(id, { answer: resolve, cancel });
 			void link.ready.then(() => {
 				if (!link.waiting.has(id)) return;
 				try {
 					link.worker.postMessage(make(id), [...transfer]);
 				} catch (error) {
 					link.waiting.delete(id);
-					clearTimeout(timer);
+					cancel();
 					resolve({ id, error: error instanceof Error ? error.message : String(error) });
 				}
 			});
@@ -228,11 +175,6 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 		)?.then((reply) => ('href' in reply ? reply.href : Promise.reject(new Error(reply.error))));
 	};
 
-	/**
-	 * The encoding's `href`; where the worker failed, the pixels encoded here
-	 * from the snapshot, given back or never posted, and from the canvas as it
-	 * is now only where the snapshot went with a worker that is gone.
-	 */
 	const landed = (
 		reply: PictureReply,
 		snapshot: ImageBitmap,
@@ -245,7 +187,6 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 	};
 
 	const encode: PictureWork['encode'] = (canvas, here) => {
-		// Started now, where it is not yet, so a browser that cannot start one is known at once.
 		if ((connection.current ?? connect()) === undefined) return undefined;
 		return snapshotOf(canvas).then(
 			(snapshot) =>
@@ -262,7 +203,6 @@ export const createPictureWork = (start: () => Worker | undefined): PictureWork 
 	return { shrink, encode };
 };
 
-/** The page's worker, or none where one cannot be started, as under jsdom. */
 const startWorker = (): Worker | undefined => {
 	if (typeof Worker === 'undefined') return undefined;
 	try {

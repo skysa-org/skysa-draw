@@ -1,13 +1,9 @@
-import { type SyntheticEvent, useEffect, useRef } from 'react';
+import { type SyntheticEvent, useRef } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { drawingsUnderNode, type FolderNode } from '../../store/tree.js';
 import { useNameField } from '../ui/useNameField.js';
-
-/**
- * What the folder tree asks in place of a row (`FolderTree`): a name, for a
- * new folder or a rename, and whether to delete one.
- */
 
 /** A field that takes the focus as it appears, the way a prompt would; Escape leaves it. */
 export const NameForm = ({
@@ -19,7 +15,6 @@ export const NameForm = ({
 }: Readonly<{
 	initial?: string;
 	submitLabel: string;
-	/** Why the last name was not taken, if it was not. */
 	refused: string | undefined;
 	onSubmit: (name: string) => void;
 	onCancel: () => void;
@@ -66,9 +61,7 @@ export const DeleteQuestion = ({
 }: Readonly<{ node: FolderNode; onDelete: () => void; onCancel: () => void }>) => {
 	const count = drawingsUnderNode(node);
 	const confirm = useRef<HTMLButtonElement>(null);
-	useEffect(() => {
-		confirm.current?.focus();
-	}, []);
+	useFocusOnMount(confirm);
 	return (
 		<div
 			className="inline-form folder-form"

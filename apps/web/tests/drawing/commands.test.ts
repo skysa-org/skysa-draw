@@ -39,15 +39,6 @@ import {
 	XMLNS_NAMESPACE,
 } from '../../src/drawing/document/sanitize.js';
 
-/**
- * The commands (docs/ARCHITECTURE.md §7, "Commands and history"): what each
- * does to the SVG, and that each undoes itself exactly, attribute order and
- * whitespace included, in the XML document the drawing was parsed into and
- * once the viewport has put the root in the page. A drawing whose app
- * namespace is bound to another prefix, or not bound at all, is undone as
- * exactly as one this app wrote.
- */
-
 const INKSCAPE = 'http://www.inkscape.org/namespaces/inkscape';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
@@ -77,7 +68,6 @@ const drawing = (prefix = 'draw'): string => `<?xml version="1.0" encoding="UTF-
 </svg>
 `;
 
-/** A drawing from elsewhere: no app namespace, Inkscape's layers. */
 const INKSCAPE_DRAWING = `<svg xmlns="${SVG_NAMESPACE}" xmlns:inkscape="${INKSCAPE}" xmlns:xlink="${XLINK_NAMESPACE}" viewBox="0 0 10 10">
   <g id="layer1" inkscape:label="Sky" inkscape:groupmode="layer" style="display:inline"><rect width="1" height="1"/></g>
   <g id="layer2" inkscape:label="Photo"><image xlink:href="${PNG}" width="5" height="5"/></g>
@@ -88,7 +78,6 @@ const placements = ['in its own document', 'in the page'] as const;
 
 type Placement = (typeof placements)[number];
 
-/** The root, with its layers' ids given, where the viewport would have it or not. */
 const open = (text: string, placement: Placement = 'in its own document'): SVGSVGElement => {
 	const document = parseDrawing(text);
 	if (document === undefined) throw new Error('the test drawing parses');
@@ -102,7 +91,6 @@ afterEach(() => {
 	window.document.body.replaceChildren();
 });
 
-/** Applied, reverted, applied again and reverted again: the same root each way. */
 const roundTrips = (root: SVGSVGElement, command: Command): string => {
 	const before = root.outerHTML;
 	command.apply(root);
@@ -246,7 +234,6 @@ describe.each(placements)('the commands, with the root %s', (placement) => {
 			expect(path?.getAttribute('style')).toBe("stroke:url('#hull-copy')");
 			expect(copy?.querySelector('linearGradient')?.getAttribute('id')).toBe('hull-copy');
 			expect(copy?.querySelector('use')?.getAttribute('href')).toBe('#boat-copy');
-			// The original is as it was.
 			expect(layerById(live, 'layer-4')?.querySelector('path')?.getAttribute('fill')).toBe(
 				'url(#hull)'
 			);
@@ -323,7 +310,6 @@ describe.each(placements)('the commands, with the root %s', (placement) => {
 			expect(live.getAttribute('xmlns:draw')).toBe(DRAWING_NAMESPACE);
 			const layer = layerById(live, 'layer1');
 			expect(layer?.getAttribute('draw:name')).toBe('Clouds');
-			// Inkscape's label is read, never written.
 			expect(layer?.getAttributeNS(INKSCAPE, 'label')).toBe('Sky');
 			expect(layersOf(live)[0]?.name).toBe('Clouds');
 		});
@@ -460,15 +446,7 @@ describe('the layer helpers the commands are made of', () => {
 		expect(layersOf(live)[0]?.kind).toBe('raster');
 	});
 
-	// Enough prefixes that a recursion once per taken prefix, as the editor's
-	// was, runs out of stack. A jsdom element looks for an attribute among all
-	// it has before it adds one, so a root parsed with this many takes seconds
-	// to build, and more than five where the machine is busy: the time was the
-	// fixture's, not the editor's. The declarations are real attributes, made
-	// on their own, on a root that holds them as a list and keeps what is
-	// declared on it; the test before this one is the same search over a
-	// parsed root.
-	it('declares a free prefix however many are taken', () => {
+	it('declares a free prefix among 20,000 taken, without running out of stack', () => {
 		const taken = Array.from({ length: 20_000 }, (_, i) => {
 			const attribute = window.document.createAttributeNS(
 				XMLNS_NAMESPACE,

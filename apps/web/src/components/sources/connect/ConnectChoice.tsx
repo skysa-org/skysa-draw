@@ -1,7 +1,9 @@
 import { type ApiClient, heldConnectCode, heldConnectCodeShown } from '@skysa/client';
 import type { ConnectGate, ProviderKind } from '@skysa/protocol';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
+import { useFocusOnMount } from '../../../hooks/useFocusOnMount.js';
 import { t } from '../../../i18n/t.js';
 import { PROVIDER_LABELS } from '../../../sync/account.js';
 import { ProviderIcon } from '../ProviderIcon.js';
@@ -22,7 +24,6 @@ interface ConnectButtonsProps {
 	readonly className?: string;
 }
 
-/** A button per provider another account can be connected from. */
 const ConnectButtons = ({
 	client,
 	offerable,
@@ -44,13 +45,6 @@ const ConnectButtons = ({
 		</ConnectButton>
 	));
 
-/**
- * The operator's link out. In this window, as connecting storage is: a new
- * one, in an app installed on a phone, was a second window with no way back
- * from it but closing the app. The operator's page sends the user back here
- * with `?enter=code` (`routes/index.tsx`), which opens the code field.
- * `noreferrer`, so the page is not told which drawing was open.
- */
 const GateLink = ({ action }: Readonly<{ action: ConnectGate['action'] }>) => (
 	<a href={action.url} rel="noreferrer">
 		{action.label}
@@ -95,42 +89,29 @@ export const ConnectChoice = ({
 	Readonly<{
 		gate: ConnectGate | undefined;
 		live: boolean;
-		/** Asked for by the app's URL, at the code field (`useAdding`): changed, it opens there. */
 		openAt: number | undefined;
 	}>) => {
 	const [picked, setPicked] = useState<'gate' | 'buttons'>();
-	// Only a code the person typed goes back in the field: a value held in its
-	// place was never theirs to edit.
 	const [code, setCode] = useState(() =>
 		heldConnectCodeShown() ? (heldConnectCode() ?? '') : ''
 	);
 	const [checking, setChecking] = useState(false);
 	const [problem, setProblem] = useState<string>();
-	// Where the focus goes next, counted so that the same place twice moves it
-	// twice: the control pressed is gone once the other step opens, and the
-	// focus with it.
-	const [focus, setFocus] = useState<{ on: 'buttons' | 'field'; n: number }>();
-	const move = (on: 'buttons' | 'field') => {
-		setFocus((last) => ({ on, n: (last?.n ?? 0) + 1 }));
-	};
 	const choices = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLInputElement>(null);
-	useEffect(() => {
-		if (focus?.on === 'buttons') choices.current?.querySelector('button')?.focus();
-		if (focus?.on === 'field') field.current?.focus();
-	}, [focus]);
+	const move = (on: 'buttons' | 'field', change: () => void) => {
+		flushSync(change);
+		if (on === 'buttons') choices.current?.querySelector('button')?.focus();
+		if (on === 'field') field.current?.focus();
+	};
 
-	// Back from the operator's page for a code: the gate, whatever step was
-	// open, with the focus in its field. Even with a code held — a new one is
-	// what the user went for. In render, as React has state follow a prop.
 	const [openedAt, setOpenedAt] = useState<number>();
 	if (openAt !== undefined && openAt !== openedAt) {
 		setOpenedAt(openAt);
 		setPicked('gate');
-		setFocus((last) => ({ on: 'field', n: (last?.n ?? 0) + 1 }));
 	}
+	useFocusOnMount(field, { enabled: openedAt !== undefined, on: openedAt });
 
-	// A code the policy has stopped taking is no use in the field.
 	const held = useHeldCode(
 		useCallback((lapsed: string) => {
 			setCode((typed) => (typed.trim() === lapsed ? '' : typed));
@@ -146,14 +127,11 @@ export const ConnectChoice = ({
 		setChecking(true);
 		setProblem(undefined);
 		const said = await askAbout(buttons.client, code);
-		setChecking(false);
-		setProblem(said);
-		if (said !== undefined) {
-			move('field');
-			return;
-		}
-		setPicked('buttons');
-		move('buttons');
+		move(said === undefined ? 'buttons' : 'field', () => {
+			setChecking(false);
+			setProblem(said);
+			if (said === undefined) setPicked('buttons');
+		});
 	};
 
 	if (open === 'gate') {
@@ -184,8 +162,9 @@ export const ConnectChoice = ({
 						type="button"
 						className="link-button"
 						onClick={() => {
-							setPicked('buttons');
-							move('buttons');
+							move('buttons', () => {
+								setPicked('buttons');
+							});
 						}}
 					>
 						{t('sources.haveAccess')}
@@ -205,13 +184,12 @@ export const ConnectChoice = ({
 					label={asked.label}
 					held={held}
 					onOpen={() => {
-						setPicked('gate');
-						move('field');
+						move('field', () => {
+							setPicked('gate');
+						});
 					}}
 				/>
 			)}
-			{/* No box of its own (`display: contents`): only somewhere to find
-			    the first button in. */}
 			<div ref={choices} className="connect-choices">
 				<ConnectButtons {...buttons} />
 			</div>

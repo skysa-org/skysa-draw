@@ -18,7 +18,6 @@ import { folderTree, listDrawings, svgOf, updateDrawing } from '../support/drawi
 const ops = async (db: DrawDatabase) =>
 	(await db.opQueue.orderBy('seq').toArray()).map((op) => [op.op, op.path]);
 
-/** A drawing deleted as the editor deletes one: the row as it was, then the delete. */
 const deleted = async (db: DrawDatabase, id: string) => {
 	const row = await getDrawing(db, id);
 	if (row === undefined) throw new Error('no row');
@@ -26,7 +25,6 @@ const deleted = async (db: DrawDatabase, id: string) => {
 	return row;
 };
 
-/** What a push of the delete leaves: no row at all. */
 const purged = (db: DrawDatabase, id: string) => db.drawings.where('id').equals(id).delete();
 
 describe('undeleteDrawing', () => {
@@ -127,7 +125,6 @@ describe('undeleteDrawing', () => {
 		await saveDrawing(db, made.id, svgOf('mine'));
 		const row = await deleted(db, made.id);
 		await updateDrawing(db, made.id, { text: svgOf('theirs', made.id), contentHash: 'other' });
-		// A copy whose text names no drawing cannot be made.
 		const broken = { ...row, text: 'not a drawing' };
 
 		await expect(undeleteDrawing(db, broken)).rejects.toThrow();
@@ -158,7 +155,6 @@ describe('undeleteFolder', () => {
 		await db.folders.where('path').equals('Work').modify({ remoteId: 'dir-work' });
 		await db.opQueue.clear();
 		const gone = await deleteFolder(db, 'Work');
-		// The inner one's delete has been sent and its tombstone purged.
 		await purged(db, inner.id);
 
 		const back = await undeleteFolder(db, gone);
@@ -170,7 +166,6 @@ describe('undeleteFolder', () => {
 			'Work/outer.svg',
 		]);
 		const queued = await ops(db);
-		// The rmdir withdrawn by the mkdir that makes the folder again.
 		expect(queued.filter(([op]) => op === 'rmdir')).toEqual([]);
 		expect(queued.filter(([op]) => op === 'mkdir')).toEqual([
 			['mkdir', 'Work'],
@@ -203,7 +198,6 @@ describe('undeleteFolder', () => {
 
 		expect(await folderTree(db)).toEqual(['work']);
 		expect((await getDrawing(db, made.id))?.path).toBe('work/plan.svg');
-		// The remote still has its file under the old spelling: moved there.
 		const queued = await db.opQueue.where('drawingId').equals(made.id).toArray();
 		expect(queued.map((op) => [op.op, op.path, op.targetPath])).toEqual(
 			expect.arrayContaining([['move', 'Work/plan.svg', 'work/plan.svg']])
@@ -214,7 +208,6 @@ describe('undeleteFolder', () => {
 
 describe('undeleteDrawing, where the source holds a folder in two cases', () => {
 	it('brings a tombstone back into its own folder, not the one spelled another way', async () => {
-		// Drive tells `Work` from `work`, and a pull keeps both as it found them.
 		const db = freshDatabase();
 		await createFolder(db, 'Work');
 		const made = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
@@ -229,7 +222,6 @@ describe('undeleteDrawing, where the source holds a folder in two cases', () => 
 });
 
 describe("undeleteFolder, by the provider's case rule", () => {
-	/** A source on `provider`, showing, as a connect leaves one. */
 	const onProvider = async (provider: 'gdrive' | 'dropbox' | 'onedrive') => {
 		const db = freshDatabase();
 		await db.syncState.put({ connectionId: 'c1', provider, clientId: 'this-browser' });
@@ -237,14 +229,12 @@ describe("undeleteFolder, by the provider's case rule", () => {
 		return db;
 	};
 
-	/** Drive holding `Work` and its twin `work`, made elsewhere, a drawing in each. */
 	const twins = async () => {
 		const db = await onProvider('gdrive');
 		await createFolder(db, 'Work');
 		await db.folders.put(folderRow('c1', 'work', Date.now()));
 		const mine = await createDrawing(db, { title: 'Plan', folderPath: 'Work' });
 		const theirs = await createDrawing(db, { title: 'Plan', folderPath: 'work' });
-		// As a pull keeps it, under the name it has there.
 		await updateDrawing(db, theirs.id, {
 			path: 'work/plan.svg',
 			remoteId: 'r-theirs',

@@ -20,33 +20,12 @@ import {
 import { areaPolygons, boundsOf } from './area.js';
 import { heldMove } from './pixels.js';
 
-/**
- * Transform selection (docs/decisions/0004-the-interface.md, "Transform
- * selection"): the area's outline, not its pixels, moved, scaled and rotated
- * by a box with handles, as Photoshop's Select › Transform Selection does.
- * The outline is absolute, straight and closed, `M`, `L` and `Z` as the area
- * writes it (`area.ts`), so an affine map of every corner is the map of the
- * outline, exactly. The math is here and pure; the mode that drags it is the
- * viewport's (`viewport/areaTransform.ts`).
- *
- * The box is the select tool's (`tools/vector/selection.ts`): the box around
- * the outline as it is now, its eight handles and the rotate handle above,
- * dragged as the select tool drags its own, Shift keeping the ratio and
- * snapping a rotation to 15°. Alt scales about the box's middle, as the
- * marquee draws from its middle with Alt, and Shift holds a move across,
- * down or at 45°, as a drag of the outline with the marquee does. Since a
- * finger is wider than a handle, each handle takes a press 44 px across on
- * the screen, the nearest winning, and the middle half of the box always
- * moves, so a box too small on the screen for its handles is still moved.
- */
-
 /** The area's outline as its corners, subpath by subpath (`areaPolygons`). */
 export type Outline = readonly (readonly Point[])[];
 
 /** What a press takes hold of: a handle, the inside of the box to move it, or outside it to rotate. */
 export type Grip = Handle | 'move';
 
-/** Half a handle's target on the screen, in CSS pixels: 44 px across, a finger's, for every pointer. */
 const GRIP_PX = 22;
 
 const subpathOf = (points: readonly Point[]): string => {
@@ -83,7 +62,6 @@ export const transformPath = (d: string, matrix: Mat): string =>
 export const outlineBox = (d: string): Box | undefined =>
 	placeOutline(areaPolygons(d), IDENTITY).box;
 
-/** The middle half of a box, where a press always moves it. */
 const middleOf = (box: Box): Box => ({
 	x: box.x + box.width / 4,
 	y: box.y + box.height / 4,

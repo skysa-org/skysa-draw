@@ -11,16 +11,6 @@ import { inToolOptions } from '../../src/drawing/tools/optionsRegion.js';
 import type { Tool } from '../../src/drawing/tools/types.js';
 import { t } from '../../src/i18n/t.js';
 
-/**
- * What the tool bar holds (docs/ARCHITECTURE.md §7, "The interface"): the
- * tools in their groups, a rule between each two, folded where the bar is
- * short of room (docs/decisions/0004-the-interface.md, "The tool bar"); then
- * the colors as one button and the layers. The colors are where the tool's
- * options are set, each press asks the frame's state for what it does, and a
- * color changed anywhere else shows in the bar at once, since it is the
- * state's and the bar is handed it.
- */
-
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
@@ -59,7 +49,6 @@ const toolNames = () =>
 		.map((each) => each.getAttribute('aria-label'))
 		.filter((name) => TOOLS.some((each) => name === t(`tools.${each.id}`)));
 
-/** The tools region, in order: a tool by its name, `▾` where it is a folded group, and `|` a rule. */
 const barText = (container: HTMLElement) =>
 	[...(container.querySelector('.tool-groups')?.children ?? [])]
 		.map((each) =>
@@ -69,11 +58,6 @@ const barText = (container: HTMLElement) =>
 		)
 		.join(' ');
 
-/**
- * A bar as a browser lays it out: every tool and rule 44 px along it, with no
- * gap, measured as a `ResizeObserver` reports; `measured(container, room)`
- * gives the tools `room` px and reports it.
- */
 const laidOut = () => {
 	const observed: ResizeObserverCallback[] = [];
 	class FakeResizeObserver {
@@ -161,7 +145,6 @@ describe('the groups', () => {
 	it('folds the largest group first where the bar is short, and unfolds it given the room', () => {
 		const measured = laidOut();
 		const { container } = renderButtons({ tool: toolById('select'), layerKind: 'vector' });
-		// 18 tools and 6 rules, 44 px each: 1056 px; with painting folded, 924.
 		measured(container, 1055);
 		expect(barText(container)).toContain('| Brush▾ |');
 		expect(barText(container)).not.toContain('Rectangle▾');
@@ -173,6 +156,57 @@ describe('the groups', () => {
 
 		measured(container, 1056);
 		expect(barText(container)).not.toContain('▾');
+	});
+
+	it('measures as the bar is first laid out, again as the observer reports, and lets the observer go with the bar', () => {
+		const made: ResizeObserverCallback[] = [];
+		const disconnected: number[] = [];
+		class CountedResizeObserver {
+			constructor(callback: ResizeObserverCallback) {
+				made.push(callback);
+			}
+			observe = () => undefined;
+			unobserve = () => undefined;
+			disconnect = () => {
+				disconnected.push(made.length);
+			};
+		}
+		vi.stubGlobal('ResizeObserver', CountedResizeObserver);
+		vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(44);
+		vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(44);
+		const room = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1055);
+		vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1055);
+		const props = { tool: toolById('select'), layerKind: 'vector' as const };
+		const { container, rerender, unmount } = renderButtons(props);
+		expect(barText(container)).toContain('| Brush▾ |');
+		expect(made).toHaveLength(1);
+
+		room.mockReturnValue(2000);
+		act(() => {
+			made[0]?.([], {} as ResizeObserver);
+		});
+		expect(barText(container)).not.toContain('▾');
+
+		rerender(
+			<ToolBar orientation="horizontal" label="Tools">
+				<ToolButtons
+					tool={props.tool}
+					layerKind="vector"
+					orientation="horizontal"
+					fill="#111827"
+					stroke="none"
+					colorsOpen={false}
+					layersOpen={false}
+					dispatch={vi.fn()}
+					onLayers={vi.fn()}
+				/>
+			</ToolBar>
+		);
+		expect(disconnected).toEqual([1]);
+		expect(made).toHaveLength(2);
+		expect(barText(container)).toContain('| Brush▾ |');
+		unmount();
+		expect(disconnected).toEqual([1, 2]);
 	});
 
 	it('shows folded the tool in hand, and the one last used after the hand moves on', () => {
@@ -295,7 +329,6 @@ describe('the colors and the layers', () => {
 
 	it('show a color changed elsewhere at once: by the color panel or the eyedropper, and by X', async () => {
 		const user = userEvent.setup();
-		// The frame, as far as the colors go: its state, and the bar it hands them to.
 		const Frame = () => {
 			const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 			return (
@@ -361,7 +394,6 @@ describe('the colors and the layers', () => {
 		await user.click(button('Key X'));
 		expect(said()).toBe('Fill color: #2563eb Stroke color: #e11d48');
 
-		// And the pair's own press, through the same state: the panel opens and closes.
 		await user.click(colors());
 		expect(colors().getAttribute('aria-pressed')).toBe('true');
 		await user.click(colors());

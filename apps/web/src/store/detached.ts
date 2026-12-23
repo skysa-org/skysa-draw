@@ -1,17 +1,23 @@
-import { type Detached, type DrawDatabase, refIn, type SyncStateRecord } from './db.js';
+import type { ProviderKind } from '@skysa/protocol';
+import type { PromiseExtended } from 'dexie';
+
+import {
+	ACTIVE_CONNECTION_KEY,
+	activeConnectionId,
+	type Detached,
+	type DrawDatabase,
+	LOCAL_CONNECTION_ID,
+	refIn,
+	type SyncStateRecord,
+} from './db.js';
+import type { SourceIdentity } from './goneSources.js';
 import type { SettledEditors } from './heldEdits.js';
+import { rowsOf } from './rows.js';
 import { isLiveSource } from './rowStates.js';
 
-/**
- * A source the device no longer reaches, kept for what it never sent
- * (`SyncStateRecord.detached`): what such a row carries, and the questions more
- * than one module asks of one. Apart from `store/connection.ts`, which does the
- * detaching, so the modules it imports can ask them too.
- *
- * skysa-notes also makes one here for a save that lands after its source went
- * (`ensureDetached`, called from bringing a gone note back); this app's
- * `saveDrawing` refuses a gone row instead, so that half has not come across.
- */
+/** One provider account, however many connections it has had. */
+export const accountKey = (provider: ProviderKind, accountId: string | null | undefined) =>
+	accountId === null || accountId === undefined ? undefined : `${provider}:${accountId}`;
 
 /**
  * `state`, as a detached source's row.
@@ -43,6 +49,79 @@ export const detachedFrom = (
 	...(state.resumeUnverified === true ? { resumeUnverified: true } : {}),
 	detached: state.detached ?? { at, reason },
 });
+
+/** Whether the device's own pile holds a drawing or a folder, and so is a source to show. */
+export const pileHolds = (
+	db: Pick<DrawDatabase, 'drawings' | 'folders'>
+): PromiseExtended<boolean> =>
+	rowsOf(db.drawings, LOCAL_CONNECTION_ID)
+		.count()
+		.then((drawings) =>
+			drawings > 0
+				? true
+				: rowsOf(db.folders, LOCAL_CONNECTION_ID)
+						.count()
+						.then((folders) => folders > 0)
+		);
+
+/** Whether a source is on the device: one with a row, or the device's own pile. */
+export const isSourceHere = async (
+	db: Pick<DrawDatabase, 'syncState'>,
+	connectionId: string
+): Promise<boolean> =>
+	connectionId === LOCAL_CONNECTION_ID || (await db.syncState.get(connectionId)) !== undefined;
+
+/** The source writing was made in, as its writer knew it. */
+export type MadeIn = Partial<SourceIdentity> & Readonly<{ connectionId: string }>;
+
+const sameAccountLive = async (
+	db: Pick<DrawDatabase, 'syncState'>,
+	{ provider, accountId }: MadeIn
+): Promise<SyncStateRecord | undefined> => {
+	const account = provider === undefined ? undefined : accountKey(provider, accountId);
+	if (account === undefined) return undefined;
+	return (await db.syncState.toArray()).find(
+		(state) =>
+			isLiveSource(state) &&
+			state.provider !== undefined &&
+			accountKey(state.provider, state.accountId) === account
+	);
+};
+
+/**
+ * Where writing an editor still held goes: into `connectionId`, or where that
+ * has gone from the device, back to the source it was made in; or where that
+ * has gone too, into a live one of the same account, connected again since, or
+ * else into that source made again detached, since a drawing under a source
+ * with no row is one nothing lists. Never into another account's or the
+ * device's own pile, which the next account connected would take. A source made
+ * again comes to show only over an empty pile, which nothing lists, and a first
+ * import written into is no longer one a cancel may throw away. Inside the transaction that writes the drawing.
+ */
+export const sourceToHold = async (
+	db: Pick<DrawDatabase, 'syncState' | 'prefs' | 'drawings' | 'folders'>,
+	connectionId: string,
+	madeIn: MadeIn,
+	at: number
+): Promise<string> => {
+	if (await isSourceHere(db, connectionId)) return connectionId;
+	if (await isSourceHere(db, madeIn.connectionId)) return madeIn.connectionId;
+	const again = await sameAccountLive(db, madeIn);
+	if (again !== undefined) {
+		if (again.importing !== undefined) {
+			await db.syncState.put({ ...again, importing: { ...again.importing, lock: false } });
+		}
+		return again.connectionId;
+	}
+	const showing = await activeConnectionId(db);
+	const clientId = madeIn.clientId ?? crypto.randomUUID();
+	await db.syncState.put(detachedFrom({ ...madeIn, clientId }, 'interrupted', at));
+	const stays = showing !== LOCAL_CONNECTION_ID || (await pileHolds(db));
+	if (stays && (await activeConnectionId(db)) !== showing) {
+		await db.prefs.put({ key: ACTIVE_CONNECTION_KEY, value: showing });
+	}
+	return madeIn.connectionId;
+};
 
 /**
  * Write onto a source's row only while the device still syncs it.

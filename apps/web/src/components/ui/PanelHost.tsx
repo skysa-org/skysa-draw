@@ -1,6 +1,7 @@
-import { type PointerEvent, type ReactNode, useEffect, useRef } from 'react';
+import { type PointerEvent, type ReactNode, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { classes } from './classes.js';
 import type { Floating as FloatingPlacement } from './placement.js';
@@ -10,19 +11,10 @@ import { useFocusReturn } from './useFocusReturn.js';
 type Placement = FloatingPlacement | 'dock';
 type Side = 'start' | 'end';
 
-/** How far down a sheet is let go before it closes rather than settling. */
 const DISMISS_PX = 96;
 
-/** The class every sheet and drawer has, by which the topmost one is found. */
 const HOST = 'panel-host';
 
-/**
- * The sheet's grab handle. Dragged up it makes the sheet taller, to
- * `--sheet-max`; dragged down it makes it shorter, and let go far enough down
- * it closes. The pointer is captured so a drag that leaves the handle still
- * ends on it. The sheet is the handle's parent, sized directly while the drag
- * lasts: a height in state would render the panel inside at every move.
- */
 const SheetHandle = ({ onClose }: { onClose: () => void }) => {
 	const drag = useRef<{ y: number; height: number } | undefined>(undefined);
 
@@ -50,7 +42,6 @@ const SheetHandle = ({ onClose }: { onClose: () => void }) => {
 			onClose();
 			return;
 		}
-		// Let go a little way down, it settles back to its own height.
 		if (down > 0) sheet.style.height = '';
 	};
 
@@ -68,13 +59,6 @@ const SheetHandle = ({ onClose }: { onClose: () => void }) => {
 	);
 };
 
-/**
- * A sheet or a drawer: a dialog over the canvas, not modal — the canvas is
- * still there to look at and the sheet is put away by a tap beside it, by
- * Escape, or by its handle. Focus moves in as it opens and goes back to what
- * opened it as it closes. In a portal, so no transform or overflow of the
- * frame's can hold a fixed box in.
- */
 const Floating = ({
 	placement,
 	side,
@@ -89,18 +73,10 @@ const Floating = ({
 	children: ReactNode;
 }) => {
 	const ref = useRef<HTMLDivElement>(null);
-	// Back to what had the focus before anything inside took it: read as the
-	// host is laid out, before any effect of what it holds has run.
 	useFocusReturn({ timing: 'read-early' });
 
-	// Into the host, unless something inside it took the focus as it opened,
-	// as a search field asked for by its key does (`PathBar`).
-	useEffect(() => {
-		if (ref.current?.contains(document.activeElement) !== true) ref.current?.focus();
-	}, []);
+	useFocusOnMount(ref, { unlessInside: true });
 
-	// Escape closes the one on top, and not when something inside it — a
-	// field reverting, a menu closing — has already taken the key.
 	useEscape('document', onClose, {
 		when: () => {
 			const hosts = document.querySelectorAll(`.${HOST}`);
@@ -110,7 +86,6 @@ const Floating = ({
 
 	return createPortal(
 		<>
-			{/* Escape and the handle close it for the keyboard and the screen reader; the backdrop is for a pointer. */}
 			<div className="panel-backdrop" aria-hidden="true" onClick={onClose} />
 			<div
 				ref={ref}

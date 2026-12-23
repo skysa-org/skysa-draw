@@ -6,14 +6,6 @@ import { ColorPair } from '../../src/components/ui/ColorPair.js';
 import { ToolBar } from '../../src/components/ui/ToolBar.js';
 import { ToolButton } from '../../src/components/ui/ToolButton.js';
 
-/**
- * The two colors in the tool bar (docs/ARCHITECTURE.md §7, "The interface"):
- * one tool button named for the pair, described by what each color is in a
- * whole sentence, pressed while the color panel is open, which a press opens
- * and closes. The swap and the reset are the color panel's
- * (`colorPanel.test.tsx`), and X's and D's, not here.
- */
-
 const renderPair = (props: Partial<Parameters<typeof ColorPair>[0]> = {}) => {
 	const onToggle = vi.fn();
 	const utils = render(
@@ -24,7 +16,6 @@ const renderPair = (props: Partial<Parameters<typeof ColorPair>[0]> = {}) => {
 
 const colors = () => screen.getByRole('button', { name: 'Colors' });
 
-/** What a screen reader says after the button's name: each color's sentence, in order. */
 const description = (control: HTMLElement) =>
 	(control.getAttribute('aria-describedby') ?? '')
 		.split(' ')
@@ -66,7 +57,6 @@ describe('ColorPair', () => {
 		expect(fill?.classList.contains('is-none')).toBe(false);
 		expect(stroke?.classList.contains('is-none')).toBe(true);
 		expect(stroke?.getAttribute('style')).toBeNull();
-		// The fill is drawn last, so it is in front.
 		expect(mark?.lastElementChild).toBe(fill);
 	});
 

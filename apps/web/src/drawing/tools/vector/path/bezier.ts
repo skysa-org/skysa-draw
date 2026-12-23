@@ -1,8 +1,6 @@
 import { distance, lerpPoint, type Point } from '../../../geometry.js';
 import type { Cubic } from './model.js';
 
-/** One cubic Bézier, measured: a point at `t`, its halves either side, the point nearest another. */
-
 export const pointAt = (c: Cubic, t: number): Point => {
 	const [p0, p1, p2, p3] = c;
 	const u = 1 - t;
@@ -33,10 +31,8 @@ export const splitCubic = (c: Cubic, t: number): readonly [Cubic, Cubic] => {
 
 export type Nearest = Readonly<{ t: number; point: Point; distance: number }>;
 
-/** Samples along the curve the nearest is first looked for among. */
 const SAMPLES = 24;
 
-/** Thirds taken off the span around the nearest sample: two-thirds to the sixteenth is a ten-thousandth of `t`. */
 const NARROWINGS = 16;
 
 /**
@@ -64,7 +60,6 @@ export const nearestOnCubic = (c: Cubic, p: Point): Nearest => {
 	return fine.distance < coarse.distance ? fine : coarse;
 };
 
-/** Straight pieces per cubic, for an inside test: plenty for a click. */
 const FLATTEN_STEPS = 16;
 
 /** The curve as a polyline, its start included. */

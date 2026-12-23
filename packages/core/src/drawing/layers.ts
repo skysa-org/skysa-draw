@@ -1,27 +1,17 @@
-/**
- * The layer vocabulary (docs/decisions/0003-layers.md; docs/ARCHITECTURE.md §3,
- * "Layers"): what the app writes on a layer in its own namespace, the kinds a
- * layer can be, the blend modes it can have, and the limits of a raster. Here
- * rather than in the editor so the editor, the store and the tests name them
- * from one place, and so `emptyDrawing` can write the first layer.
- *
- * A layer is a direct child of the root that draws. What SVG can say about
- * one — hidden, opacity, blend mode, mask, clip, filter, transform — is said
- * SVG's way and has no name here; only what SVG cannot say is the app's.
- */
-
 /** A layer is vector, raster, or a group of layers. */
 export const LAYER_KINDS = ['vector', 'raster', 'group'] as const;
 
 export type LayerKind = (typeof LAYER_KINDS)[number];
 
-/** Local names of the app's attributes on a layer, in `DRAWING_NAMESPACE`. */
+/**
+ * Local names of the app's attributes on a layer, in `DRAWING_NAMESPACE`:
+ * `kind`, `vector`, `raster` or `group`, inferred where absent; `name`, the
+ * name the user typed, an unnamed layer going by its number; and `locked`,
+ * `"true"` on a layer the tools may not change.
+ */
 export const LAYER_ATTRIBUTES = {
-	/** `vector`, `raster` or `group`; inferred where absent. */
 	kind: 'kind',
-	/** The name the user typed; an unnamed layer goes by its number. */
 	name: 'name',
-	/** `"true"` on a layer the tools may not change. */
 	locked: 'locked',
 } as const;
 

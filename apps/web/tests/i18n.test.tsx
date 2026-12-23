@@ -12,12 +12,6 @@ import { en } from '../src/i18n/en/index.js';
 import { markup, rich } from '../src/i18n/rich.js';
 import { choose, fill, messageAt, t } from '../src/i18n/t.js';
 
-/**
- * The app's words (docs/ARCHITECTURE.md §7, "The app's words"): how a key
- * becomes text, and what every message in the catalog has to be for that to
- * work in a language other than English.
- */
-
 const messages = (node: Catalog, path: string): [string, Message][] =>
 	Object.entries(node).flatMap(([key, value]): [string, Message][] => {
 		const at = path === '' ? key : `${path}.${key}`;
@@ -101,16 +95,13 @@ describe('the English catalog', () => {
 
 	it.each(ALL)('%s is a message a translator can work with', (_key, message) => {
 		if (isPlural(message)) {
-			// Every key a plural category, so a namespace is never read as one.
 			for (const key of Object.keys(message)) {
 				expect(PLURAL_CATEGORIES).toContain(key);
 			}
 		}
 		for (const text of textsOf(message)) {
 			expect(text.trim()).not.toBe('');
-			// A brace is only ever a placeholder's.
 			expect(text.replace(/\{\w+\}/g, '')).not.toMatch(/[{}]/);
-			// Every tag closed, and none inside another.
 			const tags = text.replace(/<(\w+)>[^<]*<\/\1>/g, '');
 			expect(tags).not.toMatch(/<\/?\w+>/);
 		}
@@ -139,8 +130,6 @@ describe('the types', () => {
 			Args<Readonly<{ one: '1 drawing'; other: '{count} drawings in {where}' }>>
 		>().toExtend<[params: Readonly<{ count: number; where: string | number }>]>();
 
-		// Never run: what it says is for the type checker, which has to refuse
-		// every line of it.
 		const unchecked = () => {
 			// @ts-expect-error -- not a key
 			t('common.nothing');

@@ -1,11 +1,3 @@
-/**
- * The namespaces the document module tells apart (docs/ARCHITECTURE.md §7,
- * "The editor"; §9): the three whose elements a browser makes live, XLink and
- * XML, whose attributes SVG reads, and the one namespace declarations are in.
- * In a module of their own so the layers and the commands can name them
- * without loading the sanitizer, which builds a DOMPurify instance as it loads.
- */
-
 export const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 export const MATHML_NAMESPACE = 'http://www.w3.org/1998/Math/MathML';

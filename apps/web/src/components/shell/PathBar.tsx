@@ -1,8 +1,10 @@
 import { ROOT } from '@skysa/storage';
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { appShortcutFor } from '../../drawing/keys.js';
 import { IS_MAC } from '../../drawing/viewport/pointer.js';
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import type { ConnectedSource } from '../../store/connection.js';
 import { ProviderIcon, sourceKind } from '../sources/ProviderIcon.js';
@@ -30,7 +32,6 @@ export type PathSource = Readonly<{
 	reconnect: boolean;
 }>;
 
-/** The folder as its step says it: its path, or All drawings at the top. */
 const folderWords = (folderPath: string): string =>
 	folderPath === ROOT ? t('folders.all') : folderPath;
 
@@ -44,9 +45,7 @@ const Step = ({
 	onPanel,
 }: Readonly<{
 	pane: LibraryPane;
-	/** What the step chooses and what is chosen, for a screen reader: "Folder: Work". */
 	label: string;
-	/** What is chosen, cut at its end on screen, whole in the tooltip. */
 	words: string;
 	icon?: ReactNode;
 	panel: LibraryPane | null;
@@ -71,7 +70,6 @@ const Step = ({
 	</button>
 );
 
-/** The rule between two steps, which says nothing a screen reader needs. */
 const Between = () => (
 	<span className="path-between" aria-hidden="true">
 		<DisclosureIcon open={false} size={16} />
@@ -116,18 +114,13 @@ export const PathBar = ({
 	searchWanted = false,
 	onSearchTaken,
 }: Readonly<{
-	/** The source showing; none until the sources are read. */
 	source: PathSource | undefined;
 	folderPath: string;
-	/** The open drawing's name, if one is open. */
 	drawing?: string | undefined;
 	panel: LibraryPane | null;
 	onPanel: (panel: LibraryPane | null) => void;
-	/** What each step opens. */
 	panels: Readonly<Record<LibraryPane, ReactNode>>;
-	/** The search field, drawn with what the bar hands it. */
 	search: (controls: SearchControls) => ReactNode;
-	/** There is room for the field beside the steps, rather than a button that swaps them for it. */
 	searchBeside?: boolean;
 	searchWanted?: boolean;
 	onSearchTaken?: () => void;
@@ -140,39 +133,22 @@ export const PathBar = ({
 	const [searchOpen, setSearchOpen] = useState(false);
 	const searching = searchBeside || searchOpen;
 
-	// The key's ask: the field comes, in render, as React has state follow a
-	// prop, and takes the cursor once it is there (below).
 	if (searchWanted && !searchOpen && !searchBeside) setSearchOpen(true);
 	useEffect(() => {
 		if (!searchWanted) return;
-		// The field takes the steps' place: a panel open under one goes with them.
 		onPanel(null);
 		fieldRef.current?.focus();
 		onSearchTaken?.();
 	}, [searchWanted, onSearchTaken, onPanel]);
 
-	// The field appears because it was asked for, so the cursor goes into it;
-	// a keyboard user would otherwise have to find what they just opened.
-	useEffect(() => {
-		if (searchOpen) fieldRef.current?.focus();
-	}, [searchOpen]);
+	useFocusOnMount(fieldRef, { enabled: searchOpen });
 
-	// The step whose panel is open.
 	const openStep = () =>
 		frame.current?.querySelector<HTMLElement>(`.path-step[data-pane='${panel}']`);
 
-	// Into the panel as it opens, so Tab goes on from inside it.
-	// And back to its step once it closes with the focus inside it — a folder or
-	// a source chosen takes the row away — so it does not fall to the page.
 	useFocusReturn({ enabled: panel !== null, on: panel, from: openStep, onlyIfLost: true });
-	useEffect(() => {
-		if (panel !== null) drop.current?.focus();
-	}, [panel]);
+	useFocusOnMount(drop, { enabled: panel !== null, on: panel });
 
-	// Escape inside the panel puts it away, and the focus goes back to its
-	// step. On the body, so it hears the key after what is in the panel has
-	// had it — a field going back on a rename, a menu closing — and before the
-	// drawer the bar may be in, which would close as well (`PanelHost`).
 	useEscape(
 		'body',
 		() => {
@@ -186,9 +162,10 @@ export const PathBar = ({
 	);
 
 	const closeSearch = () => {
-		setSearchOpen(false);
-		// Back to the button the field took the place of, rather than the page.
-		requestAnimationFrame(() => searchButton.current?.focus());
+		flushSync(() => {
+			setSearchOpen(false);
+		});
+		searchButton.current?.focus();
 	};
 
 	const field = (

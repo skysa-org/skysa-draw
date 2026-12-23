@@ -70,31 +70,6 @@ export type { Matrix } from './svg.js';
 export type { PdfFont } from './text.js';
 export { PAGE_LIMITS, type PageContent, type PageObjects, type PageRun } from './walk.js';
 
-/**
- * A PDF page's content as layers of SVG (§7, "Import"): pdf.js reads the page
- * into an operator list, the canvas's own drawing instructions, and this walks
- * it as pdf.js's canvas does, keeping the graphics state, but writes each path,
- * picture and gradient as an SVG element in place of painting it, so a page
- * of an Illustrator file opens as shapes that can still be edited.
- *
- * An optional content group, which is what an Illustrator layer is in a PDF,
- * is a run of its own, and the content outside any group is a run between
- * them. Text is written as its glyphs' outlines, which pdf.js reads from the
- * font the file embeds (`text.ts`, `glyphs.ts`), each glyph once a layer and
- * used where it is shown; text in a font it has none for, a run says is
- * there, and the reader paints it as a picture. A soft mask, Illustrator's
- * opacity mask, is a `<mask>` its group is walked into, and a picture used as
- * a stencil is a mask of its bits over the fill (`masks.ts`). A tiling
- * pattern is an SVG `<pattern>` whose cell is walked as the page is
- * (`tiling.ts`, `tile`). A mesh or function shading, which no browser draws
- * as SVG, is painted as a picture where it sits, clipped to the shape it
- * fills (`mesh.ts`). The walk's state, and how it writes, is `walk.ts`.
- *
- * Pure: everything pdf.js answers asynchronously, pictures, shadings and
- * fonts, is read first and handed in (`PageObjects`).
- */
-
-/** The pictures, by object id, the page paints more than once. */
 const repeatedPictures = (operators: Operators): ReadonlySet<string> => {
 	const counts = new Map<string, number>();
 	operators.fnArray.forEach((fn, index) => {
@@ -106,9 +81,6 @@ const repeatedPictures = (operators: Operators): ReadonlySet<string> => {
 	return new Set([...counts].flatMap(([id, count]) => (count > 1 ? [id] : [])));
 };
 
-// ---- Runs ------------------------------------------------------------------
-
-/** The open run ended, kept where it holds anything, and the run `opened`, numbered `ordinal`, opened. */
 const nextRun = (walk: Walk, opened: ContentGroup | 'outside', ordinal: number): Walk => {
 	const { run } = walk;
 	const keep = run.body !== '' || run.text;
@@ -138,9 +110,6 @@ const nextRun = (walk: Walk, opened: ContentGroup | 'outside', ordinal: number):
 	return { ...walk, runs: kept, run: next };
 };
 
-// ---- The operators ---------------------------------------------------------
-
-/** How a `constructPath` paints: its fill rule, whether it strokes, whether it closes first. */
 const PAINTS: ReadonlyMap<
 	number,
 	Readonly<{ fill?: FillRule; stroke?: true; close?: true }>
@@ -173,7 +142,6 @@ const constructPath: Handler = (walk, args, _index, context) => {
 		: { ...setClip(painted, d, painted.pendingClip), pendingClip: undefined };
 };
 
-/** The graphics state's parameters that are a number each (`gs`), by their key in the dictionary. */
 const NUMBER_STATES: ReadonlyMap<string, keyof Graphics> = new Map([
 	['LW', 'lineWidth'],
 	['LC', 'lineCap'],
@@ -183,7 +151,6 @@ const NUMBER_STATES: ReadonlyMap<string, keyof Graphics> = new Map([
 	['ca', 'fillAlpha'],
 ] as const);
 
-/** One of a `gs`'s parameters, as pdf.js lists them. */
 const setState = (walk: Walk, key: unknown, value: unknown): Walk => {
 	const named = typeof key === 'string' ? NUMBER_STATES.get(key) : undefined;
 	if (named !== undefined) return isNumber(value) ? withGraphics(walk, { [named]: value }) : walk;
@@ -202,7 +169,6 @@ const setState = (walk: Walk, key: unknown, value: unknown): Walk => {
 		return withGraphics(walk, { text: withFont(walk.graphics.text, value[0], value[1]) });
 	}
 	if (key !== 'SMask') return walk;
-	// The mask its group was just walked into, or none; one that was not is left out.
 	const masks = value !== false && value !== null && value !== undefined;
 	const mask = masks ? walk.pendingMask : undefined;
 	const set = { ...withGraphics(walk, { softMask: mask }), pendingMask: undefined };
@@ -218,14 +184,11 @@ const setGState: Handler = (walk, args) => {
 	}, walk);
 };
 
-/** `BMC`, `BDC` and `EMC`: an optional content group opens a run, and its end opens the one outside. */
 const marks: Handler = (walk, args, index, context) => {
-	// A cell's marks open no run: it is drawn in the run that paints with it.
 	if (context.cell !== undefined) return walk;
 	const fn = context.operators.fnArray[index] ?? 0;
 	const { marking, opened } = markingAfter(walk.marking, fn, args, context.objects.groups);
 	const moved = { ...walk, marking };
-	// A soft mask's group is walked into its mask, wherever its marks are.
 	return opened === undefined || capturing(walk) !== undefined
 		? moved
 		: nextRun(moved, opened, marking.ordinal);
@@ -240,7 +203,6 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 	}
 	const toShading = inverse(walk.graphics.ctm);
 	if (shading === undefined || toShading === undefined) return { ...walk, effectsDropped: true };
-	// The whole page, or the cell's box, in the shading's space: the clip is what bounds it.
 	const { x, y, width, height } = context.area;
 	const corners = [
 		apply(toShading, x, y),
@@ -260,10 +222,6 @@ const shadingFill: Handler = (walk, args, _index, context) => {
 	return emit(named.walk, markup, gradientMarkup(id, shading, IDENTITY), context);
 };
 
-/**
- * A mesh painted where it sits, as a picture of the box it covers in user
- * space, inside the clip, which is what bounds it, as a `sh` is.
- */
 const paintMesh = (walk: Walk, key: string, mesh: MeshPicture, context: Context): Walk => {
 	const graphics = walk.graphics;
 	if (!isFiniteMatrix(graphics.ctm)) return walk;
@@ -274,10 +232,6 @@ const paintMesh = (walk: Walk, key: string, mesh: MeshPicture, context: Context)
 
 const dropped: Handler = (walk) => ({ ...walk, effectsDropped: true });
 
-/**
- * The walk at the page's end, a soft mask's group the page never ended left
- * out, and said: the run is put back as it was before the group began.
- */
 const unmasked = (walk: Walk): Walk => {
 	const outermost = walk.groups.find((group): group is Capture => group !== undefined);
 	if (outermost === undefined) return walk;
@@ -316,7 +270,6 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 	].map((fn): readonly [number, Handler] => [
 		fn,
 		(walk, args, _index, context) => {
-			// An uncoloured pattern's cell paints in the colour the pattern is set with.
 			if (context.cell?.uncoloured === true) return walk;
 			const { fill, stroke } = walk.graphics;
 			return withGraphics(walk, paintsAfter({ fill, stroke }, fn, args));
@@ -344,7 +297,6 @@ const HANDLERS: ReadonlyMap<number, Handler> = new Map<number, Handler>([
 	],
 	[
 		OPS.paintSolidColorImageMask,
-		// The unit square in the fill colour, its own state put back once it is painted.
 		(walk, _args, _index, context) =>
 			restore(
 				paintPath(
@@ -420,10 +372,8 @@ const INITIAL: Omit<Graphics, 'ctm' | 'base'> = {
 	text: INITIAL_TEXT,
 };
 
-/** The colour an uncoloured pattern's cell paints in: the one its `<use>` is given. */
 const CURRENT_COLOR: Paint = { kind: 'color', color: 'currentColor' };
 
-/** Each operator of `operators` walked in turn, from `start`. */
 const walkList = (operators: Operators, start: Walk, context: Context): Walk =>
 	operators.fnArray.reduce<Walk>((walk, fn, index) => {
 		const handler = HANDLERS.get(fn);
@@ -433,7 +383,6 @@ const walkList = (operators: Operators, start: Walk, context: Context): Walk =>
 		return handler(walk, args, index, context);
 	}, start);
 
-/** A walk with nothing written yet, from the graphics state `graphics`. */
 const fresh = (graphics: Graphics, serial: number): Walk => ({
 	graphics,
 	saved: [],
@@ -453,21 +402,6 @@ const fresh = (graphics: Graphics, serial: number): Walk => ({
 	shapes: false,
 });
 
-/**
- * A pattern's cell, walked as the page is, in the pattern's own space and
- * from the state a page starts in, and defined once in the walk's scope: a
- * group of what it paints, clipped to its box, which each tile of a pattern
- * of it uses (`walk.ts`, `tilingPaint`). An uncoloured one paints in
- * `currentColor`, its own colours left aside. What it defines is named for
- * a scope of its own, inside the one it is written in, so a cell written in
- * two layers, or in a soft mask written again in each, defines nothing
- * twice. Each walk of it counts against what the page's operators leave
- * of `PAGE_LIMITS.operators`, by what walking it costs, its arguments
- * counted with its operators as its first read counts them (`Cell`, `sizeOf`),
- * so a large cell, or one long path, written in many layers is not walked
- * past them: past them, its pattern is left out and said. Text in it that is not written as outlines is left out and said:
- * no picture of the page paints it there.
- */
 const tile = (outer: Walk, pattern: Tiling, context: Context): Tiled | undefined => {
 	const cell = context.cells.byKey.get(context.cells.keyOf(pattern) ?? '');
 	if (cell === undefined) return undefined;

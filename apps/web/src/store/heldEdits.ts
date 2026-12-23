@@ -1,19 +1,4 @@
-/**
- * The edits the editors are holding, which the store cannot see.
- *
- * An editor keeps what was drawn for a moment before it saves it, and an edit
- * whose save the store refused until one goes in (`drawing/useOpenDrawing.ts`,
- * registered while a drawing is open). None of that is in a row. So anything
- * about to act on "what this device holds" has to have the editors write first
- * — a tab closing its database for a newer build (`store/staleTab.ts`), or
- * reloading once a newer build has taken over (`UpdatePrompt`), and a source
- * being let go, where a count of what is unsynced taken from the store alone
- * would leave out the stroke the user has just drawn (`store/unsynced.ts`).
- *
- * A registry rather than a call into the editor, because `store/` knows nothing
- * of React and an editor comes and goes: each registers its own flush while it
- * is mounted.
- */
+import { setTimer } from '@skysa/client';
 
 /**
  * Write what is held, now. It should resolve whether or not the writes went
@@ -32,14 +17,6 @@ export type HeldEditsUnanswered = () => readonly string[];
 
 const unfinished = new Map<HeldEditsFlush, HeldEditsUnanswered | undefined>();
 
-/**
- * Work under way that leaves an edit with an editor when it is done. In
- * skysa-notes it is a file being added to a note, which goes in once it is
- * beside the note (skysa-notes #187), and a note moved a moment after a file
- * was pasted into it takes the file only if its stored body links it
- * (`carryLinkedFiles` there). Settling waits for it, so that the edit it
- * leaves is among those written. Nothing in this app calls `settleAfter` yet.
- */
 const underway = new Set<Promise<unknown>>();
 
 /**
@@ -61,11 +38,11 @@ export const FLUSH_WAIT_MS = 10_000;
 /** `work`, or `late` where it fails or `wait` goes by first. */
 export const inTime = <T>(work: Promise<T>, late: T, wait = FLUSH_WAIT_MS): Promise<T> =>
 	new Promise((resolve) => {
-		const timer = setTimeout(() => {
+		const cancel = setTimer(() => {
 			resolve(late);
 		}, wait);
 		const done = (value: T) => {
-			clearTimeout(timer);
+			cancel();
 			resolve(value);
 		};
 		work.then(done, () => {
@@ -126,12 +103,10 @@ const REJECTED: SettledEditors = { failing: [], rejected: 1 };
 /** How many editors are registered, without starting their flushes as `flushEditors` does. */
 export const editorsRegistered = (): number => unfinished.size;
 
-/** One registered flush started, and what it is taken to hold if it does not answer in time. */
 const begin = ([finish, unanswered]: readonly [
 	HeldEditsFlush,
 	HeldEditsUnanswered | undefined,
 ]) => ({
-	// Inside the executor, so a `finish` that throws is one that settled.
 	settled: new Promise<unknown>((resolve) => {
 		resolve(finish());
 	}).then(
@@ -165,8 +140,6 @@ const waitForUnderway = (): Promise<void> =>
  * `UNDERWAY_WAIT_MS`.
  */
 export const settleEditors = async (): Promise<SettledEditors> => {
-	// Only where there is some, so that the flushes otherwise start there and
-	// then, as `flushEditors` does.
 	if (underway.size > 0) await waitForUnderway();
 	const each = await Promise.all(
 		[...unfinished].map(begin).map(({ settled, late }) => inTime(settled, late))

@@ -9,7 +9,6 @@ import {
 	uniqueFilename,
 } from '../../src/names/slug.js';
 
-/** Both caps in `slug.ts`, and the property a provider adapter needs of a name. */
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
 
 const expectSafeName = (name: string): void => {
@@ -19,9 +18,7 @@ const expectSafeName = (name: string): void => {
 };
 
 const PARTY = '\u{1f389}';
-/** Man, woman, girl, joined: five code points and eight UTF-16 units, one character. */
 const FAMILY = '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}';
-/** `e` with a combining acute and a combining dot below, which NFC cannot compose away. */
 const STACKED = 'e\u0323\u0301\u0316';
 
 describe('slugify', () => {
@@ -91,7 +88,6 @@ describe('slugify', () => {
 		});
 
 		it('does not cut an astral character in half', () => {
-			// 119 units, then a surrogate pair straddling unit 120.
 			const slug = slugify(`${'a'.repeat(119)}${PARTY}`);
 			expectSafeName(slug);
 			expect(slug).toBe(`${'a'.repeat(119)}${PARTY}`);
@@ -115,7 +111,6 @@ describe('slugify', () => {
 			const slug = slugify('\u65e5'.repeat(120));
 			expectSafeName(slug);
 			expect(slug).toBe('\u65e5'.repeat(71));
-			// Room for both counters, the conflict suffix and the extension in 255.
 			expect(
 				utf8Bytes(`${slug}-999 (conflict 2026-09-18T20-58)-999.svg`)
 			).toBeLessThanOrEqual(255);
@@ -130,7 +125,6 @@ describe('slugify', () => {
 		it('keeps something of a name that is one enormous cluster', () => {
 			const slug = slugify(`z${'\u0301'.repeat(300)}`);
 			expectSafeName(slug);
-			// NFC folds the first mark into the letter; the other 299 stay marks.
 			expect(slug.startsWith('\u017a\u0301')).toBe(true);
 		});
 

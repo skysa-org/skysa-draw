@@ -11,10 +11,8 @@ import { type Attributes, CHROME_STYLE } from '../svg.js';
  */
 export type Mark = Readonly<{ name: string; attributes: Attributes }>;
 
-/** An anchor's side on screen, in CSS pixels. */
 const ANCHOR_PX = 7;
 
-/** A handle's dot's diameter on screen, in CSS pixels. */
 const HANDLE_PX = 7;
 
 /** How far from an anchor or a handle a press still takes it, in CSS pixels: more than it is drawn, for a finger. */

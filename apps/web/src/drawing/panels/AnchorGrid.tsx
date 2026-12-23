@@ -5,19 +5,6 @@ import { type KeyboardEvent, useId } from 'react';
 import { t } from '../../i18n/t.js';
 import type { Anchor } from '../document/canvasOps.js';
 
-/**
- * Canvas size's anchor (docs/decisions/0004-the-interface.md): Photoshop's
- * nine squares, which say where the drawing stays as the canvas grows or
- * shrinks around it. The anchor's square is filled, and each of the eight
- * around it shows an arrow pointing away from it, the way the canvas grows
- * there, as Photoshop draws them; a square further off is empty. A radio group: the arrow keys move the choice from square to
- * square as on the canvas, a row or a column at a time, stopping at the
- * edges, Home and End go to the first and the last, Space chooses the one
- * the focus is on, and the group is one stop for Tab, at the anchor. It is a
- * picture of the canvas, so its left is the canvas's whatever the page's
- * direction (`imageDialogs.css`).
- */
-
 /** In reading order, the rows from the top: the grid's squares. */
 export const ANCHORS: readonly Anchor[] = [
 	'topLeft',
@@ -31,7 +18,6 @@ export const ANCHORS: readonly Anchor[] = [
 	'bottomRight',
 ];
 
-/** A square's row and column, from the top left. */
 type Square = Readonly<{ row: number; column: number }>;
 
 const squareOf = (anchor: Anchor): Square => {
@@ -58,7 +44,6 @@ export const anchorAfter = (anchor: Anchor, key: string): Anchor | undefined => 
 	return ANCHORS[toEdge(at.row + step.row) * 3 + toEdge(at.column + step.column)];
 };
 
-/** What a square shows: the anchor, an arrow away from it, or nothing. */
 const Mark = ({ square, anchor }: Readonly<{ square: Square; anchor: Square }>) => {
 	const down = square.row - anchor.row;
 	const across = square.column - anchor.column;
@@ -95,7 +80,6 @@ export const AnchorGrid = ({
 	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
 		const next = anchorAfter(value, event.key);
 		if (next === undefined) return;
-		// The page does not scroll, and a tool's arrows do not nudge what is selected.
 		event.preventDefault();
 		onChange(next);
 		event.currentTarget.parentElement

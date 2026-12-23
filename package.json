@@ -21,6 +21,7 @@
 		"db:migrate": "pnpm --filter @skysa/draw-api run db:migrate",
 		"db:migrate:remote": "pnpm --filter @skysa/draw-api run db:migrate:remote",
 		"lint:fix": "eslint . --fix",
+		"lint:prune": "eslint . --prune-suppressions",
 		"knip": "knip",
 		"verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm test",
 		"deploy": "pnpm typecheck && pnpm build && pnpm --filter @skysa/draw-api run deploy",
@@ -30,7 +31,7 @@
 	},
 	"devDependencies": {
 		"@changesets/cli": "^3.2.0",
-		"@skysa/eslint-config": "1.1.0",
+		"@skysa/eslint-config": "1.2.1",
 		"@vitest/coverage-v8": "^5.1.2",
 		"eslint": "^10.17.0",
 		"globals": "^17.15.0",

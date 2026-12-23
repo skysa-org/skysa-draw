@@ -17,7 +17,6 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 
 const formatNames = new Intl.ListFormat(undefined, { type: 'disjunction' });
 
-/** What the user is told of a file imported, a sentence each: nothing where it came through whole. */
 const saidOf = (outcome: ImportOutcome, name: string): readonly string[] => {
 	if ('made' in outcome) {
 		return [outcome, ...outcome.more].flatMap(({ made, lost }) =>
@@ -43,12 +42,10 @@ const saidOf = (outcome: ImportOutcome, name: string): readonly string[] => {
 	}
 };
 
-/** A drawing made in the device's own library exists nowhere else: the browser is asked to keep it (`store/keeping.ts`). */
 const keepIfLocal = (db: DrawDatabase, made: DrawingRecord): void => {
 	if (made.connectionId === LOCAL_CONNECTION_ID) void keeping.ask(db, 'first-drawing');
 };
 
-/** A group's heading: its folder's path from the open folder, as skysa-notes' list has it (`Projects/Q3` under `Work`). */
 const pathFrom = (folder: string, path: string): string =>
 	folder === ROOT ? path : path.slice(folder.length + 1);
 
@@ -71,8 +68,6 @@ const DrawingRow = ({
 			aria-current={open ? 'true' : undefined}
 			draggable
 			onDragStart={(event) => {
-				// Onto a folder in the sidebar, which moves it there; the menu's
-				// Move to folder… in the editor does the same without a drag.
 				event.dataTransfer.setData(DRAWING_TYPE, drawing.id);
 				event.dataTransfer.effectAllowed = 'move';
 			}}
@@ -110,8 +105,6 @@ export const DrawingList = ({
 	const tree = useFolderTree();
 	const pinned = useLibraryPrefs()?.pins.drawings;
 	const isPinned = (drawing: DrawingRecord) => pinned?.has(drawing.id) === true;
-	// Grouped again only when what it is grouped from changes, not at every
-	// draw of the list: a busy or a notice is no reason to walk every drawing.
 	const groups = useMemo(
 		() =>
 			groupedUnder(
@@ -126,7 +119,6 @@ export const DrawingList = ({
 	const [busy, setBusy] = useState(false);
 	const [notices, setNotices] = useState<readonly string[]>([]);
 
-	/** The files imported one after another, into the open folder; the last made opens, the first artboard of a file of several. */
 	const importFiles = async (files: readonly File[]): Promise<void> => {
 		if (files.length === 0 || busy) return;
 		setBusy(true);
@@ -160,8 +152,6 @@ export const DrawingList = ({
 			}}
 			onDrop={(event) => {
 				if (event.dataTransfer.files.length === 0) return;
-				// Taken from the browser even while busy, which would open the file
-				// in place of the app; dropped then, as the button is disabled.
 				event.preventDefault();
 				void importFiles([...event.dataTransfer.files]);
 			}}
@@ -173,8 +163,6 @@ export const DrawingList = ({
 					onClick={() => {
 						void createDrawing(db, { title: t('drawings.untitled'), folderPath }).then(
 							(made) => {
-								// The moment the browser can be asked to keep it, prompt and
-								// all, once per device.
 								keepIfLocal(db, made);
 								onOpen(made.id);
 							}
@@ -194,7 +182,6 @@ export const DrawingList = ({
 					accept={IMPORT_ACCEPT}
 					onChange={(event) => {
 						const files = [...(event.currentTarget.files ?? [])];
-						// Cleared, so that the same file chosen again is a change again.
 						event.currentTarget.value = '';
 						void importFiles(files);
 					}}

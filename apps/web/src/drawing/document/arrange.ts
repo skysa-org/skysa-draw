@@ -42,22 +42,6 @@ import {
 import type { Command } from './model.js';
 
 /**
- * Layers moved about the stack as a selection (docs/ARCHITECTURE.md §3,
- * "Layers"; docs/decisions/0003-layers.md): dragged to another place in the
- * layers panel, into or out of a group, moved up or down together, grouped
- * together, deleted or duplicated together. Every function takes the ids of
- * the chosen layers in any order, and acts on the outermost of them
- * (`outermostLayers`): a layer inside a group that is chosen too goes where
- * its group goes. Each is one command, so one undo puts everything back.
- *
- * Like the commands beside them, these work out what to do from the live root
- * on every apply, find every layer by its id, and remember only what undo
- * needs: where each layer was, as its parent's id and its place among the
- * parent's nodes, which the history has put back exactly by the time it is
- * read, whatever later steps replaced in between.
- */
-
-/**
  * Where layers go in the stack: in the group `parentId`, or at the root for
  * none, directly above its layer `aboveId` in paint order, which is directly
  * after it in document order, or under all of that parent's layers, at its
@@ -73,7 +57,6 @@ const layerChildren = (parent: Element): readonly SVGGraphicsElement[] =>
 const isGroup = (element: Element): boolean =>
 	element.localName === 'g' && layerKindOf(element) === 'group';
 
-/** Whether a group around `element`, short of the root, is one of `chosen`. */
 const isInside = (root: Element, element: Element, chosen: ReadonlySet<Element>): boolean => {
 	const parent = element.parentElement;
 	if (parent === null || parent === root) return false;
@@ -95,14 +78,12 @@ export const outermostLayers = (root: Element, ids: readonly string[]): readonly
 const elementsOf = (root: Element, ids: readonly string[]): readonly SVGGraphicsElement[] =>
 	ids.flatMap((id) => layerById(root, id) ?? []);
 
-/** What a move does: the layers, in paint order, into `parent`, just after `anchor` or at the bottom. */
 type Plan = Readonly<{
 	parent: Element;
 	anchor: Element | undefined;
 	moved: readonly SVGGraphicsElement[];
 }>;
 
-/** The layer under `anchor` among its siblings that is not moved, the anchor itself where it is not. */
 const unmovedFrom = (
 	anchor: Element | undefined,
 	moved: ReadonlySet<Element>
@@ -111,14 +92,12 @@ const unmovedFrom = (
 		? anchor
 		: unmovedFrom(previousLayerSibling(anchor), moved);
 
-/** The root for none, or the group `id` names; `undefined` where it names no group. */
 const parentOf = (root: Element, id: string | undefined): Element | undefined => {
 	if (id === undefined) return root;
 	const parent = layerById(root, id);
 	return parent !== undefined && isGroup(parent) ? parent : undefined;
 };
 
-/** The layer `id` names in `parent`: none for the bottom, `false` where it names no layer there. */
 const anchorIn = (
 	root: Element,
 	parent: Element,
@@ -129,7 +108,6 @@ const anchorIn = (
 	return anchor?.parentNode === parent ? anchor : false;
 };
 
-/** The parent's layers as they would be after the move, by element. */
 const orderAfter = (plan: Plan): readonly Element[] => {
 	const moved = new Set<Element>(plan.moved);
 	const staying: readonly Element[] = layerChildren(plan.parent).filter(
@@ -139,7 +117,6 @@ const orderAfter = (plan: Plan): readonly Element[] => {
 	return [...staying.slice(0, at), ...plan.moved, ...staying.slice(at)];
 };
 
-/** The move, where it can be made and changes anything; `undefined` otherwise. */
 const planOf = (root: Element, ids: readonly string[], place: LayerPlace): Plan | undefined => {
 	const moved = elementsOf(root, outermostLayers(root, ids));
 	const parent = parentOf(root, place.parentId);
@@ -163,13 +140,6 @@ const planOf = (root: Element, ids: readonly string[], place: LayerPlace): Plan 
 export const canPlaceLayers = (root: Element, ids: readonly string[], place: LayerPlace): boolean =>
 	planOf(root, ids, place) !== undefined;
 
-/**
- * Where a layer in `container` is drawn: the `transform` of the container and
- * of every group around it, the outermost first, as one matrix. The root's own
- * is left out, since every layer is under it wherever it goes. Only the
- * attribute is read: a `transform` in `style` is not something the app writes,
- * and §3 says position is the attribute.
- */
 const placementOf = (root: Element, container: Element | null): Mat =>
 	container === null || container === root
 		? IDENTITY
@@ -178,13 +148,6 @@ const placementOf = (root: Element, container: Element | null): Mat =>
 				parseTransform(container.getAttribute('transform'))
 			);
 
-/**
- * The layer's own `transform` given the difference between where it was drawn
- * and where its new parent draws, so it is drawn where it was: one `matrix(…)`,
- * or no attribute where that comes to nothing. Where the two are the same the
- * layer is not touched, and nothing is kept; otherwise its attributes as they
- * were, for undo.
- */
 const keepDrawn = (
 	root: Element,
 	layer: Element,
@@ -200,23 +163,17 @@ const keepDrawn = (
 	return attributes;
 };
 
-/** One layer moved: where it came from, and what undo gives back to it. */
 type Moved = Readonly<{
 	id: string;
-	/** The group it was in, or none for the root. */
 	from: string | undefined;
-	/** Where among the parent's nodes it, or the indentation before it, was. */
 	index: number;
-	/** Its indentation there, which went with it. */
 	space: Text | undefined;
-	/** Whether it was given an indentation where it went, the node just before it. */
 	indented: boolean;
 	attributes: readonly SavedAttribute[] | undefined;
 }>;
 
 type Removed = Omit<Moved, 'indented'>;
 
-/** The layer out of its parent, with the indentation before it, as `removeLayer` takes one. */
 const takeOut = (
 	root: Element,
 	layer: Element,
@@ -236,11 +193,6 @@ const takeOut = (
 	};
 };
 
-/**
- * The layer at the bottom of `parent`: before its first layer, indented as
- * that one is; in a parent with no layers, after its last element, as that one
- * is, or first in it with no indentation where it holds no element at all.
- */
 const putAtBottom = (parent: Element, layer: Element): Text | undefined => {
 	const [first] = layerChildren(parent);
 	if (first === undefined) {
@@ -256,11 +208,6 @@ const putAtBottom = (parent: Element, layer: Element): Text | undefined => {
 	return indentation;
 };
 
-/**
- * The layers moved together: each drawn where it was, taken out with its
- * indentation, and put in the parent in paint order, directly above the anchor
- * or at the bottom, each with the indentation of the place it goes to.
- */
 const carryOut = (root: Element, plan: Plan): readonly Moved[] => {
 	const target = placementOf(root, plan.parent);
 	const removed = plan.moved.map((layer) => ({
@@ -275,12 +222,6 @@ const carryOut = (root: Element, plan: Plan): readonly Moved[] => {
 	});
 };
 
-/**
- * Undo of `carryOut`: every layer taken out of where it went, with the
- * indentation it was given there, then each put back in the reverse order it
- * was taken out, at its place among its old parent's nodes, with its own
- * indentation and its attributes as they were.
- */
 const carryBack = (root: Element, moves: readonly Moved[]): void => {
 	const found = moves.map((move) => ({ move, layer: layerById(root, move.id) }));
 	found.forEach(({ move, layer }) => {
@@ -342,10 +283,8 @@ export const placeLayers = (
 	});
 };
 
-/** Two layers, by id, that trade places. */
 type Swap = readonly [string, string];
 
-/** The chosen run just before `index` in `siblings`, nearest first. */
 const runBefore = (
 	siblings: readonly string[],
 	chosen: ReadonlySet<string>,
@@ -357,12 +296,6 @@ const runBefore = (
 		: [];
 };
 
-/**
- * The trades a step makes: in each parent, read in the direction of the step,
- * every layer not chosen that comes just after a run of chosen ones trades
- * places with each of the run in turn, the nearest first, which carries it to
- * the other side of the run and leaves the run in its order.
- */
 const swapsOf = (
 	root: Element,
 	ids: readonly string[],
@@ -462,7 +395,6 @@ export const removeLayers = (root: SVGSVGElement, ids: readonly string[]): Comma
 
 type Copy = Readonly<{ original: string; copy: string }>;
 
-/** Each original with the next free `layer-n` for its copy, none the same as another's. */
 const copiesOf = (root: Element, originals: readonly string[]): readonly Copy[] => {
 	const taken = idsIn(root);
 	return originals.reduce<readonly Copy[]>((made, original) => {

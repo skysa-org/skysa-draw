@@ -20,17 +20,8 @@ import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
 import { noop, openDrawing } from './support/tools.js';
 
-/**
- * A layer held by a group (docs/ARCHITECTURE.md §7, "The editor"): what a
- * locked or a hidden group holds shares its lock and its visibility, so every
- * tool's guard refuses a layer inside one, as it refuses one locked or hidden
- * itself, and names the nearest layer or group that holds it, in the words it
- * always used. A lock still lets a tool read the pixels; hiding does not.
- */
-
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
-/** A group named Outer holding a group named Inner, which holds a vector layer and a raster one; a vector layer beside them. */
 const nested = (outer = '', inner = '', vector = '') =>
 	[
 		`<g id="layer-1" draw:kind="group" draw:name="Outer"${outer}>`,

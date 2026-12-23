@@ -2,7 +2,6 @@ import '../../styles/dialogs.css';
 
 import { Slider } from './Slider.js';
 
-/** A number held to the range, as a field that types one past it shows it. */
 const within =
 	(min: number, max: number) =>
 	(value: number): number =>
@@ -28,7 +27,6 @@ export const SliderField = ({
 	onChange,
 }: Readonly<{
 	label: string;
-	/** The number field's name, for a screen reader: the slider's, said as a value. */
 	fieldLabel: string;
 	value: number;
 	min: number;

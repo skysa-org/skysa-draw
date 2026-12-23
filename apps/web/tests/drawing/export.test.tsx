@@ -1,6 +1,7 @@
 import { emptyDrawing } from '@skysa/draw-core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EditorDocument } from '../../src/drawing/document/model.js';
@@ -12,13 +13,6 @@ import { download } from '../../src/files/download.js';
 import { t } from '../../src/i18n/t.js';
 import { chooseOption } from '../support/select.js';
 import { stubWindowWidth } from './support/window.js';
-
-/**
- * The export dialog (docs/ARCHITECTURE.md §7, "Export") over a real document,
- * with the download taken out, so what would be saved, its name and its type
- * are what the test reads. jsdom has no canvas: where a test renders, the 2D
- * context, `toBlob` and `decode` are stand-ins, as in `render.test.ts`.
- */
 
 vi.mock('../../src/files/download.js', () => ({ download: vi.fn() }));
 
@@ -71,7 +65,6 @@ const dialog = () => screen.getByRole('dialog', { name: t('exporting.title') });
 
 const exportButton = () => within(dialog()).getByRole('button', { name: t('exporting.export') });
 
-/** Lets the render's picture decode, once it has been asked for. */
 const decodeNow = async () => {
 	await waitFor(() => expect(release).toBeDefined());
 	release?.();
@@ -104,7 +97,6 @@ describe('ExportDialog', () => {
 		expect(within_.getByText('.png')).toBeTruthy();
 		expect(within_.getByRole('button', { name: t('common.cancel') })).toBeTruthy();
 		expect(exportButton()).toBeTruthy();
-		// A drawer, as on any window that is not compact.
 		expect(dialog().classList.contains('panel-drawer')).toBe(true);
 	});
 
@@ -138,7 +130,6 @@ describe('ExportDialog', () => {
 		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
 		const [blob, name, keepFor] = vi.mocked(download).mock.calls[0] ?? [];
 		expect(name).toBe('floor-plan.svg');
-		// Its URL kept for forty seconds, for the browser to read it.
 		expect(keepFor).toBe(40_000);
 		expect(blob?.type).toBe('image/svg+xml');
 		await expect(blob?.text()).resolves.toBe(document.text());
@@ -246,6 +237,37 @@ describe('ExportDialog', () => {
 		expect(download).not.toHaveBeenCalled();
 	});
 
+	it('in StrictMode, saves a render that ends while open, and drops one it was closed during', async () => {
+		const document = open();
+		const onClose = vi.fn();
+		const { rerender } = render(
+			<StrictMode>
+				<ExportDialog document={document} title="Floor plan" open onClose={onClose} />
+			</StrictMode>
+		);
+		await userEvent.setup().click(exportButton());
+		await decodeNow();
+		await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+		expect(onClose).toHaveBeenCalledTimes(1);
+
+		release = undefined;
+		await userEvent.setup().click(exportButton());
+		rerender(
+			<StrictMode>
+				<ExportDialog
+					document={document}
+					title="Floor plan"
+					open={false}
+					onClose={onClose}
+				/>
+			</StrictMode>
+		);
+		await decodeNow();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		expect(download).toHaveBeenCalledTimes(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
 	it('keeps the choices for the next time it opens, and the name follows the title', async () => {
 		const document = open();
 		const onClose = vi.fn();
@@ -282,7 +304,6 @@ describe('the file saved', () => {
 		expect(fileName('a/b:c', 'Floor plan', 'image/webp')).toBe('a b c.webp');
 		expect(fileName('.hidden', 'Floor plan', 'image/svg+xml')).toBe('hidden.svg');
 		expect(fileName('   ', 'Floor plan', 'image/png')).toBe('floor-plan.png');
-		// A WebP the browser could only make as PNG is not named .webp.
 		expect(fileName('plan.webp', 'Floor plan', 'image/png')).toBe('plan.png');
 	});
 

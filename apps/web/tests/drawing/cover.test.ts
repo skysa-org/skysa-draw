@@ -5,7 +5,6 @@ import { createCover, liftedOver, PICTURE_WAIT_MS } from '../../src/drawing/view
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** A root with these children, mounted in a shadow root as the viewport mounts it. */
 const drawingOf = (children: string) => {
 	const text = `<svg xmlns="${SVG}" xmlns:draw="${DRAWING_NAMESPACE}" viewBox="0 0 100 100">${children}</svg>`;
 	const root = new DOMParser().parseFromString(text, 'image/svg+xml')
@@ -54,7 +53,6 @@ describe('what is lifted over a live stroke', () => {
 			'c',
 		]);
 		expect(liftedIds(`${raster('a')}${vector('b')}${vector('c', multiply)}`, 'a')).toEqual([]);
-		// A blend inside a layer reads what is under the layer too.
 		const inside = `<g id="b" draw:kind="vector"><rect style="mix-blend-mode: screen" width="1" height="1"/></g>`;
 		expect(liftedIds(`${raster('a')}${inside}${vector('c')}`, 'a')).toEqual(['c']);
 	});
@@ -64,14 +62,12 @@ describe('what is lifted over a live stroke', () => {
 			`<mask id="clip-${id}" style="mask-type:alpha"><use href="#${below}"/></mask>`;
 		const defs = `<defs>${clip('b', 'a')}${clip('c', 'b')}</defs>`;
 		const masked = (id: string) => ` mask="url(#clip-${id})"`;
-		// b is clipped to a, which is not lifted, and c to b.
 		expect(
 			liftedIds(
 				`${defs}${raster('a')}${vector('b', masked('b'))}${vector('c', masked('c'))}${vector('d')}`,
 				'a'
 			)
 		).toEqual(['d']);
-		// c is clipped to b, which is lifted with it.
 		expect(
 			liftedIds(`${defs}${raster('a')}${vector('b')}${vector('c', masked('c'))}`, 'a')
 		).toEqual(['b', 'c']);
@@ -115,7 +111,6 @@ describe('the cover', () => {
 		const rule = drawing.querySelector('style');
 		expect(rule?.textContent).toBe('[id="b"], [id="c"] { opacity: 0 !important; }');
 		expect(host.style.visibility).toBe('');
-		// The document is not touched.
 		expect(new XMLSerializer().serializeToString(root)).toBe(before);
 		cover.lift(undefined);
 		expect(host.shadowRoot?.querySelector('svg')).toBeNull();
@@ -152,7 +147,6 @@ describe('the cover', () => {
 		const canvas = document.createElement('canvas');
 		const cover = createCover();
 		cover.lift('a', { root, drawing, host, canvas });
-		// The live canvas waits with the copy, so its paint is never over them meanwhile.
 		expect(host.style.visibility).toBe('hidden');
 		expect(canvas.style.visibility).toBe('hidden');
 		expect(drawing.querySelector('style')).toBeNull();
@@ -180,5 +174,16 @@ describe('the cover', () => {
 		vi.advanceTimersByTime(PICTURE_WAIT_MS);
 		expect(drawing.querySelector('style')).toBeNull();
 		expect(host.style.visibility).toBe('');
+	});
+
+	it('leaves no wait behind once its pictures have loaded', () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const { root, drawing, host } = drawingOf(`${vector('a')}${raster('b')}`);
+		const cover = createCover();
+		cover.lift('a', { root, drawing, host, canvas: null });
+		expect(vi.getTimerCount()).toBe(1);
+		host.shadowRoot?.querySelector('image')?.dispatchEvent(new Event('load'));
+		expect(drawing.querySelector('style')).not.toBeNull();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });

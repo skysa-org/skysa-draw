@@ -1,4 +1,3 @@
-// The worker's entry, loaded here as a worker loads it: it listens on `self`.
 import '../../src/import/formats/psd.worker.js';
 
 import * as agPsd from 'ag-psd';
@@ -8,14 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { refusalOf } from '../../src/import/formats.js';
 import { convertPsd } from '../../src/import/formats/psd.js';
 import { answerPsd, type PsdReply, type PsdRequest } from '../../src/import/formats/psdRead.js';
-
-/**
- * A Photoshop file is read in a worker of its own (§7, "Import"): the page
- * posts a copy of the bytes, transferred, settles on the reply, and
- * terminates the worker once it has answered. jsdom has no `Worker`, so a
- * fake stands in for one, passing messages through `structuredClone` with
- * their transfers, as a real one does.
- */
 
 vi.mock('ag-psd', async (original) => {
 	const module = await original<typeof agPsd>();
@@ -39,7 +30,6 @@ const SMALL: Psd = {
 
 type Fake = { posted: PsdRequest[]; transferred: Transferable[]; terminated: number };
 
-/** A stand-in for `Worker` that answers with `answerPsd`, or fails as a worker out of memory does. */
 const fakeWorker = (behavior: 'answer' | 'fail') => {
 	const fakes: Fake[] = [];
 	const make = () => {
@@ -66,7 +56,6 @@ const fakeWorker = (behavior: 'answer' | 'fail') => {
 	};
 	vi.stubGlobal(
 		'Worker',
-		// A class whose constructor returns the fake, since `new` needs a constructor.
 		class {
 			// eslint-disable-next-line functional/prefer-tacit -- `new` needs a constructor, which cannot be passed point-free
 			constructor() {
@@ -96,7 +85,6 @@ describe('a Photoshop file’s worker', () => {
 		expect(fakes[0]?.posted[0]?.stem).toBe('Harbor');
 		expect(fakes[0]?.transferred).toHaveLength(1);
 		expect(fakes[0]?.terminated).toBe(1);
-		// The caller's own bytes are whole.
 		expect(bytes.byteLength).toBeGreaterThan(0);
 		expect(bytes[0]).toBe(0x38);
 	});
@@ -123,8 +111,10 @@ describe('a Photoshop file’s worker', () => {
 	it('passes on a refusal as it was', async () => {
 		fakeWorker('answer');
 		const bytes = writePsdUint8Array(SMALL, { noBackground: true });
-		// Version 3.
-		const later = Uint8Array.from(bytes, (byte, index) => (index === 5 ? 3 : byte));
+		const versionLowByte = 5;
+		const later = Uint8Array.from(bytes, (byte, index) =>
+			index === versionLowByte ? 3 : byte
+		);
 
 		expect(await convertPsd(inputOf(later)).then(() => undefined, refusalOf)).toBe(
 			'unsupported-version'

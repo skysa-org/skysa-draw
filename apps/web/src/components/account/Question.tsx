@@ -4,31 +4,16 @@ import {
 	type ReactNode,
 	type RefObject,
 	useContext,
-	useEffect,
 	useRef,
 } from 'react';
 
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { Panel } from '../ui/Panel.js';
 import { PanelHost } from '../ui/PanelHost.js';
 import { useFloatingPlacement } from '../ui/placement.js';
 import { takeEscape } from '../ui/useEscape.js';
 import { useFocusReturn } from '../ui/useFocusReturn.js';
-
-/**
- * The two ways the account panel says more than its line has room for, built
- * once here on the shared kit (docs/ARCHITECTURE.md §7, "The interface"):
- *
- * - `Question`, a question asked in place, in the panel: a re-scan, a
- *   disconnect, moving or discarding what a source never sent. Not modal, so
- *   the rest of the library stays usable; its buttons are one row at its end,
- *   Cancel first and the answer last, and the answer has the focus as it
- *   opens. Escape is Cancel, and is the question's alone: a sheet or a drawer
- *   the panel is in is not put away with it.
- * - `InfoSheet`, something said at length over the library — the devices on
- *   an account, how its syncing is going, what its provider keeps from the
- *   app — in the sheet or the drawer the frame places (`useFloatingPlacement`).
- */
 
 interface Closing {
 	readonly onClose: () => void;
@@ -37,18 +22,12 @@ interface Closing {
 
 const ClosingContext = createContext<Closing | undefined>(undefined);
 
-/** Where the focus starts: the first field, else the answer, else whatever can take it. */
-const firstOf = (element: HTMLElement): HTMLElement | null =>
+const firstOf = (element: Element): HTMLElement | null =>
 	element.querySelector<HTMLElement>(
 		'input:not(:disabled):not([type="hidden"]), [data-answer] button:not(:disabled)'
 	) ?? element.querySelector<HTMLElement>('button:not(:disabled), a[href]');
 
-/**
- * Typing somewhere else: a question that took a moment to come — a last push
- * to finish first — does not take the user out of a field they went to
- * meanwhile.
- */
-const typingElsewhere = (element: HTMLElement): boolean => {
+const typingElsewhere = (element: Element): boolean => {
 	const active = document.activeElement;
 	return (
 		active instanceof HTMLElement &&
@@ -78,21 +57,14 @@ export const Question = ({
 }: Readonly<{
 	label: string;
 	role?: 'group' | 'alertdialog';
-	/** Escape, and the Cancel that starts the row. */
 	onClose: () => void;
-	/** Something is under way that Cancel would not stop: it waits, and Escape with it. */
 	busy?: boolean;
-	/**
-	 * Where the focus goes back to, where that is not simply what had it as the
-	 * question opened: in Safari a press on a button does not give it the focus.
-	 */
 	returnFocus?: RefObject<HTMLElement | null>;
 	className?: string;
 	children: ReactNode;
 }>) => {
 	const ref = useRef<HTMLDivElement>(null);
 
-	// Once, as it opens: where it goes back to is where it came from.
 	useFocusReturn({
 		from: () => {
 			const active = document.activeElement;
@@ -103,20 +75,10 @@ export const Question = ({
 		},
 		onlyIfLost: true,
 	});
-	useEffect(() => {
-		const element = ref.current;
-		if (element !== null && !typingElsewhere(element)) firstOf(element)?.focus();
-	}, []);
+	useFocusOnMount(ref, {
+		pick: (element) => (typingElsewhere(element) ? null : firstOf(element)),
+	});
 
-	// React's `onKeyDown` rather than a listener on the group: React hears
-	// keys at its root, after any listener on an element inside it, so a
-	// listener here would close the question on an Escape that something
-	// inside takes in React — a select's open list, a field putting back its
-	// draft. Bubbling in React, the key comes here only once they have had
-	// it, and their taking it is honoured; and before any listener of what
-	// holds the question, the `+`'s popover or a sheet, which it keeps the
-	// key from.
-	// While busy the key is taken all the same, and waits with Cancel.
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		takeEscape(event, () => {
 			if (!busy) onClose();

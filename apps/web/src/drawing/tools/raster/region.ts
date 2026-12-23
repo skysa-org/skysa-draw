@@ -42,69 +42,22 @@ import { activeLayerName, guardedLayer, guardedSurface, reportFailure } from './
 import { type Bounds, heldMove } from './pixels.js';
 import { type RasterSurface, surfaceFor } from './surface.js';
 
-/**
- * The marquee and the lasso (docs/decisions/0004-the-interface.md: "Select
- * pixels in a region" on a raster layer, "Select elements in a region" on a
- * vector one), and Delete with an area selected. One drag makes the area for
- * both kinds of layer, with a preview on the overlay: the marquee a rectangle
- * from corner to corner, kept square by the constrain option or by Shift, and
- * drawn from its center with Alt; the lasso a freehand outline, closed where
- * the pointer lifts and simplified by Ramer–Douglas–Peucker (`simplify`).
- * What the area then is, is the layer's: on a raster layer it is set
- * (`ToolContext.region`) and outlives the tool, and the raster tools paint
- * inside it; on a vector layer it selects elements (`tools/vector/region.ts`).
- *
- * The outline a drag makes meets what is selected in the drag's mode, the
- * four buttons of Photoshop's options bar (`ToolOptions.areaMode`): a new
- * selection, added to it, subtracted from it, or intersected with it. On a
- * raster layer that is the area there met with the new outline
- * (`combineAreas`), an inverted area read as the canvas outside its outline,
- * so each mode is right for an inverse too, and what is left keeps the
- * feather there. Shift held as the drag begins adds, Alt subtracts, and both
- * intersect, for that drag, whatever the option says (`areaModeOf`), as in
- * Photoshop. A key that chose the mode as the drag began does nothing else
- * in it; pressed only after the drag began, Shift keeps the marquee square
- * and Alt draws it from its center. A click makes nothing: in a new
- * selection it drops the area, and in the other modes it leaves it as it is.
- *
- * On a raster layer a drag that begins inside the area in a new selection,
- * the option's mode with neither key held, moves its outline and nothing
- * else, as Photoshop's selection tools do: the outline's numbers moved with
- * the pointer (`translatePath`), Shift during the drag holding it to a
- * multiple of 45°, the area still inverted or feathered as it was. Inside is
- * where the marching ants say: within the outline under `nonzero`, or for an
- * inverse on the canvas and outside it (`areaHolds`). A click there drops the
- * area, as a click anywhere does; a drag that begins outside it, or inside
- * it in any other mode, makes a new outline.
- */
-
 type AreaKind = 'marquee' | 'lasso';
 
 interface Drag {
 	readonly start: Point;
-	/** The lasso's points so far; the marquee needs only where it began. */
 	readonly points: readonly Point[];
-	/** The mode it is made in, chosen as it began (`areaModeOf`). */
 	readonly mode: AreaMode;
-	/** The keys held as it began, which chose its mode, and so neither square nor center it. */
 	readonly held: Held;
 	readonly preview: Element;
 }
 
-/** What a drag that ended does with the outline it made, none for a click, in its mode. */
 type AreaMade = (context: ToolContext, path: string | undefined, mode: AreaMode) => void;
 
-/** A drag shorter than this on screen, in CSS pixels, either way, was a click. */
 const CLICK_PX = 3;
 
-/** How far a lasso's point may stray from the line its neighbors make and be let go, in CSS pixels. */
 const LASSO_SLACK_PX = 0.5;
 
-/**
- * The marquee's rectangle, from where the drag began to the pointer: square
- * with the constrain option or Shift, from its center with Alt, unless the
- * key was held as the drag began, when it chose the mode instead.
- */
 const marqueeBox = (start: Point, sample: PointerSample, options: ToolOptions, held: Held): Box => {
 	const square = options.constrain || (sample.shiftKey && !held.shiftKey);
 	const end = constrainRect(start, pointOf(sample), square);
@@ -114,21 +67,18 @@ const marqueeBox = (start: Point, sample: PointerSample, options: ToolOptions, h
 	return { x: start.x - dx, y: start.y - dy, width: 2 * dx, height: 2 * dy };
 };
 
-/** The longer side of the box around the points: how far the drag went either way. */
 const extentOf = (points: readonly Point[]): number => {
 	const xs = points.map((p) => p.x);
 	const ys = points.map((p) => p.y);
 	return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 };
 
-/** The lasso's outline so far, open: it closes where the pointer lifts. */
 const lassoPreview = (points: readonly Point[]): string => {
 	const [first, ...rest] = points;
 	if (first === undefined) return '';
 	return `M ${first.x} ${first.y} ${rest.map((p) => `L ${p.x} ${p.y}`).join(' ')}`;
 };
 
-/** The closed path the drag made, in user units; none for a click, or an outline with no inside. */
 const madeBy = (
 	kind: AreaKind,
 	drag: Drag,
@@ -146,7 +96,6 @@ const madeBy = (
 	return polygonPath(simplify(points, LASSO_SLACK_PX / scale));
 };
 
-/** The preview's outline for the drag so far. */
 const previewOf = (
 	kind: AreaKind,
 	drag: Drag,
@@ -208,21 +157,18 @@ export const areaDrag = (
 	};
 };
 
-/** A drag of the area's outline: where it began, the outline then, and whether it went past a click. */
 interface OutlineDrag {
 	readonly start: Point;
 	readonly path: string;
 	readonly moved: boolean;
 }
 
-/** The outline moved as far as the pointer has, Shift holding it to a multiple of 45°. */
 const outlineMoved = (drag: OutlineDrag, sample: PointerSample): string => {
 	const [dx, dy] = [sample.x - drag.start.x, sample.y - drag.start.y];
 	const by = sample.shiftKey ? heldMove(dx, dy) : { x: dx, y: dy };
 	return translatePath(drag.path, by.x, by.y);
 };
 
-/** Whether two areas are one: the same outline, both inverted or neither, and the same feather. */
 const sameArea = (a: Region | undefined, b: Region | undefined): boolean =>
 	a === b ||
 	(a !== undefined &&
@@ -231,12 +177,6 @@ const sameArea = (a: Region | undefined, b: Region | undefined): boolean =>
 		a.inverted === b.inverted &&
 		a.feather === b.feather);
 
-/**
- * The area made `next` through the control, which makes a plain one
- * (`set`) or changes the one there (`update`), so that an inverse or a
- * feather the result has is kept. Nothing is set where nothing changed, so
- * the ants, and the move tool's float over the area, stay as they are.
- */
 const placeArea = (control: RegionControl, next: Region | undefined): void => {
 	if (sameArea(control.region, next)) return;
 	if (next === undefined || control.region === undefined) control.set(next?.path);
@@ -313,7 +253,6 @@ export const regionBehavior = (kind: AreaKind): ToolBehavior => {
 	};
 };
 
-/** The active layer, where it is a raster layer, with the area there is on it; none otherwise. */
 const rasterArea = (context: ToolContext): Area | undefined =>
 	context.layer?.kind === 'raster' ? areaOf(context) : undefined;
 
@@ -366,7 +305,6 @@ export const fillArea = (context: ToolContext): boolean =>
 		preserveTransparency: false,
 	});
 
-/** The layer's pixels as far as the mask covers them, on a canvas of their own. */
 const coveredCopy = (
 	surface: RasterSurface,
 	mask: HTMLCanvasElement
@@ -388,16 +326,6 @@ const VIA_LABELS: Readonly<Record<Via, string>> = {
 	cut: 'regions.viaCut',
 };
 
-/**
- * Layer via copy or cut, as one step: the layer duplicated just above
- * itself (`duplicateLayer`), so the copy has its transform, its look and the
- * `<image>`'s box; the copy's picture replaced by the area's pixels, at the
- * box of the pixels they were read from, grown or not, and so the same
- * pixel size; a copy of a locked layer unlocked,
- * since it is new; and for a cut the layer's own picture replaced by what
- * is left. Undo takes it all back at once, to the bytes. The copy's id is
- * chosen now, when it is executed.
- */
 const viaCommand = (
 	context: ToolContext,
 	surface: RasterSurface,

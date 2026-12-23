@@ -34,23 +34,6 @@ import {
 	viewportAt,
 } from './support/tools.js';
 
-/**
- * The raster tools (docs/decisions/0004-the-interface.md; docs/ARCHITECTURE.md
- * §3, "Layers", and §7, "The editor") against a fake editor: a real SVG
- * document with a raster layer, `layer-2`; a document whose `execute` applies
- * a command at once and remembers it; and a 2D context that records what is
- * drawn on it and keeps pixels for `getImageData` and `putImageData`, since
- * jsdom has no canvas. The commands module is the other half of the editor
- * and is mocked to the contract the tools rely on.
- *
- * What this cannot show is the real canvas: how a stamp looks, what a PNG
- * holds, the decoding of a picture, a clip's effect on the pixels, and a
- * layer's `transform` read through the SVG DOM, which jsdom does not have (so
- * every layer is at the root's units here). jsdom has no `Path2D` either: a
- * test of the area stubs one that keeps its path, and the fake context draws
- * a rectangle's path into a mask, which is enough for the area's own shape.
- */
-
 vi.mock('../../src/drawing/document/commands.js', () => {
 	const svg = 'http://www.w3.org/2000/svg';
 	const imageIn = (root: SVGSVGElement, id: string): Element | undefined => {
@@ -107,14 +90,10 @@ vi.mock('../../src/drawing/document/commands.js', () => {
 	};
 });
 
-// ---- A recording 2D context --------------------------------------------------
-
-/** `Path2D` as a test of the area stubs it: the path, kept to be read back. */
 class FakePath2D {
 	constructor(readonly d: string) {}
 }
 
-/** The box around a path's numbers, read in pairs: a rectangle's own, for the areas tested. */
 const pathBox = (d: string) => {
 	const numbers = (d.match(/-?[\d.]+/g) ?? []).map(Number);
 	const xs = numbers.filter((_, i) => i % 2 === 0);
@@ -142,7 +121,6 @@ type State = {
 	fillStyle: unknown;
 	strokeStyle: unknown;
 	lineWidth: number;
-	/** `setTransform`'s six numbers. */
 	transform: number[];
 };
 
@@ -150,12 +128,10 @@ type FakeContext = State &
 	Readonly<{
 		canvas: HTMLCanvasElement;
 		calls: Call[];
-		/** The canvas's pixels, RGBA, made when first asked for. */
 		pixels: () => Uint8ClampedArray;
 		named: (name: string) => Call[];
 	}>;
 
-/** Whether `getImageData` throws, as it does on a canvas a picture from another origin tainted. */
 let tainted = false;
 
 const createFakeContext = (canvas: HTMLCanvasElement): FakeContext => {
@@ -209,9 +185,6 @@ const createFakeContext = (canvas: HTMLCanvasElement): FakeContext => {
 		arc: recorder('arc'),
 		arcTo: recorder('arcTo'),
 		ellipse: recorder('ellipse'),
-		// A fill of a stubbed `Path2D` is drawn as a rectangle, opaque, through
-		// the transform, so a mask of the area has pixels; any other fill only
-		// records.
 		fill: (...args: unknown[]) => {
 			record('fill', args);
 			const [path] = args;
@@ -284,12 +257,10 @@ const fakeOf = (canvas: HTMLCanvasElement): FakeContext => {
 	return made;
 };
 
-/** How long each `toBlob` takes, in order; 0 once they run out. `null` gives no blob. */
 let blobDelays: (number | null)[] = [];
 let encoded = 0;
 const FALLBACK_HREF = 'data:image/png;base64,ZmFsbGJhY2s=';
 
-/** What `img.decode()` does: a picture that decodes, or one that will not. */
 let decodes = true;
 
 let getContext: MockInstance<HTMLCanvasElement['getContext']> | undefined;
@@ -326,42 +297,32 @@ afterEach(() => {
 	Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
 });
 
-/** What a blob of `png-n` reads back as. */
 const hrefOfBlob = (n: number): string => `data:image/png;base64,${btoa(`png-${n}`)}`;
 
-// ---- A fake editor -----------------------------------------------------------
-
-/** `layer-2`, the raster layer, as the panel sees it. */
 const rasterInfo = (overrides: Partial<LayerInfo>): LayerInfo =>
 	layerInfo('layer-2', { kind: 'raster', ...overrides });
 
 type Fake = Readonly<{
 	context: ToolContext;
 	root: SVGSVGElement;
-	/** `layer-2`, the raster layer. */
 	layer: Element;
 	labels: string[];
-	/** The layer's `href` after each command executed. */
 	hrefs: (string | null)[];
 	notices: string[];
 	colors: [string, string][];
 	pending: Promise<unknown>[];
-	/** Called by `execute` before the command applies. */
 	onExecute: { current: (() => void) | undefined };
 	undo: () => void;
 	screen: HTMLCanvasElement;
 }>;
 
 type Setup = Readonly<{
-	/** The active layer, as the panel sees it; `null` for none. */
 	active?: Partial<LayerInfo> | null;
 	options?: Partial<ToolOptions>;
 	size?: DrawingSize;
 	viewBox?: string;
-	/** An `<image>` the layer already holds. */
 	image?: Readonly<Record<string, string>>;
 	scale?: number;
-	/** The area selected, as the marquee writes it. */
 	area?: string;
 }>;
 
@@ -459,11 +420,6 @@ const at = (x: number, y: number, extra: Partial<PointerSample> = {}): PointerSa
 
 type Point = Readonly<{ x: number; y: number }>;
 
-/**
- * The stamps drawn on a context, in its own pixels: each `arc`'s center and
- * radius through the transform it was drawn under, since a stamp is a disk
- * in user units drawn through the map to the pixels.
- */
 const stampsOn = (ctx: FakeContext): number[][] => {
 	let transform = [1, 0, 0, 1, 0, 0];
 	const stamps: number[][] = [];
@@ -477,7 +433,6 @@ const stampsOn = (ctx: FakeContext): number[][] => {
 	return stamps;
 };
 
-/** A whole stroke: begin at the first point, move through the rest, end at the last. */
 const stroke = (
 	behavior: ToolBehavior,
 	context: ToolContext,
@@ -498,14 +453,12 @@ const tool = (name: ToolId): ToolBehavior => {
 	return behavior;
 };
 
-/** The surface the tools paint on, as they find it. */
 const surfaceOf = (fake: Fake): RasterSurface => {
 	const surface = surfaceFor(fake.context);
 	if (surface === undefined) throw new Error('no surface for layer-2');
 	return surface;
 };
 
-/** A macrotask: what lies between two pointer events. */
 const tick = (): Promise<void> =>
 	new Promise((resolve) => {
 		setTimeout(resolve, 0);
@@ -524,10 +477,7 @@ const LINE: Point[] = [
 	{ x: 80, y: 30 },
 ];
 
-/** The drawing's whole canvas, as an empty raster layer covers it. */
 const WHOLE = { x: '0', y: '0', width: '1600', height: '1000' };
-
-// ---- The tests ----------------------------------------------------------------
 
 describe('the brush', () => {
 	it('writes a stroke into the layer’s <image> once, as a PNG over the canvas, and a save waits for it', async () => {
@@ -553,7 +503,6 @@ describe('the brush', () => {
 		const fills = strokeCtx.named('fill');
 		expect(fills.length).toBeGreaterThan(3);
 		expect(fills.every((call) => call.alpha === 1)).toBe(true);
-		// The first stamp is under the pointer, half the pressured width across.
 		expect(stampsOn(strokeCtx)[0]).toEqual([10, 10, 2.5]);
 		expect(fake.screen.style.getPropertyValue('opacity')).toBe('0.4');
 
@@ -623,7 +572,6 @@ describe('the brush', () => {
 			fakeOf(surface.stroke)
 				.named('arc')
 				.map((call) => call.args[0]);
-		// Inside the string's length: the stroke has not moved.
 		expect(xs()).toEqual([0]);
 		brush.end(fake.context, at(10, 0));
 		expect(xs().at(-1)).toBeCloseTo(10);
@@ -698,6 +646,14 @@ describe('the fill', () => {
 		expect(fakeOf(surface.stroke).named('drawImage')).toHaveLength(0);
 		expect(fake.labels).toEqual(['tools.fill']);
 		expect(geometryOf(imageOf(fake.layer))).toEqual(WHOLE);
+	});
+
+	it('pours a named color, as the eyedropper reads one from a file', async () => {
+		const fake = createFake({ options: { fill: 'rebeccapurple' } });
+		tool('fill').begin(fake.context, at(100, 100));
+		await Promise.all(fake.pending);
+		const pixels = fakeOf(surfaceOf(fake).canvas).pixels();
+		expect(Array.from(pixels.slice(0, 4))).toEqual([102, 51, 153, 255]);
 	});
 
 	it('writes nothing where no pixel changed', async () => {
@@ -827,7 +783,6 @@ describe('select', () => {
 		expect(fake.labels).toEqual(['tools.select']);
 	});
 
-	/** What each layer paints in its own units, placed by its `transform` as it is when asked, as the browser's measure does. */
 	const PAINTED: Readonly<Record<string, Box>> = {
 		'layer-1': { x: 300, y: 200, width: 30, height: 30 },
 		'layer-2': { x: 0, y: 0, width: 100, height: 100 },
@@ -847,7 +802,6 @@ describe('select', () => {
 		const select = createSelect(measured);
 		select.begin(fake.context, at(0, 0));
 		await tick();
-		// Its left edge at 297, 3 short of layer 1's; its top at 3, 3 past the canvas's.
 		select.move(fake.context, at(297, 3));
 		expect(fake.layer.getAttribute('transform')).toBe('translate(300 0)');
 		const guides = [...fake.context.overlay.querySelectorAll('.snap-guide')].map((line) =>
@@ -903,7 +857,6 @@ describe('what may not be drawn on', () => {
 		await tick();
 		expect(fake.notices).toEqual(DRAWING_TOOLS.map(() => message));
 		expect([fake.labels, fake.pending]).toEqual([[], []]);
-		// Nothing but the brush's outline, the pointer of a tool with a size, where the pen lifted.
 		expect(
 			[...fake.context.overlay.children].map((child) => child.getAttribute('class'))
 		).toEqual(['brush-outline']);
@@ -1105,11 +1058,9 @@ describe('the surface', () => {
 });
 
 describe('the area', () => {
-	/** A square from the canvas's corner, 20 units a side, as the marquee writes it. */
 	const AREA = 'M 0 0 L 20 0 L 20 20 L 0 20 Z';
 	const SMALL = { width: 40, height: 30 };
 
-	/** The calls that place and clip a composite, in order. */
 	const clipping = (ctx: FakeContext): string[] =>
 		ctx.calls
 			.map((call) => call.name)
@@ -1146,7 +1097,6 @@ describe('the area', () => {
 			'drawImage',
 			'restore',
 		]);
-		// The layer's pixels are the drawing's units here, so the path goes in as it is.
 		expect(layerCtx.named('setTransform')[0]?.args).toEqual([1, 0, 0, 1, 0, 0]);
 		expect((layerCtx.named('clip')[0]?.args[0] as FakePath2D).d).toBe(AREA);
 		expect(fake.labels).toEqual(['tools.brush']);
@@ -1219,7 +1169,6 @@ describe('Delete with an area', () => {
 		expect(clearArea(fake.context)).toBe(true);
 		await Promise.all(fake.pending);
 		expect(fake.labels).toEqual(['regions.clear']);
-		// What the pixels look like after is `areaStyle.test.ts`'s, whose canvas composites.
 		const erased = fakeOf(surface.canvas)
 			.named('drawImage')
 			.filter((call) => call.composite === 'destination-out');

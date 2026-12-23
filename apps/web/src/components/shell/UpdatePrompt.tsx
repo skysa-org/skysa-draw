@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { setTimer } from '@skysa/client';
+import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
@@ -8,43 +9,31 @@ import { letLeave } from '../../store/leaving.js';
 import { Cover } from '../ui/Cover.js';
 import { offerUpdate } from './updateWaiting.js';
 
-/** How long Reload may go unanswered before the prompt says what else to do. */
 const SLOW_MS = 10_000;
 
 const reloadPage = () => {
 	window.location.reload();
 };
 
-/**
- * How long the status a settling window says it is updating in is there
- * before its words come into it, so that a screen reader has it to hear them.
- */
 const SAID_AFTER_MS = 100;
 
-/**
- * A window settling as a new build takes over, blocked as a window out of
- * date is (`Cover`, `blockPage.ts`), since a stroke drawn after its last
- * save would go with the reload: under a clear cover, the drawing seen through it, with the
- * bar along its foot saying it is updating, as the bar does where it was not
- * put aside. The page behind is inert, the bar's own status with it, so the
- * cover has a status of its own, there before its words, as `Applying`'s is.
- */
 const Settling = () => {
 	const [said, setSaid] = useState(false);
-	useEffect(() => {
-		const timer = setTimeout(() => {
-			setSaid(true);
-		}, SAID_AFTER_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, []);
+	const sayAfter = useCallback(
+		(status: HTMLParagraphElement | null) =>
+			status === null
+				? undefined
+				: setTimer(() => {
+						setSaid(true);
+					}, SAID_AFTER_MS),
+		[]
+	);
 	return (
 		<Cover className="update-cover" blocks>
 			<div className="update-prompt" aria-hidden="true">
 				<span>{t('shell.update.updating')}</span>
 			</div>
-			<p role="status" className="visually-hidden">
+			<p ref={sayAfter} role="status" className="visually-hidden">
 				{said ? t('shell.update.updating') : ''}
 			</p>
 		</Cover>
@@ -84,7 +73,6 @@ export const UpdatePrompt = ({
 }: {
 	beforeUpdate?: () => Promise<void>;
 	slowAfter?: number;
-	/** The browser's reload, but in a test; read once, as the registration's options are. */
 	reload?: () => void;
 }) => {
 	const [updating, setUpdating] = useState<'no' | 'asked' | 'slow' | 'settling'>('no');
@@ -92,16 +80,11 @@ export const UpdatePrompt = ({
 	const {
 		needRefresh: [needRefresh],
 		updateServiceWorker,
-		// Read once, as the worker is registered.
 	} = useRegisterSW({
-		// A newer build waiting is said again, though the one before was put
-		// aside: Later is for the build it was pressed for.
 		onNeedRefresh: () => {
 			setLater(false);
 		},
 		onNeedReload: () => {
-			// Blocked before the settle starts, which takes what the editor holds
-			// as it starts: a stroke drawn after that would go with the reload.
 			flushSync(() => {
 				setUpdating('settling');
 			});
@@ -121,12 +104,9 @@ export const UpdatePrompt = ({
 
 	useEffect(() => {
 		if (updating !== 'asked') return undefined;
-		const timer = setTimeout(() => {
+		return setTimer(() => {
 			setUpdating('slow');
 		}, slowAfter);
-		return () => {
-			clearTimeout(timer);
-		};
 	}, [updating, slowAfter]);
 
 	if (updating === 'settling') return <Settling />;

@@ -1,32 +1,21 @@
+import { useLatest } from '@skysa/client';
 import { cell } from '@skysa/storage';
 import {
 	type RefObject,
-	useEffect,
-	useEffectEvent,
+	useCallback,
 	useLayoutEffect,
 	useState,
 	useSyncExternalStore,
 } from 'react';
 
+import { type Cancel, nextFrame } from '../../lib/timers.js';
 import { observable } from '../viewport/observable.js';
-
-/**
- * A long run of a vector layer's items' rows drawn as a window onto it
- * (`ItemRows`; docs/ARCHITECTURE.md §7, "The interface"): the rows the panel's
- * body shows, and a few either side, each a row and a preview, with the rest
- * stood for by space of their height, so a layer of a thousand strokes costs
- * what a screenful does to open, to scroll and to change. Every row is the
- * same height, the panel's target (`.layer-item` in `editor.css`), so where
- * each one is follows from where the first is.
- */
 
 /** From this many items a layer's rows are a window; fewer are all drawn, as any list is. */
 export const WINDOW_FROM = 60;
 
-/** Rows drawn past either edge of what is seen, so a short scroll or a step of the arrows finds them drawn. */
 const OVERSCAN = 6;
 
-/** What is drawn before the rows are first measured: about a screenful. */
 const FIRST_DRAWN = 24;
 
 /** Rows by their index, top first: from `from`, up to and not including `to`. */
@@ -83,7 +72,6 @@ const sameWindow = (one: ItemWindow, other: ItemWindow): boolean =>
 	one.window.from === other.window.from &&
 	one.window.to === other.window.to;
 
-/** A row's height where none is drawn to measure: the panel's target at a 16 px rem. */
 const ROW_FALLBACK_PX = 44;
 
 /**
@@ -98,9 +86,7 @@ export const useItemWindow = (
 	anchor: RefObject<HTMLElement | null>,
 	count: number,
 	windowed: boolean
-): ItemWindow => {
-	// Measured from a layout effect and from listeners on the body, so held
-	// outside React and read through it, as the viewport's view is.
+): Readonly<{ view: ItemWindow; watch: (top: HTMLElement) => () => void }> => {
 	const [store] = useState(() =>
 		observable<ItemWindow>({
 			window: { from: 0, to: windowed ? Math.min(count, FIRST_DRAWN) : count },
@@ -112,7 +98,7 @@ export const useItemWindow = (
 		if (!sameWindow(store.get(), next)) store.set(next);
 	};
 
-	const measure = useEffectEvent(() => {
+	const measure = () => {
 		const top = anchor.current;
 		const body = top?.closest('.panel-body');
 		const all: ItemWindow = { window: { from: 0, to: count }, height: 0 };
@@ -137,34 +123,39 @@ export const useItemWindow = (
 			height,
 		};
 		show(next);
-	});
+	};
+	const latestMeasure = useLatest(measure);
 
 	useLayoutEffect(() => {
 		measure();
 	});
 
-	useEffect(() => {
-		const body = anchor.current?.closest('.panel-body');
-		if (!windowed || !(body instanceof HTMLElement)) return undefined;
-		const frame = cell(0);
-		const soon = () => {
-			if (frame.current !== 0) return;
-			frame.current = requestAnimationFrame(() => {
-				frame.current = 0;
-				measure();
-			});
-		};
-		const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(soon) : undefined;
-		resized?.observe(body);
-		body.addEventListener('scroll', soon, { passive: true });
-		return () => {
-			body.removeEventListener('scroll', soon);
-			resized?.disconnect();
-			if (frame.current !== 0) cancelAnimationFrame(frame.current);
-		};
-	}, [anchor, windowed]);
+	const watch = useCallback(
+		(top: HTMLElement) => {
+			const body = top.closest('.panel-body');
+			if (!windowed || !(body instanceof HTMLElement)) return () => undefined;
+			const frame = cell<Cancel | undefined>(undefined);
+			const soon = () => {
+				if (frame.current !== undefined) return;
+				frame.current = nextFrame(() => {
+					frame.current = undefined;
+					latestMeasure()();
+				});
+			};
+			const resized =
+				typeof ResizeObserver === 'function' ? new ResizeObserver(soon) : undefined;
+			resized?.observe(body);
+			body.addEventListener('scroll', soon, { passive: true });
+			return () => {
+				body.removeEventListener('scroll', soon);
+				resized?.disconnect();
+				frame.current?.();
+			};
+		},
+		[windowed, latestMeasure]
+	);
 
-	return view;
+	return { view, watch };
 };
 
 /**
@@ -174,36 +165,38 @@ export const useItemWindow = (
  * are not `windowed`.
  */
 export const useFocusedItem = (
-	anchor: RefObject<HTMLElement | null>,
 	layerId: string,
 	windowed: boolean
-): number | undefined => {
+): readonly [number | undefined, (top: HTMLElement) => () => void] => {
 	const [focused, setFocused] = useState<number | undefined>(undefined);
-	useEffect(() => {
-		const list = anchor.current?.parentElement;
-		if (!windowed || list === null || list === undefined) return undefined;
-		const read = (target: EventTarget | null): number | undefined => {
-			const row = target instanceof Element ? target.closest('li') : null;
-			return row instanceof HTMLElement &&
-				row.dataset.itemOf === layerId &&
-				row.dataset.position !== undefined
-				? Number(row.dataset.position)
-				: undefined;
-		};
-		const onFocusIn = (event: FocusEvent) => {
-			setFocused(read(event.target));
-		};
-		const onFocusOut = (event: FocusEvent) => {
-			if (!(event.relatedTarget instanceof Node) || !list.contains(event.relatedTarget)) {
-				setFocused(undefined);
-			}
-		};
-		list.addEventListener('focusin', onFocusIn);
-		list.addEventListener('focusout', onFocusOut);
-		return () => {
-			list.removeEventListener('focusin', onFocusIn);
-			list.removeEventListener('focusout', onFocusOut);
-		};
-	}, [anchor, layerId, windowed]);
-	return windowed ? focused : undefined;
+	const follow = useCallback(
+		(top: HTMLElement) => {
+			const list = top.parentElement;
+			if (!windowed || list === null) return () => undefined;
+			const read = (target: EventTarget | null): number | undefined => {
+				const row = target instanceof Element ? target.closest('li') : null;
+				return row instanceof HTMLElement &&
+					row.dataset.itemOf === layerId &&
+					row.dataset.position !== undefined
+					? Number(row.dataset.position)
+					: undefined;
+			};
+			const onFocusIn = (event: FocusEvent) => {
+				setFocused(read(event.target));
+			};
+			const onFocusOut = (event: FocusEvent) => {
+				if (!(event.relatedTarget instanceof Node) || !list.contains(event.relatedTarget)) {
+					setFocused(undefined);
+				}
+			};
+			list.addEventListener('focusin', onFocusIn);
+			list.addEventListener('focusout', onFocusOut);
+			return () => {
+				list.removeEventListener('focusin', onFocusIn);
+				list.removeEventListener('focusout', onFocusOut);
+			};
+		},
+		[layerId, windowed]
+	);
+	return [windowed ? focused : undefined, follow];
 };

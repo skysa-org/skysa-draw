@@ -1,12 +1,3 @@
-/**
- * What an adjustment is, and SVG's own primitive for each, apart from the
- * DOM (`./adjustments.ts` has the filter in the document, and the commands
- * that set it): so that an importer writes the same filter as text, as
- * `import/layers.ts` writes a Photoshop adjustment layer
- * (docs/decisions/0006-import.md), without taking the editor's commands into
- * its chunk.
- */
-
 export const ADJUSTMENT_KINDS = [
 	'brightness',
 	'contrast',
@@ -20,7 +11,6 @@ export const ADJUSTMENT_KINDS = [
 
 export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
 
-/** How a parameter's number reads beside its slider. */
 type ParameterUnit = 'percent' | 'degrees' | 'units';
 
 export type AdjustmentParameter = Readonly<{
@@ -95,13 +85,11 @@ export const newAdjustment = (kind: AdjustmentKind): Adjustment => ({
 export const parameterValue = (adjustment: Adjustment, parameter: AdjustmentParameter): number =>
 	adjustment.values[parameter.name] ?? parameter.initial;
 
-/** A number as an attribute: a few places, no float noise, no `-0`. */
 const written = (value: number): string => String(Number(value.toFixed(4)) + 0);
 
 type Built = Readonly<{
 	name: string;
 	attributes: Readonly<Record<string, string>>;
-	/** Each of red, green and blue, for a component transfer. */
 	channels?: Readonly<Record<string, string>>;
 }>;
 
@@ -116,12 +104,7 @@ const saturate = (value: number): Built => ({
 	attributes: { type: 'saturate', values: written(value) },
 });
 
-/**
- * SVG's own primitive for each adjustment, from the parameters as the panel
- * holds them: the CSS filter functions' definitions, which every browser and
- * every other tool draws alike.
- * https://drafts.fxtf.org/filter-effects/#ShorthandEquivalents
- */
+// https://drafts.fxtf.org/filter-effects/#ShorthandEquivalents
 const BUILD: Readonly<
 	Record<AdjustmentKind, (value: (name: AdjustmentParameter['name']) => number) => Built>
 > = {

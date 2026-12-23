@@ -3,21 +3,8 @@ import { RASTER_MAX_SIDE } from '@skysa/draw-core';
 import { type Box, intersectBoxes } from '../../geometry.js';
 import { type Bounds, type PixelGrid, pixelGrid } from './pixels.js';
 
-/**
- * How a raster layer's pixels grow to hold what is written past them
- * (docs/ARCHITECTURE.md §3, "Layers"; §7, "The editor"), with no canvas in it,
- * so it runs and is tested in Node. A layer's pixels are its `<image>`'s
- * grid; a stroke, a fill or a move that lands beyond it grows the grid, as
- * Photoshop's layer has no edge of its own: in the layer's own pixels, at the
- * same pixels per unit, by whole pixels, the pixels already there kept where
- * they are and as they are. The boxes here are in the pixels of the grid the
- * layer had when its surface was made, its frame: pixel (0, 0) is that
- * grid's first, and a grid grown left or up starts at a negative one.
- */
-
 type Size = Readonly<{ width: number; height: number }>;
 
-/** Below this a float is the same whole number, whatever arithmetic made it. */
 const SLACK = 1e-9;
 
 /** The whole pixels a box touches: its left and top edges floored, its right and bottom ceiled. */
@@ -94,10 +81,6 @@ export const keepsGrid = (bounds: Bounds, grid: PixelGrid, box: Box): boolean =>
 	return read.width === box.width && read.height === box.height;
 };
 
-/**
- * One axis of `held`: `[start, end)` holding `kept`, and as much of `wanted`
- * as `limit` pixels allow, `prefer` among it first where it all cannot fit.
- */
 const heldAxis = (
 	kept: readonly [number, number],
 	wanted: readonly [number, number],
@@ -151,7 +134,6 @@ export const outside = (region: Box, kept: Box): readonly Box[] => {
 	].filter((box) => box.width > 0 && box.height > 0);
 };
 
-/** The bits of a pixel, read as one 32-bit number from RGBA bytes, that are its alpha. */
 const ALPHA_BITS = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1 ? 0xff000000 : 0x000000ff;
 
 const inked = (pixel: number): boolean => (pixel & ALPHA_BITS) !== 0;

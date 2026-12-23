@@ -2,50 +2,15 @@ import { cell } from '@skysa/storage';
 
 import { focusBack } from './useFocusReturn.js';
 
-/**
- * The page blocked behind a cover that `blocks` (`Cover`), for as long as it
- * is there: a window out of date's (`StaleTabGate`), whose database is
- * closed for good, and one settling as a new build takes over
- * (`UpdatePrompt`), which reloads once it has. Neither may take a stroke,
- * since neither would keep it.
- *
- * Everything else in the page is made inert while the cover is there, the sheets and drawers in their
- * portals with it, and anything put there later: the drawing can still be
- * seen behind it, and nothing behind it can be pressed, focused or typed
- * into. The page's own listeners hear no key pressed, paste or drop either,
- * the editor's shortcuts and its picture placing among them; the cover's own
- * buttons answer by the browser's own handling of a key, which that leaves
- * alone. A key let go is heard, so that one held as the cover came — Space,
- * for the hand — is not held for good. Only a listener on the window's
- * capture phase put there before the cover came still hears a key pressed. A
- * gesture's under way does, until it ends. An area transform's does, and
- * lets the key go while a cover is up (`covered`). And work under way's does
- * (`Applying`): its cover holds every key, the cover's buttons' with them,
- * until the work is done, while a press on them goes through.
- *
- * A drag over the window shows as one that cannot drop.
- *
- * Blocks stack, since a window can go out of date while it settles at a
- * take-over, which a newer database brings: each cover is kept out of the
- * page that is blocked, and the page is let go, the focus given back to what
- * had it as the first came, only once the last has gone.
- */
-
-/** A key, kept from the page's listeners and left to the browser, which presses the cover's buttons. */
 const keepKey = (event: Event): void => {
 	event.stopImmediatePropagation();
 };
 
-/**
- * A paste or a drop, taken from the page altogether: a drop the page did not
- * take, the browser would open in the window, in place of the drawing.
- */
 const refuse = (event: Event): void => {
 	event.preventDefault();
 	event.stopImmediatePropagation();
 };
 
-/** A drag over the window, taken from the page and shown as one that cannot drop. */
 const refuseDrag = (event: Event): void => {
 	const { dataTransfer } = event as Partial<DragEvent>;
 	// eslint-disable-next-line functional/immutable-data -- the drag's answer, as the DOM asks for it
@@ -60,11 +25,8 @@ const KEPT = [
 	['drop', refuse],
 ] as const;
 
-/** The covers up, in the order they came: the page is blocked while there is one. */
 const covers = cell<readonly Element[]>([]);
-/** What blocking made inert; what the page had made inert itself stays so. */
 const made = cell<readonly Element[]>([]);
-/** What had the focus as the first cover came, which inert takes it away from. */
 const had = cell<Element | null>(null);
 
 const quieten = (nodes: readonly Node[]): void => {
@@ -76,10 +38,6 @@ const quieten = (nodes: readonly Node[]): void => {
 	made.current = [...made.current, ...fresh];
 };
 
-/**
- * What is put in the page while it is blocked, a sheet opened by a timer, is
- * blocked too. Made the first time, so that importing this needs no DOM.
- */
 const watch = cell<MutationObserver | undefined>(undefined);
 const later = (): MutationObserver => {
 	watch.current ??= new MutationObserver((records) => {
@@ -88,12 +46,8 @@ const later = (): MutationObserver => {
 	return watch.current;
 };
 
-// The window's capture phase comes before every other listener but those
-// put there earlier.
 const block = (cover: Element): void => {
 	covers.current = [...covers.current, cover];
-	// Put in the page in the commit that put another cover up, and blocked by
-	// it as part of the page: a cover now, as that one is.
 	if (made.current.includes(cover)) {
 		cover.removeAttribute('inert');
 		made.current = made.current.filter((each) => each !== cover);

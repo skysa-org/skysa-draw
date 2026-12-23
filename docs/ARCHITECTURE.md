@@ -75,6 +75,7 @@ What the app writes on "new drawing" (`emptyDrawing`): the root with its namespa
   Where a file binds it under two, the id is the one under the first.
 - `<title>`, the first child of the root, is the drawing's title, which other tools show.
   It is SVG's `title`, under whatever prefix binds SVG's namespace, after any whitespace, comments or processing instructions; a `title` in no namespace, as 0.1.0 wrote under an `svg:svg` root, is read too, and a rename makes it SVG's.
+  Where SVG is the root's default namespace, a title under a prefix is written back as a bare `title`, since the editor's sanitizer takes prefixed elements away and would lose it at the first edit.
   A title that could end in two places, as one whose first `</title>` a comment in it holds, is not read: a rename puts a new title ahead of it and takes nothing away.
   One that could is read nonetheless, up to its first `</title>`: one in which an element is left open before it, as `<title>a<b></title>c</b></title>`, which an HTML parser ends at the second and no XML parser reads at all; a rename leaves `c</b></title>` after the new title.
   The filename is the title's slug (`drawingFilename`), kept unique in its folder (`uniqueFilename`); where a file has no title, its name is its filename's stem (`titleFromFilename`).
@@ -84,6 +85,7 @@ What the app writes on "new drawing" (`emptyDrawing`): the root with its namespa
   A later shape of the metadata is a new namespace, and an old build can tell it does not know it.
 
 Core reads and writes all of this without a DOM (`packages/core/src/drawing/document.ts`): a scanner over the prolog and the root's start tag, and the first `<title>` after them, so it runs in Workers and Node, and reads only the start of a file however large the drawing is.
+It reads with `indexOf` in one loop (`skipped`), never a pattern that backtracks or a recursion, so a file another tool left half written is read in time to its length, and millions of attributes or thousands of comments run it out of no stack.
 `withDrawingId` and `withDrawingTitle` rewrite the one tag or element they are about and keep every other byte, so a file given its id twice is the same bytes, and a file from Inkscape keeps its comments and its doctype.
 `readDrawingProlog` is everything before the root tag, which the editor keeps in front of what it serializes (§7, "The editor").
 The layer vocabulary, the attribute names, the kinds, the blend modes and the raster limits, is core's too (`packages/core/src/drawing/layers.ts`), so the editor and the tests name them from one place.
@@ -194,6 +196,7 @@ Nothing aggregates connections under a person, and there is no sign-in.
 
 **Per-connection credentials.**
 The device generates 32 random bytes (`sk1_…`), keeps them in IndexedDB, and sends only their SHA-256 ([kit §6](https://github.com/skysa-org/skysa-kit/blob/main/docs/ARCHITECTURE.md#per-connection-credentials)).
+The connect button writes the credential to IndexedDB, and waits for it, before it posts the hash, and leaves for the provider only once the post is answered (`ConnectButton`): a consent given with nothing written here would be a connection this device can neither reach nor revoke.
 
 **Seams.**
 `createApp` takes an `EntitlementProvider`, a `RateLimiter` and a relay; the defaults allow everything and limit nothing.
@@ -222,6 +225,8 @@ thumbnails   hash, madeAt
 
 - A `DrawingRecord` holds the SVG text whole, its title, its path, its `contentHash`, the `syncedHash` it last agreed on with the provider, the provider's `remoteId` and `remoteVersion`, and `dirty` as 0/1 (IndexedDB cannot index a boolean).
 - Each connected account is its own silo, keyed by connection and `draw:id`; `local` is the device's own pile, written in while nothing is connected, and the source showing is the pref `sync.activeConnection`.
+  `activeConnectionId` reads it and the source's row by key, and `syncState` whole only where neither will do, so a sync run writing its cursor does not re-run every live query over the drawings.
+- `[connectionId+path]` is not unique: a tombstone keeps its path until its delete is pushed, and a pull batch passes through states where two drawings share one, so the writers keep live drawings apart (`freePath` in `store/naming.ts`).
 - `syncState` holds one row per connection; `credentials` holds the `sk1_…` credential, whose SHA-256 alone reaches the server (§6); `files` and `fileBytes` hold the files beside a drawing and the bytes cached of them.
 - `thumbnails` holds the texts the library's pictures are drawn from, by the `contentHash` of the drawing's text each was made from (§7, "The interface"): derived, made again whenever it is not there, never a drawing's row, never synced or queued, the oldest let go of past 300, and swept once a source has gone (`store/thumbnails.ts`).
 - The database's name is data identity and not brand: a deployment that renames the app keeps it (§8).
@@ -249,6 +254,22 @@ thumbnails   hash, madeAt
   Why each of these is as it is: [`decisions/0007-folders.md`](decisions/0007-folders.md).
 - `createDrawing` takes a `filename` chooser, run inside its transaction, for a name that is not the title's slug: a conflict copy's.
 
+A store helper awaited behind a `Dexie.waitFor` in a writer's transaction, as most of `store/queue.ts`'s are, returns Dexie's own promise rather than being `async`: Dexie follows its own promises through a transaction, and native ones only for a few hops, and two `async` helpers awaited one after another behind `applyEdit`'s digest lost the transaction to a `PrematureCommitError`.
+
+### Sources on the device
+
+Rows change connection as a whole in two cases only, each in one transaction (`store/connection.ts`): the device's own pile is copied into the first source bound, each drawing owed a write and each folder a `mkdir`, and a detached source's rows resume under the connection its account comes back under, keeping their files, versions and queued ops.
+The user's move of what a source never sent into another (`moveUnsyncedTo`) carries only the rows they were shown.
+Letting a source go moves nothing: what the remote has leaves the device, and what it was never sent stays under the source, marked `detached`, until the user connects it again, downloads it or discards it.
+Edits an editor held unsaved as its source left the device whole, let go of by another tab or while it was being asked, are such writing too: the source is made again, detached (`interrupted`), in the transaction that keeps them (`sourceToHold` in `store/detached.ts`), and never the device's own pile, which the next account connected would take.
+Where the same account, by its id, is connected again by then under another connection, they go into that instead, and a cancel of its first import no longer throws it away.
+The source made again does not come to show, and the one showing stays, unless that is the device's own pile with nothing in it.
+Edits kept in a source that is not the one showing are said over the library, by the drawing's title and the source's name, one drawing at a time and each until it is dismissed (`KeptNotice`).
+The editor lets go of its document, for another text or for the library, only in the tick in which it has seen that nothing changed in it since the writing began, and otherwise writes again (`leaveWhenWritten` in `drawing/useOpenDrawing.ts`).
+Where a move meets a row already there, the target's stands: a drawing of the same id takes a fresh one, and a kept drawing with text of its own over the same file becomes a conflict copy beside it.
+Where each row went is kept for 30 days in `prefs`, a row a drawing keyed `movedRow:<key>`, written in the move's own transaction (`store/movedRows.ts`), a deleted drawing's only where its whole source went, so that every tab finds it, one frozen or not open meanwhile too, and a move rolled back leaves none; it is a hint, followed only where the drawing has no row of its own, a tombstone among them, and forgotten once a row is made at that key again.
+A resumed source whose rows still name files is checked against its remote before its first sync (`verifyResume`), and cut loose from them where none is found there; until then it counts everything in it as unsent, and refuses to move any of it into another source.
+
 ### Kept on this device
 
 `prefs` also keeps, per source and never synced, how this device shows the source's library (`decisions/0007-folders.md`, "Kept on this device"): the folders open in the tree (`store/openFolders.ts`), the folders pinned to the top or the bottom of their level and the drawings pinned to the top of their group (`store/pins.ts`), and the folder open last (`store/lastOpen.ts`), each a row keyed `<name>:<connectionId>` (`store/prefs.ts`).
@@ -264,6 +285,9 @@ This app hands them what is its own:
 - **The format**, `DRAW_FORMAT` (`packages/core/src/drawing/format.ts`), the one thing the engine knows of what a drawing's file holds: the id a file claims (`readDrawingId`), a conflict copy's contents (`conflictContent`: the local text with a new `draw:id`, by `withDrawingId`), and whether a `.svg` is a drawing at all (`isDrawingText`), so one that is not an SVG document is `UnreadableError`, as §3 says.
 - **The folder**, `DRAW_FOLDER` (§3), which the provider factory hands the adapters.
 - **The store.** The Dexie `SyncStore` is `apps/web/src/sync/store.ts`, speaking the kit's words at its edge (`SyncNote`, `noteId`) and this app's rows inside (`drawingId`), held to the kit's contract (`describeSyncStoreContract` from `@skysa/sync/testing`) in `apps/web/tests/sync/syncStore.test.ts`.
+  It writes only for a connection still bound, live and checked since it resumed, asked in the transaction that writes, and reports a tombstone clean, so a remote change meets the queued delete and never a conflict whose copy would bring the deleted text back.
+  Where a remote folder goes, a drawing with a rename of its own queued is spared, asked of the queue in the transaction that applies the batch (`renamedOutOf`), so one the user moves between the batch being decided and applied is not deleted with its file left on the remote.
+  An upload that lands in a directory already let go sends that directory's `rmdir` again behind it (`rmdirsBehind`), since the first, run while the file was on its way, found it there and left the folder to come back on every device.
   The scheduler's own store is `clientStoreOf` in `sync/dexiePorts.ts`, over the same database, held to the kit's client suites in the `*.dexie.test.ts` files.
 - **The lock**, `skysa-draw:sync:<connectionId>` (`sync/lock.ts`), the Web Lock one tab syncs a connection under, named as the tabs of every earlier build name it.
 
@@ -272,6 +296,8 @@ A file another tool made keeps its bytes when it is pulled: the engine gives it 
 The engine's conflict copy keeps the drawing's `<title>` and takes a new `draw:id` only, where the editor's own copy (below, "Conflict rule") is retitled `<title> (conflict <stamp>)` in the catalog's words; making the two agree is a known gap (§10).
 No hidden path syncs (`syncsHidden` in `config.ts` answers no to every one), unlike skysa-notes' scratchpad and vault.
 The rest of the web sync layer is this app's: the account and its source names, held edits, and the tabs that stand against each other.
+The account (`sync/account.ts`) lets a source go only on a definite answer about its own connection, `credential_revoked` or `not_found`, and always by `detachConnection`, so what the remote never had stays, detached and in sight; offline, a 5xx or another refusal changes nothing.
+A file beside a drawing is read for showing from this device, or else through the session syncing its source, two downloads at a time and one per file, and kept in the cache after (`sync/fileReads.ts`).
 The connect flow's screens sit at the top of the library at every size (`components/sources/`, `components/account/`), drawn on this app's own components, with the app's own marks for the providers and no vendor's logo.
 
 ### Conflict rule (concrete)
@@ -283,6 +309,7 @@ The editor applies the same rule on the device, at once, to an open drawing (`dr
 When the row changes under unsaved edits, from another tab or from a pull, the row keeps the other change; the edits are written beside it as `<name> (conflict <stamp>).svg` with a new `draw:id` and the title `<title> (conflict <stamp>)`, and the editor reopens on the row and says where the copy went; one that has closed meanwhile keeps the copy and opens nothing.
 A stroke still being encoded is an edit once it lands, so a change that comes meanwhile waits for it to land; the stroke is then written beside the change as any edit is, or, where it landed as nothing, the change opens with no copy.
 When the row is deleted under unsaved edits, by another tab or a pull, the edits become a new drawing in its folder, under its title and with a new `draw:id`, since the old id now means deleted; the editor moves to it, replacing the entry in the history.
+When the row was moved to another source under an open editor, by this tab or another (`store/movedRows.ts`), it is not a delete: unsaved edits go into the row it became, or beside it as a conflict copy where that was changed since, and the editor goes back to the library; where it was deleted there since, the edits become a new drawing in that source, or in the one they were made in where that has gone from the device.
 A save the delete beat counts as unsaved; edits already saved go with the delete.
 Saved means the editor's text is the last the row took from it since it opened, or, before any save has gone in, that nothing is edited; an undo back to an earlier text, the one it opened among them, is unsaved until its own save goes in.
 The user's own delete goes through the open drawing, which marks it intended before the row goes, so it leaves nothing behind.
@@ -314,10 +341,12 @@ The text is parsed as XML (`DOMParser`, `image/svg+xml`) and sanitized in place 
 An element or an attribute in a namespace that is not SVG's, XHTML's or MathML's is inert and is kept, so Inkscape's vocabulary and the app's own survive (§9).
 DOMPurify removes every element outside those three namespaces whatever it is told, so a foreign element is lifted out before it runs, stripped of anything in those three namespaces, and put back where it was afterward; a foreign element is never allowed by its bare name, which would let a real `<script>` through under the same name.
 The sanitized root is mounted in a shadow root inside the viewport, so a `<style>` the drawing carries styles the drawing and not the app.
+That root's `color` is black, never the theme's, so a `currentColor` the drawing gives no color is drawn as it is anywhere else, and as the tools read it.
 The editor's commands change elements in place.
 The text is serialized back (`XMLSerializer`, behind the file's own prolog, `readDrawingProlog`) only after a command ran: a drawing opened and closed is the same bytes, and `saveDrawing` ignores a save of the same text.
 A serializer that writes the root as `<svg:svg>`, as the DOM Parsing spec does for a root that also binds `xmlns:svg` (every Inkscape file), is answered by writing `<svg>` (`document/serialize.ts`).
 What the sanitizer removed is therefore gone from a file the user edits, and that is on purpose; a file the user only looks at is untouched.
+The namespaces are a module of their own (`document/namespaces.ts`), so the layers and the commands name them without loading the sanitizer, which builds its DOMPurify instance as it loads.
 
 **Commands and history.**
 Every change is a command with an inverse, executed through the document, which tells the React tree (`useSyncExternalStore`); a command that changed nothing is not recorded (`document/commands.ts`).
@@ -349,6 +378,7 @@ The encoding is done off the page's thread, in a worker of the app's own (`drawi
 On a layer 4000 px across the page's own `toBlob`, which encodes in idle slices of the page's thread, landed a stroke some 7 s after it ended; the worker lands it in under half a second.
 Where there is no worker, or it fails, or it has not answered in 10 s and a second more for each megapixel, the page encodes the snapshot itself, as it did before, so a stroke is never lost and the writes after it are never held behind it.
 Adjustments are a stack of SVG filter primitives on the layer, each previewed live while its slider moves and made one command when it is let go, as opacity is.
+What each adjustment is, and the primitive it writes, are apart from the DOM and the commands (`document/adjustmentKinds.ts`), so the importer writes the same filter as text without taking the editor's commands into its chunk.
 Crop is the canvas's `viewBox`, and `width` and `height` where the file has them, scaled in their own unit; nothing is resampled, and the viewport refits to the new box.
 The Image menu's operations are Crop's kin (`document/canvasOps.ts`, each one command): Canvas size sets the box about its anchor in whole units and moves nothing drawn, and Trim and Reveal all set it to what is painted, measured as alignment measures it (`layerExtentIn`), or, for Trim by a corner's color, by a render of the drawing as an export makes it.
 A turn, a flip and Image size put one matrix in front of the `transform` of every child of the root that draws (`document/canvasTransform.ts`), so nothing is resampled, a quarter turn or a flip stays in whole numbers, and a turn keeps the canvas's top left corner where it was; Arbitrary turns about the canvas's middle and grows the box to hold the turned one.
@@ -361,6 +391,10 @@ The pen draws a `<path>` of cubic segments, a click a corner and a drag a smooth
 The node tool moves a path's anchors and handles and inserts a point where a segment is pressed, and turns a shape (`rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`) into a path on its first edit, keeping its id and its other attributes.
 Path data is read as a browser reads it, every command, with arcs as cubics, and written back as `M`, `L`, `C` and `Z` to two decimals (`tools/vector/path/`).
 The text tool types into a field over the canvas, opened as the pointer lifts so a pinch opens none, and writes one `<text>`, a `<tspan>` to a line, in one command; its face is named (`sans-serif`), so it is the same in the editor, in a thumbnail and in another tool.
+A `<tspan>` of an edited text placed by `x`, `y` or `dy` starts a line in the field, but for one that carries on the run before it, from where that run ends and on its baseline or shifted a little, as a kerned run or a superscript does (`linesIn`, `tools/vector/textMarkup.ts`).
+One set further along the same baseline is on the line after a space, and where the browser cannot say where a run ends the two are lines, so an edit does not run together the words of two placed runs that the drawing shows apart.
+A run set apart by `dx` alone, or placed only by a `<tspan>` inside one with no place of its own, is still read as going on from the one before it.
+The field's first baseline is on the text's: a line of the field's own face, size and line height is laid out and measured (`measuredLine`, `tools/vector/textField.ts`), again whenever the field is placed or a font finishes loading, and a face taller than the line gets that much padding, so the field clips none of it; 0.95 em stands in only where nothing can be measured.
 What a tool adds to a vector layer is upright, unmirrored and at the options' sizes on the canvas, whatever the layer's placement (`newElementSpace` in `tools/vector/guard.ts`): on a layer only moved it is written in the layer's units with no `transform`, as ever, and on one turned, flipped, scaled or skewed, by the Image menu or a Free Transform, in the drawing's units under a `transform` that is the inverse of the layer's placement, to nine places, as Inkscape draws into a transformed group.
 The text tool's size is the size a text is seen at, through its own `transform` and its layer's, and the vector tools find an element by its box in the drawing's units, its layer's matrix and its own boxed as one, so an upright element on a turned layer is pressed, filled, erased and selected by its own box.
 A tool may ask for another (`ToolContext.useTool`): the viewport asks the frame, which holds the tool in hand, and once the new tool is in hand and the last put down, hands it the element to edit (`ToolBehavior.edit`, `viewport/toolHandover.ts`).
@@ -389,6 +423,7 @@ Tracing is linear in the mask and never recurses; an outline past a million corn
 Its modes are the marquee's, and a click outside the layer's pixels selects nothing, which deselects in a new selection and leaves the area in the others; a locked layer may be selected from and a hidden one may not, and nothing enters the history.
 Since a wand's outline has holes, an inverted area asks the winding, not whether a subpath holds a box, to tell what is in its hole (`reachesArea`).
 On a vector layer the wand selects every element of the active layer painted within the tolerance of the one clicked, by its fill where that is a color and its stroke where it is not, a filled element matching only filled ones, as Illustrator's wand does by default; Contiguous does not apply there, and its modes are the marquee's.
+A color in the file is read by one parser (`parseColor`, `lib/color.ts`), which the color field shares: hex, `rgb()`, `hsl()`, a CSS name or `transparent`, with `currentColor` the element's own `color` (`paintedColor`, `tools/vector/hit.ts`); `url(#…)` and `none` are no color, and one with no alpha counts as `none`.
 Select inverse makes the area the canvas outside the outline, and feather fades its edge over a distance in user units either side of the outline.
 Neither is a clip, since a clip cannot take a complement where subpaths overlap: every write through an inverted or feathered area composites by its mask, the outline filled through the canvas's `filter: blur()` at a deviation of half the feather and, for an inverse, taken out of the canvas (`areaMask`).
 So a brush stroke, a fill, Delete and the smudge change each pixel by as much as the area covers it, and a feathered edge keeps its partial alpha; where the canvas has no `filter` (Safari before 18) the edge is hard.
@@ -437,8 +472,18 @@ Enter, Escape and the arrows are read before the viewport's other keys (`isCommi
 That listener comes before a cover's over the window, which is put up later, so while one is up (`covered`, `components/ui/Cover.tsx`), work under way's or a window out of date's, it lets the two keys go, and they step nothing behind it.
 A new tool, another active layer and every other action of the selection's apply it first (`applyingFirst`); an area set by anything else ends it where it is.
 The move tool's Auto-select (`tools/common/autoSelect.ts`) picks the layer a press acts on (`Tool.pick`): the topmost, walking the paint order down and into groups past hidden and locked ones, that is more than half opaque under the press as seen.
-A vector layer is read by the select tool's own hit (`elementAt`), a raster layer by one pixel (`tools/raster/probe.ts`): from its surface where one is decoded, otherwise from its `<image>` drawn onto a canvas of one pixel, so no surface is made of a layer only looked at.
+A vector layer is read by the select tool's own hit (`hitsAt`), a raster layer by one pixel (`tools/raster/probe.ts`): from its surface where one is decoded, otherwise from its `<image>` drawn onto a canvas of one pixel, so no surface is made of a layer only looked at; by its box until that picture is decoded.
 On a 4096 × 3072 PNG the first read took 66 to 120 ms in Chromium, Firefox and WebKit, the browser's own decode, and every read after it under a tenth of a millisecond, against 89 to 183 ms and 48 MB for a surface.
+What a layer's and its groups' `mask` and `clip-path` let show, and those on a raster layer's picture or on an element of a vector layer, as the importers write them, is read at that one point (`tools/common/maskAt.ts`), only for a layer that would otherwise be picked: a clip path by the canvas's `isPointInPath`, a mask by painting it onto a canvas of one pixel.
+It is an allow-list, not a renderer: a definition is read by its elements and their attributes, and only where each of them is one read exactly and nothing round it up to the root changes it, which is what the importers write: paths, boxes, groups and PNG pictures, placed by `transform` and painted by attributes.
+The masked element's own `mask` and `clip-path` are read from its `style` too, but for one set twice or `!important`, and for a `style` with a string, a comment, a brace, an escape or a parenthesis left open, which may hold them as text; a definition with a `style` in it is not read.
+Any other lets everything show, so a layer is never kept from being picked by a guess: a `<use>`, a stroke, a gradient, a filter, a circle or a rounded box, a mask inside a mask, a unit, an inherited paint, a style sheet anywhere in the drawing, a reference to nothing, or a picture not decoded yet.
+A press reads each definition once and has one limit on its work (`WORK`), which every definition read, every shape tested or painted and every pixel read back counts against by its length, whichever element it is for; past the limit everything shows.
+Auto-select and the select tool's drag that follows it have one limit each.
+The files made to be slowest took 50 to 200 ms in Chromium on a busy machine, 12,000 elements with a mask each and a clip path of arcs used 2,000 times among them; what is outside the limit is one pass over the drawing's own elements, which grows with the file, and the browser's first decode of a mask's picture, 0.2 s for 4096 × 4096 pixels and up to 1.5 s for 8192 × 8192.
+The hit keeps its 4 px round a clip path's edge, so a thin line clipped to its own box is as easy to hit as one that is not.
+The browser's own hit testing (`elementsFromPoint`) honors a clip path but not a mask, and cannot tell a point clipped away from one between strokes, which the box hit takes, so it is not used.
+The select tool begins its drag on the topmost element that shows under the press, the one Auto-select picked the layer by, and on the topmost by its box where none shows.
 The viewport asks the tool before the press begins, has the frame make the layer active (`onActivateLayer`), and begins the press with a context of that layer and the behavior for its kind, so the whole press is that layer's before the frame shows it.
 Activating a layer is not a command, and a canceled press gives the layer back, and the layers chosen with it (`onSelectLayers`).
 With more than one layer chosen, the move tool moves the outermost of them together, whatever the active layer's kind, each by its own `transform`, in one command (`tools/common/layersMove.ts`); a group active alone moves whole the same way.
@@ -449,6 +494,7 @@ The arrows nudge the chosen layers, or a group alone, a user unit at a time, or 
 With one layer, the arrows nudge what a drag would move: an area's pixels, else the elements selected on a vector layer, each by its own `transform` composed as the drag composes it, so they go along the screen's axes whatever the layer's placement (`tools/vector/nudge.ts`), else the layer whole, as Photoshop's move tool moves it.
 Each key is one command, as a drag is, and a stroke under way takes the key and moves nothing.
 The move tool's options bar aligns and distributes the same layers, as Photoshop's does (`tools/common/align.ts`; `decisions/0004-the-interface.md`, "Align and distribute"): each is measured by what it paints, in the root's user units (`viewport/layerExtent.ts`), and moved by its own `transform` as a drag moves it, all in one command.
+Where each layer sits is read from the `transform` attributes, never from `getScreenCTM()`, whose single-precision matrices, under a zoomed stage in Firefox, put a layer already in place a few millionths off, which an alignment would write as a move.
 With elements selected on a vector layer the move tool would move alone, it arranges them instead (`tools/vector/alignElements.ts`), each measured by its box after its own `transform` and its layer's, moved by its own `transform`, all in one command.
 The move tool's drag of elements, its box's resize and turn, its arrows and its alignment change the elements' `transform`s by one command that touches that attribute alone, on the same nodes through an undo and a redo (`transformElements`, `document/elements.ts`), so what was selected stays selected, as in Illustrator, and its box is drawn again after every change to the drawing.
 The command keeps only the attribute as it was, or every attribute where the change takes it off, so a nudge held down on a layer of hundreds of strokes costs the history some 80 bytes a step, where an edit of the layer cost two copies of it.
@@ -484,6 +530,8 @@ The pupil is flooded from the seed's red through pixels above a threshold Pupil 
 A press that finds no red pupil, or red only outside the area, writes nothing and says so.
 
 **Export** (`drawing/export/`) is a render of the SVG onto a canvas (`<img>` of a `blob:` URL drawn with `drawImage`, the root given the export's pixels as its size) for PNG, JPEG and WebP from 0.5× to 4×, the longer side kept to 16,384 px (`EXPORT_MAX_SIDE`), a JPEG on white unless another background is chosen; and the file itself for SVG.
+An `<image>` an `<img>` of a `blob:` cannot reach, one whose `href` is relative or on another host, renders blank, so `inlineReferences` (`export/render.ts`) is where such a picture is to be inlined as a `data:` URL before the render; every picture is inline today, so it hands the text back as it is.
+The root's size is the `<img>`'s natural size, so the vectors are drawn at the export's pixels rather than a smaller bitmap scaled up, and a file with no size of its own, which Firefox will not draw on a canvas, has one.
 A picture placed from a file, a paste or a drop is a new raster layer holding the file's bytes as they came, of the type its header says, fitted inside the canvas and never enlarged (`placePicture`); an SVG is placed the same way, as `data:image/svg+xml`, which a browser draws as a picture with no script.
 
 **Import** (`import/`, decided 2026-12-15; see [`decisions/0006-import.md`](decisions/0006-import.md)) opens a file from elsewhere as a drawing of its own, by the format its bytes are: one registry, `IMPORT_FORMATS`, whose converters are loaded only when a file of theirs is opened, each answering layers that `drawingText` writes as the app's file.
@@ -491,6 +539,7 @@ PNG, JPEG, GIF and WebP open as one raster layer holding the file's bytes, at th
 A Photoshop file, PSD or PSB, is read by `ag-psd` in a worker of its own, its pixels bounded before any is decoded: each pixel layer a raster layer at its bounds, each group a group, with its name, visibility, opacity, blend mode, linear dodge as `plus-lighter`, and lock, in the file's order, bottom first; a colour overlay and a gradient overlay in normal blend on a pixel layer are painted into the pixels they cover, a gradient linear, radial, reflected or diamond, at its angle, scale, offset and stops.
 A text layer is a vector layer of the editor's own text, as the text tool writes it, one `<text>` and a `<tspan>` to a line, placed by the layer's transform, in the file's face named with a generic family after it, its size, colour, tracking, underline, alignment and leading, a style run that looks different a `<tspan>` of what differs (`import/formats/psdText.ts`).
 Where the text can be said only near, in a box, all caps, scaled, shifted, justified, indented or in CMYK, the layer's pixels are kept under it, hidden, and said (`textApproximated`); where it would look wrong, warped, on a path, vertical, stroked or unfilled, in a box whose lines Photoshop wraps or cuts at its bottom, or aligned to its middle or bottom, under a gradient overlay, masked with a filter or a clip, or with a number that is not one, past a billion units, or a size written as 0, or a value of the wrong type, it is kept as its pixels, as before, and said (`textRasterized`), and the file still opens; where reading it throws, it is kept as its pixels and said apart (`textUnread`).
+A transform so small it is written as 0, which draws nothing, or a leading so small it is written as 0, which prints every line over the first, keeps the layer as its pixels too, and is said the same way.
 A clipping mask is the editor's own clip, each of a run of clipped layers clipped to the layer under the run, as in Photoshop; a layer mask is a `<mask>` of its grey pixels and a vector mask a `<clipPath>` of its paths, on a raster layer's picture so its styles are drawn from what they leave; and drop shadows, outer and inner glows, inner shadows and strokes of one colour are a filter of the layer's own, beside which the fill's opacity fades only the layer's paint.
 An adjustment layer is the editor's own adjustments where the editor has one for it, an invert, levels and straight curves exactly, a hue/saturation, black & white, brightness/contrast, exposure and vibrance's saturation as near as the CSS filter functions come, on the layer it is clipped to, or in a group of its name around the layers it applies to, at its opacity (`psdAdjustments.ts`).
 The adjustment layers the editor has none for, hidden or masked ones, bevels, satins, pattern overlays, an angle or noise gradient overlay, a vector mask that only Photoshop's rendering of it can say, a feathered mask, a style in a blend other than normal where that looks different, a clip over a layer whose styles reach past it, which the clip takes in where Photoshop's does not, and the blend modes CSS cannot name are left out or drawn near and said.
@@ -500,6 +549,7 @@ The first artboard is read within the deadline or the file is refused; those aft
 The drawings of a file of several are made in turn, and none after one the store cannot make: those made are kept and the first opened, and the rest are said to be left out (`drawingsNotMade`); a file none of whose drawings can be made is refused.
 Its text is written as shapes, each glyph's outline as pdf.js reads it from the font the file embeds (`disableFontFace`), once a layer in its `<defs>` and a `<use>` of it where it is shown, a line of text a group titled with its words, and the user is told the text is shapes now (`textOutlined`); text in a font with no outlines to give, a Type 3 font or one the file does not embed, text that clips, or text painted with what the walk cannot write, a mesh, is painted as a raster layer above the shapes, as before, and said to be (`textRasterized`).
 Whether text is shapes or a picture is one decision, `writesOutlines`, which the walk and the picture's filter both ask, so no text is written twice or lost.
+The picture's filter finds a run's operators by counting marked content, empty runs too, since pdf.js paints from a list of its own that merges some operators of the list the walk read, but never its marked content (`import/pdf/marked.ts`).
 With `disableFontFace`, which gives the outlines, pdf.js loads no font into the page, so text in a font the file does not embed is painted in a CSS generic family, serif, sans-serif or monospace, rather than the system font pdf.js would have chosen.
 An opacity mask, a PDF soft mask, is a `<mask>` its group is walked into, luminosity or alpha (`mask-type`), over its backdrop, around each element painted while it is set, written again in each layer it masks with what it defines named for that layer; a picture used as a stencil is a `<mask>` of its bits over a square in the fill (`import/pdf/masks.ts`).
 A soft mask's transfer function is a filter in the mask, as pdf.js's canvas has it: the luminosity, over the backdrop, black where there is none, made alpha by pdf.js's weights, and each value mapped by the function's table (`feComponentTransfer`).
@@ -519,6 +569,15 @@ A drawing that is not open in the editor, in the list, as a thumbnail, or one th
 **The transparency grid.**
 Behind a drawing, in the editor and as an image, is Photoshop's transparency grid, white and light gray squares (`--checker-grid`), so what is clear or has nothing on it shows as such; it is the page's, never the drawing's, and an export is as clear as the drawing is.
 In the editor its squares are 8 CSS px on screen at every zoom: the paper is in the stage the view scales, so its tile is set in user units, 16 px over the scale (`checkerSize`).
+
+**After a commit.**
+The editor's work that follows a change goes where its cause is (§7, "Effects, timers and comments"; `decisions/0011-hardening.md`).
+What a render can work out is worked out in it, as state adjusted during render where it must be remembered, as the library drawer and the panels' disclosure are reset for another drawing.
+What a press, a key or a drop causes is done in that handler, and a listener on the window or the document goes through `useListener`.
+Work bound to an element's life, the drawing's root in the mount's shadow, the canvas sized to its region, the wheel and the canvas menu on the region, goes in that element's ref callback and its cleanup.
+The open drawing's session, the transform's connection and the scale told to the frame start in their store's `subscribe`, so `useSyncExternalStore` starts and stops them with the component that reads them.
+What reacts to the frame's committed state with no element or handler of its own, the tool put down and told its options, the transform applied to another tool or layer, the selection following the layer and shown, the area cleared and the view fitted for another drawing, the view held to another box, a preview reverted on its drawing, the notice's expiry and the editor leaving when another source shows, stays an effect and is listed in the baseline with its reason.
+Timers and one-turn deferrals go through the kit's `setTimer`, `sleep` and `afterThis`, and frames and turns handed back through `lib/timers.ts` (`nextFrame`, `handBack`).
 
 ### The interface
 
@@ -567,6 +626,9 @@ drawer     ┌ path: source › folder › drawing ······ search ─┐   
 ```
 
 The tabs (`components/sources/SourceTabs.tsx`) show a source by `showConnection`, as the list's rows do; the showing tab ends in the account panel's `⋯`, and the account panel is at the head of the folders' column.
+The account panel is keyed by the source it shows, so nothing it holds, a question half asked or a list of devices, is drawn or acted on under another source's name.
+What a source never sent goes only by the user's answer to a question asked before anything happens, and a discard or a move is held to the list the user was shown (`releaseConnection`'s `seen`), never the live one.
+A move of it into another account names that account in both of its steps, and says that a drawing sent once stays there in its older version and that an unsent rename or delete is not carried.
 The path bar (`components/shell/PathBar.tsx`) is the source › the folder › the drawing open; the source's step opens the sources as a list (`SourcePanel`) with the account panel, the folder's the tree (`Sidebar`), each put away by its step, by Escape, by Back, or once a source is shown or a folder opened, each a step in the history, as the editor's library drawer is (§7, "Where the user is, in the URL").
 `Mod+Shift+F` (`useSearchKey`) puts the cursor in the search: the library's field on its own screen, and from the editor the drawer's, opened for it, or on compact the library's, going back to it.
 A folder's list is its own drawings and then those of each folder inside it, under its path, newest made first in each; "All drawings" is every drawing in the source (`decisions/0007-folders.md`).
@@ -623,11 +685,25 @@ The view holds itself, in its own setter (`viewport/heldView.ts`), so a wheel, a
 Keys on every size, since a tablet may have a keyboard: a letter per tool and the editing keys users know, in one map (`drawing/keys.ts`).
 `prefers-color-scheme` and `prefers-reduced-motion` are honored through the tokens (`styles/tokens.css`); safe areas through `env(safe-area-inset-*)`; the canvas draws at `devicePixelRatio`.
 
+### Effects, timers and comments
+
+Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening.md).
+Product code sets no timer and runs no effect of its own.
+Timers go through the kit's `setTimer`, `sleep` and `afterThis`, from `@skysa/client`, and through `lib/timers.ts` for `nextFrame`, `framesDrawn` and `handBack`.
+Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, and a value read later without being stale through the kit's `useLatest`, from `@skysa/client`.
+The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.1, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
+The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit").
+What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline of each use of an effect, which `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling.
+`skysa/no-comments` refuses a new comment anywhere in the code but a directive with its reason, a comment that is only URLs and JSDoc on an export; the comments written before it have all come out, and its ceiling is 0 (docs/decisions/0011-hardening.md, "Comments").
+`useLatest` is a getter that reads the value written at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.
+
 ### The app's words
 
 Carried over from skysa-notes.
 Every word the user reads is in the English catalog, `apps/web/src/i18n/en/`, as whole sentences with `{placeholders}` and `{ one, other }` for a count, looked up by `t('…')`; `rich()` renders a message with `<tags>` around words.
 `tests/i18n.test.tsx` holds every message to what a translation has to keep.
+The locale is settled once, as the page loads, so another language is a reload and nothing tells React the words moved.
+Where Photoshop or Illustrator names a command, a tool or an option, the English is that name, and a translation takes the one that locale's Photoshop uses.
 The catalog, the code and the docs are US English; British English, if it is wanted, is a catalog of its own (`en-GB`), not a change to this one.
 
 ### Search
@@ -662,6 +738,7 @@ What follows is this app's own.
   It waits for a copy it is keeping, or one that save set off, and tries once more an edit a save before left behind.
   It answers with the drawing's `drawingRef` while the store has still not taken the edits, so a source let go keeps that drawing's rows and an export says it is incomplete.
   Edits held for a drawing deleted elsewhere, with no new drawing taken in its place, are named by the drawing as it was, so that its own source counts them and no other does.
+  Where the store refused that new drawing, the next settle, the one as the editor closes included, tries it again.
 - A newer build in another window asks for the database: this one writes what the editor holds, closes for good (`store/staleTab.ts`), and says so over the page (`components/shell/StaleTabGate.tsx`, in `AppFoot` beside the router, so that the error screen has it too).
   The notice covers the window in the top layer, on the cover work under way has (`components/ui/Cover.tsx`), and everything else in the page is inert behind it, the sheets and drawers in their portals with it, and hears no key pressed, paste or drop (`components/ui/blockPage.ts`); its answer is Reload.
   Where a new build's worker is waiting, as one is when another window loaded the new build past it by a hard reload, Reload is the new build's bar's, offered while it waits, put aside or not (`components/shell/updateWaiting.ts`): the page's own reload would be served the old build again by the worker in control, and go out of date at once.
@@ -669,10 +746,12 @@ What follows is this app's own.
   A window whose own upgrade an older one holds up says it is waiting.
 - The browser is asked to keep the store (`navigator.storage.persist()`, `store/keeping.ts`) when the first drawing is made in the device's own library, once per device, since Firefox answers with a prompt, and again when the app is installed, which Chromium weighs.
   The storage panel says, while the device's own library holds anything and the browser has not agreed, that the drawings may be cleared.
+  It does not advise installing the app: in Safari a Home Screen app keeps its storage apart from Safari's, so it would open empty.
 
 **Brand.**
 What the app is called and how it looks come from a `brand.json` at build time: the default brand in `apps/web/brand/` ("Draw", in gray, the pen-stroke icons drawn by `brand/icons.mjs`), or a deployment's own, pointed at with `DRAW_BRAND`.
 The default is the app's, handed to the build (`DEFAULT_BRAND` in `pwaApp.ts`), and `tests/brand.app.test.ts` holds it to what is said here.
+Its favicons are a rounded tile with a transparent corner, and every other icon a full square, which the platforms round or crop themselves; the maskable one keeps the stroke inside the central 80%.
 Name, short name, description, colors for both themes, six icons, optional fonts; the kit reads and checks it, stopping a build with a brand that would install without its icon, and its JSON Schema is the kit's (`@skysa/pwa/brand.schema.json`).
 The brand is never data identity: the app folder, the marker, the database and the cookie names stay whatever it says.
 
@@ -680,7 +759,7 @@ The brand is never data identity: the app folder, the marker, the database and t
 
 Carried over; the SVG-specific lines are new.
 
-- `script-src 'self'`, nothing inline, no `eval`, no `new Function` (`public/_headers`, `tests/csp.test.ts`); zod's JIT is turned off before any schema is built (`src/jitless.ts`).
+- `script-src 'self'`, nothing inline, no `eval`, no `new Function` (`public/_headers`, `tests/csp.test.ts`); zod's JIT is turned off before any schema is built (`src/jitless.ts`), since the browser reports its probe for `new Function` as a violation even though zod catches the refusal.
   Load-bearing: the per-connection credential lives in IndexedDB.
 - **SVG is script's way in.**
   An SVG in the DOM runs its `<script>`, its `on*` handlers and its `javascript:` hrefs, and can reach the page.
@@ -721,7 +800,7 @@ Known gaps in what is built, each for an issue:
 - A clip follows only the clipped layer's own `transform` (`decisions/0003-layers.md`), so once the layer below is dragged into another group, moving the group that holds only one of them moves the clip's shape; a loose clipped element moved by the vector select tool is wrapped first, and its clip moves with it.
 - The Image menu's turns, flips and Image size leave the root's own `mask`, `clip-path` and `filter` as they are, do not see a `transform` set in a style or a stylesheet, and do not follow a `textPath`, `feImage` or `mpath` reference; Image size with Resample redraws a picture with the browser's smoothing, which Firefox does not refine.
 - The pen finishes a path when the tool changes by watching the overlay being emptied, and listens for Enter and Escape on the document between clicks, since the viewport tells a tool only about strokes; a tool key pressed during a pen drag leaves the path open until Enter or Escape; a `finish` member of the tool contract, called by the viewport, would replace both.
-- A save that arrives after its source was let go is refused, where skysa-notes makes the drawing again under a detached source (`bringBack`, `ensureDetached`); `settleEditors` covers a release, not an undo that outlives it.
+- Edits an editor still holds as another tab lets go of its source come back, once the account is connected again, as a drawing beside the one they were made in, where skysa-notes keeps them in the note itself (`bringBack`); and where the editor had not yet read whose the source was, the source made again for them (`sourceToHold`) has no name and does not go home with the account.
 - A folder's delete lets go of its pins and of whether it is open, which its undo does not give back.
 - A folder chosen in the editor's library drawer opens it and leaves the drawing, which the owner is deciding (#61).
 - An undo of a delete whose source was let go of inside the ten seconds is refused, and its notice stays until dismissed, where skysa-notes makes the source again detached to hold it (`ensureDetached`).
@@ -730,7 +809,7 @@ Known gaps in what is built, each for an issue:
 - Strokes still waiting on the autosave's pause are lost when the user closes the tab or reloads it and leaves at the browser's prompt, or where the browser does not ask, as a phone's seldom does: the save started at `pagehide` opens no transaction before the page is gone, since it hashes the text first (#16).
 - A new build's take-over reloads each window once its settle answers, whatever the answer, as the owner chose: edits the store refused, or an editor that did not answer in `FLUSH_WAIT_MS`, go with the reload, and so does a stroke still under way as the take-over comes, or text typed in a field not yet finished, which are not edits until the pointer lifts or the field closes (#16).
 - A window that reloads first at a take-over, into a build with a newer database, closes it under the other windows' settles after `CLOSE_GRACE_MS` (`store/staleTab.ts`), which the owner left as it is, since only a change to the schema moves the version (#16).
-- A delete of the user's that starts while a copy is being written leaves the copy; a copy is placed by the row as the change brought it, so a move while raster work is pending puts it in the folder the drawing left, and a row changed and then deleted elsewhere meanwhile gets the copy, named as a conflict, as its replacement; a copy kept only in part is kept again at the next save; a closing session puts a replacement where the drawing was last seen, not where it was deleted; and a session that has closed says nothing of what it keeps (#18).
+- A delete of the user's that starts while a copy is being written leaves the copy; a copy is placed by the row as the change brought it, so a move while raster work is pending puts it in the folder the drawing left, and a row changed and then deleted elsewhere meanwhile gets the copy, named as a conflict, as its replacement; a copy kept only in part is gone on with at the next save, or made again where it was changed meanwhile; a closing session puts a replacement where the drawing was last seen, not where it was deleted; and a session that has closed says nothing of what it keeps (#18) but where that is in a source not showing.
 - Web Locks, BroadcastChannel, the wake lock, the relay WebSocket and IndexedDB are tested only through fakes and fake-indexeddb, and no provider has been connected for real.
 - A conflict copy the sync engine makes keeps the drawing's title, so the list shows two drawings by one name until one is renamed; the store contract pins the copy's text to `conflictContent`, so retitling it means giving the contract the store's words for the title.
 
@@ -762,7 +841,9 @@ eslint.config.js  the kit's lint, skysa() from @skysa/eslint-config, with this a
 Layers, enforced by ESLint's `no-restricted-imports`: core uses of the kit only `@skysa/protocol` and `@skysa/storage`, and in it `names/` sits below `drawing/`; in the web app, `lib/` imports nothing of the app, `store/` imports neither the UI nor the sync layer nor the editor, `errors/` and `hooks/` import neither the store nor the sync layer nor the UI, `sync/` never imports the UI, and `drawing/` (the editor) never imports routes or the sync layer.
 Below the sync layer, the kit's client (`@skysa/client`, which holds the scheduler, the API client and the relay) gives only its emitter and store, and what each layer names besides.
 The test doubles are the kit's (`@skysa/storage/testing`, `@skysa/sync/testing`, `@skysa/client/testing`), and nothing the app ships may import them.
+Core's entry, `packages/core/src/index.ts`, names only what something in `apps/` imports and what an operator's policy is written against, and `tests/exports.test.ts` lists each value and type, so a name added or taken away shows in review.
 The lint's shared rules, the compiler's settings and Prettier's are the kit's, `@skysa/eslint-config`; `eslint.config.js` hands its `skysa()` this app's own blocks: the layers above, core's bans on Node, on `apps/*` and on the browser's globals, the Worker entry's rules (no Node, no `cloudflare:*`, `process` and `console` in `worker.ts` alone; §6), the app's words (§7) and the canvas's carve-out; `tsconfig.base.json` and `.prettierrc.json` name the kit's.
+A later block's `no-restricted-imports` or `no-restricted-syntax` replaces, and does not add to, an earlier block's list for the files both match, which is how ESLint's flat config merges a rule; so a block that sets one repeats the lists it must keep, as the `.tsx` block and `apps/api/src`'s repeat the shared syntax bans, and `apps/api/src`'s sets no `no-restricted-imports`, so that the Worker's bans on `node:*` and `cloudflare:*` hold.
 
 ## 12. Carried over from skysa-notes
 
@@ -797,3 +878,6 @@ The kit's `@skysa/*` packages are the one exception: AGPL-3.0-only like this rep
 ## 15. GitHub setup
 
 As skysa-notes: `main` protected, CI required (`verify`, the changeset check, generated files, the size budget, the minimum Node version), the CLA check on pull requests, Dependabot for the workspace, `CODEOWNERS` at the root.
+CI also runs the three packages' suites as one with coverage (`pnpm coverage`, `vitest.config.ts`), with a 20 s timeout, since instrumentation on a shared runner makes a run several times slower; each package's thresholds were set at what it had less half a point, and only go up.
+The size budget (`apps/web/scripts/size.mjs`) is in gzipped bytes, set at a build's size plus about five percent, and a pull request that raises a line says why.
+The largest chunk was raised to 410 kB for pdf.js's worker, which reads an Illustrator file, and all scripts to 1200 kB for Photoshop's reader beside it, each a chunk only its own import loads; what the page loads before it runs was held where it was.

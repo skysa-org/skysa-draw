@@ -12,13 +12,6 @@ import { toolById, TOOLS } from '../../src/drawing/tools/index.js';
 import { inToolOptions } from '../../src/drawing/tools/optionsRegion.js';
 import { type AlignTo, DEFAULT_TOOL_OPTIONS, type Tool } from '../../src/drawing/tools/types.js';
 
-/**
- * The strip of options for the tool in hand (docs/ARCHITECTURE.md §7, "The
- * interface"): each option the tool names, as the control its kind takes.
- * Tools of the test's own, so the strip is tested without the tools themselves.
- */
-
-/** A tool with one option of each kind. */
 const brushLike: Tool = {
 	id: 'brush',
 	options: ['size', 'opacity', 'pressure', 'fill'],
@@ -102,7 +95,6 @@ describe('the options strip', () => {
 		const moveLike: Tool = { id: 'select', options: ['autoSelect'], behaviors: {} };
 		render(<OptionsStrip tool={moveLike} options={DEFAULT_TOOL_OPTIONS} onChange={onChange} />);
 		const toggle = screen.getByRole('button', { name: 'Auto-select' });
-		// Its name in words, as Photoshop's options bar has it: no icon says what it does.
 		expect(toggle.textContent).toBe('Auto-select');
 		expect(toggle.getAttribute('aria-pressed')).toBe('false');
 		await user.click(toggle);
@@ -127,7 +119,6 @@ describe('the options strip', () => {
 		const { unmount } = render(
 			<OptionsStrip tool={rectangleLike} options={DEFAULT_TOOL_OPTIONS} onChange={onChange} />
 		);
-		// Fill first, then stroke, as the tool names them; the stroke is none already.
 		const [fillNone, strokeNone] = screen.getAllByRole('button', { name: 'None' });
 		expect(strokeNone?.getAttribute('aria-pressed')).toBe('true');
 		await user.click(fillNone as HTMLElement);
@@ -223,7 +214,6 @@ describe('the options strip', () => {
 		const button = screen.getByRole('button', { name: 'Arrange' });
 		expect(button.textContent).toBe('Arrange');
 		expect(button.getAttribute('aria-haspopup')).toBe('menu');
-		// In its place among the actions, with its group's rule before it.
 		expect([...bar.querySelectorAll('button')].map((each) => each.textContent)).toEqual([
 			'Deselect',
 			'Arrange',
@@ -382,7 +372,6 @@ describe('the options strip', () => {
 });
 
 describe('the move tool’s Auto-select mode and Snap', () => {
-	/** The move tool as the registry has it, with its options in its order. */
 	const move = toolById('select') as Tool;
 
 	it('names Auto-select, what it picks, and Snap, in that order, for the move tool', () => {
@@ -405,7 +394,6 @@ describe('the move tool’s Auto-select mode and Snap', () => {
 		render(<OptionsStrip tool={move} options={DEFAULT_TOOL_OPTIONS} onChange={onChange} />);
 		const mode = screen.getByRole('combobox', { name: 'Auto-select picks' });
 		expect(mode.textContent).toBe('Layer');
-		// Auto-select's name is beside it already, as in Photoshop's options bar.
 		expect(screen.getByText('Auto-select picks').className).toBe('visually-hidden');
 		await user.click(mode);
 		expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
@@ -444,7 +432,6 @@ describe('the move tool’s Auto-select mode and Snap', () => {
 		expect(snap.textContent).toBe('Snap');
 		expect(snap.getAttribute('aria-pressed')).toBe('true');
 		expect(snap.title).toBe('Snap (Ctrl+Shift+;)');
-		// A toggle no key turns on and off has no tooltip: its name is shown.
 		expect(screen.getByRole('button', { name: 'Auto-select' }).hasAttribute('title')).toBe(
 			false
 		);
@@ -507,7 +494,6 @@ describe('the move tool’s alignment', () => {
 
 	const TO = ['Align to selection', 'Align to canvas'];
 
-	/** The strip with the move tool in hand, `count` layers to move, aligned to `alignTo`. */
 	const strip = (
 		count: number,
 		alignTo: AlignTo = 'selection',
@@ -529,7 +515,6 @@ describe('the move tool’s alignment', () => {
 
 	const group = () => screen.queryByRole('group', { name: 'Align' });
 
-	/** The menu after the six, opened: each item's name, and the radios' checks. */
 	const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
 		await user.click(screen.getByRole('button', { name: 'More alignment' }));
 		const menu = screen.getByRole('menu', { name: 'More alignment' });
@@ -646,7 +631,6 @@ describe('the move tool’s alignment', () => {
 			expect(checked).toEqual(
 				alignTo === 'selection' ? ['true', 'false'] : ['false', 'true']
 			);
-			// By edge across, by edge down, the spacing, then what to align to.
 			expect(rules).toBe(distributes ? 3 : 0);
 		}
 	);
@@ -691,7 +675,6 @@ describe('the move tool’s alignment', () => {
 		await openMenu(user);
 		await user.click(screen.getByRole('menuitemradio', { name: 'Align to canvas' }));
 		expect(onChange).toHaveBeenCalledExactlyOnceWith('alignTo', 'canvas');
-		// Choosing closes the menu, as any item does.
 		expect(screen.queryByRole('menu')).toBeNull();
 		await openMenu(user);
 		await user.click(screen.getByRole('menuitemradio', { name: 'Align to selection' }));

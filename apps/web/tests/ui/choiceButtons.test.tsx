@@ -7,13 +7,6 @@ import { CheckIcon, CloseIcon } from '../../src/components/ui/icons.js';
 import { Toggle } from '../../src/components/ui/Toggle.js';
 import { ToolBar } from '../../src/components/ui/ToolBar.js';
 
-/**
- * One of a few options, each by its icon (docs/ARCHITECTURE.md §7, "The
- * interface"), as the selection tools' modes are: a group named for what it
- * chooses, of buttons named in words, the one in force pressed, reached by a
- * tool bar's arrow keys as its other buttons are.
- */
-
 type Fruit = 'apple' | 'pear' | 'plum';
 
 const CHOICES: readonly Choice<Fruit>[] = [
@@ -39,7 +32,6 @@ describe('ChoiceButtons', () => {
 		]);
 		buttons.forEach((button) => {
 			expect(button.getAttribute('type')).toBe('button');
-			// A target either way, as every icon button is (`ui.css`).
 			expect(button.classList.contains('icon-button')).toBe(true);
 			expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
 		});
@@ -92,7 +84,6 @@ describe('ChoiceButtons', () => {
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apple' }));
 		await user.keyboard('{ArrowRight}');
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pear' }));
-		// The arrow moves the focus and chooses nothing, as it does along the bar.
 		expect(onChange).not.toHaveBeenCalled();
 		await user.keyboard(' ');
 		expect(onChange).toHaveBeenLastCalledWith('pear');
@@ -100,7 +91,6 @@ describe('ChoiceButtons', () => {
 		expect(onChange).toHaveBeenLastCalledWith('plum');
 		await user.keyboard('{ArrowRight}');
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Constrain' }));
-		// One tab stop for the bar, the choices among its buttons.
 		expect(
 			[...screen.getByRole('toolbar').querySelectorAll('button')].filter(
 				(button) => button.tabIndex === 0

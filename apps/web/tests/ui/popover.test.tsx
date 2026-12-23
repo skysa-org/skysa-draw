@@ -1,23 +1,17 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useRef, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { Question } from '../../src/components/account/Question.js';
 import { PathBar } from '../../src/components/shell/PathBar.js';
+import { Cover } from '../../src/components/ui/Cover.js';
 import { Menu } from '../../src/components/ui/Menu.js';
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { useEscape } from '../../src/components/ui/useEscape.js';
 import { useFocusReturn } from '../../src/components/ui/useFocusReturn.js';
 import { usePressAway } from '../../src/components/ui/usePressAway.js';
 
-/**
- * What every popover shares (`usePressAway`, `useEscape`, `useFocusReturn`),
- * and the order Escape goes in where one is inside another: the nearest to
- * the focus takes the key, and what holds it stays open for the next one.
- */
-
-/** A drawer the test can see close, as the frame's does. */
 const Drawer = ({ children }: { children: ReactNode }) => {
 	const [open, setOpen] = useState(true);
 	return (
@@ -29,7 +23,6 @@ const Drawer = ({ children }: { children: ReactNode }) => {
 
 const drawer = () => screen.queryByRole('dialog', { name: 'Library' });
 
-/** A field that takes Escape when it has something to undo, as a rename does. */
 const Undoing = ({ label }: { label: string }) => (
 	<input
 		aria-label={label}
@@ -77,7 +70,6 @@ describe('Escape, one thing at a time', () => {
 				<Asked />
 			</Drawer>
 		);
-		// The question's answer has the focus as it opens.
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete' }));
 		await user.keyboard('{Escape}');
 		expect(screen.queryByRole('group', { name: 'Delete?' })).toBeNull();
@@ -126,12 +118,10 @@ describe('Escape, one thing at a time', () => {
 		const field = screen.getByRole('textbox', { name: 'Folder name' });
 		await user.click(field);
 
-		// The field takes it: the panel and the drawer stay.
 		await user.keyboard('{Escape}');
 		expect(screen.queryByRole('textbox', { name: 'Folder name' })).not.toBeNull();
 		expect(drawer()).not.toBeNull();
 
-		// From elsewhere in the panel, the panel goes, the focus back on its step.
 		fireEvent.keyDown(field.parentElement ?? field, { key: 'Escape' });
 		expect(screen.queryByRole('textbox', { name: 'Folder name' })).toBeNull();
 		expect(document.activeElement).toBe(step);
@@ -151,7 +141,7 @@ describe('useEscape', () => {
 		when?: (event: KeyboardEvent) => boolean;
 	}) => {
 		const ref = useRef<HTMLDivElement>(null);
-		useEscape(ref, onEscape, when === undefined ? {} : { when });
+		useEscape('body', onEscape, when === undefined ? { inside: ref } : { inside: ref, when });
 		return (
 			<div ref={ref}>
 				<button type="button">Inside</button>
@@ -294,10 +284,37 @@ describe('useFocusReturn', () => {
 		expect(document.activeElement).toBe(open);
 
 		await user.click(open);
-		// Closed from elsewhere, with the focus put there first: it stays there.
 		const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
 		elsewhere.focus();
 		fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 		expect(document.activeElement).toBe(elsewhere);
+	});
+});
+
+describe('Cover', () => {
+	it('keeps the page blocked through a render of its own, never letting it go and blocking it again', () => {
+		const watch = new MutationObserver(() => undefined);
+		watch.observe(document.body, { subtree: true, attributeFilter: ['inert'] });
+		onTestFinished(() => {
+			watch.disconnect();
+		});
+		const view = (words: string) => (
+			<>
+				<button type="button">the drawing</button>
+				<Cover className="cover" blocks>
+					<p>{words}</p>
+				</Cover>
+			</>
+		);
+		const { rerender } = render(view('Settling'));
+		const page = screen.getByRole('button', { name: 'the drawing' });
+		expect(page.closest('[inert]')).not.toBeNull();
+		expect(watch.takeRecords()).not.toHaveLength(0);
+
+		rerender(view('Settling still'));
+		rerender(view('Settling yet'));
+		expect(watch.takeRecords()).toHaveLength(0);
+		expect(page.closest('[inert]')).not.toBeNull();
+		expect(screen.getByText('Settling yet')).toBeDefined();
 	});
 });

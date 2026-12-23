@@ -5,22 +5,6 @@ import type { Box } from '../../geometry.js';
 import { releaseCanvas } from '../../pictures/encode.js';
 import type { RasterSurface } from './surface.js';
 
-/**
- * The hole a move of an area's pixels leaves in its layer, shown while the
- * drag lasts (docs/ARCHITECTURE.md §7, "Tools"), with no encoding per move
- * and nothing written into the drawing. The text is serialized from the
- * drawing's root after any command, and a save or a redo during the drag
- * would keep whatever the root held then, so the `<image>` is never touched:
- * the hole is a `<mask>` and a rule naming the layer's image, in an `<svg>`
- * of their own beside the root in the viewport's shadow root, which styles
- * the drawing (§7, "The editor") and which the file never holds. The mask is
- * white over the layer's box with the area's coverage in black where the
- * pixels were, as one PNG of that box, encoded once, as a `blob:` URL
- * (`img-src` allows `blob:`); the layer shows through it as far as nothing
- * was taken. Where the root is not in a shadow root, as in a test that does
- * not mount it, there is no hole to show.
- */
-
 export type Hole = Readonly<{ remove: () => void }>;
 
 /** No hole: a copy leaves none. */
@@ -29,20 +13,14 @@ export const NO_HOLE: Hole = { remove: () => undefined };
 /** Marks the hole's `<svg>`, for a test to find and nothing else. */
 export const HOLE_MARK = 'data-draw-move-hole';
 
-/** Where a layer's pixels are in its own user units. */
 type Place = Pick<RasterSurface, 'bounds' | 'ppu'>;
 
-/** Holes made so far, so each mask's id is its own. */
 const made = cell(0);
 
 /** A value as a CSS string, for an attribute selector. */
 export const quoted = (value: string): string =>
 	`"${value.replace(/["\\]/g, '\\$&').replace(/\n/g, '\\a ')}"`;
 
-/**
- * The coverage as luminance, `cover`'s size: black as far as each pixel was
- * taken, white where it was not.
- */
 const keepOf = (cover: HTMLCanvasElement): HTMLCanvasElement | undefined => {
 	const canvas = document.createElement('canvas');
 	canvas.width = cover.width;
@@ -70,7 +48,6 @@ const svgElement = (
 	return element;
 };
 
-/** The hole's `<svg>`: the rule that masks the layer's image, and the mask. */
 const holeElement = (
 	owner: Document,
 	layerId: string,

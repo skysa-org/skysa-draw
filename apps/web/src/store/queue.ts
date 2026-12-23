@@ -6,80 +6,6 @@ import type { DrawDatabase, DrawingRecord, FileRecord, OpQueueRecord, QueuedOp }
 import { rowsOf } from './rows.js';
 import { isTombstone } from './rowStates.js';
 
-/**
- * The push queue: what the sync engine owes the remote, in the order it has to
- * happen. Every writer in `store/` that changes a drawing or a folder calls one
- * of these in the same transaction as the change itself, so a change and the
- * op that carries it land together or not at all. Pulls never do — what a pull
- * writes came from the remote.
- *
- * The engine reads the queue once, asks for each op again just before sending
- * it — so one withdrawn here in the meantime is never sent — and holds it while
- * it is at the network, and the user can go on editing meanwhile. So what is
- * queued is kept to what the engine needs and no more, and every rule below has
- * to hold even for an op that is already on its way:
- *
- * - **A write carries no content.** The engine reads the drawing when it runs the
- *   op, so one queued write covers every edit made before it runs, and a drawing
- *   edited again while its write is in flight is left dirty by the store and
- *   owed a fresh write (`settle` in `sync/store.ts`).
- * - **A write may be lazy.** An app whose changes come every few seconds
- *   queues them lazily, and the scheduler sends a lazy write with the next
- *   sync rather than straight after (the kit's docs/ARCHITECTURE.md §7, "When
- *   a push goes"). This app queues none. An edit that finds only a lazy write queued
- *   replaces it with one that is not, at the back of the queue, which is how
- *   the scheduler sees it.
- * - **A move says where the drawing is going, so a second rename replaces it.**
- *   Two moves queued for one drawing would move the file to the first name and
- *   back again, and a write addressed to the second name would find nothing
- *   and look for a move that explains it — which is the one queued last. If
- *   the replaced move was in flight, the engine's `completeOp` finds it gone,
- *   and the store settles it as the drawing having moved on.
- * - **A drawing never pushed is not moved.** There is nothing at the old path; its
- *   write creates the file wherever the drawing is by then.
- * - **A delete withdraws the drawing's writes and keeps its moves, and a deleted
- *   drawing is still moved.** A tombstone owes the remote its delete and nothing
- *   else, which is the rule `queueWrite` applies from the other end; left
- *   queued, the write of a drawing made and deleted before either op was sent
- *   creates the file for the delete to remove, and another device's drawing binds
- *   to that file rather than making one (`queueDelete`). Only the queue row
- *   goes: a write already at the network still records the `remoteId` on the
- *   row, which is what the delete needs, and `completeOp`, `failOp` and
- *   `resolveConflict` all tolerate finding the op withdrawn. The moves stay
- *   because the file is still at the name it had, and a deleted drawing carried
- *   along by a folder rename can be restored, when its write needs the file
- *   where the drawing is.
- *
- * Folder renames and deletes go up as the drawings inside them moving or being
- * deleted one by one — the engine has no op that moves a whole folder — and an
- * `rmdir` queued behind them removes the directory they left. Ordered that way
- * round because the drawings' own ops are what empty it: the engine refuses an
- * `rmdir` over a directory that still holds any file (`runRmdir`).
- *
- * A file beside a drawing (skysa-notes #187) has ops of its own, by the same rules where a
- * file has a counterpart to them:
- *
- * - **An upload is sent to wherever the row is when it runs**, as a write is,
- *   and a pending file that moves only has its upload's `path` follow it. The
- *   engine never lets an upload hold up what is behind it.
- * - **A `move-file` replaces an earlier one and keeps its origin**, as a move
- *   does, and one in flight that is replaced is settled as the file having
- *   moved on (`settleFileMove` in `sync/store.ts`).
- * - **A `delete-file` withdraws the file's upload and moves.** It is by id, so
- *   it finds the file wherever an earlier move got it to; its `path` is where
- *   the remote has the file, which is the first withdrawn move's origin.
- * - **A file reaches the remote before the drawing that links it.** `queueWrite`
- *   adds nothing while a write is queued, so a write queued before the file was
- *   added would run first; the writer that adds or carries the file sends
- *   that write to the back, and so does one that finds the file already there
- *   and not up yet. A folder's move queues its files' moves ahead of its
- *   drawings'.
- *
- * What a whole library owes at once — an import, or the rows a bind carries in
- * — is queued folder by folder (`queueByFolder`), so that another device
- * fills in one folder at a time.
- */
-
 type QueueDb = Pick<DrawDatabase, 'opQueue'>;
 
 /**
@@ -95,12 +21,6 @@ type QueueDb = Pick<DrawDatabase, 'opQueue'>;
  */
 export const MAX_OP_ATTEMPTS = 8;
 
-// Every helper here returns the promise Dexie made rather than being an `async`
-// function. They run inside the writers' transactions, often straight after a
-// `Dexie.waitFor`, and Dexie follows its own promises through a transaction
-// reliably but native ones only for a limited number of hops: two `async`
-// helpers awaited one after another in `applyEdit`, behind the digest, lost the
-// transaction to a `PrematureCommitError`.
 type Queued = PromiseExtended<void>;
 
 /**
@@ -122,7 +42,6 @@ export const opsFor = (
 const seqsOf = (ops: readonly OpQueueRecord[]): number[] =>
 	ops.flatMap((op) => (op.seq === undefined ? [] : [op.seq]));
 
-/** The connection's ops about one path, by the `path` index. */
 const atPath = (
 	db: QueueDb,
 	connectionId: string,
@@ -153,7 +72,6 @@ export const queueWrite = (
 	except?: number,
 	timing: Timing = 'soon'
 ): Queued => {
-	// A tombstone owes the remote its delete and nothing else.
 	if (isTombstone(drawing)) return nothing();
 	return opsFor(db, drawing).then((ops) => {
 		const queued = ops.filter((op) => op.op === 'write' && op.seq !== except);
@@ -161,8 +79,6 @@ export const queueWrite = (
 		if (queued.length > 0 && (lazy || queued.some((op) => op.lazy !== true))) {
 			return undefined;
 		}
-		// Withdrawn even while it is on its way: the store finds the drawing
-		// changed again when it lands, and this write is owed it.
 		return db.opQueue.bulkDelete(seqsOf(queued)).then(() =>
 			add(db, {
 				connectionId: drawing.connectionId,
@@ -183,13 +99,8 @@ export const queueWrite = (
 export const queueMove = (db: QueueDb, drawing: DrawingRecord, from: string): Queued =>
 	opsFor(db, drawing).then((ops) => {
 		const moves = ops.filter((op) => op.op === 'move');
-		// Already on its way to where the drawing is: leave it where it stands in the
-		// queue rather than sending it to the back.
 		if (moves.length === 1 && moves[0]?.targetPath === drawing.path) return undefined;
 		const origin = moves[0]?.path ?? from;
-		// A tombstone is moved too. Its delete would find the file wherever it
-		// is, but it can be restored, and its write is then addressed to where
-		// the drawing has got to — which only a move queued for it explains.
 		const owed = drawing.remoteId !== undefined && origin !== drawing.path;
 		return db.opQueue.bulkDelete(seqsOf(moves)).then(() =>
 			owed
@@ -268,10 +179,6 @@ export const queueMkdir = async (
 ): Promise<void> => {
 	const same = await sameDirectoryIn(db, connectionId);
 	const holding = [path, ...ancestorPaths(path)];
-	// By the `path` index, and only the paths that can hold such an `rmdir`:
-	// this runs once per folder a create or a move brings into being, and a
-	// device with a long offline backlog would otherwise read the whole queue
-	// each time. Any case, then the provider's rule.
 	const stale = await db.opQueue
 		.where('path')
 		.anyOfIgnoreCase(holding)
@@ -400,7 +307,6 @@ export interface Owed {
 	readonly drawings: readonly DrawingRecord[];
 }
 
-/** One owed op, by the folder it is in (folded segments) and which of its ops it is. */
 interface InFolder {
 	readonly folder: readonly string[];
 	readonly rank: number;
@@ -409,10 +315,6 @@ interface InFolder {
 
 const folderOf = (path: string): string[] => pathSegments(path).map(foldName);
 
-/**
- * Folders in depth-first pre-order: each before every folder inside it, and
- * siblings by name. The top of the source, which is no folder, is first.
- */
 const preOrder = (a: readonly string[], b: readonly string[]): number => {
 	const [name, ...insideA] = a;
 	const [other, ...insideB] = b;

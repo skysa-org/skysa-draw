@@ -5,6 +5,7 @@ import { setTransform } from '../../document/dom.js';
 import { transformElements } from '../../document/elements.js';
 import {
 	type Box,
+	boxContains,
 	formatTransform,
 	type Mat,
 	multiply,
@@ -17,6 +18,7 @@ import {
 import { layerExtentIn } from '../../viewport/layerExtent.js';
 import { pointOf } from '../../viewport/pointer.js';
 import type { Offset } from '../common/align.js';
+import { type MaskReader, masksIn, SEEN } from '../common/maskAt.js';
 import { createDragSnap, type ExtentOf, raiseGuides } from '../common/snap.js';
 import type { Handover, PointerSample, ToolBehavior, ToolContext, ToolId } from '../types.js';
 import { isDoublePress, near, type Press, pressOf } from './doublePress.js';
@@ -27,14 +29,7 @@ import {
 	layerSpace,
 	targetLayer,
 } from './guard.js';
-import {
-	elementsAtPositions,
-	elementsIn,
-	elementsOf,
-	placedBox,
-	positionsIn,
-	topmostAt,
-} from './hit.js';
+import { elementsAtPositions, elementsIn, elementsOf, placedBox, positionsIn } from './hit.js';
 import type { Measure } from './measure.js';
 import { hasNodes, pointsElementAt } from './node.js';
 import {
@@ -50,38 +45,11 @@ import {
 } from './selection.js';
 import { CHROME_STYLE, createSvg, setAttributes } from './svg.js';
 
-/**
- * The select tool on a vector layer (docs/decisions/0004-the-interface.md):
- * pick, move, resize and rotate elements, each as a `transform`. A drag of a
- * selected element moves it; a drag of a handle of the selection's box
- * resizes about the opposite side or rotates about the center; a drag from
- * nothing is a marquee that selects what it crosses. While the drag lasts the
- * elements carry the live transform so the user sees it; at the end the
- * originals are put back and one command sets the final ones, so the layer is
- * as the command's snapshot expects it (docs/ARCHITECTURE.md §7, "Commands and
- * history"); that command touches their `transform`s alone, on the same
- * nodes through an undo and a redo, so they stay selected
- * (`transformElements`, `document/elements.ts`). Shift adds to a selection, keeps a resize to the ratio and snaps
- * a rotation to 15°. A move snaps the box of what is selected to the canvas,
- * to the other layers and to the layer's other elements (`snap.ts`).
- *
- * A double press edits what it is on, in the tool that edits it, as a
- * double-click does in Illustrator, Figma and Inkscape (`doublePress.ts`): a
- * text in the text tool, its caret at the press; a path or a shape in the
- * node tool, its anchors shown; a group in the layer goes in, to the path
- * under the press. The first press selects as any press; the second starts
- * no drag, and as the pointer lifts the other tool is put in hand
- * (`ToolContext.useTool`), so a second finger that turns it into a pinch
- * changes nothing.
- */
+/** How far off an element's box a press still is on it, in screen pixels. */
+export const HIT_SLOP_PX = 4;
 
-/** How near a click may be to an element's box and still hit it, in CSS pixels. */
-const HIT_SLOP_PX = 4;
-
-/** One selected element: where it is among the layer's elements, and its `transform` before the drag. */
 type Item = Readonly<{ element: Element; position: number; attribute: string | null; matrix: Mat }>;
 
-/** A drag that changes `transform`s: where it began, in the drawing's units, and what it changes. */
 type Transforming = Readonly<{ from: Point; items: readonly Item[]; space: LayerSpace }>;
 
 type Drag =
@@ -92,23 +60,62 @@ type Drag =
 
 type TransformDrag = Exclude<Drag, { kind: 'marquee' }>;
 
-/** What a double press hands over as the pointer lifts: the tool, and what it is to edit. */
 type Handing = Readonly<{ id: ToolId; handover: Handover }>;
 
+/** An element a press is on. */
+export type Hit = Readonly<{
+	element: Element;
+	/** The press, or the nearest point of the element's box to one just off it. */
+	at: Point;
+	/** How far its masks and clip paths let it show there, 0 to 1 (`MaskReader`). */
+	shown: () => number;
+}>;
+
+const nearestIn = (box: Box, point: Point): Point => ({
+	x: Math.min(box.x + box.width, Math.max(box.x, point.x)),
+	y: Math.min(box.y + box.height, Math.max(box.y, point.y)),
+});
+
 /**
- * The element of `layer` a press at `point`, in the drawing's units, is on:
- * the topmost whose box, grown by `HIT_SLOP_PX` on the screen, holds it. The
- * select tool's own hit, which its Auto-Select reads too, so a press that
- * picks a layer by an element is on that element (`tools/common/autoSelect.ts`).
- * `scale` is screen pixels per user unit.
+ * Every element of `layer` a press at `point`, in the drawing's units, is on,
+ * bottom to top: those whose box, grown by `HIT_SLOP_PX` on the screen, holds
+ * it. The select tool's own hit, which its Auto-Select reads too
+ * (`tools/common/autoSelect.ts`): both take the topmost that shows, so a
+ * press that picks a layer by an element is on that element. `scale` is
+ * screen pixels per user unit.
  */
-export const elementAt = (
+export const hitsAt = (
 	measure: Measure,
 	layer: Element,
 	point: Point,
-	scale: number
-): Element | undefined =>
-	topmostAt(elementsOf(layer), point, measure, HIT_SLOP_PX / scale, layerSpace(layer).outOf);
+	scale: number,
+	masks: MaskReader
+): readonly Hit[] => {
+	const slop = HIT_SLOP_PX / scale;
+	const { outOf } = layerSpace(layer);
+	return elementsOf(layer)
+		.map((element) => ({ element, box: placedBox(measure, element, outOf) }))
+		.filter(({ box }) => boxContains(box, point, slop))
+		.map(({ element, box }) => {
+			const at = nearestIn(box, point);
+			return {
+				element,
+				at,
+				shown: () => (element === layer ? 1 : masks.within(element, at, slop)),
+			};
+		});
+};
+
+const elementAt = (
+	measure: Measure,
+	context: ToolContext,
+	layer: Element,
+	point: Point
+): Element | undefined => {
+	const { scale } = context.viewport;
+	const hits = hitsAt(measure, layer, point, scale, masksIn(context.document.root, scale));
+	return (hits.findLast((hit) => hit.shown() > SEEN) ?? hits.at(-1))?.element;
+};
 
 const itemsOf = (layer: Element, elements: readonly Element[]): readonly Item[] => {
 	const own = elementsOf(layer);
@@ -125,25 +132,14 @@ const itemsOf = (layer: Element, elements: readonly Element[]): readonly Item[] 
 
 const restore = (item: Item): void => setTransform(item.element, item.attribute ?? '');
 
-/** Whether the active layer is out of sight, where no box is drawn and no handle is pressed (`hiddenAsSeen`). */
 const activeHidden = (context: ToolContext): boolean =>
 	hiddenAsSeen(context.document.snapshot().layers, context.layer?.id);
 
-/**
- * What is selected on the active layer. A selection made on another layer, or
- * one an undo left behind, is not this layer's to change: a command of this
- * layer's that touched it could not undo it.
- */
 const selectedOn = (layer: Element, context: ToolContext): readonly Element[] => {
 	const own = elementsOf(layer);
 	return context.selection.elements.filter((element) => own.includes(element));
 };
 
-/**
- * What the drag does so far, in the drawing's units, where the box and its
- * handles are drawn, so a resize follows the box the user sees
- * (`resizeMatrix`, `rotateMatrix`, which Transform selection drags by too).
- */
 const deltaOf = (drag: TransformDrag, sample: PointerSample): Mat => {
 	const to = pointOf(sample);
 	if (drag.kind === 'resize') return resizeMatrix(drag, to, sample.shiftKey);
@@ -151,7 +147,6 @@ const deltaOf = (drag: TransformDrag, sample: PointerSample): Mat => {
 	return translate(to.x - drag.from.x, to.y - drag.from.y);
 };
 
-/** The box around `elements` in the drawing's units, as the overlay shows it; none for none. */
 const selectionBox = (
 	measure: Measure,
 	elements: readonly Element[],
@@ -176,12 +171,6 @@ export const onSelectionHandle = (
 	return box !== undefined && handleAt(box, point, context.viewport.scale) !== undefined;
 };
 
-/**
- * What a double press on `hit` hands to another tool: a text to the text
- * tool, a path or a shape to the node tool, and for a group in the layer the
- * path or shape in it under the press, which is going into the group; nothing
- * for anything else, which a double press only selects.
- */
 const handingOf = (
 	context: ToolContext,
 	layer: Element,
@@ -196,12 +185,6 @@ const handingOf = (
 		: undefined;
 };
 
-/**
- * The boxes, in the drawing's units, of the elements of `layer` other than
- * `elements`, as the select tool measures them: what else is on the layer,
- * which a move of those snaps to. One with no size at all, which is not drawn
- * yet, is left out.
- */
 const besideBoxes = (
 	measure: Measure,
 	layer: Element,
@@ -232,19 +215,12 @@ export const createSelect = (
 ): ToolBehavior => {
 	const drag = cell<Drag | undefined>(undefined);
 	const snap = createDragSnap(extentOf);
-	/** The last press on an element, which the next may make a double press of. */
 	const lastPress = cell<Press | undefined>(undefined);
-	/** A double press, to hand over as the pointer lifts. */
 	const handing = cell<Handing | undefined>(undefined);
 
 	const boxOf = (elements: readonly Element[], space: LayerSpace): Box | undefined =>
 		selectionBox(measure, elements, space);
 
-	/**
-	 * What the drag does so far, in the drawing's units: a move snapped where
-	 * it may be, for its `last` step with the guides gone; a resize or a turn
-	 * as the handle has it.
-	 */
 	const dragDelta = (
 		context: ToolContext,
 		sample: PointerSample,
@@ -259,7 +235,6 @@ export const createSelect = (
 		return translate(dx, dy);
 	};
 
-	/** The box around `elements`, drawn over the active layer; none while it is out of sight. */
 	const redraw = (context: ToolContext, elements: readonly Element[]): void => {
 		drawSelectionBox(
 			context.overlay,
@@ -369,8 +344,6 @@ export const createSelect = (
 	): void => {
 		const delta = dragDelta(context, sample, current, true);
 		const elements = current.items.map((item) => item.element);
-		// The elements go back to how they were before the drag, so what the
-		// command keeps for its undo is the state before the change.
 		current.items.forEach(restore);
 		const moved = current.items.some(
 			(item) => movedBy(delta, current.space, item.matrix) !== formatTransform(item.matrix)
@@ -380,8 +353,6 @@ export const createSelect = (
 			redraw(context, elements);
 			return;
 		}
-		// Found again, and their space read again, after the wrapping of a loose
-		// layer, which may have moved them and their `transform`.
 		const space = layerSpace(layer);
 		const finals = current.items.flatMap(({ position }) =>
 			elementsAtPositions(layer, [position]).map((element) => ({
@@ -398,12 +369,6 @@ export const createSelect = (
 		redraw(context, now);
 	};
 
-	/**
-	 * Whether this press, on `hit`, makes a double press with the last one,
-	 * and there is a tool to hand `hit` to: then it is kept for the lift, and
-	 * a third press starts afresh. Shift adds to the selection, and is never
-	 * a double press.
-	 */
 	const doublePressed = (
 		context: ToolContext,
 		sample: PointerSample,
@@ -422,7 +387,6 @@ export const createSelect = (
 		return true;
 	};
 
-	/** The drag abandoned: its preview gone, and what it moved put back as it was. */
 	const abandon = (context: ToolContext): void => {
 		const current = drag.current;
 		drag.current = undefined;
@@ -448,7 +412,7 @@ export const createSelect = (
 			if (layer === undefined) return;
 			const space = layerSpace(layer);
 			const point = pointOf(sample);
-			const hit = elementAt(measure, layer, point, context.viewport.scale);
+			const hit = elementAt(measure, context, layer, point);
 			if (doublePressed(context, sample, layer, hit)) return;
 			const selected = selectedOn(layer, context);
 			const box = boxOf(selected, space);
@@ -498,7 +462,6 @@ export const createSelect = (
 				context.useTool?.(handed.id, handed.handover);
 				return;
 			}
-			// A press that dragged is not the first of a double press.
 			const first = lastPress.current;
 			if (first !== undefined && !near(first, pointOf(sample), context.viewport.scale)) {
 				lastPress.current = undefined;
@@ -519,9 +482,6 @@ export const createSelect = (
 			abandon(context);
 		},
 
-		// The viewport empties the overlay when the tool changes, and takes the
-		// box away while the layer is hidden; it comes back with the first
-		// movement over the canvas, once the layer is in sight.
 		hover: (context) => {
 			if (context.selection.elements.length === 0 || hasSelectionBox(context.overlay)) return;
 			if (activeHidden(context)) return;

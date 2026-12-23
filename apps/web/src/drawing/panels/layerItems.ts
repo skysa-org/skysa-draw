@@ -6,22 +6,6 @@ import type { DocumentSnapshot, EditorDocument, LayerInfo } from '../document/mo
 import { heldBy } from '../tools/common/held.js';
 import { elementsOf } from '../tools/vector/hit.js';
 
-/**
- * A vector layer's items in the layers panel (docs/ARCHITECTURE.md §7, "The
- * interface"): its elements (`elementsOf`), as Illustrator's layers panel
- * lists a layer's objects, each a row under the layer once it is expanded.
- * An item is known by where it is among the layer's elements, its position,
- * which is how a preview draws it and a command finds it again, since an undo
- * that rebuilt the layer leaves the elements read before it behind.
- *
- * An item is called by the name it was given, `draw:name` or Inkscape's
- * `inkscape:label` as a layer is (`layerNameOf`), or its `<title>`; a text
- * without one by its words, as Photoshop calls a type layer by them, cut
- * short where they run long; anything else by what it is, in the user's
- * words: a Rectangle, an Ellipse (a circle is one), a Path, a Clone for a
- * `<use>`.
- */
-
 export type LayerItem = Readonly<{
 	/** Where it is among the layer's elements, in paint order, from 0. */
 	position: number;
@@ -33,7 +17,6 @@ export type LayerItem = Readonly<{
 /** How many characters of a text's words name it before they are cut short. */
 export const TEXT_NAME_MOST = 24;
 
-/** What each kind of element is called, where it has no name of its own. */
 const KIND_NAMES: Readonly<Record<string, () => string>> = {
 	rect: () => t('layers.items.rectangle'),
 	ellipse: () => t('layers.items.ellipse'),
@@ -49,11 +32,9 @@ const KIND_NAMES: Readonly<Record<string, () => string>> = {
 	svg: () => t('layers.items.drawing'),
 };
 
-/** Text with its runs of white space made one space, and none at either end. */
 const squeezed = (text: string | null | undefined): string =>
 	(text ?? '').replace(/\s+/g, ' ').trim();
 
-/** The text of the element's own `<title>`, where it has one with words in it. */
 const titleOf = (element: Element): string | undefined => {
 	const title = [...element.children].find((child) => child.localName === 'title');
 	const words = squeezed(title?.textContent);
@@ -71,7 +52,6 @@ export const cutWords = (words: string): string => {
 		: t('layers.items.cut', { text: characters.slice(0, TEXT_NAME_MOST).join('').trimEnd() });
 };
 
-/** What an element is called by its kind; a group for one that holds others, as `switch` does. */
 const kindName = (localName: string): string => {
 	const named = KIND_NAMES[localName];
 	return named === undefined ? t('layers.items.group') : named();

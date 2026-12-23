@@ -13,13 +13,13 @@ import {
 	type DragEvent,
 	type KeyboardEvent,
 	type ReactNode,
-	useCallback,
 	useContext,
 	useEffect,
 	useId,
 	useRef,
 	useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { t } from '../../i18n/t.js';
 import { useDb } from '../../store/database.js';
@@ -53,14 +53,12 @@ export const DRAWING_TYPE = 'application/x-skysa-drawing';
 
 const SHUT: ReadonlySet<string> = new Set();
 
-/** What the tree is asking of the user, one thing at a time. */
 type Asking =
 	| Readonly<{ kind: 'new'; parent: string }>
 	| Readonly<{ kind: 'rename'; path: string }>
 	| Readonly<{ kind: 'delete'; path: string }>
 	| Readonly<{ kind: 'move'; path: string }>;
 
-/** The rows the keys walk, in the order they are drawn. */
 const rowsIn = (nav: HTMLElement | null): HTMLElement[] => [
 	...(nav?.querySelectorAll<HTMLElement>('.folder-row') ?? []),
 ];
@@ -68,7 +66,6 @@ const rowsIn = (nav: HTMLElement | null): HTMLElement[] => [
 const carries = (event: DragEvent, type: string): boolean =>
 	event.dataTransfer.types.includes(type);
 
-/** Where a drag lands, if it can: a folder not into itself, nor where it is. */
 const dropAllowed = (event: DragEvent, dragged: string | undefined, target: string): boolean =>
 	carries(event, DRAWING_TYPE) ||
 	(carries(event, FOLDER_TYPE) &&
@@ -96,7 +93,6 @@ export interface DropTarget {
 	readonly onDrop: (event: DragEvent) => void;
 }
 
-/** What every row of the tree reads: the tree's state and its handlers. */
 interface Tree {
 	readonly open: ReadonlySet<string>;
 	readonly asking: Asking | undefined;
@@ -106,11 +102,7 @@ interface Tree {
 	readonly setFolderOpen: (path: string, isOpen: boolean) => void;
 	readonly pin: (path: string, pin: FolderPin | undefined) => void;
 	readonly done: () => void;
-	/** Rename or Delete put away, the focus back on the row they were asked of. */
 	readonly cancel: (path: string) => void;
-	/** The row the focus goes back to as it is drawn again, once. */
-	readonly refocus: string | undefined;
-	readonly refocused: () => void;
 	readonly rename: (path: string, name: string) => void;
 	readonly remove: (path: string) => void;
 	readonly create: (parent: string, name: string) => void;
@@ -130,8 +122,6 @@ const TreeContext = createContext<Tree>({
 	pin: () => undefined,
 	done: () => undefined,
 	cancel: () => undefined,
-	refocus: undefined,
-	refocused: () => undefined,
 	rename: () => undefined,
 	remove: () => undefined,
 	create: () => undefined,
@@ -146,7 +136,6 @@ const TreeContext = createContext<Tree>({
 	setDragged: () => undefined,
 });
 
-/** A row's `⋯` menu: what can be done to the folder, its pins as they stand. */
 const menuOf = (
 	node: FolderNode,
 	setAsking: (asking: Asking) => void,
@@ -199,32 +188,13 @@ const menuOf = (
 	},
 ];
 
-/** A folder's row as it stands: its chevron, its name and count, and its menu. */
 const FolderItem = ({
 	node,
 	depth,
 	isOpen,
 }: Readonly<{ node: FolderNode; depth: number; isOpen: boolean }>) => {
-	const {
-		folderPath,
-		setAsking,
-		setFolderOpen,
-		pin,
-		dropTarget,
-		onOpen,
-		onRowKey,
-		setDragged,
-		refocus,
-		refocused,
-	} = useContext(TreeContext);
-	const row = useRef<HTMLButtonElement>(null);
-	// Drawn again where Rename or Delete was, put away: the focus they had
-	// comes back here, not to the top of the page.
-	useEffect(() => {
-		if (refocus !== node.path) return;
-		row.current?.focus();
-		refocused();
-	}, [refocus, node.path, refocused]);
+	const { folderPath, setAsking, setFolderOpen, pin, dropTarget, onOpen, onRowKey, setDragged } =
+		useContext(TreeContext);
 	const countId = useId();
 	const pinnedId = useId();
 	const hasChildren = node.children.length > 0;
@@ -253,7 +223,6 @@ const FolderItem = ({
 				</button>
 			)}
 			<button
-				ref={row}
 				type="button"
 				className="folder-row"
 				data-path={node.path}
@@ -367,13 +336,9 @@ export const FolderTree = ({
 	const [dragged, setDragged] = useState<string | undefined>(undefined);
 	const [over, setOver] = useState<string | undefined>(undefined);
 
-	// The folder opened is always reachable: those it is in open, once for
-	// each opening, so shutting one afterwards stays done (skysa-notes'
-	// record 0004). Kept on this device, per source (`store/openFolders.ts`).
 	useEffect(() => {
 		const inside = ancestorPaths(folderPath);
 		if (connectionId === undefined || inside.length === 0) return;
-		// Best effort: a folder left shut is opened by a click.
 		void setFoldersOpen(db, connectionId, inside, true).catch(() => undefined);
 	}, [db, connectionId, folderPath]);
 
@@ -392,14 +357,13 @@ export const FolderTree = ({
 		setRefused(undefined);
 	};
 
-	const [refocus, setRefocus] = useState<string | undefined>(undefined);
 	const cancel = (path: string) => {
-		done();
-		setRefocus(path);
+		flushSync(done);
+		rowsIn(nav.current)
+			.find((row) => row.dataset.path === path)
+			?.focus();
 	};
-	const refocused = useCallback(() => setRefocus(undefined), []);
 
-	/** Said in the form where one is open, and under the tree where none is. */
 	const failed = (error: unknown, name: string, inForm: boolean) => {
 		const words =
 			error instanceof FolderExistsError
@@ -409,7 +373,6 @@ export const FolderTree = ({
 		else setSaid(words);
 	};
 
-	/** The open folder, where a folder it is in has moved. */
 	const follow = (from: string, to: string) => {
 		if (isWithin(folderPath, from)) onOpen(rebasePath(folderPath, from, to));
 	};
@@ -473,7 +436,6 @@ export const FolderTree = ({
 		);
 	};
 
-	/** A drop onto `target`: a folder moved into it, or a drawing. */
 	const dropTarget = (target: string): DropTarget => ({
 		over: over === target,
 		onDragOver: (event) => {
@@ -554,8 +516,6 @@ export const FolderTree = ({
 		pin,
 		done,
 		cancel,
-		refocus,
-		refocused,
 		rename,
 		remove,
 		create,

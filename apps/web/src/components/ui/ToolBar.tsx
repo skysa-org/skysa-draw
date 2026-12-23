@@ -1,20 +1,14 @@
-import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react';
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useRef } from 'react';
 
 import { classes } from './classes.js';
 
 export type Orientation = 'horizontal' | 'vertical';
 
-/** The arrow keys that move along a bar, by the way it runs. */
 const ARROWS = {
 	horizontal: { next: 'ArrowRight', previous: 'ArrowLeft' },
 	vertical: { next: 'ArrowDown', previous: 'ArrowUp' },
 } as const;
 
-/**
- * The buttons the arrow keys move among: a disabled one is passed over, and
- * so is the item of a menu open in the bar, or the option of a select's
- * list, whose arrows are the list's own. A select's button is one of them.
- */
 const enabledButtons = (bar: HTMLElement): HTMLButtonElement[] => [
 	...bar.querySelectorAll<HTMLButtonElement>(
 		'button:not(:disabled):not([role^="menuitem"]):not([role="option"])'
@@ -30,13 +24,11 @@ const enabledButtons = (bar: HTMLElement): HTMLButtonElement[] => [
 export const ToolBarRule = ({ orientation }: Readonly<{ orientation: Orientation }>) => (
 	<span
 		role="separator"
-		// A rule runs across the bar it is in.
 		aria-orientation={orientation === 'horizontal' ? 'vertical' : 'horizontal'}
 		className="toolbar-rule"
 	/>
 );
 
-/** Where a key moves focus from `at` among `count` buttons, wrapping at the ends. */
 const moveTo = (
 	key: string,
 	orientation: Orientation,
@@ -50,12 +42,6 @@ const moveTo = (
 	return undefined;
 };
 
-/**
- * One tab stop for the whole bar: the button focused, else the one focused
- * last, else the first. The others are reached with the arrow keys, not Tab.
- * Written on the buttons themselves, since they are the caller's and arrive
- * as children.
- */
 const rove = (bar: HTMLElement, preferred: readonly (Element | null)[]) => {
 	const buttons = enabledButtons(bar);
 	const stop =
@@ -87,29 +73,30 @@ export const ToolBar = ({
 	children: ReactNode;
 	className?: string;
 }) => {
-	const ref = useRef<HTMLDivElement>(null);
-	// The button the bar's tab stop goes back to when focus comes in again.
 	const last = useRef<Element | null>(null);
 
-	// After every render, since the children, and which of them is disabled,
-	// may have changed with it.
-	useEffect(() => {
-		if (ref.current !== null) rove(ref.current, [document.activeElement, last.current]);
-	});
+	const ref = useCallback((bar: HTMLDivElement) => {
+		const again = () => {
+			rove(bar, [document.activeElement, last.current]);
+		};
+		again();
+		const observer = new MutationObserver(again);
+		observer.observe(bar, { subtree: true, childList: true, attributeFilter: ['disabled'] });
+		return () => {
+			observer.disconnect();
+		};
+	}, []);
 
-	// Focus coming to one of the buttons makes it the stop; coming to some
-	// other control in the bar leaves the stop where it was.
 	const onFocus = (event: FocusEvent<HTMLDivElement>) => {
-		if (ref.current === null) return;
 		const focused: EventTarget = event.target;
-		const button = enabledButtons(ref.current).find((each) => each === focused);
+		const button = enabledButtons(event.currentTarget).find((each) => each === focused);
 		if (button !== undefined) last.current = button;
-		rove(ref.current, [last.current]);
+		rove(event.currentTarget, [last.current]);
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		const bar = ref.current;
-		if (bar === null || event.defaultPrevented) return;
+		const bar = event.currentTarget;
+		if (event.defaultPrevented) return;
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
 		const buttons = enabledButtons(bar);
 		const at = buttons.findIndex((button) => button === event.target);

@@ -7,13 +7,6 @@ import {
 	releaseCanvas,
 } from '../../src/drawing/pictures/encode.js';
 
-/**
- * Pictures on the page's thread (`pictures/encode.ts`): an `href` decoded
- * through an `<img>` that never enters the page, and a canvas encoded to a
- * blob or a PNG `data:` URL. jsdom neither decodes nor encodes, so `decode`
- * and `toBlob` are stubbed; `FileReader` is jsdom's own.
- */
-
 let encodes = true;
 let decodes = true;
 let throws = false;

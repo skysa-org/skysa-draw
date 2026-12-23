@@ -1,11 +1,6 @@
-import {
-	type ChangeEvent,
-	type KeyboardEvent,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from 'react';
+import { type ChangeEvent, type KeyboardEvent, type RefObject, useRef, useState } from 'react';
+
+import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 
 /**
  * A name typed in place: a source's (`RenameField`), a folder's
@@ -40,28 +35,15 @@ export const useNameField = ({
 	stopKeys = 'escape',
 }: Readonly<{
 	initial: string;
-	/** Escape, outside a composition. */
 	onCancel: () => void;
-	/** Enter, where the field is not in a form that hears it as a submit. */
 	onEnter?: () => void;
-	/** Focused, with its text selected, as it appears. */
 	takeFocus?: boolean;
-	/**
-	 * Which keys stay the field's: Escape alone, so the panel around it does
-	 * not close as well; every key, where the row around it reads Delete, the
-	 * arrows and the letters as its own; or none, where what is around it goes
-	 * by the Escape being marked as handled (`PathBar`).
-	 */
 	stopKeys?: 'escape' | 'all' | 'none';
 }>): NameField => {
 	const ref = useRef<HTMLInputElement>(null);
 	const [value, setValue] = useState(initial);
 	const settled = useRef(false);
-	useEffect(() => {
-		if (!takeFocus) return;
-		ref.current?.focus();
-		ref.current?.select();
-	}, [takeFocus]);
+	useFocusOnMount(ref, { enabled: takeFocus, select: true });
 	const settle = (): boolean => {
 		if (settled.current) return false;
 		settled.current = true;

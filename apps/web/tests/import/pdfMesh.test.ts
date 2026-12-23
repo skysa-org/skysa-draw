@@ -2,16 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { MESH_LIMITS, meshPainting } from '../../src/import/pdf/mesh.js';
 
-/** A mesh or function shading painted as a picture, without a canvas. */
-
-/** A mesh painted, every batch of it. */
 const meshPixels = (value: unknown) => {
 	const painting = meshPainting(value);
 	painting?.batches.forEach(painting.paint);
 	return painting?.pixels;
 };
 
-/** A mesh as pdf.js describes it: corners, three a triangle, each `[x, y, r, g, b]`. */
 const mesh = (...corners: ReadonlyArray<readonly [number, number, number, number, number]>) => [
 	'Mesh',
 	4,
@@ -34,7 +30,6 @@ const pixelAt = (
 describe('a mesh painted as a picture', () => {
 	const red = [255, 0, 0] as const;
 	const blue = [0, 0, 255] as const;
-	// A square, 100 units, of two triangles: red at the left, blue at the right.
 	const square = mesh(
 		[0, 0, ...red],
 		[100, 0, ...blue],
@@ -84,7 +79,6 @@ describe('a mesh painted as a picture', () => {
 	});
 
 	it('counts what painting it costs, and paints it in batches of no more than a batch’s cost', () => {
-		// A function shading at its finest: 512 × 512 squares of two triangles, over a picture 1,024 across.
 		const grid = 512;
 		const corners = Array.from({ length: grid * grid }, (_, at) => {
 			const [x, y] = [at % grid, Math.floor(at / grid)];
@@ -112,7 +106,6 @@ describe('a mesh painted as a picture', () => {
 		expect(painting.batches.at(-1)?.[1]).toBe(grid * grid * 2);
 		painting.batches.forEach(painting.paint);
 		expect(painting.pixels.data.every((byte) => byte === 200 || byte === 255)).toBe(true);
-		// A thousand triangles each over the whole picture cost far more than a page's meshes may.
 		const big = meshPainting(
 			mesh(
 				...Array.from({ length: 1_000 }, () => [
@@ -123,7 +116,6 @@ describe('a mesh painted as a picture', () => {
 			)
 		);
 		expect(big?.work).toBeGreaterThan(MESH_LIMITS.work);
-		// Nor are more triangles than that looked at one by one.
 		const counted = (MESH_LIMITS.triangles + 1) * 3;
 		expect(
 			meshPainting([

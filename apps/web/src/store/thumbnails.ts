@@ -1,20 +1,5 @@
 import type { DrawDatabase } from './db.js';
 
-/**
- * The library's pictures' texts let go of with the drawings they were made
- * from (docs/decisions/0010-the-address-and-thumbnails.md, "Thumbnails"): a
- * thumbnail's text is a drawing's text less its large pictures, so once a
- * source leaves the device, the texts made of its drawings go too, from the
- * database's `thumbnails` table and from every page's memory of them
- * (`components/list/thumbnailTexts.ts`).
- *
- * Swept after the source's removal has committed, in a transaction of its
- * own, rather than inside it: the table is no source's (`store/scopes.ts`),
- * and a sweep that failed would otherwise undo the disconnect. A text is kept
- * while any drawing on the device, in any source, still has the hash it was
- * made from, found by the drawings' `contentHash` index.
- */
-
 /** What a page keeps of thumbnail texts, which a sweep asks and tells. */
 export type ThumbnailMemory = Readonly<{
 	/** The hashes it holds a text for. */
@@ -57,6 +42,6 @@ export const sweepThumbnails = async (db: DrawDatabase): Promise<void> => {
 			page.forget(dead);
 		});
 	} catch {
-		// Left for the next sweep.
+		return undefined;
 	}
 };

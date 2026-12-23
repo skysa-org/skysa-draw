@@ -40,7 +40,6 @@ export const createVectorBehaviors = ({
 	wand: createWand(measure),
 });
 
-/** The tools that are built, of those named: a stub that is not yet is left out. */
 const defined = (behaviors: Readonly<Record<string, ToolBehavior | undefined>>): Behaviors =>
 	Object.fromEntries(Object.entries(behaviors).filter(([, each]) => each !== undefined));
 

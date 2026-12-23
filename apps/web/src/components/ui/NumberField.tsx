@@ -24,7 +24,6 @@ export const NumberField = ({
 	signed = false,
 }: Readonly<{
 	label: string;
-	/** The text in the field. */
 	value: string;
 	onChange: (text: string) => void;
 	unit?: string;

@@ -32,11 +32,11 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@skysa/protocol": "1.1.0",
-		"@skysa/storage": "1.1.0"
+		"@skysa/protocol": "1.2.1",
+		"@skysa/storage": "1.2.1"
 	},
 	"devDependencies": {
-		"@skysa/sync": "1.1.0",
+		"@skysa/sync": "1.2.1",
 		"@types/node": "catalog:",
 		"vitest": "catalog:"
 	}

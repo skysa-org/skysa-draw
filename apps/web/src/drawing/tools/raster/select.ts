@@ -10,40 +10,18 @@ import { guardedLayer } from './guard.js';
 import { createAreaMove } from './move.js';
 import type { Point } from './pixels.js';
 
-/**
- * Select on a raster layer (docs/decisions/0004-the-interface.md): with an
- * area that reaches the layer, or pixels still afloat from the last move,
- * the drag moves the area's pixels (`move.ts`), as Photoshop's move tool
- * does; otherwise the layer moves as a whole, as a `transform` on its `<g>`,
- * never a resample (docs/ARCHITECTURE.md §7, "The editor"). That drag changes
- * the attribute live; at its end the original is put back and the move is
- * executed as a command, so the history holds the layer before and after and
- * nothing else. The drag snaps the layer to the canvas and to the other
- * layers (`snap.ts`). A clipped layer's clip stays where the layer below
- * is, live and in the command (`previewClips`, `keepingClips`). Resize and
- * rotate of a raster layer are not here yet.
- */
-
 interface Move {
 	readonly layerId: string;
 	readonly start: Point;
-	/** The `transform` as it was, or `null` for none. */
 	readonly original: string | null;
-	/** The layer's clip, kept as the drag goes. */
 	readonly clips: ClipPreview;
 }
 
-/** How far the drag has taken the pointer, in the root's units. */
 const offsetOf = (move: Move, sample: Point): Offset => [
 	sample.x - move.start.x,
 	sample.y - move.start.y,
 ];
 
-/**
- * The transform the drag gives the layer, from its offset in the root's
- * units: a translation in front of the original, in the units of the layer's
- * parent, as the move of layers whole writes it (`movedTransform`).
- */
 const movedTo = (
 	context: ToolContext,
 	element: SVGGraphicsElement,
@@ -64,7 +42,6 @@ export const createSelect = (extentOf?: ExtentOf): ToolBehavior => {
 	const area = createAreaMove();
 	const snap = createDragSnap(extentOf);
 
-	/** The attribute as it was before the drag, back on the live element, and its clip. */
 	const restore = (element: Element | undefined, move: Move): void => {
 		move.clips.putBack();
 		if (element !== undefined) setTransform(element, move.original);
@@ -101,12 +78,9 @@ export const createSelect = (extentOf?: ExtentOf): ToolBehavior => {
 			active.current = undefined;
 			const offset = snap.end(context, sample, offsetOf(move, sample));
 			const element = context.document.layer(move.layerId);
-			// Back to the original before the command runs: `editLayer` reads the
-			// layer before and after its change, and the live drag was not a change.
 			restore(element, move);
 			if (element === undefined) return;
 			const final = movedTo(context, element, move, offset);
-			// A click, or a drag back to where it began, moved nothing.
 			if (final === translated(move.original, 0, 0)) return;
 			context.document.execute(
 				keepingClips(

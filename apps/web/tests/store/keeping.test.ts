@@ -8,18 +8,11 @@ import {
 } from '../../src/store/keeping.js';
 import { freshDatabase } from '../support/db.js';
 
-/**
- * Asking the browser to keep the store, through the seam that stands in for
- * `navigator.storage` — which jsdom does not have, and which in a real browser
- * would put a prompt in front of a test.
- */
-
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
 
-/** A browser that has decided `already`, and answers a request with `answer`. */
 const browser = (already: boolean, answer = false) => {
 	const kept = { current: already };
 	const keeper = {
@@ -54,10 +47,25 @@ describe('asking the browser to keep the store', () => {
 
 		expect(keeper.persist).toHaveBeenCalledTimes(1);
 		expect(keeping.state()).toBe('not-kept');
-		// Remembered on the device, so a reload does not ask again either.
 		expect(await db.prefs.get(KEEP_ASKED_KEY)).toBeDefined();
 		await createKeeping(() => keeper).ask(db, 'first-drawing');
 		expect(keeper.persist).toHaveBeenCalledTimes(1);
+	});
+
+	it('counts a first-drawing request the user never answered as asked', async () => {
+		const db = freshDatabase();
+		const keeper = {
+			persisted: vi.fn(() => Promise.resolve(false)),
+			persist: vi.fn(() => new Promise<boolean>(() => undefined)),
+		} satisfies StorageKeeper;
+		const keeping = createKeeping(() => keeper);
+
+		void keeping.ask(db, 'first-drawing');
+		await vi.waitFor(() => expect(keeper.persist).toHaveBeenCalledTimes(1));
+		await keeping.ask(db, 'first-drawing');
+
+		expect(keeper.persist).toHaveBeenCalledTimes(1);
+		expect(keeping.state()).toBe('not-kept');
 	});
 
 	it('asks again once the app is installed, whatever it said before', async () => {
@@ -83,7 +91,6 @@ describe('asking the browser to keep the store', () => {
 
 		expect(keeper.persist).not.toHaveBeenCalled();
 		expect(keeping.state()).toBe('kept');
-		// Nor does it spend the one request a first drawing gets.
 		expect(await db.prefs.get(KEEP_ASKED_KEY)).toBeUndefined();
 	});
 
@@ -113,7 +120,6 @@ describe('asking the browser to keep the store', () => {
 		const db = freshDatabase();
 		const keeper = browser(false, true);
 		const keeping = createKeeping(() => keeper);
-		// A full disk: the case this whole module is about.
 		vi.spyOn(db.prefs, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'));
 
 		await expect(keeping.ask(db, 'first-drawing')).resolves.toBeUndefined();
@@ -167,6 +173,36 @@ describe('finding out whether the store is kept', () => {
 	});
 });
 
+describe('looking at whether the store is kept', () => {
+	it('finds out as the first look begins, and again as the tab comes back into view', async () => {
+		const keeper = browser(false);
+		const keeping = createKeeping(() => keeper);
+		const adding = vi.spyOn(document, 'addEventListener');
+		const removing = vi.spyOn(document, 'removeEventListener');
+
+		const first = keeping.subscribe(() => undefined);
+		const second = keeping.subscribe(() => undefined);
+		await vi.waitFor(() => {
+			expect(keeping.state()).toBe('not-kept');
+		});
+		expect(keeper.persisted).toHaveBeenCalledTimes(1);
+		expect(adding.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+
+		keeper.persisted.mockImplementation(() => Promise.resolve(true));
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.waitFor(() => {
+			expect(keeping.state()).toBe('kept');
+		});
+
+		first();
+		expect(removing.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(0);
+		second();
+		expect(removing.mock.calls.filter(([type]) => type === 'visibilitychange')).toHaveLength(1);
+		document.dispatchEvent(new Event('visibilitychange'));
+		expect(keeper.persisted).toHaveBeenCalledTimes(2);
+	});
+});
+
 describe("the browser's own", () => {
 	it('is nothing where there is no `navigator.storage`, as in jsdom', () => {
 		expect(browserKeeper()).toBeUndefined();
@@ -185,9 +221,6 @@ describe("the browser's own", () => {
 		vi.stubGlobal('navigator', { storage });
 		const keeper = browserKeeper();
 		expect(keeper).toBeDefined();
-		// Taken off the keeper and called alone, as a caller is free to: the
-		// real `StorageManager` throws "Illegal invocation" unless called on
-		// itself.
 		const { persisted, persist } = keeper ?? expect.unreachable();
 
 		expect(await persisted()).toBe(true);

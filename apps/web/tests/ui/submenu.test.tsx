@@ -10,26 +10,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContextMenu, type MenuPoint } from '../../src/components/ui/ContextMenu.js';
 import { Menu, type MenuItem } from '../../src/components/ui/Menu.js';
 
-/**
- * An item's submenu (`MenuItem.submenu`), in a button's menu and in a menu at
- * a point alike, after the WAI-ARIA menu pattern's submenus: the item says it
- * has a menu and whether it is open; the arrow toward the end of the line,
- * Enter, Space and a press open it with the focus on its first item, and a
- * mouse resting on the item opens it after a moment; the arrow back and
- * Escape close it alone, the focus back on its item; a choice in it closes
- * every list and then acts; Tab and a press outside close everything.
- */
-
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
-/** Who has the focus: a control by its name, an item by its text. */
 const focused = () =>
 	document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '';
 
-/** Photoshop's Image menu, cut down: its rotation a submenu, its Mode one that cannot open now. */
 const makeItems = (journal: string[], extra: Readonly<Record<string, Partial<MenuItem>>> = {}) => {
 	const item = (id: string, own: Partial<MenuItem> = {}): MenuItem => ({
 		id,
@@ -72,7 +60,6 @@ const parentItem = () => screen.getByRole('menuitem', { name: 'Image rotation' }
 const submenu = () => screen.getByRole('menu', { name: 'Image rotation' });
 const noSubmenu = () => screen.queryByRole('menu', { name: 'Image rotation' });
 
-/** The editor's canvas, as far as a menu at a point sees it. */
 const Canvas = ({ items, journal }: { items: readonly MenuItem[]; journal: string[] }) => {
 	const [at, setAt] = useState<MenuPoint | undefined>(undefined);
 	return (
@@ -124,7 +111,6 @@ describe('A submenu in a button’s menu', () => {
 		expect(item.hasAttribute('aria-controls')).toBe(false);
 		expect(item.querySelector('.menu-item-more')?.getAttribute('aria-hidden')).toBe('true');
 		expect(item.querySelector('.menu-item-more svg')).not.toBeNull();
-		// An item without one says nothing of a menu.
 		const trim = screen.getByRole('menuitem', { name: 'Trim…' });
 		expect(trim.hasAttribute('aria-haspopup')).toBe(false);
 		expect(trim.hasAttribute('aria-expanded')).toBe(false);
@@ -142,7 +128,6 @@ describe('A submenu in a button’s menu', () => {
 		const { trigger } = renderMenu();
 		await user.click(trigger);
 		expect(focused()).toBe('Image size…Ctrl+Alt+I');
-		// ArrowRight on an item with no submenu does nothing.
 		await user.keyboard('{ArrowRight}');
 		expect(focused()).toBe('Image size…Ctrl+Alt+I');
 		expect(screen.getAllByRole('menu')).toHaveLength(1);
@@ -208,7 +193,6 @@ describe('A submenu in a button’s menu', () => {
 		expect(focused()).toBe('180°');
 		await user.keyboard('{End}');
 		expect(focused()).toBe('Flip canvas vertical');
-		// Neither the arrow into a submenu nor the menu's own keys leave it.
 		await user.keyboard('{ArrowRight}');
 		expect(focused()).toBe('Flip canvas vertical');
 
@@ -255,7 +239,6 @@ describe('A submenu in a button’s menu', () => {
 		await user.click(parentItem());
 		expect(submenu()).toBeDefined();
 		expect(focused()).toBe('180°');
-		// A second press keeps it open.
 		await user.click(parentItem());
 		expect(submenu()).toBeDefined();
 		expect(journal).toEqual([]);
@@ -570,7 +553,6 @@ describe('A submenu in a menu at a point', () => {
 	});
 });
 
-/** A box on the page, as `getBoundingClientRect` gives it. */
 const box = (left: number, top: number, width: number, height: number) => ({
 	x: left,
 	y: top,
@@ -584,11 +566,6 @@ const box = (left: number, top: number, width: number, height: number) => ({
 });
 
 describe('Where a submenu goes', () => {
-	/**
-	 * A window `width` by `height`, a submenu 200 by `menuHeight` in it, and
-	 * the menu it opens from at `left`, `menuWidth` wide, with its rotation
-	 * item at `itemTop`.
-	 */
 	const lay = (
 		width: number,
 		height: number,

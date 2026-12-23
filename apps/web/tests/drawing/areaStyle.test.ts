@@ -33,25 +33,12 @@ import {
 	toolContext,
 } from './support/tools.js';
 
-/**
- * The area's inverse and feather (docs/decisions/0004-the-interface.md, "The
- * context menu"; docs/ARCHITECTURE.md §7, "Tools") through every raster
- * write: the brush's commit and its live preview, Delete, Fill, the fill
- * tool's flood. Against a real document and a fake canvas that composites
- * (`fakeCanvas.ts`), so what is checked is the pixels written into the
- * layer's `<image>`, read back from its `href`. The fake samples a pixel at
- * its center, so a hard edge has no anti-aliasing here, and its blur is an
- * exact Gaussian, which a browser's need not be.
- */
-
 const RED = [255, 0, 0, 255];
 const CLEAR = [0, 0, 0, 0];
 
-/** A picture the canvas's size, red where `inside` says, transparent elsewhere. */
 const redWhere = (inside: (x: number, y: number) => boolean = () => true): string =>
 	registerPicture(40, 30, (x, y) => (inside(x, y) ? [255, 0, 0, 255] : [0, 0, 0, 0]));
 
-/** A square hole from (10, 5) to (30, 25), as the marquee writes it. */
 const SQUARE = 'M 10 5 L 30 5 L 30 25 L 10 25 Z';
 
 type Fake = Readonly<{
@@ -60,7 +47,6 @@ type Fake = Readonly<{
 	labels: string[];
 	notices: string[];
 	screen: HTMLCanvasElement;
-	/** The `href` of `layer-2`'s picture now. */
 	href: () => string | null | undefined;
 }>;
 
@@ -72,7 +58,6 @@ type Setup = Readonly<{
 }>;
 
 const createFake = (setup: Setup = {}): Fake => {
-	// The canvas is 40 × 30; `layer-2` is a raster layer, with a picture where given.
 	const { document: editor, labels } = openRecording(
 		rasterDrawing({ picture: setup.picture, attributes: setup.layerAttributes })
 	);
@@ -114,7 +99,6 @@ const tool = (name: ToolId): ToolBehavior => {
 	return behavior;
 };
 
-/** A stroke from the first point to the last, through the rest. */
 const stroke = (
 	behavior: ToolBehavior,
 	context: ToolContext,
@@ -151,8 +135,6 @@ describe('the area’s mask', () => {
 	});
 
 	it('covers the canvas outside the outline for an inverse, overlapping subpaths and all', () => {
-		// Two squares that overlap, where `nonzero` winds twice: a clip of the
-		// canvas with them reversed would leave the overlap selected.
 		const overlapping = `${SQUARE} M 20 10 L 35 10 L 35 20 L 20 20 Z`;
 		const mask = maskOf(createFake({ region: inverse(overlapping) }));
 		expect(mask.at(5, 15)[3]).toBe(255);
@@ -172,7 +154,6 @@ describe('the area’s mask', () => {
 			`<image xmlns="${SVG_NAMESPACE}" href="${picture}" x="-10" y="0" width="60" height="30" preserveAspectRatio="none"/>`
 		);
 		const mask = maskOf(fake);
-		// Pixel 5 is user unit -5, left of the canvas; 15 is unit 5, on it.
 		expect(mask.at(5, 15)[3]).toBe(0);
 		expect(mask.at(15, 15)[3]).toBe(255);
 		expect(mask.at(55, 15)[3]).toBe(0);
@@ -183,7 +164,6 @@ describe('the area’s mask', () => {
 		expect(mask.named('fill')[0]?.filter).toBe('blur(2px)');
 		const alphaAt = (x: number): number => mask.at(x, 15)[3] ?? 0;
 		expect(alphaAt(20)).toBe(255);
-		// The outline is at 10; pixel 10's center is half a unit inside it.
 		expect(alphaAt(10)).toBeGreaterThan(128);
 		expect(alphaAt(10)).toBeLessThan(180);
 		expect(alphaAt(9)).toBeLessThan(128);

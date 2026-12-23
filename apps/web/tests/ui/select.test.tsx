@@ -7,12 +7,6 @@ import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { Select } from '../../src/components/ui/Select.js';
 import { ToolBar } from '../../src/components/ui/ToolBar.js';
 
-/**
- * One of a few named choices (docs/ARCHITECTURE.md §7, "The interface"): a
- * drop menu's list under a button, after the WAI-ARIA select-only combobox
- * pattern, named by its label, giving back the caller's own value.
- */
-
 type Blend = 'normal' | 'multiply' | 'screen' | 'soft-light' | 'saturation';
 
 const OPTIONS: readonly { value: Blend; label: string }[] = [
@@ -23,7 +17,6 @@ const OPTIONS: readonly { value: Blend; label: string }[] = [
 	{ value: 'saturation', label: 'Saturation' },
 ];
 
-/** A select that keeps what is chosen, as its callers do. */
 const Kept = ({
 	initial = 'multiply',
 	onChange,
@@ -203,20 +196,17 @@ describe('Select', () => {
 			await user.click(trigger);
 			await user.keyboard('s');
 			expect(focused()).toBe('Screen');
-			// The same letter again goes on to the next with it.
 			await user.keyboard('s');
 			expect(focused()).toBe('Soft light');
 			await user.keyboard('s');
 			expect(focused()).toBe('Saturation');
 			vi.advanceTimersByTime(1000);
-			// Letters typed together are one search, a space among them.
 			await user.keyboard('soft l');
 			expect(focused()).toBe('Soft light');
 			expect(screen.getByRole('listbox')).toBeDefined();
 			vi.advanceTimersByTime(1000);
 			await user.keyboard('m');
 			expect(focused()).toBe('Multiply');
-			// A space, with no search under way, chooses.
 			vi.advanceTimersByTime(1000);
 			await user.keyboard(' ');
 			expect(screen.queryByRole('listbox')).toBeNull();
@@ -265,7 +255,6 @@ describe('Select', () => {
 	});
 });
 
-/** A drawer the test opens, holding what it is given, as the frame's dialogs are. */
 const InDialog = ({ children }: Readonly<{ children: ReactNode }>) => {
 	const [open, setOpen] = useState(true);
 	return (
@@ -291,7 +280,6 @@ describe('Select in a dialog', () => {
 		expect(screen.getByRole('dialog', { name: 'Export' })).toBeDefined();
 		expect(document.activeElement).toBe(trigger);
 
-		// Closed, Escape is the dialog's again.
 		fireEvent.keyDown(trigger, { key: 'Escape' });
 		expect(screen.queryByRole('dialog', { name: 'Export' })).toBeNull();
 	});

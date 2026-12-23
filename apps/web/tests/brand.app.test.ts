@@ -7,13 +7,6 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_BRAND } from '../pwaApp.js';
 
-/**
- * This app's own brand, which it builds with when a deployment names none
- * (`DEFAULT_BRAND` in `pwaApp.ts`). How a brand file is read and checked is
- * the kit's (`@skysa/pwa`).
- */
-
-// The schema is named apart: its path is the kit's package, which is no one's brand.
 const { $schema: schema, ...defaults } = JSON.parse(readFileSync(DEFAULT_BRAND, 'utf8')) as Record<
 	string,
 	unknown
@@ -36,7 +29,6 @@ describe('the default brand', () => {
 	});
 
 	it('has all six icons, at their sizes', () => {
-		// The kit's loader refuses a brand missing one, or with one at the wrong size.
 		expect(() => loadBrand(DEFAULT_BRAND)).not.toThrow();
 	});
 

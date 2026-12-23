@@ -11,8 +11,6 @@ import { isLive } from '../../src/store/rowStates.js';
 import { freshDatabase } from '../support/db.js';
 import { fileOf, PNG, SVG } from './fixtures.js';
 
-/** The library's Import, and files dropped on it (docs/ARCHITECTURE.md §7, "Import"). */
-
 const liveDrawings = async (db: DrawDatabase) => (await db.drawings.toArray()).filter(isLive);
 
 const renderList = () => {
@@ -65,7 +63,6 @@ describe('the library’s Import', () => {
 	it('says which formats it opens when a file is none of them, and opens nothing', async () => {
 		const { db, onOpen, picker } = renderList();
 
-		// `upload` would drop a file its `accept` leaves out: a drop can bring any.
 		fireEvent.change(picker, {
 			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
 		});

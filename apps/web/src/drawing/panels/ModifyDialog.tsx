@@ -16,40 +16,6 @@ import {
 } from '../tools/raster/areaOps.js';
 import type { Region } from '../tools/types.js';
 
-/**
- * Modify… (docs/decisions/0004-the-interface.md, "The context menu"):
- * Photoshop's Select > Modify in one dialog rather than five. The five ways
- * are rows to press, as Fill…'s contents are, each with a line on what it
- * does; then the radius, a slider for the hand and a number field for the
- * exact value, in the drawing's units, named as Photoshop names it in that
- * way's own dialog, and kept to that way's range. Apply, or Enter, makes the
- * area `modifyArea` makes of it on the drawing's canvas and closes, none where
- * nothing is left; Cancel, Escape or a tap beside it leave the area as it
- * was. The focus starts on the way chosen. The form is every dialog's
- * (`DialogForm`).
- *
- * It starts each time at what was last applied, for the page's life, as
- * Photoshop's dialogs do, or at the way it was opened for (Shift F6 opens it
- * at Feather): the memory is this module's (`lastApplied`), written on Apply
- * alone, so a Cancel forgets nothing. One radius serves the four ways that
- * change the outline, and a way with a smaller range shows it at that range's
- * end without forgetting it, so going back to the way before finds it as it
- * was. Feather's is the area's own feather, which it sets rather than changes
- * by, as the area holds one: 0 is a hard edge. In a sheet on compact and a
- * drawer elsewhere, as the frame places it.
- *
- * The four ways that change the outline work through every corner of it,
- * which on a large area of many corners, a magic wand's, holds the page a
- * while: the dialog closes at once, and the area is made and set under the
- * frame's indicator (`components/ui/Applying.tsx`), which shows once that
- * takes a while. Feather only sets the area's own feather, and is done
- * plainly.
- */
-
-/**
- * In the order the dialog lists them: the two that grow and shrink, the two
- * that reshape, then the edge's fade, last as in Photoshop's submenu.
- */
 const WAYS: readonly AreaModify[] = ['expand', 'contract', 'smooth', 'border', 'feather'];
 
 const WORDS = {
@@ -85,29 +51,19 @@ const WORDS = {
 	},
 } as const;
 
-/** What the dialog asks, as the user last applied it. */
 type ModifyChoices = Readonly<{
 	how: AreaModify;
-	/**
-	 * The four outline ways' radius, in user units, as the user last set it,
-	 * which a way with a smaller range shows at its end.
-	 */
 	radius: number;
 }>;
 
-/** What the open dialog holds: the choices, and the feather it would set. */
 type FormChoices = ModifyChoices & Readonly<{ feather: number }>;
 
-/** The first opening: Expand, by the least it takes. */
 const FIRST_CHOICES: ModifyChoices = { how: 'expand', radius: MODIFY_LIMITS.expand.min };
 
-/** The choices last applied, for the page's life: where the next Modify… starts. */
 const lastApplied = cell<ModifyChoices>(FIRST_CHOICES);
 
-/** A value typed, kept to the way's range; a field left empty or unreadable keeps the last. */
 const px = (n: number): string => t('editor.units.px', { n });
 
-/** The form, mounted while the dialog is open, so each opening starts from what was last applied. */
 const ModifyForm = ({
 	region,
 	way,
@@ -196,13 +152,9 @@ export const ModifyDialog = ({
 }: Readonly<{
 	placement: Floating;
 	open: boolean;
-	/** The area the dialog was opened on, which Apply modifies. */
 	region: Region | undefined;
-	/** The way it opens at, where it was asked for one (Shift F6, Feather); else the last applied. */
 	way?: AreaModify;
-	/** The drawing's canvas in user units, which an inverted area is the rest of. */
 	canvas: Box;
-	/** The area Apply made, or none when nothing of it is left. */
 	onApply: (region: Region | undefined) => void;
 	onClose: () => void;
 }>) => (

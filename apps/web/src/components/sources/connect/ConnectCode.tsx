@@ -5,13 +5,17 @@ import {
 	heldConnectCode,
 	heldConnectCodeShown,
 	holdAcceptedCode,
+	setTimer,
+	useLatest,
 	watchConnectCode,
 } from '@skysa/client';
 import { type ConnectGate, MAX_CONNECT_CODE } from '@skysa/protocol';
-import { type RefObject, useEffect, useId, useState } from 'react';
+import { cell } from '@skysa/storage';
+import { type RefObject, useCallback, useId, useSyncExternalStore } from 'react';
 
 import { rich } from '../../../i18n/rich.js';
 import { t } from '../../../i18n/t.js';
+import type { Cancel } from '../../../lib/timers.js';
 
 /**
  * Asks the operator's policy about a code, and holds it — or what the policy
@@ -24,7 +28,6 @@ export const askAbout = async (
 	client: Pick<ApiClient, 'checkConnectCode'>,
 	code: string
 ): Promise<string | undefined> => {
-	// What is said under the field when the code could not be asked about.
 	const notChecked = () => t('sources.code.notChecked');
 	try {
 		const result = await client.checkConnectCode(code);
@@ -39,15 +42,27 @@ export const askAbout = async (
 	}
 };
 
-/** The longest delay `setTimeout` takes as meant; one longer fires at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
-/** What the gate knows of the code it holds: whether it may show it, and until when it is good. */
 interface HeldCode {
 	readonly code: string;
 	readonly until: number;
 	readonly shown: boolean;
 }
+
+const lastHeld = cell<HeldCode | undefined>(undefined);
+
+const heldNow = (): HeldCode | undefined => {
+	const until = connectCodeHeldUntil();
+	const code = until === undefined ? undefined : heldConnectCode();
+	const shown = heldConnectCodeShown();
+	if (code === undefined || until === undefined) return undefined;
+	const last = lastHeld.current;
+	if (last?.code === code && last.until === until && last.shown === shown) return last;
+	const next = { code, until, shown };
+	lastHeld.current = next;
+	return next;
+};
 
 /**
  * The code held for the gate. Read at every render rather than kept, since the
@@ -57,34 +72,41 @@ interface HeldCode {
  * is told which code it was.
  */
 export const useHeldCode = (onLapse: (code: string) => void): HeldCode | undefined => {
-	const until = connectCodeHeldUntil();
-	const code = until === undefined ? undefined : heldConnectCode();
-	const shown = heldConnectCodeShown();
-	const [woken, setWoken] = useState(0);
-	useEffect(
-		() =>
-			watchConnectCode(() => {
-				setWoken((n) => n + 1);
-			}),
-		[]
+	const lapse = useLatest(onLapse);
+	const subscribe = useCallback(
+		(changed: () => void) => {
+			const timer = cell<Cancel | undefined>(undefined);
+			const arm = (): void => {
+				timer.current?.();
+				const held = heldNow();
+				timer.current =
+					held === undefined
+						? undefined
+						: setTimer(
+								() => {
+									changed();
+									if (Date.now() >= held.until) lapse()(held.code);
+									arm();
+								},
+								Math.min(
+									Math.max(0, held.until - Date.now()) + 50,
+									LONGEST_TIMER_MS
+								)
+							);
+			};
+			arm();
+			const unwatch = watchConnectCode(() => {
+				arm();
+				changed();
+			});
+			return () => {
+				unwatch();
+				timer.current?.();
+			};
+		},
+		[lapse]
 	);
-	useEffect(() => {
-		if (code === undefined || until === undefined) return;
-		// A timer longer than a browser can count (2³¹ ms, about 25 days) fires at
-		// once, and a hold may run a year: so it wakes at the most, and is set
-		// again from there (`woken`) until the hold has truly ended.
-		const timer = setTimeout(
-			() => {
-				setWoken((n) => n + 1);
-				if (Date.now() >= until) onLapse(code);
-			},
-			Math.min(Math.max(0, until - Date.now()) + 50, LONGEST_TIMER_MS)
-		);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [code, until, onLapse, woken]);
-	return code === undefined || until === undefined ? undefined : { code, until, shown };
+	return useSyncExternalStore(subscribe, heldNow);
 };
 
 /**
@@ -163,8 +185,6 @@ export const ConnectCodeForm = ({
 						onChange(event.target.value);
 					}}
 				/>
-				{/* Both words, one of them hidden, so the button is as wide as the
-				    longer and the menu does not change width while it asks. */}
 				<button type="submit" className="connect-code-use" disabled={blank}>
 					<span aria-hidden={checking}>{t('sources.code.use')}</span>
 					<span aria-hidden={!checking}>{t('sources.code.checking')}</span>
@@ -177,11 +197,6 @@ export const ConnectCodeForm = ({
 	);
 };
 
-/**
- * The time a held code stops being good, with the day where it is not today,
- * and the year where it is not this one: a hold may run a year, and "Tue,
- * Oct 5" on the Monday before would read as tomorrow.
- */
 const untilFormat = (until: number, now = Date.now()): string =>
 	new Intl.DateTimeFormat(undefined, {
 		...(new Date(until).toDateString() === new Date(now).toDateString()

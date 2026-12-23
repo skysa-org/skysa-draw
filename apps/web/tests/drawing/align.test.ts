@@ -27,18 +27,8 @@ import { IDENTITY_VIEW } from '../../src/drawing/viewport/transform.js';
 import { t } from '../../src/i18n/t.js';
 import { noop, openDrawing } from './support/tools.js';
 
-/**
- * The move tool's alignment (`tools/common/align.ts`): the arithmetic of
- * every alignment and distribution, pure, and the arrangement done to a real
- * document's layers by one command, with the layers' measures given in place
- * of the browser's. jsdom has no SVG geometry, so every layer's parent is
- * read as in the root's units, except where a test gives a group a scale.
- */
-
-/** A picture's bytes, never decoded: the measures are given, and the move writes the layer's `<g>`. */
 const PICTURE = 'data:image/png;base64,cGljdHVyZQ==';
 
-/** Bottom to top: a vector layer, a raster one moved already, and a group of two vector layers. */
 const LAYERS = [
 	'<g id="layer-1" draw:kind="vector"><rect id="ground" x="0" y="0" width="100" height="90"/></g>',
 	`<g id="layer-2" draw:kind="raster" transform="translate(5 0) rotate(10)"><image href="${PICTURE}" x="0" y="0" width="10" height="10" preserveAspectRatio="none"/></g>`,
@@ -57,7 +47,6 @@ type Setup = Readonly<{
 	selected?: readonly Element[];
 }>;
 
-/** The viewport's context for an active layer and the layers chosen, with what it tells the user kept. */
 const contextFor = (editor: EditorDocument, setup: Setup) => {
 	const notify = vi.fn<(message: string) => void>();
 	const selection = observable<readonly Element[]>(setup.selected ?? []);
@@ -81,7 +70,6 @@ const contextFor = (editor: EditorDocument, setup: Setup) => {
 	return { context, notify, selection };
 };
 
-/** Each layer's measure, given; a layer not named paints nothing. */
 const extentOf = (boxes: Readonly<Record<string, Box>>) =>
 	vi.fn<LayerExtent>((id) => Promise.resolve(boxes[id]));
 
@@ -95,14 +83,11 @@ const box = (x: number, y: number, width: number, height: number): Box => ({
 	height,
 });
 
-/** A box along the x axis alone, its y and its height the same for all. */
 const row = (x: number, width: number): Box => box(x, 0, width, 10);
 
-/** Offsets to nine places, and no negative zero, so arithmetic's last bits do not matter. */
 const exact = (offsets: readonly Offset[]): readonly Offset[] =>
 	offsets.map(([dx, dy]) => [Math.round(dx * 1e9) / 1e9 + 0, Math.round(dy * 1e9) / 1e9 + 0]);
 
-/** A box and an offset with the axes swapped, so every case across is checked down too. */
 const transposed = ({ x, y, width, height }: Box): Box => ({
 	x: y,
 	y: x,
@@ -234,10 +219,8 @@ describe('the alignments', () => {
 	});
 });
 
-/** The canvas of the cases across one, from −10 to 200. */
 const WITHIN = box(-10, -50, 210, 100);
 
-/** A distribution across, in the order the boxes came in, and what each moves. */
 type Case = Readonly<{
 	how: Distribution;
 	boxes: readonly Box[];
@@ -245,11 +228,6 @@ type Case = Readonly<{
 	expected: readonly Offset[];
 }>;
 
-/**
- * Every distribution by an edge or a center and by the spacing, between the
- * outermost and across a box, with the boxes given out of order so the
- * offsets are seen to come back in the order given.
- */
 const CASES: readonly (readonly [string, Case])[] = [
 	[
 		'left edges between the outermost',
@@ -455,7 +433,6 @@ describe('the distributions', () => {
 	});
 });
 
-/** A matrix as `DOMMatrix` has one, for the little of it the move reads: jsdom has none. */
 type Matrix = Readonly<{
 	a: number;
 	b: number;
@@ -496,14 +473,12 @@ const matrix = (a = 1, b = 0, c = 0, d = 1, e = 0, f = 0): Matrix => ({
 	},
 });
 
-/** `new DOMMatrix()`, the identity. */
 class FakeDOMMatrix {
 	constructor() {
 		return matrix();
 	}
 }
 
-/** The group `id` scaled by `factor`, as the SVG DOM reads its `transform`, which jsdom does not. */
 const scaleGroup = (editor: EditorDocument, id: string, factor: number): void => {
 	vi.stubGlobal('DOMMatrix', FakeDOMMatrix);
 	const group = editor.layer(id) as SVGGraphicsElement;
@@ -556,7 +531,6 @@ describe('arranging the layers', () => {
 		expect(execute.mock.calls[0]?.[0].label).toBe('tools.align.aligned');
 		expect(transformOf(editor, 'layer-1')).toBe('translate(60 0)');
 		expect(transformOf(editor, 'layer-2')).toBe('translate(45 0) rotate(10)');
-		// Already at the right edge of the three, so no part of the command.
 		expect(transformOf(editor, 'layer-3')).toBeNull();
 		editor.undo();
 		expect(editor.snapshot().canUndo).toBe(false);
@@ -610,7 +584,6 @@ describe('arranging the layers', () => {
 			active: 'layer-4',
 			layers: ['layer-1', 'layer-4'],
 		});
-		// The card at 60 in the group, which is 120 in the root's units, to the ground's left at 10.
 		const extent = extentOf({
 			'layer-1': box(10, 0, 100, 90),
 			'layer-4': box(120, 120, 40, 40),

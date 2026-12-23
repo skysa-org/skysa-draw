@@ -32,32 +32,6 @@ import {
 import { NO_SELECTION } from './context.js';
 import type { ViewportSelection } from './selectionState.js';
 
-/**
- * What the selection's actions do (`selectionActions.ts`;
- * docs/decisions/0004-the-interface.md, "The context menu"), for the context
- * menu, the selection bar and the keys alike, so a key does what its item
- * does. The viewport builds this on every render, with what it holds: the
- * selection, the tools' context and whether a stroke is under way. Each
- * action says whether it did anything, so a key that did nothing is left to
- * the browser; one that cannot be done here says why, as a tool does.
- *
- * Arrange and Duplicate are the selected elements' among their layer's own
- * (`document/elements.ts`), each one command; what is selected after is
- * what was arranged, or the copies, found again where the command says they
- * went, and its box is drawn again there.
- *
- * Fill… asks the frame for its dialog, whose Apply comes back through
- * `fillWith`; the two fills a key does at once, with the fill color and with
- * the stroke color, are the raster tools' `fillAreaWith` in normal at full
- * opacity, the first through `fillArea`, which is that.
- *
- * What reads and writes every pixel the area covers, a fill with a color,
- * Clear and Layer via copy or cut on a raster layer, holds the page a while
- * on a large layer, and is done under the frame's indicator
- * (`components/ui/Applying.tsx`). Content-Aware is not: it has its own line
- * over the canvas, with Stop, and leaves the page free while it works.
- */
-
 export type SelectionCommandDeps = Readonly<{
 	document: EditorDocument;
 	layer: LayerInfo | undefined;
@@ -112,7 +86,6 @@ export type SelectionCommands = Readonly<{
 	center: () => Point | undefined;
 }>;
 
-/** The actions that change a raster layer's pixels, by the name the user knows each by. */
 type PixelAction = 'fillDialog' | 'fill' | 'fillWithStroke' | 'layerViaCopy' | 'layerViaCut';
 
 const ACTION_NAMES: Readonly<Record<LayerVia, 'layerViaCopy' | 'layerViaCut'>> = {
@@ -128,7 +101,6 @@ const ACTION_NAMES: Readonly<Record<LayerVia, 'layerViaCopy' | 'layerViaCut'>> =
 export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionCommands => {
 	const { document, layer, selection, notify } = deps;
 	const apply = useApply();
-	// The select tool's own box and handles, where a press would use them.
 	const handles = deps.toolId === 'select' && deps.together !== true;
 	const mode = () =>
 		selectionModeOf({
@@ -139,12 +111,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 			canRedo: false,
 		});
 
-	/**
-	 * `act` on the area's pixels, under the indicator, in `words`: begun once
-	 * it is in place, and waited for to the end of what it wrote, its encoding
-	 * included, as a save waits for it. The area's to do wherever `act` is
-	 * asked for, whatever it finds there to say.
-	 */
 	const onPixels = (act: () => unknown, words: string): true => {
 		void apply(() => {
 			act();
@@ -153,7 +119,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/** Said of an action that changes pixels, asked of a layer that has none. */
 	const rasterOnly = (action: PixelAction): true => {
 		notify(t('selection.rasterOnly', { action: t(`selection.actions.${action}`) }));
 		return true;
@@ -167,11 +132,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/**
-	 * On a vector layer, its elements, as in Illustrator and Figma, since
-	 * nothing paints inside an area there; on any other, the whole canvas as
-	 * the area, as in Photoshop.
-	 */
 	const selectAll = (): boolean => {
 		const context = deps.context();
 		if (layer?.kind === 'vector' && context !== undefined) {
@@ -185,7 +145,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/** The layer's other elements, or the canvas outside the area's outline. */
 	const selectInverse = (): boolean => {
 		if (mode() === 'elements') {
 			const context = deps.context();
@@ -193,8 +152,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		}
 		const region = selection.region.get();
 		if (region === undefined) return false;
-		// An inverse with no outline is the whole canvas (`combineAreas`), so
-		// its inverse is nothing selected, not an outline of nothing.
 		selection.region.set(
 			region.inverted && region.path === ''
 				? undefined
@@ -203,10 +160,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/**
-	 * Modify…: the frame's dialog, where there is an area and no stroke under
-	 * way, at `way` where one was asked for.
-	 */
 	const modify = (way?: AreaModify): boolean => {
 		if (selection.region.get() === undefined || deps.busy() || deps.modify === undefined) {
 			return false;
@@ -215,16 +168,8 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/**
-	 * The area's pixels into a new raster layer (`layerViaArea`, the raster
-	 * tools'), which, once made, is the active one and the area is dropped,
-	 * as Photoshop leaves it. Where none is made, `layerViaArea` has said why
-	 * (a locked layer for a cut, a hidden one, an area that held nothing), and
-	 * the area stays.
-	 */
 	const layerViaPixels = (context: ToolContext, how: LayerVia): boolean => {
 		if (context.layer?.kind !== 'raster') return rasterOnly(ACTION_NAMES[how]);
-		// There is an area, on a raster layer: the work is the area's to do.
 		void apply(
 			() => layerViaArea(context, how),
 			t(`selection.working.${ACTION_NAMES[how]}`)
@@ -250,11 +195,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/**
-	 * `act` with the tools' context, where there is an area and no stroke
-	 * under way, on a raster layer; a layer of another kind says it has no
-	 * pixels for `action`.
-	 */
 	const onAreaPixels = (action: PixelAction, act: (context: ToolContext) => boolean): boolean => {
 		if (selection.region.get() === undefined || deps.busy()) return false;
 		const context = deps.context();
@@ -263,7 +203,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return act(context);
 	};
 
-	/** Fill…'s Apply: the area filled as the dialog says; Content-Aware, with its own line and Stop, plainly. */
 	const fillWith = (spec: FillSpec): boolean =>
 		onAreaPixels('fillDialog', (context) =>
 			spec.contents === 'contentAware'
@@ -271,7 +210,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 				: onPixels(() => fillAreaWith(context, spec), t('selection.working.fill'))
 		);
 
-	/** Fill…: the frame's dialog, where the layer is one the fill may change; a locked or a hidden one says so instead. */
 	const fillDialog = (): boolean =>
 		onAreaPixels('fillDialog', (context) => {
 			if (deps.fill === undefined) return false;
@@ -279,7 +217,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 			return true;
 		});
 
-	/** Ctrl or ⌘ Backspace: the stroke color at once, as Photoshop's fill with the background color. */
 	const fillWithStroke = (): boolean =>
 		onAreaPixels('fillWithStroke', (context) =>
 			onPixels(
@@ -294,7 +231,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 			)
 		);
 
-	/** With an area selected on a raster layer and no stroke under way: its pixels cleared. */
 	const clear = (): boolean => {
 		if (selection.region.get() === undefined || deps.busy()) return false;
 		if (layer?.kind !== 'raster') return false;
@@ -305,7 +241,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		);
 	};
 
-	/** With something selected on a vector layer and no stroke under way: it deleted. */
 	const deleteElements = (): boolean => {
 		if (selection.elements.get().length === 0 || deps.busy()) return false;
 		if (layer?.kind !== 'vector') return false;
@@ -316,14 +251,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/**
-	 * `place` done to the elements selected on the active vector layer, with
-	 * no stroke under way, after the guard every vector tool passes, which
-	 * says why on a locked or a hidden layer; a loose layer is wrapped first,
-	 * as an edit wraps it, but only where `wanted` says, from where they are
-	 * now, that there is something to do. Then what the command placed is
-	 * selected, and shown as the tool in hand shows a selection.
-	 */
 	const placeSelected = (
 		wanted: (count: number, positions: readonly number[]) => boolean,
 		place: (layerId: string, positions: readonly number[]) => PlacingCommand
@@ -337,7 +264,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		const positions =
 			before === undefined ? [] : positionsIn(before, context.selection.elements);
 		if (before === undefined || !wanted(elementsOf(before).length, positions)) return false;
-		// Found again after the wrapping of a loose layer, which moved them into a group.
 		const target = targetLayer(context);
 		if (target === undefined) return false;
 		const made = place(target.id, positionsIn(target, context.selection.elements));
@@ -348,26 +274,18 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		return true;
 	};
 
-	/** The selected elements brought to the front or forward, or sent backward or to the back, among their layer's. */
 	const arrange = (how: ElementArrangement): boolean =>
 		placeSelected(
 			(count, positions) => canArrange(count, positions, how),
 			(layerId, positions) => arrangeElements(layerId, positions, how)
 		);
 
-	/** A copy of each selected element just above it, and the copies selected, as Illustrator selects what it pastes. */
 	const duplicateSelected = (): boolean =>
 		placeSelected(
 			(_count, positions) => positions.length > 0,
 			(layerId, positions) => duplicateElements(document.root, layerId, positions)
 		);
 
-	/**
-	 * The canvas cut down to the box around the area, as much of it as is on
-	 * the canvas (`cropCanvas`): the crop tool's command, so nothing is
-	 * resampled and the view refits. The area stays, as in Photoshop. An
-	 * inverted area has no box of its own and is not cropped to.
-	 */
 	const crop = (): boolean => {
 		const region = selection.region.get();
 		if (region === undefined || region.inverted || deps.busy()) return false;
@@ -400,13 +318,11 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 	const ACTIONS: Readonly<Record<SelectionActionId, () => boolean>> = {
 		deselect,
 		selectInverse,
-		// Shift F6, Photoshop's Feather: Modify… opened at it.
 		feather: () => modify('feather'),
 		modify: () => modify(),
 		transformSelection: () => deps.transform.start(),
 		applyTransform: () => deps.transform.apply(),
 		cancelTransform: () => deps.transform.cancel(),
-		// Arrange only opens its submenu.
 		arrange: () => false,
 		bringToFront: () => arrange('front'),
 		bringForward: () => arrange('forward'),
@@ -416,7 +332,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		layerViaCopy: () => layerVia('copy'),
 		layerViaCut: () => layerVia('cut'),
 		fillDialog,
-		// Alt Backspace: the fill color at once, as Photoshop's fill with the foreground color.
 		fill: () =>
 			onAreaPixels('fill', (context) =>
 				onPixels(() => fillArea(context), t('selection.working.fill'))
@@ -424,7 +339,6 @@ export const useSelectionCommands = (deps: SelectionCommandDeps): SelectionComma
 		fillWithStroke,
 		clear,
 		crop,
-		// Delete is the elements', and with none the area's pixels.
 		delete: () => deleteElements() || clear(),
 		selectAll,
 		undo: () => {

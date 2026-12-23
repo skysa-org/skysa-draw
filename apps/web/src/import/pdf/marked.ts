@@ -5,17 +5,6 @@ import { ImportRefused } from '../formats.js';
 import { INITIAL_PAINTS, type Paint, type Paints, paintsAfter, shadingIdOf } from './svg.js';
 import { INITIAL_TEXT, textAfter, type TextState, withFont } from './text.js';
 
-/**
- * Which run of a PDF page an operator is in (`page.ts`): an optional content
- * group, Illustrator's layer, opens a run where none is open, and the content
- * outside any group is a run between them. Runs are counted, empty ones too,
- * so that a run is the same run in any operator list of the page: pdf.js
- * paints from a list of its own, which merges some operators of the one it
- * answers `getOperatorList` with, so an operator's place in one is not its
- * place in the other, but the marked content, which it never merges, is the
- * same in both.
- */
-
 /** The operator list as pdf.js answers it: what each operator is, and its arguments. */
 export type Operators = Readonly<{ fnArray: readonly number[]; argsArray: readonly unknown[] }>;
 
@@ -46,7 +35,6 @@ export const isSoftMaskGroup = (args: readonly unknown[]): boolean => {
 	);
 };
 
-/** Whether what is painted now is a soft mask's, inside its group. */
 const inSoftMask = (marking: Marking): boolean => marking.groups.includes(true);
 
 /**
@@ -57,7 +45,6 @@ const inSoftMask = (marking: Marking): boolean => marking.groups.includes(true);
  */
 export const MAX_DEPTH = 256;
 
-/** The group a `BDC` opens, where it is an optional content group the document names. */
 const groupOf = (
 	args: readonly unknown[],
 	groups: ReadonlyMap<string, ContentGroup>
@@ -108,22 +95,15 @@ const argumentsAt = (operators: Operators, index: number): readonly unknown[] =>
 	return Array.isArray(args) ? args : [];
 };
 
-/** Which run each operator of a list is in, as far as the list has been read. */
 type Known = Readonly<{
 	operators: Operators;
-	/** How many of its operators have been read. */
 	length: number;
-	/** The marking after the last of them. */
 	marking: Marking;
-	/** The text state and paints after the last of them, and the ones saved, innermost last. */
 	states: readonly TextLook[];
-	/** The shadings painted with so far, each pdf.js's id for it in this list to the order it was first painted with in. */
 	shadings: ReadonlyMap<string, string>;
-	/** The run each is in, by its count, or none (-1) for text not painted: the first `length` of them. */
 	runs: Int32Array;
 }>;
 
-/** `runs` with room for `length`: grown by doubling, so a list read in chunks is copied a few times over at most. */
 const roomFor = (runs: Int32Array, length: number): Int32Array => {
 	if (runs.length >= length) return runs;
 	const grown = new Int32Array(Math.max(length, runs.length * 2, 1024));
@@ -131,7 +111,6 @@ const roomFor = (runs: Int32Array, length: number): Int32Array => {
 	return grown;
 };
 
-/** The operators that save the graphics state, the text's with it, as the walk and pdf.js's canvas do; and those that restore it. */
 const SAVING: ReadonlySet<number> = new Set([OPS.save, OPS.beginGroup, OPS.paintFormXObjectBegin]);
 const RESTORING: ReadonlySet<number> = new Set([
 	OPS.restore,
@@ -139,12 +118,10 @@ const RESTORING: ReadonlySet<number> = new Set([
 	OPS.paintFormXObjectEnd,
 ]);
 
-/** What says how text is written: its state, and what it is painted with. */
 type TextLook = Readonly<{ text: TextState; paints: Paints }>;
 
 const INITIAL_LOOK: TextLook = { text: INITIAL_TEXT, paints: INITIAL_PAINTS };
 
-/** The text state after an operator, which may be a `setGState` that sets the font. */
 const textStateAfter = (text: TextState, fn: number, args: readonly unknown[]): TextState => {
 	const font =
 		fn === OPS.setGState && Array.isArray(args[0])
@@ -157,7 +134,6 @@ const textStateAfter = (text: TextState, fn: number, args: readonly unknown[]): 
 	return Array.isArray(value) ? withFont(text, value[0], value[1]) : textAfter(text, fn, args);
 };
 
-/** The text states and paints after an operator: the current one last, the saved ones before it. */
 const statesAfter = (
 	states: readonly TextLook[],
 	fn: number,
@@ -173,11 +149,6 @@ const statesAfter = (
 		: [...states.slice(0, -1), { text, paints }];
 };
 
-/**
- * Paints, their shadings known by the order the page first paints with each
- * rather than by pdf.js's id: the list painted from is parsed again, and its
- * ids are not the ones the walk's list has.
- */
 const inOrder = (paints: Paints, shadings: ReadonlyMap<string, string>): Paints => {
 	const known = (paint: Paint): Paint =>
 		paint.kind === 'shading' ? { ...paint, id: shadings.get(paint.id) ?? '' } : paint;
@@ -187,13 +158,6 @@ const inOrder = (paints: Paints, shadings: ReadonlyMap<string, string>): Paints 
 /** Whether a `showText`, in the text state and with the paints it is shown in, their shadings known by order (`inOrder`), is written as outlines rather than painted. */
 export type Outlined = (text: TextState, paints: Paints, args: readonly unknown[]) => boolean;
 
-/**
- * Which run each operator of `operators` is in, read on from where `was` left
- * off where it is the same list grown, and from the start where it is another:
- * pdf.js hands its list over in chunks as it reads the page, and each operator
- * is read once. Text a soft mask is painted with, or written as outlines, is
- * in none.
- */
 const knownRuns = (
 	was: Known | undefined,
 	operators: Operators,
@@ -236,7 +200,6 @@ const knownRuns = (
 	};
 };
 
-/** The operators that paint something other than text: what is left out when a run's text is painted alone. */
 const PAINTING: ReadonlySet<number> = new Set([
 	OPS.shadingFill,
 	OPS.paintImageXObject,

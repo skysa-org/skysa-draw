@@ -10,18 +10,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContextMenu, type MenuPoint } from '../../src/components/ui/ContextMenu.js';
 import type { MenuItem } from '../../src/components/ui/Menu.js';
 
-/**
- * A menu at a point (docs/decisions/0004-the-interface.md, "The context
- * menu"), over the canvas: the list a button's menu has, keys and all, opened
- * where the right-click was, placed so that it stays in the window, closed by
- * whatever moves what it was about, and giving the focus back where it was.
- */
-
 afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-/** What happened, in order: each close and each choice, with where the focus was then. */
 const makeItems = (journal: string[], extra: Readonly<Record<string, Partial<MenuItem>>> = {}) => {
 	const item = (id: string, own: Partial<MenuItem> = {}): MenuItem => ({
 		id,
@@ -42,7 +34,6 @@ const makeItems = (journal: string[], extra: Readonly<Record<string, Partial<Men
 
 const focusedText = () => document.activeElement?.textContent ?? '';
 
-/** The editor, as far as the menu sees it: a canvas that opens it where it is right-clicked. */
 const Canvas = ({
 	items,
 	journal,
@@ -99,7 +90,6 @@ const renderCanvas = (
 	return { journal, canvas, openAt };
 };
 
-/** A window `width` by `height`, and a menu `menuWidth` by `menuHeight` in it. */
 const lay = (width: number, height: number, menuWidth: number, menuHeight: number) => {
 	vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width);
 	vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
@@ -164,7 +154,6 @@ describe('ContextMenu', () => {
 		expect(focusedText()).toBe('Select inverse');
 		await user.keyboard('{End}');
 		expect(focusedText()).toBe('Clear');
-		// Moving among the items is not losing the focus.
 		expect(screen.getByRole('menu')).toBeDefined();
 	});
 
@@ -445,7 +434,6 @@ describe('ContextMenu', () => {
 		const { rerender } = render(view({ x: 500, y: 100 }));
 		expect(placed(screen.getByRole('menu'))).toMatchObject({ left: '300px' });
 
-		// Opened again at another point while open, it is placed again.
 		rerender(view({ x: 100, y: 100 }));
 		expect(placed(screen.getByRole('menu'))).toMatchObject({ left: '100px' });
 	});

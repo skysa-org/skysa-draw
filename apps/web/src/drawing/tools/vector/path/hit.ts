@@ -15,13 +15,6 @@ import {
 	segmentsOf,
 } from './model.js';
 
-/**
- * What of a path is under the pointer (docs/decisions/0004-the-interface.md):
- * an anchor, a handle, a point on a segment, or its inside. Everything in one
- * space, the caller's, which is the drawing's units for the node tool, with
- * the reach already divided by the viewport's scale.
- */
-
 const nearestOf = <T extends Readonly<{ distance: number }>>(
 	items: readonly T[],
 	reach: number
@@ -108,7 +101,6 @@ export const shownHandles = (
 	});
 };
 
-/** Whether `p` is within `reach` of a cubic's control points' box, which holds the curve: a quick test before a slow one. */
 const nearBox = (c: Cubic, p: Point, reach: number): boolean => {
 	const xs = c.map((q) => q.x);
 	const ys = c.map((q) => q.y);
@@ -136,11 +128,9 @@ export const nearestOnPath = (data: PathData, p: Point, reach: number): OnPath |
 		reach
 	);
 
-/** Twice the signed area of `a`, `b`, `p`: which side of the line through `a` and `b` the point is. */
 const side = (a: Point, b: Point, p: Point): number =>
 	(b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
 
-/** How many times a closed polygon winds around `p`, counterclockwise counted up. */
 const windingOf = (polygon: readonly Point[], p: Point): number =>
 	polygon.reduce((winding, a, i) => {
 		const b = polygon[(i + 1) % polygon.length] ?? a;

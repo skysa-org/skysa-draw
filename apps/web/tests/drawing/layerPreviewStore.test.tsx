@@ -19,14 +19,6 @@ import { openDocument } from '../../src/drawing/document/openDocument.js';
 import { LayerPreview, type PreviewTarget } from '../../src/drawing/panels/LayerPreview.js';
 import { PREVIEW_DELAY_MS } from '../../src/drawing/panels/layerPreviewStore.js';
 
-/**
- * The layers panel's pictures over a live document (`layerPreviewStore.ts`):
- * one watch on the root, a picture built again only where a change may show,
- * once the changes stop, and every object URL revoked once it is shown no
- * more. jsdom makes no object URLs, so they are counted here, with the blob
- * each was made of.
- */
-
 const ROOT = `xmlns="${SVG_NAMESPACE}" xmlns:draw="${DRAWING_NAMESPACE}" viewBox="0 0 200 100" width="200" height="100"`;
 
 const PIXELS = (fill: string): string => `data:image/png;base64,${fill.repeat(1200)}`;
@@ -83,7 +75,6 @@ const sources = (container: HTMLElement): readonly (string | null)[] =>
 		(item) => item.querySelector('img')?.getAttribute('src') ?? null
 	);
 
-/** The observer's records delivered, which is a microtask after the change, and then `ms` gone by. */
 const pass = async (ms: number): Promise<void> => {
 	await act(async () => {
 		await Promise.resolve();

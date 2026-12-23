@@ -23,15 +23,6 @@ import {
 	viewportAt,
 } from './support/tools.js';
 
-/**
- * The pen (docs/decisions/0004-the-interface.md) against a fake editor, as
- * the other vector tools are tested (`vector.test.ts`): a real SVG document, a
- * document whose `execute` applies a command at once and remembers its label,
- * and the commands mocked to the contract the tools rely on. The overlay is in
- * the page, as the viewport's is, since the pen hears Enter and Escape on the
- * document while a path is drawn.
- */
-
 vi.mock('../../src/drawing/document/commands.js', () => import('./support/commandsMock.js'));
 
 const createDrawing = () => vectorDrawing();
@@ -103,7 +94,6 @@ const press = (key: string, target: EventTarget = document): void => {
 	target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 };
 
-/** A turn of the event loop: the overlay's observer and a cancel's restoring run in microtasks. */
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const setUp = (options: Partial<ToolOptions> = {}) => {
@@ -113,7 +103,6 @@ const setUp = (options: Partial<ToolOptions> = {}) => {
 };
 
 afterEach(() => {
-	// An overlay out of the page tells a pen left drawing that the editor is gone.
 	document.body.replaceChildren();
 });
 
@@ -188,7 +177,6 @@ describe('the pen', () => {
 			/^M 0 0 L ([\d.]+) ([\d.]+) L ([\d.]+) ([\d.]+)$/.exec(d) ?? [];
 		expect(Number(y1)).toBe(0);
 		expect(Number(x1)).toBeCloseTo(100.5, 2);
-		// From there, (39.5, 48) snaps to the diagonal.
 		expect(Number(x2) - Number(x1)).toBeCloseTo(Number(y2), 1);
 	});
 
@@ -202,7 +190,6 @@ describe('the pen', () => {
 		const path = layer.firstElementChild;
 		expect(path?.getAttribute('d')).toBe('M 0 0 L 100 0 L 100 100 Z');
 		expect(path?.getAttribute('fill')).toBe('#00ff00');
-		// A closed path with a fill shows it, and is not given a stroke.
 		expect(path?.hasAttribute('stroke')).toBe(false);
 		expect(context.overlay.children.length).toBe(0);
 	});
@@ -264,7 +251,6 @@ describe('the pen', () => {
 		click(pen, context, 40, 0);
 		pen.begin(context, at(80, 0));
 		press('Escape');
-		// The viewport cancels the stroke it had under way too.
 		pen.cancel(context);
 		pen.end(context, at(80, 0));
 		expect(layer.firstElementChild?.getAttribute('d')).toBe('M 0 0 L 40 0');
@@ -275,7 +261,6 @@ describe('the pen', () => {
 		click(pen, context, 0, 0);
 		pen.begin(context, at(50, 50));
 		pen.cancel(context);
-		// The viewport empties the overlay after a cancel.
 		context.overlay.replaceChildren();
 		await settle();
 		expect(labels).toEqual([]);
@@ -283,6 +268,31 @@ describe('the pen', () => {
 		click(pen, context, 60, 0);
 		press('Enter');
 		expect(layer.firstElementChild?.getAttribute('d')).toBe('M 0 0 L 60 0');
+	});
+
+	it('draws the path again one microtask after a cancel emptied the overlay, and not in the same turn', async () => {
+		const { context, pen } = setUp();
+		click(pen, context, 0, 0);
+		pen.begin(context, at(50, 50));
+		pen.cancel(context);
+		context.overlay.replaceChildren();
+		expect(context.overlay.children.length).toBe(0);
+		await Promise.resolve();
+		expect(context.overlay.children.length).toBe(1);
+	});
+
+	it('does not draw the path again after a cancel when it was finished meanwhile', async () => {
+		const { context, labels, layer, pen } = setUp();
+		click(pen, context, 0, 0);
+		click(pen, context, 40, 0);
+		pen.begin(context, at(80, 0));
+		pen.cancel(context);
+		press('Enter');
+		context.overlay.replaceChildren();
+		await Promise.resolve();
+		expect(context.overlay.children.length).toBe(0);
+		expect(labels).toEqual(['tools.pen']);
+		expect(layer.firstElementChild?.getAttribute('d')).toBe('M 0 0 L 40 0');
 	});
 
 	it('finishes the path when the overlay is emptied under it, the tool or the layer changed', async () => {
@@ -400,10 +410,6 @@ describe('the pen', () => {
 });
 
 describe('the pen on a layer turned, flipped or scaled', () => {
-	// The path is where it was drawn and its stroke the options' width on the
-	// canvas, whatever the layer's placement (`newElementSpace`,
-	// `tools/vector/guard.ts`): the very path a layer at rest is given, in the
-	// drawing's units, under a `transform` that undoes the layer's.
 	const drawnOn = (transform: string | undefined) => {
 		const { context, labels, layer, pen } = setUp({
 			fill: 'none',

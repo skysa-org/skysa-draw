@@ -1,14 +1,3 @@
-// The default brand's icons, drawn in plain Node with no dependencies: a tile
-// of the brand color with a pen stroke across it, at the six names and sizes
-// in `BRAND_ICONS` (the kit's `@skysa/pwa`). How `icons/` was made, and how
-// to make a set on another color:
-//
-//   node apps/web/brand/icons.mjs apps/web/brand/icons '#4B5563'
-//
-// The favicons are a rounded tile with a transparent corner; every other icon
-// is a full square, since the platforms that show them round or crop it
-// themselves, and the maskable one keeps the stroke inside the central 80%.
-
 import { Buffer } from 'node:buffer';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,8 +12,6 @@ if (outDir === undefined) {
 
 const brand = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
 const white = [255, 255, 255];
-
-// ---- PNG, the little of it an icon needs ----------------------------------
 
 const crcTable = Array.from(
 	{ length: 256 },
@@ -45,7 +32,6 @@ const chunk = (type, data) => {
 	return Buffer.concat([uint32(data.length), typed, uint32(crc32(typed))]);
 };
 
-/** An RGBA PNG of `size` square, each pixel from `pixel(x, y)` at its center. */
 const png = (size, pixel) => {
 	const rows = Array.from({ length: size }, (_, y) =>
 		Buffer.from([0, ...Array.from({ length: size }, (_, x) => pixel(x + 0.5, y + 0.5)).flat()])
@@ -59,9 +45,6 @@ const png = (size, pixel) => {
 	]);
 };
 
-// ---- The artwork ------------------------------------------------------------
-
-/** How much of a pixel a shape covers, sampled sixteen times, for soft edges. */
 const OFFSETS = [-0.375, -0.125, 0.125, 0.375];
 const coverage = (x, y, inside) =>
 	OFFSETS.flatMap((dx) => OFFSETS.map((dy) => inside(x + dx, y + dy))).filter(Boolean).length /
@@ -69,7 +52,6 @@ const coverage = (x, y, inside) =>
 
 const mix = (from, to, t) => from.map((c, i) => Math.round(c + (to[i] - c) * t));
 
-/** A square with `radius` of its side rounded off each corner. */
 const tile = (size, radius) => (x, y) => {
 	const r = size * radius;
 	const cx = Math.min(Math.max(x, r), size - r);
@@ -77,11 +59,6 @@ const tile = (size, radius) => (x, y) => {
 	return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 };
 
-/**
- * The stroke: a pen's line from lower left to upper right, a quadratic curve
- * with round caps, and a dot where the pen lifted. `inset` is the share of the
- * tile the glyph keeps clear on each side.
- */
 const stroke = (size, inset) => {
 	const s = size * (1 - 2 * inset);
 	const o = size * inset;
