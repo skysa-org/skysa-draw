@@ -1,5 +1,19 @@
 # @skysa/draw-api
 
+## 0.4.0
+
+### Patch Changes
+
+- 4d5f259: Every kit package at 1.2.0.
+  The sync engine counts no attempt for a request it aborted, a refusal from the server stays in the sync status until a token is had again, and the change relay stops asking for a ticket where it cannot be reached from the page, falling back to polling.
+  The web app takes its timers and `useLatest` from `@skysa/client`, and the kit's lint now refuses an effect or a timer outside the modules `docs/decisions/0011-hardening.md` names, with what is left counted in `eslint-suppressions.json`; nothing you see or do changes.
+- b1158c3: The kit is at 1.2.1, whose effects rule counts each use of an effect: the baseline holds the same effects, now 31, one for each.
+- Updated dependencies [4d5f259]
+- Updated dependencies [b1158c3]
+- Updated dependencies [9419046]
+- Updated dependencies [75a3526]
+  - @skysa/draw-core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes

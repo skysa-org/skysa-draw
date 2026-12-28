@@ -1,5 +1,66 @@
 # @skysa/draw-web
 
+## 0.4.0
+
+### Minor Changes
+
+- ecc73a9: Every list you choose from, the blend mode, the export's format and scale, the fill's mode and what Auto-select picks, now opens the same menu as the app's other menus, in its colors and type, rather than the browser's own. It opens on the choice in force, under the list or above it where there is no room below, and takes the keys a select does: the arrows, Home and End to move, letters to jump, Enter or Space to choose, and Escape to close it without closing the dialog it is in.
+  
+  In a question asked in the account panel, Escape now closes only what inside it took the key, an open list or a field going back to what it held, and a second Escape closes the question.
+- f9a945f: A Photoshop file's adjustment layers are now the editor's own adjustments, which the Adjustments panel edits, where the editor has one for them: an invert, levels and straight curves exactly, and a hue/saturation, black & white, brightness/contrast, exposure and vibrance's saturation as near as the editor's come.
+  Each keeps its place: one clipped to a layer is that layer's adjustment, and one over several layers is a group of its name around them, at the adjustment layer's opacity.
+  The kinds the editor has no adjustment for, and hidden or masked adjustment layers, are left out and said, as before, and one drawn only near Photoshop is said to be.
+- e2ec587: A Photoshop file's text layers open as editable text: one `<text>` with a `<tspan>` to a line, in the file's face, size, colour and alignment, with style runs kept; text drawn only near keeps its pixels under it as a hidden layer, and warped, path or wrapped text stays as its pixels.
+
+### Patch Changes
+
+- f89fc39: Auto-Select counts a layer's masks and clip paths, and its groups', so a press where a mask hides a layer picks the layer below, as in Photoshop. A blur or a shadow still does not spread where a layer is found.
+- 6393ace: An Illustrator file whose pattern is one very long path, painted in many layers, opens in seconds rather than a minute: each layer's walk of the pattern counts the path's points, not only its two operators, so past the page's limit the pattern is left out of the layers still to come and said, as with any other large pattern. A path of a few hundred thousand points no longer stops the import with an error either.
+- 41773e2: The editor no longer lets a pan, a scroll, a zoom or a resize move the canvas wholly out of the window: as Photoshop with Overscroll on, the canvas may go past the window's edges, but none of its edges past the window's middle.
+- f89fc39: A color a drawing from elsewhere writes by name, as `hsl()` or as `currentColor` is now read as that color: the magic wand matches it on a vector layer, the paint bucket and a soft brush paint with it once the eyedropper took it, where they used black or faded to it before, and the color field shows its hex. A fill or a stroke that is wholly transparent counts as none: the wand goes by the stroke of a shape with such a fill, and the eyedropper reads it as None.
+- f89fc39: A drawing that paints with `currentColor` and sets no `color` is drawn black in the editor, as it is everywhere else, rather than in the app's text color, which is nearly white in the dark theme.
+- 5de0dd8: An Escape that only ends an IME composition no longer cancels the rename of a source or a layer, as it already did not for a folder or a drawing's title. Renaming a source from its tab gives the focus back to the tab, as renaming it from the list gives it back to the row.
+  
+  A click elsewhere while a source is being renamed keeps the focus where the click took it; only Enter, Escape or a click on nothing gives it back to the source. Two drawings with the same name in an exported archive are numbered before the extension the kit's path rules find, so `notes.final draft` becomes `notes.final draft (2)`, not `notes (2).final draft`.
+- 36ea0c7: The editor does its work after a change where the change happens, in the handler, the element or the store that causes it, with its timers through one module, ready for the kit's lint rules on effects and timers.
+  Nothing you see or do in the editor changes.
+- a413df6: Edits not yet saved in a drawing that another tab moves into another source, as connecting an account again does, now go into the drawing where it went, rather than into a source no longer on the device.
+- 8e8d5e4: The account panel asks for its claim, its devices and whether the browser keeps the drawings through stores, and gives the focus back in the handlers that close its questions, rather than in effects.
+- 8e8d5e4: The library's search field gives the focus back to the Search button as it is put away, and a folder row takes it back from Rename or Delete, in the same moment rather than a frame later.
+- 8e8d5e4: Timers and the page's own listeners now go through one module each, with no change a user sees.
+- 8e8d5e4: The download's grace, the pictures worker's patience, the cover's wait for its pictures, the layer previews' rounds and the fill's yield run on the app's one timers module, and the cover leaves no wait behind once its pictures have loaded.
+- 8e8d5e4: The deleted notice's undo window and the settling window's status run on the one timers module, from the element they belong to, not from an effect.
+- 8e8d5e4: A source's row or tab, the gate's steps and a folder's delete question take the focus as they appear without an effect behind them, and a held code ends by one timer.
+- 8e8d5e4: Search loads its module and builds its index without an effect, and lets go of an index once, even where React subscribes twice.
+- 8e8d5e4: The list's thumbnails and the still image of a drawing hold their pictures through the elements that show them, with no change a user sees.
+- 8e8d5e4: Menus, covers, the tool bar and dialogs place and focus themselves without effects; no change a user sees.
+- a413df6: Edits not yet saved in a drawing whose source another tab disconnects are now kept in sight, under the source listed again as disconnected, rather than in a source nothing in the app shows.
+- a413df6: Edits to a drawing deleted in another tab, which the store refused to take as they were being kept in a drawing of their own, are tried again the next time the editor writes, and as it closes, rather than dropped with it.
+- 4d5f259: Every kit package at 1.2.0.
+  The sync engine counts no attempt for a request it aborted, a refusal from the server stays in the sync status until a token is had again, and the change relay stops asking for a ticket where it cannot be reached from the page, falling back to polling.
+  The web app takes its timers and `useLatest` from `@skysa/client`, and the kit's lint now refuses an effect or a timer outside the modules `docs/decisions/0011-hardening.md` names, with what is left counted in `eslint-suppressions.json`; nothing you see or do changes.
+- b1158c3: The kit is at 1.2.1, whose effects rule counts each use of an effect: the baseline holds the same effects, now 31, one for each.
+- 9419046: The lint refuses a new comment in the code, under the kit's `skysa/no-comments`; the comments already written are baselined and come out a part at a time.
+- bcab5d3: The sources bar looks as skysa-notes' does: the tabs sit on the bar's bottom edge, the one showing in bold over a lit edge, on the bar's own shade, and the way to connect storage is a bare `+`, named for what it does, whether or not anything is connected yet.
+- a413df6: Edits kept in a copy that the store took only in part are now finished in that copy the next time, instead of in a second one beside it.
+- 7c492a1: Photoshop import keeps a text layer as its pixels where its leading, transform or size is too large or too small to draw, and says so apart where its text could not be read.
+- 7c492a1: A Photoshop text layer whose transform or leading would be written as zero, so that the text draws nothing or its lines overprint, is kept as its pixels.
+- 330c3e1: When edits are kept in a source other than the one showing, as another tab disconnects or moves the one they were made in, the library now says which drawing and which source they are in, until it is dismissed; and on a device with nothing else to show, the disconnected source that holds them comes to show.
+  An edit made in the moment those edits are being kept is kept with them, rather than lost as the editor leaves.
+  A stroke finished as you delete the drawing yourself comes back with Undo.
+- f89fc39: The words no longer jump when the text tool opens or closes its field: the field measures the baseline of the font it shows instead of taking it to be Arial's, again when a font finishes loading, a tall font is no longer cut off in it, and a new text is typed in the font it will be drawn in.
+- f89fc39: Editing a text whose first line says it moves by nothing (`dy="0"`), as charts and other tools write one, no longer opens with a blank line above it and moves the words a line down. A run that carries on the one before it, kerned apart by Illustrator or raised as a superscript, is no longer taken for a line of its own, and words set apart along one line are on that line with a space between them.
+- 75a3526: A drawing with a photo in it no longer has the whole photo copied and decoded for its small picture in the library: each large picture is drawn there by a small copy of itself, made once, off the page where the browser can, and kept on the device, so scrolling back or reloading makes nothing again.
+  
+  Core can now find the pictures a drawing holds in its own bytes, and give the drawing's text with some of them swapped for others, every other byte as it was (`embeddedPictures`, `withPictureHrefs`).
+- 7c492a1: Undoing a delete on Google Drive now gives each of two drawings in the way that differ only in case a free name of its own, instead of the same one.
+- c28610e: On Google Drive, undoing the delete of a folder puts that folder back with its drawings, even where Drive also holds a folder of the same name in another case, such as `Work` beside `work`. Before, the drawings went into the other folder and the deleted one was not made again.
+- Updated dependencies [4d5f259]
+- Updated dependencies [b1158c3]
+- Updated dependencies [9419046]
+- Updated dependencies [75a3526]
+  - @skysa/draw-core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes

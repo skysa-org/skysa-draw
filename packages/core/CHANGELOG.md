@@ -1,5 +1,21 @@
 # @skysa/draw-core
 
+## 0.4.0
+
+### Minor Changes
+
+- 75a3526: A drawing with a photo in it no longer has the whole photo copied and decoded for its small picture in the library: each large picture is drawn there by a small copy of itself, made once, off the page where the browser can, and kept on the device, so scrolling back or reloading makes nothing again.
+  
+  Core can now find the pictures a drawing holds in its own bytes, and give the drawing's text with some of them swapped for others, every other byte as it was (`embeddedPictures`, `withPictureHrefs`).
+
+### Patch Changes
+
+- 4d5f259: Every kit package at 1.2.0.
+  The sync engine counts no attempt for a request it aborted, a refusal from the server stays in the sync status until a token is had again, and the change relay stops asking for a ticket where it cannot be reached from the page, falling back to polling.
+  The web app takes its timers and `useLatest` from `@skysa/client`, and the kit's lint now refuses an effect or a timer outside the modules `docs/decisions/0011-hardening.md` names, with what is left counted in `eslint-suppressions.json`; nothing you see or do changes.
+- b1158c3: The kit is at 1.2.1, whose effects rule counts each use of an effect: the baseline holds the same effects, now 31, one for each.
+- 9419046: The lint refuses a new comment in the code, under the kit's `skysa/no-comments`; the comments already written are baselined and come out a part at a time.
+
 ## 0.3.0
 
 ### Minor Changes
