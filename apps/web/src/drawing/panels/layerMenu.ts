@@ -20,6 +20,7 @@ const JOB_NOTICES: Readonly<Record<LayerJob, (() => string) | undefined>> = {
 	done: undefined,
 	nothing: undefined,
 	unrenderable: () => t('layers.renderFailed'),
+	linked: () => t('layers.renderLinked'),
 	changed: () => t('layers.renderChanged'),
 };
 

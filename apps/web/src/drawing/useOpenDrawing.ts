@@ -18,6 +18,7 @@ import { foundOf } from '../store/rowStates.js';
 import type { EditorDocument } from './document/model.js';
 import { openDocument } from './document/openDocument.js';
 import { createEditKeeper, type KeptAt, type KeptCopy } from './keepEdits.js';
+import { linkedPictures } from './linkedPictures.js';
 
 /** How long after the last change a save waits for the next one. */
 export const AUTOSAVE_DEBOUNCE_MS = 500;
@@ -257,6 +258,8 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			: openDocument(text, (work) => {
 					onPending(count, work);
 				});
+		if (document !== undefined)
+			linkedPictures.opening(drawingRef({ connectionId: source, id }));
 		encoding.current = count;
 		unsubscribe.current?.();
 		unsubscribe.current = document?.subscribe(() => schedule(document));

@@ -14,9 +14,11 @@ import {
 	setTransform,
 	SMALL_COMMAND_BYTES,
 } from './dom.js';
+import { idsNamedBy } from './fragments.js';
 import { isLayerElement, layerKindOf, layersWithin } from './layers.js';
 import type { Command } from './model.js';
 import { XLINK_NAMESPACE } from './namespaces.js';
+import { reached } from './reached.js';
 
 /**
  * Nine places, past which a sine of a right angle is noise, so a layer moved
@@ -195,20 +197,6 @@ const topOf = (root: Element, element: Element): Element | undefined => {
 const ancestry = (root: Element, element: Element | null): readonly Element[] =>
 	element === null || element === root ? [] : [element, ...ancestry(root, element.parentElement)];
 
-const reached = (
-	start: Iterable<string>,
-	onward: (id: string) => Iterable<string>
-): ReadonlySet<string> => {
-	const seen = new Set<string>();
-	const visit = (ids: readonly string[]): void => {
-		const fresh = [...new Set(ids)].filter((id) => !seen.has(id));
-		fresh.forEach((id) => seen.add(id));
-		if (fresh.length > 0) visit(fresh.flatMap((id) => [...onward(id)]));
-	};
-	visit([...start]);
-	return seen;
-};
-
 const movesWithDrawing = (
 	root: Element,
 	moving: ReadonlySet<Element>
@@ -241,9 +229,9 @@ const movesWithDrawing = (
 	};
 };
 
-const linkOf = (use: Element): string | undefined => {
+const linksOfUse = (use: Element): readonly string[] => {
 	const link = use.getAttribute('href') ?? use.getAttributeNS(XLINK_NAMESPACE, 'href') ?? '';
-	return link.startsWith('#') && link.length > 1 ? link.slice(1) : undefined;
+	return link.startsWith('#') && link.length > 1 ? idsNamedBy(link.slice(1)) : [];
 };
 
 /** A plain number of an attribute, 0 where it is none. */
@@ -304,10 +292,9 @@ export const movedPlan = (
 		moving.map((element) => element.getAttribute('id') ?? '').filter((id) => id !== '')
 	);
 	const withDrawing = movesWithDrawing(root, movingSet);
-	const uses = [...root.getElementsByTagNameNS(SVG_NAMESPACE, 'use')].filter((use) => {
-		const link = linkOf(use);
-		return link !== undefined && movingIds.has(link) && withDrawing(use);
-	});
+	const uses = [...root.getElementsByTagNameNS(SVG_NAMESPACE, 'use')].filter(
+		(use) => linksOfUse(use).some((id) => movingIds.has(id)) && withDrawing(use)
+	);
 	const pictures = [...remade].flatMap(([image, by]) =>
 		image.parentElement === null ? [] : [{ image, layer: image.parentElement, by }]
 	);

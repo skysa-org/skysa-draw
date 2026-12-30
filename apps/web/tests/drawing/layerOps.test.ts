@@ -374,6 +374,166 @@ describe('rasterize', () => {
 		expect(rasterizeProblem(document.root, 'layer-1')).toBe('locked');
 	});
 
+	const layerTwoOf = (inside: string, before = '', attributes = '') =>
+		DRAWING.replace('<title>Harbor</title>', `<title>Harbor</title>${before}`)
+			.replace('<g id="layer-2" ', `<g id="layer-2" ${attributes} `)
+			.replace('<circle r="3"/>', inside)
+			.replace('<svg ', '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');
+	const FAR = 'https://pictures.example/a.png';
+	const image = (href: string) => `<image href="${href}" width="9" height="9"/>`;
+
+	it.each([
+		['a picture', layerTwoOf(image(FAR))],
+		['a picture by xlink', layerTwoOf(`<image xlink:href="${FAR}" width="9" height="9"/>`)],
+		['a file beside the drawing', layerTwoOf(image('photo.png'))],
+		['a picture in nested groups', layerTwoOf(`<g><g opacity="0.5">${image(FAR)}</g></g>`)],
+		['a fill', layerTwoOf(`<rect fill="url(${FAR}#p)"/>`)],
+		['a style', layerTwoOf(`<rect style="mask-image: url('${FAR}')"/>`)],
+		['an escaped style', layerTwoOf(`<rect style="mask-image: \\75rl(${FAR})"/>`)],
+		['an image-set', layerTwoOf(`<rect style='mask-image: image-set("a.png" 1x)'/>`)],
+		['its own mask', layerTwoOf('<rect/>', '', `mask="url(${FAR}#m)"`)],
+		[
+			'a mask in the drawing that holds one',
+			layerTwoOf(
+				'<rect/>',
+				`<defs><mask id="m">${image(FAR)}</mask></defs>`,
+				'mask="url(#m)"'
+			),
+		],
+		[
+			'a filter a definition reaches',
+			layerTwoOf(
+				'<rect fill="url(#p)"/>',
+				`<defs><filter id="f"><feImage href="${FAR}"/></filter><pattern id="p"><rect filter="url(#f)"/></pattern></defs>`
+			),
+		],
+		[
+			'a stylesheet of the drawing',
+			layerTwoOf('<rect class="a"/>', `<style>.a{mask-image:url(${FAR})}</style>`),
+		],
+		[
+			'a stylesheet, after an import in a comment',
+			layerTwoOf(
+				'<rect class="a"/>',
+				`<style>/* @import url(x) */.a{mask-image:url(${FAR})}</style>`
+			),
+		],
+		[
+			'a mask named by its encoded id',
+			layerTwoOf(
+				'<rect mask="url(#c%C3%A9)"/>',
+				`<defs><mask id="cé">${image(FAR)}</mask></defs>`
+			),
+		],
+		['a font in a stylesheet of its own', layerTwoOf(`<style>@import "${FAR}";</style>`)],
+	])('is refused where it would lose what the layer links as %s', async (_what, text) => {
+		const document = opened(text);
+		expect(await rasterizeLayer(document, 'layer-2')).toBe('linked');
+		expect(render.texts).toEqual([]);
+		expect(document.snapshot().dirty).toBe(false);
+		expect(document.text()).toBe(text);
+	});
+
+	it.each([
+		['a picture of its own bytes', layerTwoOf(image(PNG))],
+		[
+			'references inside the drawing',
+			layerTwoOf(
+				'<rect style="fill:url(&quot;#p&quot;)"/><use xlink:href="#layer-1"/>',
+				`<defs><pattern id="p">${image(PNG)}</pattern></defs>`
+			),
+		],
+		[
+			'words that only look like links',
+			layerTwoOf(
+				`<rect aria-label="see url(${FAR})" data-name="url(a.png)"/><title>url(${FAR})</title>`
+			),
+		],
+		[
+			'a linked background on the root, which stays there',
+			layerTwoOf('<rect/>').replace('<svg ', `<svg style="background:url(${FAR})" `),
+		],
+		[
+			'an address in a comment',
+			layerTwoOf('<rect/>', `<style>/* from url(${FAR}) */.a{fill:red}</style>`),
+		],
+		['a link to follow', layerTwoOf('<a href="https://pictures.example/"><rect/></a>')],
+		['a linked picture in another layer', layerTwoOf('<rect/>').replace(PNG, FAR)],
+		[
+			'a linked picture in a definition it does not use',
+			layerTwoOf('<rect/>', `<defs><mask id="m">${image(FAR)}</mask></defs>`),
+		],
+		[
+			'web fonts and a namespace in the drawing’s stylesheet',
+			layerTwoOf(
+				'<text>a</text>',
+				`<style>@namespace svg url(http://www.w3.org/2000/svg);@import url('https://fonts.example/css2?family=A:wght@400;700&amp;display=swap');@font-face{font-family:A;src:url(https://fonts.example/a.woff2)}</style>`
+			),
+		],
+		[
+			'pictures of their own bytes in a stylesheet',
+			layerTwoOf(
+				'<rect class="a"/>',
+				`<style>.a{mask-image:url("${PNG}");background:image-set("${PNG}" 1x);font-family:"A"}</style>`
+			),
+		],
+	])('is done for %s', async (_what, text) => {
+		expect(await rasterizeLayer(opened(text), 'layer-2')).toBe('done');
+	});
+
+	it('is done beside an embedded font of 20 MB, and rules never closed, in time', async () => {
+		const styled = (css: string) => layerTwoOf('<rect/>', `<style>${css}</style>`);
+		const font = `@font-face{font-family:A;src:url(data:font/woff2;base64,${'A'.repeat(20_000_000)})}`;
+		expect(await rasterizeLayer(opened(styled(font)), 'layer-2')).toBe('done');
+		const document = opened(styled('@font-face{'.repeat(60_000)));
+		const began = performance.now();
+		expect(await rasterizeLayer(document, 'layer-2')).toBe('done');
+		expect(performance.now() - began).toBeLessThan(10_000);
+	}, 30_000);
+
+	it('walks a chain of 10,000 definitions, to a link at its end and to none', async () => {
+		const chain = (end: string) =>
+			layerTwoOf(
+				'<rect fill="url(#p0)"/>',
+				`<defs>${Array.from(
+					{ length: 10_000 },
+					(_, index) =>
+						`<pattern id="p${String(index)}"><rect fill="url(#p${String(index + 1)})"/></pattern>`
+				).join('')}<pattern id="p10000">${end}</pattern></defs>`
+			);
+		expect(await rasterizeLayer(opened(chain(image(FAR))), 'layer-2')).toBe('linked');
+		expect(await rasterizeLayer(opened(chain(image(PNG))), 'layer-2')).toBe('done');
+	}, 30_000);
+
+	it('is done where definitions refer round in a circle', async () => {
+		const circle = layerTwoOf(
+			'<rect fill="url(#one)"/>',
+			'<defs><pattern id="one"><rect fill="url(#two)"/></pattern><pattern id="two"><rect fill="url(#one)"/></pattern></defs>'
+		);
+		expect(await rasterizeLayer(opened(circle), 'layer-2')).toBe('done');
+	});
+
+	it('is refused, and says so, where the links cannot be read', async () => {
+		const document = opened();
+		vi.spyOn(document.root, 'querySelectorAll').mockImplementationOnce(() => {
+			throw new RangeError('Maximum call stack size exceeded');
+		});
+		expect(await rasterizeLayer(document, 'layer-2')).toBe('linked');
+	});
+
+	it('is refused as a merge into pixels is, on either layer, and not as a merge of vectors', async () => {
+		const lower = opened(layerTwoOf(image(FAR)));
+		expect(await mergeDown(lower, 'layer-3')).toBe('linked');
+		expect(lower.snapshot().dirty).toBe(false);
+		const upper = opened(DRAWING.replace(PNG, FAR));
+		expect(await mergeDown(upper, 'layer-3')).toBe('linked');
+		expect(upper.snapshot().dirty).toBe(false);
+
+		const vectors = opened(layerTwoOf(image(FAR)));
+		expect(await mergeDown(vectors, 'layer-2')).toBe('done');
+		expect(vectors.text()).toContain(`href="${FAR}"`);
+	});
+
 	it('changes nothing where the browser cannot render', async () => {
 		render.canvas = false;
 		const document = opened();

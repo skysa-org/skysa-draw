@@ -43,6 +43,15 @@ export const editor = {
 		stroke: 'Stroke',
 		swap: 'Swap colors',
 	},
+	linked: {
+		blocked:
+			'This drawing links to pictures on other sites. They are not loaded, since loading them tells those sites that you opened it.',
+		blockedUndoable:
+			'This drawing links to pictures on other sites. They are not loaded, since loading them tells those sites that you opened it. Loading them opens the drawing again, and your changes so far can no longer be undone.',
+		load: 'Load linked pictures',
+		dismiss: 'Dismiss',
+		failed: 'The linked pictures were not loaded. Your last changes may not be saved yet. Try again in a moment.',
+	},
 	unreadable: 'This file cannot be edited here. It is shown as the browser draws it.',
 	keptCopy: 'This drawing changed elsewhere, so your edits were kept in a copy, “{title}”.',
 	keptDeleted: 'This drawing was deleted elsewhere, so your edits were kept as “{title}”.',

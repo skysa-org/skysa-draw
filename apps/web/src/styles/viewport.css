@@ -30,6 +30,16 @@
 	outline-offset: -2px;
 }
 
+/* The mount takes the focus of a press on the drawing (`viewport/shadow.ts`); the ring is the viewport's still. */
+.viewport-mount:focus-visible {
+	outline: none;
+}
+
+.viewport:has(.viewport-mount:focus-visible) {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
 /* As wide and tall in CSS pixels as the drawing is in user units, and moved
    and scaled about its corner by the view (`viewport/transform.ts`). */
 .viewport-stage {

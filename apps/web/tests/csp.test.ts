@@ -10,6 +10,8 @@ import type { FetchLike } from '@skysa/storage';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { LINKED_PICTURES_BLOCKED } from '../src/drawing/linkedPictures.js';
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file: string): string => readFileSync(join(root, file), 'utf8');
 
@@ -211,6 +213,21 @@ describe('Content-Security-Policy', () => {
 		expect(hosts.some((url) => url.pathname.startsWith('/upload/'))).toBe(true);
 		expect(new Set(hosts.map((url) => url.hostname))).toEqual(new Set(['www.googleapis.com']));
 		expect(hosts.filter((url) => !connect.some((source) => allows(source, url)))).toEqual([]);
+	});
+
+	it('shows pictures of its own, and those of other hosts only where the page does not block them', () => {
+		const [directive, ...sources] = LINKED_PICTURES_BLOCKED.split(' ');
+		expect(directive).toBe('img-src');
+		expect(sources).toEqual(["'self'", 'data:', 'blob:']);
+		expect(policy().get('img-src')).toEqual([...sources, 'https:']);
+	});
+
+	it('blocks the pictures of other hosts before the page shows anything', () => {
+		const main = read('src/main.tsx');
+		const start = main.indexOf('\nlinkedPictures.start();');
+		expect(start).toBeGreaterThan(0);
+		expect(start).toBeLessThan(main.indexOf('createRouter({'));
+		expect(start).toBeLessThan(main.indexOf('createRoot('));
 	});
 
 	it('has no inline script in index.html for it to block', () => {

@@ -5,7 +5,9 @@ import { canvasToPng } from '../pictures/encode.js';
 import { pixelGrid } from '../tools/raster/pixels.js';
 import type { CanvasBox } from './crop.js';
 import { idsReferencedIn, isSvgElement } from './dom.js';
-import { layerById } from './layers.js';
+import { layerElementsOf } from './layers.js';
+import { linksOutside } from './outsideLinks.js';
+import { reached } from './reached.js';
 
 export type RenderedImage = Readonly<{
 	href: string;
@@ -18,34 +20,27 @@ export type RenderedImage = Readonly<{
 const isShared = (element: Element): boolean =>
 	isSvgElement(element, 'defs') || isSvgElement(element, 'style');
 
+const firstById = <T extends Element>(elements: readonly T[]): ReadonlyMap<string, T> =>
+	new Map([...elements].reverse().map((element) => [element.getAttribute('id') ?? '', element]));
+
 const usedLayers = (
 	root: Element,
 	from: readonly Element[],
 	included: ReadonlySet<string>
 ): readonly Element[] => {
-	const step = (
-		pending: readonly string[],
-		seen: ReadonlySet<string>,
-		found: readonly Element[]
-	): readonly Element[] => {
-		const [id, ...rest] = pending;
-		if (id === undefined) return found;
-		if (seen.has(id)) return step(rest, seen, found);
-		const nextSeen = new Set([...seen, id]);
-		const layer = layerById(root, id);
-		const definition =
-			layer === undefined
-				? [...root.querySelectorAll('defs [id]')].find(
-						(each) => each.getAttribute('id') === id
-					)
-				: undefined;
-		const source = layer ?? definition;
-		if (source === undefined) return step(rest, nextSeen, found);
-		const more = [...idsReferencedIn(source)];
-		return step([...rest, ...more], nextSeen, layer === undefined ? found : [...found, layer]);
-	};
-	const start = from.flatMap((element) => [...idsReferencedIn(element)]);
-	return step(start, included, []);
+	const layers = firstById(layerElementsOf(root));
+	const definitions = firstById([...root.querySelectorAll('defs [id]')]);
+	const ids = reached(
+		from.flatMap((element) => [...idsReferencedIn(element)]),
+		(id) => {
+			const source = included.has(id) ? undefined : (layers.get(id) ?? definitions.get(id));
+			return source === undefined ? [] : idsReferencedIn(source);
+		}
+	);
+	return [...ids].flatMap((id) => {
+		const layer = included.has(id) ? undefined : layers.get(id);
+		return layer === undefined ? [] : [layer];
+	});
 };
 
 const layersSvgText = (root: SVGSVGElement, layers: readonly Element[]): string => {
@@ -62,13 +57,16 @@ const layersSvgText = (root: SVGSVGElement, layers: readonly Element[]): string 
 /**
  * The layers rendered over the canvas and encoded as a PNG `data:` URL, with
  * the canvas as the picture's place; nothing where the browser cannot render
- * (jsdom) or would not encode.
+ * (jsdom) or would not encode, and `linked` where the picture would lack what
+ * the layers link outside the drawing. Whatever puts pixels in the place of
+ * layers gets them here, so it cannot lose such a link.
  */
 export const renderLayers = async (
 	root: SVGSVGElement,
 	layers: readonly Element[],
 	box: CanvasBox
-): Promise<RenderedImage | undefined> => {
+): Promise<RenderedImage | 'linked' | undefined> => {
+	if (linksOutside(root, layers)) return 'linked';
 	const grid = pixelGrid(box);
 	const canvas = await renderSvg(layersSvgText(root, layers), box, grid.width, grid.height);
 	if (canvas === undefined) return undefined;

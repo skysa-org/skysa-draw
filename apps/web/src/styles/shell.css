@@ -426,6 +426,13 @@ button:not(.primary):hover {
 	border-inline-start-color: var(--bad);
 }
 
+.connect-notice.linked-notice {
+	border-inline-start-color: var(--border);
+	padding-block-start: var(--space-2xs);
+	position: absolute;
+}
+
+.linked-notice > button:not(.icon-button),
 .deleted-notice > button:not(.icon-button) {
 	min-height: var(--target);
 }

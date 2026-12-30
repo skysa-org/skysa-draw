@@ -78,6 +78,22 @@ describe('ExportDialog', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
+	it('says linked pictures are left out of a render, only where the drawing has one', async () => {
+		const user = userEvent.setup();
+		const { unmount } = render(
+			<ExportDialog document={open()} title="Floor plan" open onClose={vi.fn()} />
+		);
+		expect(screen.queryByText(t('exporting.linked'))).toBeNull();
+		unmount();
+		const linked = openDocument(
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><g id="layer-1"><image href="https://pictures.example/a.png" width="9" height="9"/></g></svg>'
+		);
+		show(linked);
+		expect(screen.getByText(t('exporting.linked'))).toBeDefined();
+		await chooseOption(user, t('exporting.format'), t('exporting.formats.svg'));
+		expect(screen.queryByText(t('exporting.linked'))).toBeNull();
+	});
+
 	it('shows the format, the scale with its pixels, the name and the two buttons', () => {
 		show();
 		const within_ = within(dialog());

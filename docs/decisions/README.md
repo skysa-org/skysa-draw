@@ -19,3 +19,4 @@ A new decision gets the next number and a line below, and is written one sentenc
 | [0009](0009-the-sources-bar.md) | The sources bar | 2026-12-16 |
 | [0010](0010-the-address-and-thumbnails.md) | The address and thumbnails | 2026-12-16 |
 | [0011](0011-hardening.md) | Effects, timers and comments | 2026-12-16 |
+| [0012](0012-linked-content.md) | Linked content | 2026-12-22 |

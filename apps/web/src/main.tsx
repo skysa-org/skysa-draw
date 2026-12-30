@@ -7,10 +7,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AppFoot } from './components/shell/AppFoot.js';
+import { linkedPictures } from './drawing/linkedPictures.js';
 import { upgradeLegacyAddress } from './routes/-home/place.js';
 import { routeTree } from './routeTree.gen';
 import { syncScheduler } from './sync/runtime.js';
 
+linkedPictures.start();
 upgradeLegacyAddress();
 
 const router = createRouter({
