@@ -693,9 +693,9 @@ Keys on every size, since a tablet may have a keyboard: a letter per tool and th
 Decided 2026-12-16; see [`decisions/0011-hardening.md`](decisions/0011-hardening.md).
 Product code sets no timer and runs no effect of its own.
 Timers go through the kit's `setTimer`, `sleep` and `afterThis`, from `@skysa/client`, and through `lib/timers.ts` for `nextFrame`, `framesDrawn` and `handBack`.
-Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts` and `components/ui/useFocusReturn.ts`, and a value read later without being stale through the kit's `useLatest`, from `@skysa/client`.
+Effects go through `hooks/useListener.ts`, `hooks/useFocusOnMount.ts`, `components/ui/useFocusReturn.ts` and `hooks/useDocumentTitle.ts`, the last for the tab's name, `document.title`, which no handler or ref callback of this app's can keep in step with a drawing renamed by sync, and a value read later without being stale through the kit's `useLatest`, from `@skysa/client`.
 The kit's `skysa/no-effects` and `skysa/no-timers`, from `@skysa/eslint-config` 1.2.1, refuse the rest, and `eslint.config.js` names these modules in its `hardening` option.
-The editor, `drawing/**`, goes through the same modules, with no new allow-listed file (§7, "The editor", "After a commit").
+The editor, `drawing/**`, goes through the same modules, with no new allow-listed file of its own (§7, "The editor", "After a commit").
 What could not move without changing behaviour stays an effect, listed in the record and counted in `eslint-suppressions.json`, a baseline of each use of an effect, which `pnpm lint:prune` lowers and `apps/web/tests/hardening.test.ts` holds equal to its ceiling.
 `skysa/no-comments` refuses a new comment anywhere in the code but a directive with its reason, a comment that is only URLs and JSDoc on an export; the comments written before it have all come out, and its ceiling is 0 (docs/decisions/0011-hardening.md, "Comments").
 `useLatest` is a getter that reads the value written at insertion time, so a child's layout effect and ref callback in the same commit read the new value; a cleanup, which then reads the incoming value, uses the value it closed over instead.

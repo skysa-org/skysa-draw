@@ -54,6 +54,7 @@ export const ColorField = ({
 	const [held, setHeld] = useState(hex ?? DEFAULT_HEX);
 	if (hex !== undefined && hex !== held) setHeld(hex);
 	const [draft, setDraft] = useState<string | undefined>(undefined);
+	const invalid = draft !== undefined && !isValidHex(withHash(draft.trim()));
 
 	const commit = (text: string) => {
 		setDraft(undefined);
@@ -95,6 +96,7 @@ export const ColorField = ({
 					type="text"
 					className="color-hex"
 					aria-label={t('ui.hex', { label })}
+					aria-invalid={invalid || undefined}
 					inputMode="text"
 					autoCapitalize="off"
 					autoCorrect="off"

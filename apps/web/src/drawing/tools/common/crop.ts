@@ -1,6 +1,7 @@
 import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { type Cell, cell } from '@skysa/storage';
 
+import { areShortcutsSuspended } from '../../../components/ui/modalState.js';
 import { type CanvasBox, canvasBoxOf, cropCanvas } from '../../document/crop.js';
 import type { EditorDocument } from '../../document/model.js';
 import { sameBox } from '../../geometry.js';
@@ -215,7 +216,14 @@ export const cropBehavior = (): ToolBehavior | undefined => {
 		overlay.appendChild(group);
 		const onKeyDown = (event: KeyboardEvent): void => {
 			const session = live(overlay);
-			if (session === undefined || event.defaultPrevented || isTyping(event.target)) return;
+			if (
+				session === undefined ||
+				event.defaultPrevented ||
+				areShortcutsSuspended() ||
+				isTyping(event.target)
+			) {
+				return;
+			}
 			if (event.key === 'Escape') {
 				session.dispose();
 				return;

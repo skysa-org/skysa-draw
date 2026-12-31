@@ -1,6 +1,7 @@
 import { BLEND_MODES } from '@skysa/draw-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { suspendShortcuts } from '../../src/components/ui/modalState.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import type { Pixels } from '../../src/drawing/inpaint/index.js';
 import {
@@ -540,6 +541,25 @@ describe('content-aware fill', () => {
 		const later = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
 		window.dispatchEvent(later);
 		expect(later.defaultPrevented).toBe(false);
+	});
+
+	it('leaves Escape to a modal dialog opened while it works', async () => {
+		waiting();
+		const fake = createFake({ picture: filled(RED) });
+		fillAreaWith(fake.context, spec({ contents: 'contentAware' }));
+		await asked();
+		const release = suspendShortcuts();
+		try {
+			const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+			window.dispatchEvent(escape);
+			expect(escape.defaultPrevented).toBe(false);
+			expect(progressIn(fake.host)).not.toBeNull();
+		} finally {
+			release();
+		}
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+		await fake.document.settle();
+		expect(fake.notices).toEqual([t('selection.fill.stopped')]);
 	});
 
 	it('stops on its Stop button, which starts no stroke on the canvas under it', async () => {

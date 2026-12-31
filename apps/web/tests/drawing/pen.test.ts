@@ -2,6 +2,7 @@ import { SVG_NAMESPACE } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { suspendShortcuts } from '../../src/components/ui/modalState.js';
 import type { LayerInfo } from '../../src/drawing/document/model.js';
 import {
 	DEFAULT_TOOL_OPTIONS,
@@ -328,6 +329,46 @@ describe('the pen', () => {
 		click(pen, zoomed, 0, 0);
 		expect(context.overlay.querySelector('[data-anchor]')?.getAttribute('width')).toBe('1.75');
 		press('Escape');
+	});
+
+	it('leaves Enter and Escape to a modal dialog opened mid-path, and finishes once it closes', () => {
+		const { context, labels, layer, pen } = setUp();
+		click(pen, context, 0, 0);
+		click(pen, context, 25, 0);
+		const release = suspendShortcuts();
+		try {
+			const button = document.createElement('button');
+			document.body.appendChild(button);
+			const enter = new KeyboardEvent('keydown', {
+				key: 'Enter',
+				bubbles: true,
+				cancelable: true,
+			});
+			button.dispatchEvent(enter);
+			expect(enter.defaultPrevented).toBe(false);
+			press('Escape');
+			expect(labels).toEqual([]);
+			expect(layer.children.length).toBe(0);
+			expect(context.overlay.children.length).toBe(1);
+		} finally {
+			release();
+		}
+		press('Enter');
+		expect(labels).toEqual(['tools.pen']);
+	});
+
+	it('leaves an Enter or an Escape something else took', () => {
+		const { context, labels, pen } = setUp();
+		click(pen, context, 0, 0);
+		click(pen, context, 25, 0);
+		['Enter', 'Escape'].forEach((key) => {
+			const taken = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+			taken.preventDefault();
+			document.dispatchEvent(taken);
+		});
+		expect(labels).toEqual([]);
+		press('Escape');
+		expect(labels).toEqual(['tools.pen']);
 	});
 
 	it('ignores Enter typed into a field', () => {

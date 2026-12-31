@@ -352,6 +352,24 @@ describe('the folder tree', () => {
 		});
 	});
 
+	it('uses a danger button for folder delete confirmation and cancels on Escape', async () => {
+		const user = userEvent.setup();
+		const { db } = await library();
+		renderApp('/', db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Play”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+		const dialog = await screen.findByRole('alertdialog', { name: 'Delete' });
+		const confirm = within(dialog).getByRole('button', { name: 'Delete' });
+		expect(confirm.className).toBe('danger');
+		await waitFor(() => expect(document.activeElement).toBe(confirm));
+
+		await user.keyboard('{Escape}');
+		expect(screen.queryByRole('alertdialog', { name: 'Delete' })).toBeNull();
+		expect((await db.folders.toArray()).map((each) => each.path)).toContain('Play');
+	});
+
 	it('lists a pinned drawing first in its group', async () => {
 		const db = freshDatabase();
 		const old = await createDrawing(db, { title: 'Old', now: () => 1 });

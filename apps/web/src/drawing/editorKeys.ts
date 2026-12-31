@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject } from 'react';
 
 import { useSearchKey } from '../components/search/useSearchKey.js';
+import { areShortcutsSuspended } from '../components/ui/modalState.js';
 import { useListener } from '../hooks/useListener.js';
 import type { EditorDocument } from './document/model.js';
 import type { EditorAction } from './editorState.js';
@@ -79,7 +80,7 @@ export const useEditorKeys = (
 	toolId: ToolId
 ) => {
 	const onKeyDown = (event: KeyboardEvent) => {
-		if (event.defaultPrevented || isTyping(event.target)) return;
+		if (event.defaultPrevented || areShortcutsSuspended() || isTyping(event.target)) return;
 		const nextTool = toolFor(event, IS_MAC, toolId);
 		if (nextTool !== undefined) {
 			if (toolById(nextTool) === undefined) return;

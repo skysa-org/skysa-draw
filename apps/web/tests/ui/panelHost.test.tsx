@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { areShortcutsSuspended } from '../../src/components/ui/modalState.js';
 import { Panel } from '../../src/components/ui/Panel.js';
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
 
@@ -237,5 +238,243 @@ describe('PanelHost', () => {
 		const sheet = screen.getByRole('dialog', { name: 'Layers' });
 		fireEvent.pointerMove(screen.getByRole('separator'), { clientY: 10, pointerId: 1 });
 		expect(sheet.style.height).toBe('');
+	});
+
+	it('marks modal hosts aria-modal="true", traps Tab/Shift+Tab, and suspends shortcuts while mounted', () => {
+		expect(areShortcutsSuspended()).toBe(false);
+		const { unmount } = render(
+			<>
+				<button type="button">Outside</button>
+				<PanelHost placement="drawer" open modal onClose={vi.fn()} label="Resize">
+					<input aria-label="Width" />
+					<button type="button">Cancel</button>
+					<button type="button">Apply</button>
+				</PanelHost>
+			</>
+		);
+
+		const dialog = screen.getByRole('dialog', { name: 'Resize' });
+		expect(dialog.getAttribute('aria-modal')).toBe('true');
+		expect(areShortcutsSuspended()).toBe(true);
+
+		const width = screen.getByRole('textbox', { name: 'Width' });
+		const cancel = screen.getByRole('button', { name: 'Cancel' });
+		const apply = screen.getByRole('button', { name: 'Apply' });
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(width);
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(cancel);
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(apply);
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(width);
+
+		fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+		expect(document.activeElement).toBe(apply);
+
+		unmount();
+		expect(areShortcutsSuspended()).toBe(false);
+	});
+
+	it('stops Tab once per radio group, on its checked radio, and skips what is out of the tab order', () => {
+		render(
+			<PanelHost placement="drawer" open modal onClose={vi.fn()} label="Rotate">
+				<label>
+					<input type="radio" name="angle" value="90" />
+					90°
+				</label>
+				<label>
+					<input type="radio" name="angle" value="180" defaultChecked />
+					180°
+				</label>
+				<label>
+					<input type="radio" name="angle" value="270" />
+					270°
+				</label>
+				<label>
+					<input type="radio" name="way" value="left" />
+					Left
+				</label>
+				<label>
+					<input type="radio" name="way" value="right" />
+					Right
+				</label>
+				<button type="button" tabIndex={-1}>
+					Skipped
+				</button>
+				<div hidden>
+					<button type="button">Hidden</button>
+				</div>
+				<div inert>
+					<button type="button">Inert</button>
+				</div>
+				<button type="button">Apply</button>
+			</PanelHost>
+		);
+		const half = screen.getByRole('radio', { name: '180°' });
+		const quarter = screen.getByRole('radio', { name: '90°' });
+		const left = screen.getByRole('radio', { name: 'Left' });
+		const apply = screen.getByRole('button', { name: 'Apply' });
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(half);
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(left);
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(apply);
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(half);
+		fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+		expect(document.activeElement).toBe(apply);
+
+		quarter.focus();
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(left);
+	});
+
+	it('keeps non-modal hosts aria-modal="false" and does not suspend shortcuts', () => {
+		render(
+			<PanelHost placement="drawer" open onClose={vi.fn()} label="Layers">
+				<button type="button">Add</button>
+			</PanelHost>
+		);
+		expect(screen.getByRole('dialog', { name: 'Layers' }).getAttribute('aria-modal')).toBe(
+			'false'
+		);
+		expect(areShortcutsSuspended()).toBe(false);
+	});
+
+	it('traps Tab only in the topmost stacked modal and keeps shortcuts suspended until all close', () => {
+		const { rerender } = render(
+			<>
+				<PanelHost placement="drawer" open modal onClose={vi.fn()} label="First">
+					<button type="button">First action</button>
+				</PanelHost>
+				<PanelHost placement="drawer" open modal onClose={vi.fn()} label="Second">
+					<button type="button">Second A</button>
+					<button type="button">Second B</button>
+				</PanelHost>
+			</>
+		);
+
+		expect(areShortcutsSuspended()).toBe(true);
+		const secondA = screen.getByRole('button', { name: 'Second A' });
+		const secondB = screen.getByRole('button', { name: 'Second B' });
+
+		secondB.focus();
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(secondA);
+
+		rerender(
+			<PanelHost placement="drawer" open modal onClose={vi.fn()} label="First">
+				<button type="button">First action</button>
+			</PanelHost>
+		);
+		expect(areShortcutsSuspended()).toBe(true);
+
+		rerender(
+			<PanelHost placement="drawer" open={false} modal onClose={vi.fn()} label="First">
+				<button type="button">First action</button>
+			</PanelHost>
+		);
+		expect(areShortcutsSuspended()).toBe(false);
+	});
+
+	it('fits a sheet to visualViewport resize/scroll and reveals the focused field on the next frame', () => {
+		vi.useFakeTimers();
+		const originalViewport = window.visualViewport;
+		const originalInnerHeight = window.innerHeight;
+		const listeners = new Map<string, Set<EventListener>>();
+		const viewportState = { height: 500, offsetTop: 0 };
+		const mockViewport = {
+			get height() {
+				return viewportState.height;
+			},
+			get offsetTop() {
+				return viewportState.offsetTop;
+			},
+			addEventListener: vi.fn((type: string, fn: EventListener) => {
+				const set = listeners.get(type) ?? new Set<EventListener>();
+				set.add(fn);
+				listeners.set(type, set);
+			}),
+			removeEventListener: vi.fn((type: string, fn: EventListener) => {
+				listeners.get(type)?.delete(fn);
+			}),
+		};
+		Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+		Object.defineProperty(window, 'visualViewport', {
+			value: mockViewport,
+			configurable: true,
+		});
+
+		try {
+			const { unmount } = render(
+				<PanelHost placement="sheet" open modal onClose={vi.fn()} label="Export">
+					<Panel title="Export" onClose={vi.fn()}>
+						<input aria-label="Filename" />
+					</Panel>
+				</PanelHost>
+			);
+
+			const sheet = screen.getByRole('dialog', { name: 'Export' });
+			expect(sheet.style.getPropertyValue('--viewport-bottom')).toBe('300px');
+			expect(sheet.style.getPropertyValue('--viewport-height')).toBe('500px');
+
+			const body = sheet.querySelector<HTMLElement>('.panel-body');
+			const input = screen.getByRole('textbox', { name: 'Filename' });
+			expect(body).not.toBeNull();
+			const scrollBy = vi.fn();
+			if (body !== null) {
+				body.scrollBy = scrollBy;
+				body.getBoundingClientRect = () =>
+					({ top: 100, bottom: 300, height: 200 }) as DOMRect;
+			}
+			input.getBoundingClientRect = () => ({ top: 310, bottom: 350, height: 40 }) as DOMRect;
+			input.focus();
+
+			viewportState.height = 400;
+			viewportState.offsetTop = 20;
+			act(() => {
+				listeners.get('resize')?.forEach((fn) => fn(new Event('resize')));
+			});
+			expect(sheet.style.getPropertyValue('--viewport-bottom')).toBe('380px');
+			expect(sheet.style.getPropertyValue('--viewport-height')).toBe('400px');
+
+			act(() => {
+				vi.advanceTimersByTime(20);
+			});
+			expect(scrollBy).toHaveBeenCalledWith({ top: 62, behavior: 'instant' });
+
+			viewportState.offsetTop = 50;
+			act(() => {
+				listeners.get('scroll')?.forEach((fn) => fn(new Event('scroll')));
+			});
+			expect(sheet.style.getPropertyValue('--viewport-bottom')).toBe('350px');
+
+			unmount();
+			expect(mockViewport.removeEventListener).toHaveBeenCalledWith(
+				'resize',
+				expect.any(Function)
+			);
+			expect(mockViewport.removeEventListener).toHaveBeenCalledWith(
+				'scroll',
+				expect.any(Function)
+			);
+		} finally {
+			Object.defineProperty(window, 'visualViewport', {
+				value: originalViewport,
+				configurable: true,
+			});
+			Object.defineProperty(window, 'innerHeight', {
+				value: originalInnerHeight,
+				configurable: true,
+			});
+			vi.useRealTimers();
+		}
 	});
 });

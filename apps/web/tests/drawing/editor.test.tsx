@@ -638,7 +638,7 @@ describe('the selection bar', () => {
 		expect(
 			within(again).getByRole('spinbutton', { name: 'Feather radius in pixels' })
 		).toHaveProperty('value', '12');
-		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Deselect' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		selectAll();
 		await screen.findByRole('button', { name: 'Modify…' });
@@ -735,7 +735,7 @@ describe('the selection bar', () => {
 		expect(fake.undo).toHaveBeenCalledTimes(1);
 	});
 
-	it('closes Modify… for good when the area it was opened on is dropped under it', async () => {
+	it('keeps the canvas’s keys out of Modify…, and closes it for good when the area it was opened on is dropped under it', async () => {
 		const user = userEvent.setup();
 		fake.settings.kind = 'raster';
 		await renderEditor('medium');
@@ -743,6 +743,8 @@ describe('the selection bar', () => {
 		await user.click(await screen.findByRole('button', { name: 'Modify…' }));
 		await screen.findByRole('dialog', { name: 'Modify selection' });
 		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		expect(screen.getByRole('dialog', { name: 'Modify selection' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Deselect' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		selectAll();
 		await screen.findByRole('button', { name: 'Modify…' });
@@ -1132,6 +1134,48 @@ describe('the editor saving', () => {
 			});
 		} finally {
 			db.drawings.hook('updating').unsubscribe(refuse);
+		}
+	});
+
+	it('surfaces a storage error as a failed save alert, keeps it across a changed outcome, and clears it on retry success', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded');
+		const edited = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+
+		vi.mocked(saveDrawing).mockRejectedValueOnce(new Error('QuotaExceededError'));
+		act(() => lastOpened().edit(edited));
+
+		const alert = await screen.findByRole('alert', undefined, {
+			timeout: AUTOSAVE_DEBOUNCE_MS * 6,
+		});
+		expect(alert.textContent).toContain('Could not save');
+
+		vi.mocked(saveDrawing).mockResolvedValueOnce('changed');
+		await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+		await waitFor(() =>
+			expect(screen.getByRole('alert').textContent).toContain('Could not save')
+		);
+
+		await user.click(
+			within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
+		);
+		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
+		expect(await screen.findByText('Saved')).toBeDefined();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('updates document.title to the drawing title and brand, and restores the default on unmount', async () => {
+		const previous = document.title;
+		document.title = 'Draw';
+		vi.stubEnv('VITE_APP_NAME', 'Draw');
+		try {
+			const { view } = await renderEditor('expanded');
+			expect(document.title).toBe('Harbor — Draw');
+			view.unmount();
+			expect(document.title).toBe('Draw');
+		} finally {
+			vi.unstubAllEnvs();
+			document.title = previous;
 		}
 	});
 

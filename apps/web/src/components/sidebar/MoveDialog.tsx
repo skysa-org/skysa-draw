@@ -36,7 +36,7 @@ export const MoveDialog = ({
 	const to = chosen !== undefined && destinations.includes(chosen) ? chosen : destinations[0];
 	const title = t('folders.moveTitle', { name });
 	return (
-		<PanelHost placement={placement} open onClose={onClose} label={title}>
+		<PanelHost placement={placement} open modal onClose={onClose} label={title}>
 			<DialogForm
 				title={title}
 				applyLabel={t('folders.moveApply')}

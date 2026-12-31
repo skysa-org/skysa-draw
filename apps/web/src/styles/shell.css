@@ -293,7 +293,7 @@ button.ghost {
 }
 
 button.ghost:hover,
-button:not(.primary):hover {
+button:not(.primary, .danger):hover {
 	background: var(--hover-bg);
 }
 

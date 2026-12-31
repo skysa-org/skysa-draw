@@ -83,14 +83,25 @@
 }
 
 .top-bar-title {
+	border-radius: var(--radius-s);
+	cursor: text;
 	flex: 1;
 	font-size: var(--text-l);
 	font-weight: 600;
 	margin: 0 var(--space-xs);
 	min-width: 0;
 	overflow: hidden;
+	padding-inline: var(--space-2xs);
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.top-bar-more {
+	display: contents;
+}
+
+.top-bar-title:hover {
+	background: var(--hover-bg);
 }
 
 .top-bar .inline-form {
@@ -122,6 +133,42 @@
 	font-size: var(--text-s);
 	padding-inline-end: var(--space-xs);
 	white-space: nowrap;
+}
+
+.top-bar-status-failed {
+	align-items: center;
+	color: var(--bad);
+	display: inline-flex;
+	gap: var(--space-xs);
+}
+
+.top-bar-retry {
+	color: var(--bad);
+	font-size: var(--text-s);
+	min-height: var(--target);
+	padding: 0 var(--space-xs);
+}
+
+.top-bar-status-dot {
+	align-items: center;
+	display: inline-flex;
+	padding-inline: var(--space-2xs);
+}
+
+.top-bar-status-dot::before {
+	border-radius: 50%;
+	content: '';
+	display: block;
+	height: 0.5rem;
+	width: 0.5rem;
+}
+
+.top-bar-status-dot.is-saving::before {
+	background: var(--muted);
+}
+
+.top-bar-status-dot.is-saved::before {
+	background: var(--ok);
 }
 
 /* The rail: the tools down the start side, scrolling when the window is short. */

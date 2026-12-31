@@ -80,6 +80,7 @@ export const RotateDialog = ({
 	<PanelHost
 		placement={placement}
 		open={open}
+		modal
 		onClose={onClose}
 		label={t('image.rotateDialog.title')}
 	>

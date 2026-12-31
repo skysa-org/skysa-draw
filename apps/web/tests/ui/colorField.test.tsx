@@ -117,6 +117,32 @@ describe('ColorField', () => {
 		expect(onChange).not.toHaveBeenCalled();
 	});
 
+	it('marks the hex field invalid while typing a draft that is not a valid hex, and clears on valid input, Escape, or blur', async () => {
+		const user = userEvent.setup();
+		const { hex } = renderField();
+		expect(hex.getAttribute('aria-invalid')).toBeNull();
+
+		await user.clear(hex);
+		await user.type(hex, 'zz');
+		expect(hex.getAttribute('aria-invalid')).toBe('true');
+
+		await user.clear(hex);
+		await user.type(hex, '#123');
+		expect(hex.getAttribute('aria-invalid')).toBeNull();
+
+		await user.clear(hex);
+		await user.type(hex, 'bax');
+		expect(hex.getAttribute('aria-invalid')).toBe('true');
+		await user.keyboard('{Escape}');
+		expect(hex.getAttribute('aria-invalid')).toBeNull();
+
+		await user.clear(hex);
+		await user.type(hex, 'bax');
+		expect(hex.getAttribute('aria-invalid')).toBe('true');
+		await user.tab();
+		expect(hex.getAttribute('aria-invalid')).toBeNull();
+	});
+
 	it('drops a draft on Escape, taking the key only when there is one', async () => {
 		const user = userEvent.setup();
 		const { hex, onChange } = renderField();

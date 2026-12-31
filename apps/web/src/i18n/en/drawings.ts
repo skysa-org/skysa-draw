@@ -17,6 +17,8 @@ export const drawings = {
 	unpin: 'Unpin',
 	pinned: 'Pinned',
 	confirmDelete: 'Delete “{title}”?',
+	renameFailed: 'Could not rename. Try again.',
+	deleteFailed: 'Could not delete. Try again.',
 	changed: 'Changed {when}',
 	createFailed: 'Could not create the drawing. Try again.',
 	renameFailed: 'Could not rename the drawing. Try again.',
