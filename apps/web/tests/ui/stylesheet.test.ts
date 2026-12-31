@@ -168,3 +168,55 @@ describe('ui.css', () => {
 		expect(bar).not.toMatch(/(^|[^-])(left|width|margin|inset)[^-]*:/m);
 	});
 });
+
+describe('base.css and tokens.css', () => {
+	const baseCss = readFileSync(join(here, '../../src/styles/base.css'), 'utf8').replace(
+		/\/\*[\s\S]*?\*\//g,
+		''
+	);
+	const tokensCss = readFileSync(join(here, '../../src/styles/tokens.css'), 'utf8');
+
+	const baseDeclarationsOf = (selector: string): string => {
+		const rules = [...baseCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+		return rules
+			.filter(([, selectors]) =>
+				(selectors ?? '')
+					.split(',')
+					.map((each) => each.trim())
+					.includes(selector)
+			)
+			.map(([, , body]) => body)
+			.join('\n');
+	};
+
+	it('gives form controls and list rows unified focus-visible rings', () => {
+		[
+			'button:focus-visible',
+			'a:focus-visible',
+			'input:focus-visible',
+			'textarea:focus-visible',
+			'select:focus-visible',
+			'summary:focus-visible',
+			"[role='button']:focus-visible",
+		].forEach((selector) => {
+			expect(baseDeclarationsOf(selector)).toContain('outline: 2px solid var(--ring);');
+		});
+
+		[
+			'.drawing-row:focus-visible',
+			'.folder-row:focus-visible',
+			'.source-tab:focus-visible',
+		].forEach((selector) => {
+			expect(baseDeclarationsOf(selector)).toContain('outline-offset: -2px;');
+		});
+	});
+
+	it('contains no dead skysa-notes selectors or tokens', () => {
+		expect(baseCss).not.toMatch(
+			/\.app-frame\.compact|@container note|\.note-view|\.slash-item|\.toolbar-panel|\.slash-menu|\.inline-toolbar|\.source-search|\.format-toolbar-bottom|\.options-menu-rises|\.tok-|button\.row|\.toolbar-item/
+		);
+		expect(tokensCss).not.toMatch(
+			/--find-match|--find-current|--tok-|cardMotion\.ts|ProseMirror/
+		);
+	});
+});

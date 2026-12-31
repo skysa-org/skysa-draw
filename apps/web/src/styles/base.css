@@ -2,26 +2,15 @@
 	box-sizing: border-box;
 }
 
-/* A compact window is a phone's or a small tablet's: every block tighter. */
-.app-frame.compact {
-	--gutter: var(--space-m);
-	--bar-block: var(--space-s);
-}
-
-/* A note narrower than this beside the columns has the same gutter a phone
-   gives it. The bar's height is left alone: its bottom rule meets the pane
-   headers' beside it. */
-@container note (width < 36rem) {
-	.note-view > * {
-		--gutter: var(--space-m);
-	}
-}
-
 /* One focus ring for every control, shown for the keyboard and not for a tap
    or a click. Outside the control and in the accent, so a focused toggle
    still shows plainly whether it is on. */
 button:focus-visible,
 a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
 [role='button']:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: 1px;
@@ -29,9 +18,9 @@ a:focus-visible,
 
 /* Inside, for what fills a scrolling list or bar edge to edge: outside, the
    ring would be cut off by the box that scrolls. */
-button.row:focus-visible,
-.source-tab:focus-visible,
-.toolbar-item:focus-visible {
+.drawing-row:focus-visible,
+.folder-row:focus-visible,
+.source-tab:focus-visible {
 	outline-offset: -2px;
 }
 
@@ -46,20 +35,11 @@ a {
    blinks. In `:where()`, so a control that moves something else as well says
    so in a rule of its own without first having to outrank this one. Not the
    focus ring, which is an outline and comes at once: it is where the keys
-   are, and a ring that arrives late reads as lag. Nor the lists the arrow
-   keys move a highlight through, below. */
+   are, and a ring that arrives late reads as lag. */
 :where(button, a, input, select, textarea, [role='button']) {
 	transition-property: color, background-color, border-color, box-shadow, opacity;
 	transition-duration: var(--duration-state);
 	transition-timing-function: var(--ease-out);
-}
-
-/* A highlight that follows the arrow keys moves at once, as the caret does:
-   one that fades along behind them looks like the list keeping up. The
-   palette's and the search's rows are not buttons, so have no fade to take
-   away; they follow the pointer too (`usePointerMoved`), and move as quickly. */
-.slash-item {
-	transition: none;
 }
 
 /* Everything that opens arrives the same way: from nothing, from a little
@@ -90,28 +70,6 @@ a {
 	from {
 		background-color: transparent;
 	}
-}
-
-/* A card hung from the control that opened it: under it, or over it when it
-   rises from the foot of a pane or a bar. */
-.toolbar-panel,
-.slash-menu[data-show='true'],
-.inline-toolbar[data-show='true'],
-.source-search .search-results {
-	--arrive-y: -0.25rem;
-	--arrive-scale: 0.98;
-	transform-origin: top;
-	animation: arrive var(--duration-m) var(--ease-out);
-}
-
-/* Over what opened it: the selection's toolbar, above the words; the bar at
-   the foot of a phone's note; the storage gear's menu, at the foot of the
-   sidebar (`FloatingMenu`'s `rises`). */
-.inline-toolbar[data-show='true'],
-.format-toolbar-bottom .toolbar-panel,
-.toolbar-panel.options-menu-rises {
-	--arrive-y: 0.25rem;
-	transform-origin: bottom;
 }
 
 a {
@@ -156,56 +114,4 @@ code {
 	font-size: 0.9em;
 	color: var(--code-inline-fg);
 	overflow-wrap: break-word;
-}
-
-/*
- * The token palette, written once for both editors: ProseMirror gets these as
- * inline decorations over the real text, CodeMirror gets them through
- * `syntaxHighlighting`, and neither has a color of its own to disagree with.
- */
-.tok-keyword {
-	color: var(--tok-keyword);
-}
-
-.tok-string,
-.tok-regexp {
-	color: var(--tok-string);
-}
-
-.tok-literal {
-	color: var(--tok-literal);
-}
-
-.tok-comment {
-	color: var(--tok-comment);
-	font-style: italic;
-}
-
-.tok-function {
-	color: var(--tok-function);
-}
-
-.tok-type {
-	color: var(--tok-type);
-}
-
-.tok-property {
-	color: var(--tok-property);
-}
-
-.tok-tag {
-	color: var(--tok-tag);
-}
-
-.tok-operator {
-	color: var(--tok-operator);
-}
-
-.tok-meta {
-	color: var(--tok-meta);
-}
-
-.tok-invalid {
-	color: var(--tok-invalid);
-	text-decoration: underline wavy;
 }

@@ -20,6 +20,7 @@ import { remove } from './remove.js';
 import { search } from './search.js';
 import { selection } from './selection.js';
 import { shell } from './shell.js';
+import { shortcuts } from './shortcuts.js';
 import { sources } from './sources.js';
 import { text } from './text.js';
 import { tools } from './tools.js';
@@ -34,6 +35,7 @@ import { unsent } from './unsent.js';
 export const en = {
 	common,
 	shell,
+	shortcuts,
 	folders,
 	drawings,
 	search,

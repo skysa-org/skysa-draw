@@ -10,7 +10,7 @@ import { focusLost } from '../components/ui/useFocusReturn.js';
 import { useNameField } from '../components/ui/useNameField.js';
 import { useFocusOnMount } from '../hooks/useFocusOnMount.js';
 import { t } from '../i18n/t.js';
-import { shortcutFor } from './keys.js';
+import { shortcutFor, SHORTCUTS_KEY } from './keys.js';
 import type { SavingState } from './useOpenDrawing.js';
 import { IS_MAC } from './viewport/pointer.js';
 
@@ -33,6 +33,7 @@ type TopBarProps = Readonly<{
 	pin?: Readonly<{ pinned: boolean; toggle: () => void }> | undefined;
 	onExport?: () => void;
 	onPlacePicture?: () => void;
+	onShortcuts?: () => void;
 	imageItems?: readonly MenuItem[];
 }>;
 
@@ -238,6 +239,7 @@ export const TopBar = ({
 	pin,
 	onExport,
 	onPlacePicture,
+	onShortcuts,
 	imageItems = [],
 }: TopBarProps) => {
 	const [asking, setAsking] = useState<Asking>('nothing');
@@ -291,6 +293,18 @@ export const TopBar = ({
 			},
 		]),
 		...group(compact ? zoomItems : []),
+		...group(
+			onShortcuts === undefined
+				? []
+				: [
+						{
+							id: 'shortcuts',
+							label: t('shortcuts.title'),
+							shortcut: SHORTCUTS_KEY,
+							onSelect: onShortcuts,
+						},
+					]
+		),
 	];
 	const zoomLabel = t('editor.zoom.level', { percent: zoomPercent });
 

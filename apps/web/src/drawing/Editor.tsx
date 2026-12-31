@@ -53,6 +53,7 @@ import { LayersPanel } from './panels/LayersPanel.js';
 import { ModifyDialog } from './panels/ModifyDialog.js';
 import { OptionsStrip } from './panels/OptionsStrip.js';
 import { PropertiesPanel } from './panels/PropertiesPanel.js';
+import { ShortcutsDialog } from './panels/ShortcutsDialog.js';
 import { ToolButtons } from './panels/ToolButtons.js';
 import { SELECTION_TOOLS, selectionModeOf, useSelectionActions } from './selectionActions.js';
 import { arrangedIds, type Arrangement } from './tools/common/align.js';
@@ -478,6 +479,7 @@ const EditorScreen = (props: EditorProps) => {
 	const [scale, setScale] = useState(1);
 	const [exporting, setExporting] = useState(false);
 	const [moving, setMoving] = useState(false);
+	const [shortcutsOpen, setShortcutsOpen] = useState(false);
 	const pin = useDrawingPin(row);
 	const viewport = useRef<ViewportHandle>(null);
 	const pictureField = useRef<HTMLInputElement>(null);
@@ -491,7 +493,7 @@ const EditorScreen = (props: EditorProps) => {
 
 	const [libraryOpen, setLibraryOpen] = useLibraryDrawer(drawer, state.libraryOpen, dispatch);
 
-	useEditorKeys(document, viewport, dispatch, state.toolId);
+	useEditorKeys(document, viewport, dispatch, state.toolId, () => setShortcutsOpen(true));
 	useLibrarySearchKey(props.onSearch, sizeClass === 'compact', onBack, () =>
 		setLibraryOpen(true)
 	);
@@ -583,6 +585,7 @@ const EditorScreen = (props: EditorProps) => {
 				if (before !== undefined) onDeleted?.(await keptInDeleted(before), at);
 			}}
 			{...fileActions}
+			onShortcuts={() => setShortcutsOpen(true)}
 			imageItems={imageItems}
 		/>
 	);
@@ -599,12 +602,20 @@ const EditorScreen = (props: EditorProps) => {
 			</Panel>
 		</PanelHost>
 	);
+	const dialogPlacement = sizeClass === 'compact' ? 'sheet' : 'drawer';
 	const moveDialog = moving && row !== undefined && (
 		<MoveDrawingDialog
 			row={row}
-			placement={sizeClass === 'compact' ? 'sheet' : 'drawer'}
+			placement={dialogPlacement}
 			onFailed={() => dispatch({ type: 'notify', message: t('folders.failed') })}
 			onClose={() => setMoving(false)}
+		/>
+	);
+	const shortcutsDialog = (
+		<ShortcutsDialog
+			placement={dialogPlacement}
+			open={shortcutsOpen}
+			onClose={() => setShortcutsOpen(false)}
 		/>
 	);
 	const tool = toolById(state.toolId);
@@ -628,6 +639,7 @@ const EditorScreen = (props: EditorProps) => {
 				/>
 				{libraryDrawer}
 				{moveDialog}
+				{shortcutsDialog}
 			</>
 		);
 	}
@@ -650,6 +662,7 @@ const EditorScreen = (props: EditorProps) => {
 			/>
 			{libraryDrawer}
 			{moveDialog}
+			{shortcutsDialog}
 			<ExportDialog
 				document={document}
 				title={title}

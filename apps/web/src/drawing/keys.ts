@@ -257,7 +257,7 @@ export const primaryKeyLabel = (isMac: boolean): string => (isMac ? '⌘' : 'Ctr
 
 type Chord = Readonly<{ key: string; primary?: boolean; shift?: boolean; alt?: boolean }>;
 
-const SHORTCUTS: Readonly<Partial<Record<EditAction, Chord>>> = {
+export const SHORTCUTS = {
 	undo: { key: 'Z', primary: true },
 	redo: { key: 'Z', primary: true, shift: true },
 	fit: { key: '0', primary: true },
@@ -280,7 +280,11 @@ const SHORTCUTS: Readonly<Partial<Record<EditAction, Chord>>> = {
 	commit: { key: 'Enter' },
 	escape: { key: 'Escape' },
 	toggleSnap: { key: ';', primary: true, shift: true },
-};
+} as const satisfies Readonly<Partial<Record<EditAction, Chord>>>;
+
+export type ShortcutAction = keyof typeof SHORTCUTS;
+
+export const SHORTCUTS_KEY = '?';
 
 const MAC_GLYPHS: Readonly<Record<string, string>> = {
 	Backspace: '⌫',
@@ -308,10 +312,12 @@ const chordLabel = (chord: Chord, isMac: boolean): string => {
 	return [...held.filter((name) => name !== false), KEY_NAMES[chord.key] ?? chord.key].join('+');
 };
 
+const EDIT_SHORTCUTS: Readonly<Partial<Record<EditAction, Chord>>> = SHORTCUTS;
+
 /** The key shown beside an action in a menu or a tooltip; none for an action without one here. */
 export const shortcutFor = (action: EditAction | undefined, isMac: boolean): string | undefined => {
 	if (action === undefined || (isMac && action === 'newLayer')) return undefined;
-	const chord = SHORTCUTS[action];
+	const chord = EDIT_SHORTCUTS[action];
 	return chord === undefined ? undefined : chordLabel(chord, isMac);
 };
 
@@ -326,7 +332,7 @@ export const APP_ACTIONS = ['search'] as const;
 export type AppAction = (typeof APP_ACTIONS)[number];
 
 // https://support.google.com/chrome/answer/157179
-const APP_SHORTCUTS: Readonly<Record<AppAction, Chord>> = {
+export const APP_SHORTCUTS: Readonly<Record<AppAction, Chord>> = {
 	search: { key: 'F', primary: true, shift: true },
 };
 
