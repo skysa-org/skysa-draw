@@ -6,13 +6,16 @@
    or a click. Outside the control and in the accent, so a focused toggle
    still shows plainly whether it is on. Not an input inside a row or a
    swatch that rings itself (`.radio-row`, `.check-row`, `.color-swatch`),
-   which would show two. */
+   which would show two. The fields are in `:where()`, so a field's own ring
+   (an invalid number's, the canvas text's) still wins over this one. */
 button:focus-visible,
 a:focus-visible,
-input:not(:is(.radio-row, .check-row, .color-swatch) input):focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-summary:focus-visible,
+:where(
+	input:not(:is(.radio-row, .check-row, .color-swatch) input),
+	textarea,
+	select,
+	summary
+):focus-visible,
 [role='button']:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: 1px;

@@ -189,14 +189,19 @@ describe('base.css and tokens.css', () => {
 			.join('\n');
 	};
 
+	const FIELD_RING =
+		':where(\n\tinput:not(:is(.radio-row, .check-row, .color-swatch) input),\n\ttextarea,\n\tselect,\n\tsummary\n):focus-visible';
+
+	it('keeps the fields’ shared ring below their own rings in specificity', () => {
+		expect(baseCss).not.toMatch(/(^|[\s,])(textarea|select|summary):focus-visible/);
+		expect(baseDeclarationsOf(FIELD_RING)).toContain('outline: 2px solid var(--ring);');
+	});
+
 	it('gives form controls and list rows unified focus-visible rings', () => {
 		[
 			'button:focus-visible',
 			'a:focus-visible',
-			'input:not(:is(.radio-row, .check-row, .color-swatch) input):focus-visible',
-			'textarea:focus-visible',
-			'select:focus-visible',
-			'summary:focus-visible',
+			FIELD_RING,
 			"[role='button']:focus-visible",
 		].forEach((selector) => {
 			expect(baseDeclarationsOf(selector)).toContain('outline: 2px solid var(--ring);');
@@ -217,9 +222,7 @@ describe('base.css and tokens.css', () => {
 			/\.radio-row:has\(:focus-visible\),\s*\.check-row:has\(:focus-visible\)/
 		);
 		expect(baseCss).not.toMatch(/(^|[\s,])input:focus-visible/);
-		const ringed = baseDeclarationsOf(
-			'input:not(:is(.radio-row, .check-row, .color-swatch) input):focus-visible'
-		);
+		const ringed = baseDeclarationsOf(FIELD_RING);
 		expect(ringed).toContain('outline: 2px solid var(--ring);');
 	});
 
