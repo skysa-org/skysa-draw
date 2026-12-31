@@ -20,14 +20,38 @@ const ROOM_PX = 12;
 
 const HOST = 'panel-host';
 
-const REACHABLE = [
+const CANDIDATES = [
 	'input:not(:disabled):not([type="hidden"])',
 	'textarea:not(:disabled)',
 	'select:not(:disabled)',
 	'button:not(:disabled)',
 	'a[href]',
-	'[tabindex]:not([tabindex="-1"])',
+	'[tabindex]',
 ].join(', ');
+
+const isRadio = (element: HTMLElement): element is HTMLInputElement =>
+	element instanceof HTMLInputElement && element.type === 'radio' && element.name !== '';
+
+const isGroupStop = (radio: HTMLInputElement, all: readonly HTMLElement[]): boolean => {
+	const group = all.filter(
+		(each): each is HTMLInputElement => isRadio(each) && each.name === radio.name
+	);
+	const checked = group.find((each) => each.checked);
+	return (checked ?? group[0]) === radio;
+};
+
+const sameStop = (stop: HTMLElement, active: HTMLElement): boolean =>
+	stop === active || (isRadio(stop) && isRadio(active) && stop.name === active.name);
+
+const stopIndexOf = (stops: readonly HTMLElement[], active: HTMLElement): number =>
+	stops.findIndex((stop) => sameStop(stop, active));
+
+const tabStops = (host: HTMLElement): HTMLElement[] => {
+	const all = [...host.querySelectorAll<HTMLElement>(CANDIDATES)].filter(
+		(element) => element.tabIndex >= 0 && element.closest('[hidden], [inert]') === null
+	);
+	return all.filter((element) => !isRadio(element) || isGroupStop(element, all));
+};
 
 const FIELD =
 	'input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), select:not(:disabled)';
@@ -190,14 +214,14 @@ const Floating = ({
 			) {
 				return;
 			}
-			const reachable = [...element.querySelectorAll<HTMLElement>(REACHABLE)];
+			const reachable = tabStops(element);
 			if (reachable.length === 0) {
 				event.preventDefault();
 				element.focus();
 				return;
 			}
 			const active = document.activeElement;
-			const at = active instanceof HTMLElement ? reachable.indexOf(active) : -1;
+			const at = active instanceof HTMLElement ? stopIndexOf(reachable, active) : -1;
 			const from = at === -1 && event.shiftKey ? 0 : at;
 			const next = (from + (event.shiftKey ? -1 : 1) + reachable.length) % reachable.length;
 			event.preventDefault();

@@ -1,6 +1,7 @@
 import type { BlendMode } from '@skysa/draw-core';
 import { cell } from '@skysa/storage';
 
+import { areShortcutsSuspended } from '../../../components/ui/modalState.js';
 import type { Args, At } from '../../../i18n/catalog.js';
 import { type English, type MessageKey, t } from '../../../i18n/t.js';
 import { parseColor, type Rgba } from '../../../lib/color.js';
@@ -257,7 +258,7 @@ const watchEngine = (
 		controller.abort();
 	};
 	const onKeyDown = (event: KeyboardEvent): void => {
-		if (event.key !== 'Escape' || event.defaultPrevented) return;
+		if (event.key !== 'Escape' || event.defaultPrevented || areShortcutsSuspended()) return;
 		event.preventDefault();
 		stop('stopped');
 	};

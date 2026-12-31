@@ -1,6 +1,7 @@
 import { afterThis } from '@skysa/client';
 import { cell } from '@skysa/storage';
 
+import { areShortcutsSuspended } from '../../../components/ui/modalState.js';
 import { editLayer } from '../../document/commands.js';
 import { constrainLine, distance, type Point } from '../../geometry.js';
 import { isTyping } from '../../keys.js';
@@ -186,6 +187,7 @@ export const createPen = (): ToolBehavior => {
 				stop(current);
 				return;
 			}
+			if (event.defaultPrevented || areShortcutsSuspended()) return;
 			if (event.key === 'Escape') {
 				finish(settled(current), false);
 				return;

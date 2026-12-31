@@ -1,6 +1,7 @@
 import { DRAWING_NAMESPACE, SVG_NAMESPACE } from '@skysa/draw-core';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { suspendShortcuts } from '../../src/components/ui/modalState.js';
 import { canvasBoxOf, cropCanvas } from '../../src/drawing/document/crop.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
@@ -268,6 +269,24 @@ describe('the crop tool', () => {
 		drag(crop, context, [50, 60], [150, 260]);
 		drag(crop, context, [190, 20], [190, 20]);
 		expect(context.overlay.querySelector('.crop-frame')?.getAttribute('x')).toBe('50');
+	});
+
+	it('keeps the box through Escape and Enter while a modal dialog is open', () => {
+		const document = open();
+		const crop = behavior();
+		const context = contextFor(document);
+		drag(crop, context, [50, 60], [150, 260]);
+		const release = suspendShortcuts();
+		try {
+			press('Escape');
+			press('Enter');
+			expect(context.overlay.querySelector('.crop-overlay')).not.toBeNull();
+			expect(document.snapshot().canUndo).toBe(false);
+		} finally {
+			release();
+		}
+		press('Escape');
+		expect(context.overlay.querySelector('.crop-overlay')).toBeNull();
 	});
 
 	it('leaves Enter to a field being typed in, and to a control that has the focus', () => {

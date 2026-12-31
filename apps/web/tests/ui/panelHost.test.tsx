@@ -280,6 +280,62 @@ describe('PanelHost', () => {
 		expect(areShortcutsSuspended()).toBe(false);
 	});
 
+	it('stops Tab once per radio group, on its checked radio, and skips what is out of the tab order', () => {
+		render(
+			<PanelHost placement="drawer" open modal onClose={vi.fn()} label="Rotate">
+				<label>
+					<input type="radio" name="angle" value="90" />
+					90°
+				</label>
+				<label>
+					<input type="radio" name="angle" value="180" defaultChecked />
+					180°
+				</label>
+				<label>
+					<input type="radio" name="angle" value="270" />
+					270°
+				</label>
+				<label>
+					<input type="radio" name="way" value="left" />
+					Left
+				</label>
+				<label>
+					<input type="radio" name="way" value="right" />
+					Right
+				</label>
+				<button type="button" tabIndex={-1}>
+					Skipped
+				</button>
+				<div hidden>
+					<button type="button">Hidden</button>
+				</div>
+				<div inert>
+					<button type="button">Inert</button>
+				</div>
+				<button type="button">Apply</button>
+			</PanelHost>
+		);
+		const half = screen.getByRole('radio', { name: '180°' });
+		const quarter = screen.getByRole('radio', { name: '90°' });
+		const left = screen.getByRole('radio', { name: 'Left' });
+		const apply = screen.getByRole('button', { name: 'Apply' });
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(half);
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(left);
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(apply);
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(half);
+		fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+		expect(document.activeElement).toBe(apply);
+
+		quarter.focus();
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(left);
+	});
+
 	it('keeps non-modal hosts aria-modal="false" and does not suspend shortcuts', () => {
 		render(
 			<PanelHost placement="drawer" open onClose={vi.fn()} label="Layers">

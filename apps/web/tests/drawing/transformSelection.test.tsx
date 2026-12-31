@@ -4,6 +4,7 @@ import { createRef } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { Cover } from '../../src/components/ui/Cover.js';
+import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import type { DocumentSnapshot, EditorDocument } from '../../src/drawing/document/model.js';
 import { apply, IDENTITY, rotate, scale, translate } from '../../src/drawing/geometry.js';
 import { isCommitKey } from '../../src/drawing/keys.js';
@@ -574,6 +575,31 @@ describe('Transform selection', () => {
 			expect(calls).toEqual([]);
 		}
 	);
+
+	it('steps, applies and cancels nothing behind a modal dialog opened mid-transform', () => {
+		const { perform, canvas, path, calls, selection } = setup();
+		perform('transformSelection');
+		drag(canvas, [30, 20], [40, 20]);
+		const moved = path();
+		const dialog = render(
+			<PanelHost placement="drawer" open modal onClose={vi.fn()} label="Export">
+				<button type="button">Export</button>
+			</PanelHost>
+		);
+		const button = screen.getByRole('button', { name: 'Export' });
+		button.focus();
+		key('z', PRIMARY, button);
+		expect(path()).toBe(moved);
+		key('Enter');
+		key('Escape');
+		expect(path()).toBe(moved);
+		expect(selection.transforming.get()).toBe(true);
+
+		dialog.unmount();
+		key('z', PRIMARY);
+		expect(path()).toBe(AREA);
+		expect(calls).toEqual([]);
+	});
 
 	it('is applied by a new tool, another layer, or any other action of the selection’s', () => {
 		const { perform, canvas, selection, rerender, props } = setup();
