@@ -1,5 +1,18 @@
 # @skysa/draw-web
 
+## 0.5.0
+
+### Minor Changes
+
+- 47ec69c: A dialog over the editor keeps the keyboard to itself: Tab stays inside it, once per group of choices, and Escape, Enter, an undo or a paste no longer reach the drawing or a tool at work behind it. On a phone, a sheet sits above the keyboard. A file dropped anywhere but the canvas or the list of drawings no longer makes the browser leave the app.
+- 17108f5: A save, a rename or a delete that fails now says so in the top bar, with a way to try the save again, and the focus stays where it can answer. Undo and Redo show their keys, a phone shows whether the drawing is saved, the drawing's title shows it can be renamed, and the browser's tab is named after the open drawing. A color typed that is not one is marked as such.
+- 2b3d745: Notices stack above the foot of the window instead of covering each other, and close at their ✕ or a press outside them. Each drawing in the list has a `⋯` menu, and the same menu on a right-click, to rename, move or delete it in place; a change that fails says so. While drawings load, the list says it is loading. Deleting the open drawing from the list keeps its last change, and Undo brings it back whole.
+- afedcbd: `?`, or Keyboard shortcuts in the More menu, lists every tool's key and every shortcut, `[` and `]` for size, Space to pan and the arrows to nudge among them. Every field, list and row shows the same focus ring when reached from the keyboard, and a row of choices shows one ring, not two.
+
+### Patch Changes
+
+- @skysa/draw-core@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes
