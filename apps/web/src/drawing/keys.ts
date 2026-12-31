@@ -257,7 +257,7 @@ export const primaryKeyLabel = (isMac: boolean): string => (isMac ? '⌘' : 'Ctr
 
 type Chord = Readonly<{ key: string; primary?: boolean; shift?: boolean; alt?: boolean }>;
 
-const SHORTCUTS: Readonly<Partial<Record<EditAction, Chord>>> = {
+const SHORTCUTS: Readonly<Record<EditAction, Chord>> = {
 	undo: { key: 'Z', primary: true },
 	redo: { key: 'Z', primary: true, shift: true },
 	fit: { key: '0', primary: true },
@@ -275,6 +275,8 @@ const SHORTCUTS: Readonly<Partial<Record<EditAction, Chord>>> = {
 	fillArea: { key: 'Backspace', alt: true },
 	fillAreaStroke: { key: 'Backspace', primary: true },
 	fillDialog: { key: 'F5', shift: true },
+	sizeDown: { key: '[' },
+	sizeUp: { key: ']' },
 	swapColors: { key: 'X' },
 	resetColors: { key: 'D' },
 	commit: { key: 'Enter' },
@@ -282,14 +284,17 @@ const SHORTCUTS: Readonly<Partial<Record<EditAction, Chord>>> = {
 	toggleSnap: { key: ';', primary: true, shift: true },
 };
 
+export const SHORTCUTS_KEY = '?';
+
 const MAC_GLYPHS: Readonly<Record<string, string>> = {
 	Backspace: '⌫',
 	Delete: '⌫',
 	Enter: '↩',
 	Escape: '⎋',
+	' ': 'Space',
 };
 
-const KEY_NAMES: Readonly<Record<string, string>> = { Escape: 'Esc' };
+const KEY_NAMES: Readonly<Record<string, string>> = { Escape: 'Esc', ' ': 'Space' };
 
 const chordLabel = (chord: Chord, isMac: boolean): string => {
 	if (isMac) {
@@ -308,11 +313,10 @@ const chordLabel = (chord: Chord, isMac: boolean): string => {
 	return [...held.filter((name) => name !== false), KEY_NAMES[chord.key] ?? chord.key].join('+');
 };
 
-/** The key shown beside an action in a menu or a tooltip; none for an action without one here. */
+/** The key shown beside an action in a menu or a tooltip; none for New layer on a Mac, whose Insert a tab cannot have. */
 export const shortcutFor = (action: EditAction | undefined, isMac: boolean): string | undefined => {
 	if (action === undefined || (isMac && action === 'newLayer')) return undefined;
-	const chord = SHORTCUTS[action];
-	return chord === undefined ? undefined : chordLabel(chord, isMac);
+	return chordLabel(SHORTCUTS[action], isMac);
 };
 
 /**
@@ -321,6 +325,22 @@ export const shortcutFor = (action: EditAction | undefined, isMac: boolean): str
  * what is under them. `search` puts the cursor in the search field
  * (docs/decisions/0008-search.md).
  */
+export const HELD_ACTIONS = ['pan', 'nudge', 'nudgeFar'] as const;
+
+export type HeldAction = (typeof HELD_ACTIONS)[number];
+
+const ARROWS = '←↑→↓';
+
+const HELD_SHORTCUTS: Readonly<Record<HeldAction, Chord>> = {
+	pan: { key: ' ' },
+	nudge: { key: ARROWS },
+	nudgeFar: { key: ARROWS, shift: true },
+};
+
+/** The keys for what `isHandKey` and `nudgeFor` read: Space held to pan, and the arrows, alone or with Shift. */
+export const heldShortcutFor = (action: HeldAction, isMac: boolean): string =>
+	chordLabel(HELD_SHORTCUTS[action], isMac);
+
 export const APP_ACTIONS = ['search'] as const;
 
 export type AppAction = (typeof APP_ACTIONS)[number];

@@ -3774,19 +3774,23 @@ describe('the Image operations under More', () => {
 			'Move to folder…',
 			'Pin to top',
 			'Delete',
+			'—',
+			'Keyboard shortcuts',
 		]);
 	});
 
-	it('on compact, has the zoom after them, a group of its own', async () => {
+	it('on compact, has the zoom after them, a group of its own, then the shortcuts', async () => {
 		const user = userEvent.setup();
 		await renderEditor('compact');
-		expect((await moreEntries(user)).slice(-6)).toEqual([
+		expect((await moreEntries(user)).slice(-8)).toEqual([
 			'Delete',
 			'—',
 			'Fit to window',
 			'Actual size',
 			'Zoom in',
 			'Zoom out',
+			'—',
+			'Keyboard shortcuts',
 		]);
 	});
 

@@ -6,6 +6,7 @@ import {
 	appShortcutFor,
 	EDIT_ACTIONS,
 	editActionFor,
+	heldShortcutFor,
 	isHandKey,
 	isTyping,
 	type KeyLike,
@@ -451,8 +452,56 @@ describe('shortcutFor', () => {
 	it('shows no key a Mac in a tab cannot press, nor one for an action without one', () => {
 		expect(shortcutFor('newLayer', false)).toBe('Insert');
 		expect(shortcutFor('newLayer', true)).toBeUndefined();
-		expect(shortcutFor('sizeUp', false)).toBeUndefined();
 		expect(shortcutFor(undefined, false)).toBeUndefined();
+	});
+
+	it('shows the brush size’s bracket keys as they are', () => {
+		expect(shortcutFor('sizeDown', true)).toBe('[');
+		expect(shortcutFor('sizeUp', false)).toBe(']');
+		expect(editActionFor(key('['), false)).toBe('sizeDown');
+		expect(editActionFor(key(']'), true)).toBe('sizeUp');
+	});
+
+	it.each([false, true])(
+		'has a key for, and labels, every action a key can ask for (isMac: %s)',
+		(isMac) => {
+			const named = [
+				'Enter',
+				'Escape',
+				'Backspace',
+				'Delete',
+				'Insert',
+				...Array.from({ length: 12 }, (_, index) => `F${index + 1}`),
+			];
+			const printable = Array.from({ length: 95 }, (_, index) =>
+				String.fromCharCode(32 + index)
+			);
+			const holds: readonly Partial<KeyLike>[] = [
+				{},
+				{ shiftKey: true },
+				{ altKey: true },
+				isMac ? { metaKey: true } : { ctrlKey: true },
+				isMac ? { metaKey: true, shiftKey: true } : { ctrlKey: true, shiftKey: true },
+			];
+			const reached = new Set(
+				[...named, ...printable].flatMap((name) =>
+					holds.flatMap((held) => editActionFor(key(name, held), isMac) ?? [])
+				)
+			);
+			expect([...reached].sort()).toEqual([...EDIT_ACTIONS].sort());
+			EDIT_ACTIONS.filter((action) => !(isMac && action === 'newLayer')).forEach((action) => {
+				expect(shortcutFor(action, isMac)).toBeTruthy();
+			});
+		}
+	);
+
+	it('labels Space held to pan and the arrows that nudge', () => {
+		expect(isHandKey(key(' '))).toBe(true);
+		expect(heldShortcutFor('pan', true)).toBe('Space');
+		expect(heldShortcutFor('pan', false)).toBe('Space');
+		expect(heldShortcutFor('nudge', false)).toBe('←↑→↓');
+		expect(heldShortcutFor('nudgeFar', true)).toBe('⇧←↑→↓');
+		expect(heldShortcutFor('nudgeFar', false)).toBe('Shift+←↑→↓');
 	});
 
 	it('shows Enter and Escape as each keyboard prints them, for a transform’s Apply and Cancel', () => {

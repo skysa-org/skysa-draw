@@ -168,3 +168,70 @@ describe('ui.css', () => {
 		expect(bar).not.toMatch(/(^|[^-])(left|width|margin|inset)[^-]*:/m);
 	});
 });
+
+describe('base.css and tokens.css', () => {
+	const baseCss = readFileSync(join(here, '../../src/styles/base.css'), 'utf8').replace(
+		/\/\*[\s\S]*?\*\//g,
+		''
+	);
+	const tokensCss = readFileSync(join(here, '../../src/styles/tokens.css'), 'utf8');
+
+	const baseDeclarationsOf = (selector: string): string => {
+		const rules = [...baseCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+		return rules
+			.filter(([, selectors]) =>
+				(selectors ?? '')
+					.split(/,(?![^(]*\))/)
+					.map((each) => each.trim())
+					.includes(selector)
+			)
+			.map(([, , body]) => body)
+			.join('\n');
+	};
+
+	const FIELD_RING =
+		':where(\n\tinput:not(:is(.radio-row, .check-row, .color-swatch) input),\n\ttextarea,\n\tselect,\n\tsummary\n):focus-visible';
+
+	it('keeps the fields’ shared ring below their own rings in specificity', () => {
+		expect(baseCss).not.toMatch(/(^|[\s,])(textarea|select|summary):focus-visible/);
+		expect(baseDeclarationsOf(FIELD_RING)).toContain('outline: 2px solid var(--ring);');
+	});
+
+	it('gives form controls and list rows unified focus-visible rings', () => {
+		[
+			'button:focus-visible',
+			'a:focus-visible',
+			FIELD_RING,
+			"[role='button']:focus-visible",
+		].forEach((selector) => {
+			expect(baseDeclarationsOf(selector)).toContain('outline: 2px solid var(--ring);');
+		});
+
+		[
+			'.drawing-row:focus-visible',
+			'.folder-row:focus-visible',
+			'.source-tab:focus-visible',
+		].forEach((selector) => {
+			expect(baseDeclarationsOf(selector)).toContain('outline-offset: -2px;');
+		});
+	});
+
+	it('leaves an input in a row or swatch that rings itself to that ring alone', () => {
+		const dialogsCss = readFileSync(join(here, '../../src/styles/dialogs.css'), 'utf8');
+		expect(dialogsCss).toMatch(
+			/\.radio-row:has\(:focus-visible\),\s*\.check-row:has\(:focus-visible\)/
+		);
+		expect(baseCss).not.toMatch(/(^|[\s,])input:focus-visible/);
+		const ringed = baseDeclarationsOf(FIELD_RING);
+		expect(ringed).toContain('outline: 2px solid var(--ring);');
+	});
+
+	it('contains no dead skysa-notes selectors or tokens', () => {
+		expect(baseCss).not.toMatch(
+			/\.app-frame\.compact|@container note|\.note-view|\.slash-item|\.toolbar-panel|\.slash-menu|\.inline-toolbar|\.source-search|\.format-toolbar-bottom|\.options-menu-rises|\.tok-|button\.row|\.toolbar-item/
+		);
+		expect(tokensCss).not.toMatch(
+			/--find-match|--find-current|--tok-|cardMotion\.ts|ProseMirror/
+		);
+	});
+});

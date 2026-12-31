@@ -18,10 +18,7 @@
 	 * Spacing, in the few steps everything is built from, and the three that
 	 * say how dense the layout is. The density three are the ones blocks agree
 	 * on, so that words line up down the screen however many blocks they
-	 * cross — the note's title over its first line, a pane's heading over its
-	 * rows, the tab over the heading. A compact window and a narrow note
-	 * tighten them (`.app-frame.compact`, `@container note`), and everything
-	 * built on them tightens together.
+	 * cross — a pane's heading over its rows, the tab over the heading.
 	 */
 	--space-3xs: 0.125rem;
 	--space-2xs: 0.25rem;
@@ -71,11 +68,9 @@
 		)
 		0 0 / 1rem 1rem;
 
-	/* Words, by size, for the app around a note. The editors' own text is not one
-	   of these (the headings in `rich.css`, the Markdown editor's in `shell.css`),
-	   nor a size in `em`, which follows the words around it. `--text-field-floor`
-	   is not a step: it is what Safari on a phone needs of a field or it zooms in,
-	   and it stays 16px whatever `--text-body` becomes. */
+	/* Words, by size, for the app's UI. `--text-field-floor` is not a step: it
+	   is what Safari on a phone needs of a field or it zooms in, and it stays
+	   16px whatever `--text-body` becomes. */
 	--text-field-floor: 1rem;
 	--text-xs: 0.75rem;
 	--text-s: 0.8125rem;
@@ -90,8 +85,7 @@
 	   the bars along the window's foot, under a sheet, whose actions are there
 	   too. `--z-menu` is the options menu. A menu opened
 	   from inside a dialog goes over the dialog that opened it
-	   (`--z-dialog-menu`). `cardMotion.ts` writes a card in flight directly, as
-	   numbers, against these: `OVER_PANELS` and `OVER_ALL`. */
+	   (`--z-dialog-menu`). */
 	--z-foot: 14;
 	--z-sheet: 15;
 	--z-sheet-over: 16;
@@ -133,11 +127,6 @@
 	/* Behind a search match. Dark enough to see against the surface, light
 	   enough to leave the muted text on top of it readable. */
 	--mark: #fde68a;
-	/* Every match in the open note, and the one the cursor is on. The current
-	   one has to be tellable from the rest at a glance while the eye is moving
-	   with Enter, so it is a different hue and not a stronger tint. */
-	--find-match: #fde68a;
-	--find-current: #fdba74;
 	/* What a toast is about. These color a 4px bar and a 10% wash behind the
 	   card, and never the words themselves — the text stays `--fg` on what is
 	   still very nearly `--surface`, so the contrast of the message does not
@@ -145,25 +134,9 @@
 	--ok: #16a34a;
 	--warn: #b45309;
 	--bad: #dc2626;
-	/* Code, in both editors and in the app's own prose. `--code-*` is the chip
-	   an inline span is drawn as and the slab a block is; `--tok-*` is the one
-	   palette both editors color a token with (`editor/features/code/highlight.ts`), which is
-	   why it is here and not in either of them. Eleven colors, because a
-	   palette nobody can hold in their head is a palette that ends up
-	   inconsistent. */
+	/* Inline code chips in the app's own prose. */
 	--code-surface: #f5f6f8;
 	--code-inline-fg: #be123c;
-	--tok-keyword: #7c3aed;
-	--tok-string: #0f766e;
-	--tok-literal: #b45309;
-	--tok-comment: #4b5563;
-	--tok-function: #2563eb;
-	--tok-type: #0e7490;
-	--tok-property: #9333ea;
-	--tok-tag: #b91c1c;
-	--tok-operator: #6b7280;
-	--tok-meta: #64748b;
-	--tok-invalid: #dc2626;
 	/* Where a dragged notebook or note would land, and the wash behind the line
 	   saying what is being moved. Its own hue rather than one of the three
 	   above: a drop target is not an outcome, and green over the row under the
@@ -205,8 +178,6 @@
 		/* The light theme's yellow at full strength glares here, and dark text
 		   on it is what `mark` does by default — unreadable beside `--fg`. */
 		--mark: #4d3f12;
-		--find-match: #4d3f12;
-		--find-current: #7c4a12;
 		/* Lifted off the dark background the way `--mark` is: the light
 		   theme's green and red go muddy against `--surface` here, and the
 		   amber has to stop being brown to read as a warning at all. */
@@ -218,23 +189,8 @@
 		   against the dark ground around the canvas. */
 		--snap-guide: #ff5cff;
 		--accent: #60a5fa;
-		/* The light palette's ink is unreadable on a dark slab: every token
-		   color is the same hue lifted until it reads against `--surface`,
-		   and the slab itself steps away from the page rather than toward
-		   it, which is the direction that reads as inset here. */
 		--code-surface: #11161f;
 		--code-inline-fg: #fda4af;
-		--tok-keyword: #c4b5fd;
-		--tok-string: #5eead4;
-		--tok-literal: #fcd34d;
-		--tok-comment: #9ca3af;
-		--tok-function: #93c5fd;
-		--tok-type: #67e8f9;
-		--tok-property: #d8b4fe;
-		--tok-tag: #fca5a5;
-		--tok-operator: #9ca3af;
-		--tok-meta: #94a3b8;
-		--tok-invalid: #f87171;
 	}
 }
 
