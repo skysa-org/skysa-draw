@@ -4,10 +4,12 @@
 
 /* One focus ring for every control, shown for the keyboard and not for a tap
    or a click. Outside the control and in the accent, so a focused toggle
-   still shows plainly whether it is on. */
+   still shows plainly whether it is on. Not an input inside a row or a
+   swatch that rings itself (`.radio-row`, `.check-row`, `.color-swatch`),
+   which would show two. */
 button:focus-visible,
 a:focus-visible,
-input:focus-visible,
+input:not(:is(.radio-row, .check-row, .color-swatch) input):focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,

@@ -6,13 +6,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Editor } from '../../src/drawing/Editor.js';
 import {
-	APP_SHORTCUTS,
-	type AppAction,
+	APP_ACTIONS,
 	appShortcutFor,
-	type ShortcutAction,
+	EDIT_ACTIONS,
+	HELD_ACTIONS,
+	heldShortcutFor,
 	shortcutFor,
 	shortcutLabel,
-	SHORTCUTS,
 	SHORTCUTS_KEY,
 	TOOL_KEYS,
 } from '../../src/drawing/keys.js';
@@ -30,7 +30,7 @@ describe('ShortcutsDialog', () => {
 	});
 
 	it.each([false, true])(
-		'lists every TOOL_KEYS, SHORTCUTS, and APP_SHORTCUTS entry without drift (isMac: %s)',
+		'lists every tool, every action a key can ask for, Space, the arrows and the app’s keys (isMac: %s)',
 		(isMac) => {
 			render(<ShortcutsDialog placement="drawer" open onClose={vi.fn()} isMac={isMac} />);
 			const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
@@ -41,10 +41,11 @@ describe('ShortcutsDialog', () => {
 				expect(row?.querySelector('kbd')?.textContent).toBe(shortcutLabel(id));
 			});
 
-			(Object.keys(SHORTCUTS) as readonly ShortcutAction[]).forEach((action) => {
+			EDIT_ACTIONS.forEach((action) => {
 				const expected = shortcutFor(action, isMac);
 				const row = dialog.querySelector(`[data-shortcut="edit:${action}"]`);
 				if (expected === undefined) {
+					expect(isMac && action === 'newLayer').toBe(true);
 					expect(row).toBeNull();
 					return;
 				}
@@ -52,7 +53,16 @@ describe('ShortcutsDialog', () => {
 				expect(row?.querySelector('kbd')?.textContent).toBe(expected);
 			});
 
-			(Object.keys(APP_SHORTCUTS) as readonly AppAction[]).forEach((action) => {
+			HELD_ACTIONS.forEach((action) => {
+				const row = dialog.querySelector(`[data-shortcut="held:${action}"]`);
+				expect(row?.querySelector('kbd')?.textContent).toBe(heldShortcutFor(action, isMac));
+			});
+
+			expect(dialog.querySelector('[data-shortcut="edit:sizeDown"] kbd')?.textContent).toBe(
+				'['
+			);
+
+			APP_ACTIONS.forEach((action) => {
 				const row = dialog.querySelector(`[data-shortcut="app:${action}"]`);
 				expect(row).not.toBeNull();
 				expect(row?.querySelector('kbd')?.textContent).toBe(appShortcutFor(action, isMac));

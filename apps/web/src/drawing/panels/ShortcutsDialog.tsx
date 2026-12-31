@@ -5,13 +5,16 @@ import { PanelHost } from '../../components/ui/PanelHost.js';
 import type { Floating } from '../../components/ui/placement.js';
 import { type MessageKey, t } from '../../i18n/t.js';
 import {
-	APP_SHORTCUTS,
+	APP_ACTIONS,
 	type AppAction,
 	appShortcutFor,
-	type ShortcutAction,
+	EDIT_ACTIONS,
+	type EditAction,
+	HELD_ACTIONS,
+	type HeldAction,
+	heldShortcutFor,
 	shortcutFor,
 	shortcutLabel,
-	SHORTCUTS,
 	SHORTCUTS_KEY,
 	TOOL_KEYS,
 } from '../keys.js';
@@ -45,9 +48,17 @@ const SHORTCUT_META = {
 	fillAreaStroke: { section: 'selection', label: 'shortcuts.actions.fillAreaStroke' },
 	fillDialog: { section: 'selection', label: 'shortcuts.actions.fillDialog' },
 	newLayer: { section: 'layersAndColor', label: 'shortcuts.actions.newLayer' },
+	sizeDown: { section: 'layersAndColor', label: 'shortcuts.actions.sizeDown' },
+	sizeUp: { section: 'layersAndColor', label: 'shortcuts.actions.sizeUp' },
 	swapColors: { section: 'layersAndColor', label: 'shortcuts.actions.swapColors' },
 	resetColors: { section: 'layersAndColor', label: 'shortcuts.actions.resetColors' },
-} as const satisfies Record<ShortcutAction, Readonly<{ section: SectionId; label: MessageKey }>>;
+} as const satisfies Record<EditAction, Readonly<{ section: SectionId; label: MessageKey }>>;
+
+const HELD_META = {
+	nudge: { section: 'editing', label: 'shortcuts.actions.nudge' },
+	nudgeFar: { section: 'editing', label: 'shortcuts.actions.nudgeFar' },
+	pan: { section: 'view', label: 'shortcuts.actions.pan' },
+} as const satisfies Record<HeldAction, Readonly<{ section: SectionId; label: MessageKey }>>;
 
 const APP_LABELS = {
 	search: 'shortcuts.actions.search',
@@ -61,8 +72,6 @@ const SECTION_ORDER = [
 ] as const satisfies readonly Readonly<{ id: SectionId; title: MessageKey }>[];
 
 const TOOL_IDS_LIST = Object.keys(TOOL_KEYS) as readonly ToolId[];
-const SHORTCUT_ACTIONS_LIST = Object.keys(SHORTCUTS) as readonly ShortcutAction[];
-const APP_ACTIONS_LIST = Object.keys(APP_SHORTCUTS) as readonly AppAction[];
 
 const sectionsFor = (isMac: boolean): readonly Section[] => {
 	const toolRows: readonly Row[] = TOOL_IDS_LIST.map((id) => ({
@@ -74,18 +83,25 @@ const sectionsFor = (isMac: boolean): readonly Section[] => {
 	const editSections: readonly Section[] = SECTION_ORDER.map(({ id, title }) => ({
 		id,
 		title: t(title),
-		rows: SHORTCUT_ACTIONS_LIST.filter(
-			(action) => SHORTCUT_META[action].section === id
-		).flatMap((action) => {
-			const keys = shortcutFor(action, isMac);
-			return keys === undefined
-				? []
-				: [{ id: `edit:${action}`, label: t(SHORTCUT_META[action].label), keys }];
-		}),
+		rows: [
+			...EDIT_ACTIONS.filter((action) => SHORTCUT_META[action].section === id).flatMap(
+				(action) => {
+					const keys = shortcutFor(action, isMac);
+					return keys === undefined
+						? []
+						: [{ id: `edit:${action}`, label: t(SHORTCUT_META[action].label), keys }];
+				}
+			),
+			...HELD_ACTIONS.filter((action) => HELD_META[action].section === id).map((action) => ({
+				id: `held:${action}`,
+				label: t(HELD_META[action].label),
+				keys: heldShortcutFor(action, isMac),
+			})),
+		],
 	})).filter((section) => section.rows.length > 0);
 
 	const appRows: readonly Row[] = [
-		...APP_ACTIONS_LIST.map((action) => ({
+		...APP_ACTIONS.map((action) => ({
 			id: `app:${action}`,
 			label: t(APP_LABELS[action]),
 			keys: appShortcutFor(action, isMac),

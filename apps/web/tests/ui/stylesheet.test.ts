@@ -181,7 +181,7 @@ describe('base.css and tokens.css', () => {
 		return rules
 			.filter(([, selectors]) =>
 				(selectors ?? '')
-					.split(',')
+					.split(/,(?![^(]*\))/)
 					.map((each) => each.trim())
 					.includes(selector)
 			)
@@ -193,7 +193,7 @@ describe('base.css and tokens.css', () => {
 		[
 			'button:focus-visible',
 			'a:focus-visible',
-			'input:focus-visible',
+			'input:not(:is(.radio-row, .check-row, .color-swatch) input):focus-visible',
 			'textarea:focus-visible',
 			'select:focus-visible',
 			'summary:focus-visible',
@@ -209,6 +209,18 @@ describe('base.css and tokens.css', () => {
 		].forEach((selector) => {
 			expect(baseDeclarationsOf(selector)).toContain('outline-offset: -2px;');
 		});
+	});
+
+	it('leaves an input in a row or swatch that rings itself to that ring alone', () => {
+		const dialogsCss = readFileSync(join(here, '../../src/styles/dialogs.css'), 'utf8');
+		expect(dialogsCss).toMatch(
+			/\.radio-row:has\(:focus-visible\),\s*\.check-row:has\(:focus-visible\)/
+		);
+		expect(baseCss).not.toMatch(/(^|[\s,])input:focus-visible/);
+		const ringed = baseDeclarationsOf(
+			'input:not(:is(.radio-row, .check-row, .color-swatch) input):focus-visible'
+		);
+		expect(ringed).toContain('outline: 2px solid var(--ring);');
 	});
 
 	it('contains no dead skysa-notes selectors or tokens', () => {
