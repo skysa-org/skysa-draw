@@ -179,6 +179,11 @@ The focus starts on the way chosen, Enter applies from any control but a button 
 Feather was a dialog and an item of its own until 2026-11-05; it joined Modify… so the menu and the selection bar carry one item for the area's shape and edge, as Photoshop's Select > Modify holds Feather with the other four.
 A Modify that would leave nothing selected is not applied, and a notice says so, since an area is not a step of the history and could not be had back.
 Rejected: a submenu of five dialogs, which is five places for one radius.
+A dialog of the frame's (Fill…, Modify…, Export, Image size, Canvas size, Rotate, Trim, Move and the account's sheets) is modal, `PanelHost`'s `modal`, where a panel (the layers, the color) is not.
+While one is open, Tab and Shift Tab go round its controls and no further, the canvas's keys and a pasted picture rest, and they come back when the last one closes; with dialogs stacked, Tab stays in the one on top.
+On compact a dialog's sheet sits on the visual viewport, so the on-screen keyboard does not cover the field being typed in, and the field is scrolled into the sheet's view when the keyboard opens.
+A file dropped anywhere but where the app takes one (the canvas, the drawings) is refused, so the browser does not open it in place of the app and lose unsaved work.
+Rejected: a native `<dialog>` with `showModal()`, which would put the dialog in the top layer over the menus and selects it opens; making every panel modal, which would take the canvas's keys away while the layers are open beside it.
 A tool that does nothing on the active layer's kind says so and is not available, rather than doing something else.
 The tool bar shows only the tools that act on the active layer's kind (`availableOn`, `tools/index.ts`): on a vector layer no Smudge, Remove or Red eye, on a raster layer no Node, Pen or Text, and on a group the move tool, which picks a layer inside it with Auto-select, and Hand, Zoom and Crop; with no layer, every tool.
 The tool in hand stays, faded and still pressed, where the layer made active has no use for it, so a change of layer never takes the tool from under the hand; it goes once another is chosen, and its key still picks it.

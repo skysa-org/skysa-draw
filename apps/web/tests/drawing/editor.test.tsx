@@ -636,7 +636,7 @@ describe('the selection bar', () => {
 		expect(
 			within(again).getByRole('spinbutton', { name: 'Feather radius in pixels' })
 		).toHaveProperty('value', '12');
-		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		fireEvent.click(screen.getByRole('button', { name: 'Deselect' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		selectAll();
 		await screen.findByRole('button', { name: 'Modify…' });
@@ -733,7 +733,7 @@ describe('the selection bar', () => {
 		expect(fake.undo).toHaveBeenCalledTimes(1);
 	});
 
-	it('closes Modify… for good when the area it was opened on is dropped under it', async () => {
+	it('keeps the canvas’s keys out of Modify…, and closes it for good when the area it was opened on is dropped under it', async () => {
 		const user = userEvent.setup();
 		fake.settings.kind = 'raster';
 		await renderEditor('medium');
@@ -741,6 +741,8 @@ describe('the selection bar', () => {
 		await user.click(await screen.findByRole('button', { name: 'Modify…' }));
 		await screen.findByRole('dialog', { name: 'Modify selection' });
 		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		expect(screen.getByRole('dialog', { name: 'Modify selection' })).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: 'Deselect' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 		selectAll();
 		await screen.findByRole('button', { name: 'Modify…' });

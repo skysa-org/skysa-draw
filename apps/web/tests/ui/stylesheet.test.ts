@@ -58,7 +58,15 @@ describe('ui.css', () => {
 		expect(declarationsOf('.panel-host')).toContain('position: fixed;');
 		expect(declarationsOf('.panel-host')).toContain('z-index: var(--z-sheet);');
 		expect(declarationsOf('.panel-backdrop')).toContain('z-index: var(--z-sheet);');
-		expect(declarationsOf('.panel-sheet')).toContain('max-height: var(--sheet-max);');
+		expect(declarationsOf('.panel-sheet')).toContain(
+			'max-height: min(var(--sheet-max), var(--viewport-height, 100dvh));'
+		);
+	});
+
+	it('lifts a sheet above the on-screen keyboard by the visual viewport', () => {
+		expect(declarationsOf('.panel-sheet')).toContain(
+			'inset: auto 0 var(--viewport-bottom, 0px);'
+		);
 	});
 
 	it('keeps a sheet and a drawer clear of the safe areas', () => {

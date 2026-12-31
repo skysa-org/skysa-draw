@@ -413,8 +413,8 @@
 	animation: arrive var(--duration-l) var(--ease-out);
 	border-start-end-radius: var(--radius-l);
 	border-start-start-radius: var(--radius-l);
-	inset: auto 0 0;
-	max-height: var(--sheet-max);
+	inset: auto 0 var(--viewport-bottom, 0px);
+	max-height: min(var(--sheet-max), var(--viewport-height, 100dvh));
 	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
