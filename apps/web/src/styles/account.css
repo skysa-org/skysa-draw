@@ -198,8 +198,7 @@
 }
 
 .connect-gate a,
-.connect-gate-line a,
-.connect-notice-action {
+.connect-gate-line a {
 	align-items: center;
 	color: var(--accent);
 	display: inline-flex;
@@ -476,39 +475,4 @@ button.danger {
 
 .run-file-end {
 	flex: none;
-}
-
-/* The way back from connecting: a card over the top of the screen, until put away. */
-.connect-notice {
-	align-items: center;
-	background: var(--surface);
-	border: 1px solid var(--border);
-	border-inline-start: 4px solid var(--ok);
-	border-radius: var(--radius-m);
-	box-shadow: var(--shadow-l);
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-xs) var(--space-s);
-	inset-block-start: var(--space-s);
-	inset-inline: var(--gutter);
-	margin-inline: auto;
-	max-width: 32rem;
-	padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-m);
-	position: fixed;
-	z-index: var(--z-float);
-}
-
-.connect-notice-warning {
-	border-inline-start-color: var(--warn);
-}
-
-.connect-notice-error {
-	border-inline-start-color: var(--bad);
-}
-
-.connect-notice-message {
-	flex: 1;
-	margin: 0;
-	min-width: 12rem;
-	overflow-wrap: anywhere;
 }

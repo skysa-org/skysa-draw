@@ -9,7 +9,7 @@ import { Sidebar } from '../../components/sidebar/Sidebar.js';
 import { SourcePanel } from '../../components/sources/SourcePanel.js';
 import { SourceTabs } from '../../components/sources/SourceTabs.js';
 import type { SizeClass } from '../../components/ui/sizeClass.js';
-import { drawingRef } from '../../store/db.js';
+import { type DrawingRecord, drawingRef } from '../../store/db.js';
 import type { DeletedFolder } from '../../store/folders.js';
 import { useConnectedSources, useDrawing } from '../../store/hooks.js';
 import { titleShown } from '../../store/titles.js';
@@ -97,6 +97,7 @@ export const Library = ({
 	onPanel,
 	onOpenFolder,
 	onOpenDrawing,
+	onDrawingDeleted,
 	onFolderDeleted,
 	onFound,
 	aside,
@@ -112,6 +113,7 @@ export const Library = ({
 	onPanel: (panel: LibraryPane | null, how?: Readonly<{ inPlace?: boolean }>) => void;
 	onOpenFolder: (path: string) => void;
 	onOpenDrawing: (id: string) => void;
+	onDrawingDeleted?: (drawing: DrawingRecord) => void;
 	onFolderDeleted?: (deleted: DeletedFolder) => void;
 	onFound: (drawing: FoundDrawing) => void;
 	aside?: ReactNode;
@@ -165,7 +167,14 @@ export const Library = ({
 			onOpen={onOpenFolder}
 		/>
 	);
-	const list = <DrawingList folderPath={folderPath} openId={openId} onOpen={onOpenDrawing} />;
+	const list = (
+		<DrawingList
+			folderPath={folderPath}
+			openId={openId}
+			onOpen={onOpenDrawing}
+			onDeleted={onDrawingDeleted}
+		/>
+	);
 
 	if (tabs) {
 		return (

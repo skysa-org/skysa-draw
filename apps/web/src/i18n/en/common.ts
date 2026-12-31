@@ -6,6 +6,7 @@
  */
 export const common = {
 	cancel: 'Cancel',
+	dismiss: 'Dismiss',
 	reload: 'Reload',
 	tryAgain: 'Try again',
 	later: 'Later',

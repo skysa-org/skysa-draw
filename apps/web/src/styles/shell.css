@@ -167,6 +167,14 @@ body {
 	font-size: var(--text-xs);
 }
 
+/* A drawing's row in the list (`DrawingList`): the row button and its `⋯` menu. */
+.drawing-item {
+	align-items: center;
+	border-radius: var(--radius-s);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--target);
+}
+
 /* A drawing's row with its picture at its start (`Thumbnail`), beside its
    name and when it changed, the row still at least a target tall. */
 .drawing-row {
@@ -255,14 +263,10 @@ body {
 	max-width: 100%;
 }
 
-.pane-empty {
+.pane-empty,
+.pane-loading {
 	color: var(--muted);
 	margin: var(--space-l) var(--gutter);
-}
-
-/* What became of files imported, a sentence each, until the next import. */
-.pane-notice p {
-	margin: var(--space-s) var(--gutter);
 }
 
 /* Controls, in the few shapes the screen has. */
@@ -407,26 +411,6 @@ button:not(.primary):hover {
 }
 
 .tab-gate-actions button {
-	min-height: var(--target);
-}
-
-/*
- * The undo of a delete (`DeletedNotice`): the connect notice's card
- * (`account.css`), along the foot as a snackbar is, clear of the home
- * indicator, with its Undo a full-size target and the plain border while it
- * says nothing went wrong.
- */
-/* Doubled, to stand over `.connect-notice` whichever stylesheet loads last. */
-.connect-notice.deleted-notice {
-	border-inline-start-color: var(--border);
-	inset-block: auto calc(var(--space-s) + env(safe-area-inset-bottom));
-}
-
-.connect-notice.deleted-notice.connect-notice-error {
-	border-inline-start-color: var(--bad);
-}
-
-.deleted-notice > button:not(.icon-button) {
 	min-height: var(--target);
 }
 

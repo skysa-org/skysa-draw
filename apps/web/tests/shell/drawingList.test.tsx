@@ -1,0 +1,170 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { DrawingList, LOADING_DELAY_MS } from '../../src/components/list/DrawingList.js';
+import { NoticesProvider } from '../../src/components/ui/notices.js';
+import { PlacementProvider } from '../../src/components/ui/placement.js';
+import { ToastStack } from '../../src/components/ui/Toast.js';
+import { DatabaseProvider } from '../../src/store/database.js';
+import type { DrawDatabase } from '../../src/store/db.js';
+import { createDrawing, getDrawing } from '../../src/store/drawings.js';
+import { createFolder } from '../../src/store/folders.js';
+import { isLive } from '../../src/store/rowStates.js';
+import { freshDatabase } from '../support/db.js';
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+const renderList = (
+	db: DrawDatabase,
+	{
+		folderPath = '',
+		onOpen = vi.fn(),
+		onDeleted = vi.fn(),
+	}: {
+		folderPath?: string;
+		onOpen?: (id: string) => void;
+		onDeleted?: (drawing: unknown) => void;
+	} = {}
+) => {
+	render(
+		<DatabaseProvider database={db}>
+			<PlacementProvider value="drawer">
+				<NoticesProvider>
+					<DrawingList
+						folderPath={folderPath}
+						openId={undefined}
+						onOpen={onOpen}
+						onDeleted={onDeleted}
+					/>
+					<ToastStack />
+				</NoticesProvider>
+			</PlacementProvider>
+		</DatabaseProvider>
+	);
+	return { onOpen, onDeleted };
+};
+
+describe('DrawingList row menus', () => {
+	it('renames a drawing from its ⋯ menu and returns focus to the row', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Sketch' });
+		renderList(db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Sketch”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+
+		const input = await screen.findByRole('textbox', { name: 'Title' });
+		await user.clear(input);
+		await user.type(input, 'Final plan{Enter}');
+
+		const row = await screen.findByRole('button', { name: /^Final plan/ });
+		expect((await getDrawing(db, made.id))?.title).toBe('Final plan');
+		await waitFor(() => {
+			expect(document.activeElement).toBe(row);
+		});
+	});
+
+	it('moves a drawing to another folder from its ⋯ menu via MoveDialog', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Sketch' });
+		await createFolder(db, 'Work');
+		renderList(db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Sketch”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+
+		const dialog = await screen.findByRole('dialog', { name: 'Move “Sketch”' });
+		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+		await waitFor(async () => {
+			expect((await getDrawing(db, made.id))?.path).toBe('Work/sketch.svg');
+		});
+	});
+
+	it('confirms delete from its ⋯ menu and calls onDeleted for undo', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Sketch' });
+		const { onDeleted } = renderList(db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Sketch”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+		const confirm = await screen.findByRole('alertdialog', { name: 'Delete' });
+		expect(confirm.textContent).toContain('Delete “Sketch”?');
+		await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => {
+			expect(onDeleted).toHaveBeenCalledWith(expect.objectContaining({ id: made.id }));
+		});
+		const row = await getDrawing(db, made.id);
+		expect(row !== undefined && isLive(row)).toBe(false);
+	});
+
+	it('opens a context menu on right-click offering Rename, Move, and Delete', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Sketch' });
+		renderList(db);
+
+		const row = await screen.findByRole('button', { name: /^Sketch/ });
+		fireEvent.contextMenu(row, { clientX: 40, clientY: 60 });
+
+		const menu = await screen.findByRole('menu', { name: 'More for “Sketch”' });
+		expect(within(menu).getByRole('menuitem', { name: 'Rename' })).toBeDefined();
+		expect(within(menu).getByRole('menuitem', { name: 'Move to folder…' })).toBeDefined();
+		expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toBeDefined();
+
+		await user.click(within(menu).getByRole('menuitem', { name: 'Rename' }));
+		expect(await screen.findByRole('textbox', { name: 'Title' })).toBeDefined();
+	});
+});
+
+describe('DrawingList errors and loading state', () => {
+	it('surfaces createDrawing failures via an error toast', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('disk full'));
+		const { onOpen } = renderList(db);
+
+		await user.click(screen.getByRole('button', { name: 'New drawing' }));
+
+		expect((await screen.findByRole('alert')).textContent).toBe(
+			'Could not create the drawing. Try again.'
+		);
+		expect(onOpen).not.toHaveBeenCalled();
+	});
+
+	it('sets aria-busy while loading and shows a delayed loading status after 150ms', () => {
+		vi.useFakeTimers();
+		const db = freshDatabase();
+		vi.spyOn(db.drawings, 'where').mockReturnValue({
+			equals: () => ({
+				toArray: () => new Promise(() => undefined),
+			}),
+		} as unknown as ReturnType<DrawDatabase['drawings']['where']>);
+
+		renderList(db);
+
+		const region = screen.getByRole('region', { name: 'Drawings' });
+		expect(region.getAttribute('aria-busy')).toBe('true');
+		expect(screen.queryByRole('status')).toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(LOADING_DELAY_MS - 1);
+		});
+		expect(screen.queryByRole('status')).toBeNull();
+
+		act(() => {
+			vi.advanceTimersByTime(1);
+		});
+		expect(screen.getByRole('status').textContent).toBe('Loading drawings…');
+		vi.useRealTimers();
+	});
+});

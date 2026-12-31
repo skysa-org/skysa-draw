@@ -37,28 +37,28 @@ describe('KeptNotice', () => {
 
 	it('names the drawing and the source it is in, with nothing to undo, until it is dismissed', async () => {
 		await renderNotice();
-		expect(screen.queryByRole('status')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
 
 		keep('Harbor', 'c2');
 
-		const notice = await screen.findByRole('status');
+		const notice = await screen.findByRole('alert');
 		expect(notice.textContent).toBe('Your edits were kept as “Harbor”, in Dropbox 2.');
 		expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 		await dismiss();
-		expect(screen.queryByRole('status')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
 	it('stays past the time a delete is told for, since the tab may be in the background', async () => {
 		await renderNotice();
 		keep('Harbor', 'c2');
-		await screen.findByRole('status');
+		await screen.findByRole('alert');
 		await dismiss();
 		vi.useFakeTimers();
 		keep('Pier', 'c2');
 		act(() => {
 			vi.advanceTimersByTime(UNDO_WINDOW_MS * 2);
 		});
-		expect(screen.getByRole('status').textContent).toContain('Pier');
+		expect(screen.getByRole('alert').textContent).toContain('Pier');
 	});
 
 	it('says every drawing kept, one after another', async () => {
@@ -66,23 +66,23 @@ describe('KeptNotice', () => {
 		keep('Harbor', 'c1');
 		keep('Pier', 'c2');
 
-		expect((await screen.findByRole('status')).textContent).toContain('“Harbor”, in Dropbox.');
+		expect((await screen.findByRole('alert')).textContent).toContain('“Harbor”, in Dropbox.');
 		await dismiss();
-		expect(screen.getByRole('status').textContent).toContain('“Pier”, in Dropbox 2.');
+		expect(screen.getByRole('alert').textContent).toContain('“Pier”, in Dropbox 2.');
 		await dismiss();
-		expect(screen.queryByRole('status')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
 	it('passes over a drawing whose source has gone since', async () => {
 		await renderNotice();
 		keep('Harbor', 'gone');
 		keep('Pier', 'c2');
-		expect((await screen.findByRole('status')).textContent).toContain('Pier');
+		expect((await screen.findByRole('alert')).textContent).toContain('Pier');
 	});
 
 	it('calls a drawing with no title untitled', async () => {
 		await renderNotice();
 		keep('', 'c1');
-		expect((await screen.findByRole('status')).textContent).toContain('“Untitled”');
+		expect((await screen.findByRole('alert')).textContent).toContain('“Untitled”');
 	});
 });

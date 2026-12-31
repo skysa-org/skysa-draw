@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DrawingList } from '../../src/components/list/DrawingList.js';
+import { NoticesProvider } from '../../src/components/ui/notices.js';
+import { ToastStack } from '../../src/components/ui/Toast.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import type { DrawDatabase } from '../../src/store/db.js';
 import { getDrawing } from '../../src/store/drawings.js';
@@ -18,7 +20,10 @@ const renderList = () => {
 	const onOpen = vi.fn();
 	render(
 		<DatabaseProvider database={db}>
-			<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+			<NoticesProvider>
+				<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+				<ToastStack />
+			</NoticesProvider>
 		</DatabaseProvider>
 	);
 	const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -40,6 +45,7 @@ describe('the library’s Import', () => {
 		const made = await getDrawing(db, id);
 		expect(made?.title).toBe('Harbor');
 		expect(readDrawingSize(made?.text ?? '')).toEqual({ width: 2, height: 2 });
+		expect(screen.queryByRole('alert')).toBeNull();
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 
@@ -67,7 +73,7 @@ describe('the library’s Import', () => {
 			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
 		});
 
-		expect((await screen.findByRole('status')).textContent).toBe(
+		expect((await screen.findByRole('alert')).textContent).toBe(
 			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.'
 		);
 		expect(onOpen).not.toHaveBeenCalled();
@@ -101,9 +107,12 @@ describe('the library’s Import', () => {
 		});
 
 		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
-		expect([...screen.getByRole('status').children].map((each) => each.textContent)).toEqual([
-			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.',
-			'“Torn.png” could not be read as PNG. It may be damaged.',
-		]);
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain(
+			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.'
+		);
+		expect(alert.textContent).toContain(
+			'“Torn.png” could not be read as PNG. It may be damaged.'
+		);
 	});
 });
