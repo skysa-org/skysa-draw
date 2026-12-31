@@ -2,6 +2,7 @@ import { cell } from '@skysa/storage';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { covered } from '../../components/ui/Cover.js';
+import { areShortcutsSuspended } from '../../components/ui/modalState.js';
 import {
 	type Box,
 	IDENTITY,
@@ -265,7 +266,14 @@ const createAreaTransform = (deps: Deps): AreaTransform => {
 			if (session.current !== undefined) draw();
 		});
 		const onKey = (event: KeyboardEvent) => {
-			if (session.current === undefined || event.defaultPrevented || covered()) return;
+			if (
+				session.current === undefined ||
+				event.defaultPrevented ||
+				covered() ||
+				areShortcutsSuspended()
+			) {
+				return;
+			}
 			const step = STEPS[editActionFor(event, IS_MAC) ?? ''];
 			if (step?.() === true) event.preventDefault();
 		};

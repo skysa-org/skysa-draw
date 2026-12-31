@@ -13,6 +13,7 @@ import {
 } from 'react';
 
 import { ContextMenu } from '../components/ui/ContextMenu.js';
+import { areShortcutsSuspended } from '../components/ui/modalState.js';
 import { useListener } from '../hooks/useListener.js';
 import { t } from '../i18n/t.js';
 import { parseViewBox } from './document/crop.js';
@@ -405,6 +406,7 @@ export const Viewport = ({
 	};
 
 	const onKeyDown = (event: KeyboardEvent) => {
+		if (areShortcutsSuspended()) return;
 		if (transform.key(event, pointerPressed())) return;
 		const nudge = event.defaultPrevented || toolId !== 'select' ? undefined : nudgeFor(event);
 		const nudging = nudge === undefined ? undefined : toolContext();

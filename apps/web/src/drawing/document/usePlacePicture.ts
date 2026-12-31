@@ -1,6 +1,7 @@
 import type { DragEvent } from 'react';
 
 import { useApply } from '../../components/ui/Applying.js';
+import { areShortcutsSuspended } from '../../components/ui/modalState.js';
 import { useListener } from '../../hooks/useListener.js';
 import { t } from '../../i18n/t.js';
 import { placePicture } from '../export/place.js';
@@ -47,7 +48,7 @@ export const usePlacePicture = (
 	};
 
 	const onPaste = (event: ClipboardEvent) => {
-		if (event.defaultPrevented || isTyping(event.target)) return;
+		if (event.defaultPrevented || areShortcutsSuspended() || isTyping(event.target)) return;
 		const picture = firstPicture(event.clipboardData?.files);
 		if (picture === undefined) return;
 		event.preventDefault();
