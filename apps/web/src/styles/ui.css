@@ -533,6 +533,17 @@
 	width: 6.5rem;
 }
 
+.color-hex[aria-invalid='true'] {
+	border-color: var(--bad);
+	outline-color: var(--bad);
+}
+
+.color-hex-error {
+	color: var(--bad);
+	font-size: var(--text-xs);
+	margin: 0;
+}
+
 .color-none {
 	white-space: nowrap;
 }
@@ -562,6 +573,7 @@
 	flex: none;
 }
 
+.color-field-inline > .color-hex-error,
 .color-field-inline > .color-recent {
 	flex-basis: 100%;
 }

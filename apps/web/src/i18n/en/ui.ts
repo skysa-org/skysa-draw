@@ -13,6 +13,8 @@ export const ui = {
 	labelWithShortcut: '{label} ({shortcut})',
 	/** The color field's text, where a color is typed as `#rrggbb`; `{label}` is the field's, "Fill" or "Stroke". */
 	hex: '{label} (hex)',
+	/** Shown when a typed hex color is not `#rgb` or `#rrggbb`. */
+	invalidHex: 'Enter a hex color like #ff0000.',
 	/** The color field's toggle for no color at all: no fill, no stroke. */
 	none: 'None',
 	/** The row of colors used lately. */

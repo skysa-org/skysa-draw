@@ -4,9 +4,13 @@ import {
 	EDIT_ACTIONS,
 	editActionFor,
 	isHandKey,
+	isPaletteKey,
+	isShortcutsKey,
 	isTyping,
 	type KeyLike,
 	nudgeFor,
+	paletteShortcut,
+	plainKeyFor,
 	primaryKeyLabel,
 	shortcutFor,
 	shortcutLabel,
@@ -476,5 +480,27 @@ describe('the labels', () => {
 		expect(shortcutLabel('select')).toBe('V');
 		expect(primaryKeyLabel(true)).toBe('⌘');
 		expect(primaryKeyLabel(false)).toBe('Ctrl');
+		expect(paletteShortcut(true)).toBe('⌘K');
+		expect(paletteShortcut(false)).toBe('Ctrl+K');
+		expect(plainKeyFor('sizeUp')).toBe(']');
+		expect(plainKeyFor('sizeDown')).toBe('[');
+	});
+});
+
+describe('command palette and shortcuts keys', () => {
+	it('opens the command palette with ⌘K on Mac and Ctrl+K elsewhere, outside typing fields', () => {
+		expect(isPaletteKey(key('k', { metaKey: true }), true)).toBe(true);
+		expect(isPaletteKey(key('K', { ctrlKey: true }), false)).toBe(true);
+		expect(isPaletteKey(key('k', { ctrlKey: true }), true)).toBe(false);
+		expect(isPaletteKey(key('k', { metaKey: true }), false)).toBe(false);
+		expect(isPaletteKey(key('k', { ctrlKey: true, shiftKey: true }), false)).toBe(false);
+		expect(isPaletteKey(key('k', { ctrlKey: true, target: field() }), false)).toBe(false);
+	});
+
+	it('opens the shortcuts reference with ? outside typing fields', () => {
+		expect(isShortcutsKey(key('?', { shiftKey: true }))).toBe(true);
+		expect(isShortcutsKey(key('?'))).toBe(true);
+		expect(isShortcutsKey(key('?', { ctrlKey: true }))).toBe(false);
+		expect(isShortcutsKey(key('?', { target: field() }))).toBe(false);
 	});
 });

@@ -1410,20 +1410,47 @@ describe('the Image operations under More', () => {
 			'—',
 			'Rename',
 			'Delete',
+			'—',
+			'Keyboard shortcuts',
 		]);
 	});
 
 	it('on compact, has the zoom after them, a group of its own', async () => {
 		const user = userEvent.setup();
 		await renderEditor('compact');
-		expect((await moreEntries(user)).slice(-6)).toEqual([
+		expect((await moreEntries(user)).slice(-8)).toEqual([
 			'Delete',
 			'—',
 			'Fit to window',
 			'Actual size',
 			'Zoom in',
 			'Zoom out',
+			'—',
+			'Keyboard shortcuts',
 		]);
+	});
+
+	it('opens the command palette with ? and suspends canvas tool shortcuts while open', async () => {
+		const user = userEvent.setup();
+		await renderEditor('expanded');
+
+		fireEvent.keyDown(document.body, { key: '?' });
+		const dialog = await screen.findByRole('dialog', {
+			name: 'Command palette and keyboard shortcuts',
+		});
+		expect(dialog).toBeDefined();
+
+		// Move focus to the Close button (not a text field) and press B: tool should stay Select.
+		await user.tab();
+		fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'b' });
+		expect(screen.getByRole('button', { name: 'Select' }).getAttribute('aria-pressed')).toBe(
+			'true'
+		);
+
+		await user.keyboard('{Escape}');
+		expect(
+			screen.queryByRole('dialog', { name: 'Command palette and keyboard shortcuts' })
+		).toBeNull();
 	});
 
 	it('opens Image size… in a sheet on compact, and says when the image is that size already', async () => {

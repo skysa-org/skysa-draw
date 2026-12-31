@@ -397,3 +397,35 @@ export const shortcutFor = (action: EditAction | undefined, isMac: boolean): str
 	const chord = SHORTCUTS[action];
 	return chord === undefined ? undefined : chordLabel(chord, isMac);
 };
+
+/**
+ * The bare key bound to an action in `PLAIN_ACTIONS` (such as `[` and `]` for
+ * brush size), read from the same table so the shortcuts reference cannot drift.
+ */
+export const plainKeyFor = (action: EditAction): string | undefined =>
+	Object.entries(PLAIN_ACTIONS).find(([, each]) => each === action)?.[0];
+
+/**
+ * Whether the key opens the command palette: ⌘K on a Mac, Ctrl+K elsewhere,
+ * with no other modifier and outside a typing field.
+ */
+export const isPaletteKey = (event: KeyLike, isMac: boolean): boolean => {
+	if (isTyping(event.target) || event.shiftKey || event.altKey) return false;
+	const primary = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+	return primary && keyOf(event) === 'k';
+};
+
+/**
+ * Whether the key opens the keyboard shortcuts reference: `?` outside a typing
+ * field, with no primary or Alt modifier.
+ */
+export const isShortcutsKey = (event: KeyLike): boolean =>
+	event.key === '?' &&
+	!event.ctrlKey &&
+	!event.metaKey &&
+	!event.altKey &&
+	!isTyping(event.target);
+
+/** The chord shown beside the command palette / shortcuts entry in a menu. */
+export const paletteShortcut = (isMac: boolean): string =>
+	chordLabel({ key: 'K', primary: true }, isMac);

@@ -25,6 +25,7 @@ import { ToolBar } from '../components/ui/ToolBar.js';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
 import { renameDrawing } from '../store/drawings.js';
+import { EditorPalette } from './CommandPalette.js';
 import { canvasBoxOf } from './document/crop.js';
 import type { DocumentSnapshot, EditorDocument } from './document/model.js';
 import { useDocumentSnapshot } from './document/useDocument.js';
@@ -483,6 +484,8 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 	const [scale, setScale] = useState(1);
 	const [exporting, setExporting] = useState(false);
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const wide = useMinWidth(LARGE_MIN_WIDTH);
 	const viewport = useRef<ViewportHandle>(null);
 	const pictureField = useRef<HTMLInputElement>(null);
 	const activeLayerId = activeLayerIn(snapshot?.layers ?? [], state.activeLayerId);
@@ -493,7 +496,19 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 		(message) => dispatch({ type: 'notify', message })
 	);
 
-	useEditorKeys(document, viewport, dispatch, state.toolId);
+	const openPalette = () => setPaletteOpen(true);
+	const closePalette = () => setPaletteOpen(false);
+	const toggleLayers = () =>
+		dispatch(
+			sizeClass === 'expanded'
+				? { type: 'setDockOpen', open: !(state.dockOpen ?? wide) }
+				: { type: 'togglePanel', panel: 'layers' }
+		);
+
+	useEditorKeys(document, viewport, dispatch, state.toolId, {
+		onOpenPalette: openPalette,
+		suspended: paletteOpen,
+	});
 	useNoticeTimeout(state.notice, dispatch);
 
 	// Another drawing opened from the library: the drawer has done its job,
@@ -587,7 +602,28 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 				onBack();
 			}}
 			{...fileActions}
+			onOpenPalette={openPalette}
 			imageItems={imageItems}
+		/>
+	);
+	const palette = (
+		<EditorPalette
+			open={paletteOpen}
+			isMac={MAC}
+			hasDocument={document !== undefined}
+			snapshot={snapshot}
+			dispatch={dispatch}
+			viewport={viewport}
+			onUndo={() => step(viewport.current, document, 'undo')}
+			onRedo={() => step(viewport.current, document, 'redo')}
+			onToggleLayers={toggleLayers}
+			onOpenLibrary={
+				sizeClass === 'compact'
+					? onBack
+					: () => dispatch({ type: 'setLibraryOpen', open: true })
+			}
+			onClose={closePalette}
+			{...fileActions}
 		/>
 	);
 	const libraryDrawer = sizeClass !== 'compact' && (
@@ -623,6 +659,7 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 					topBar={topBar()}
 				/>
 				{libraryDrawer}
+				{palette}
 			</>
 		);
 	}
@@ -644,6 +681,7 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 				placing={placing}
 			/>
 			{libraryDrawer}
+			{palette}
 			<ExportDialog
 				document={document}
 				title={title}

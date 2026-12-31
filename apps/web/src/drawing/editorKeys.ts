@@ -3,7 +3,14 @@ import { useEffect } from 'react';
 
 import type { EditorDocument } from './document/model.js';
 import type { EditorAction } from './editorState.js';
-import { type EditAction, editActionFor, isTyping, toolFor } from './keys.js';
+import {
+	type EditAction,
+	editActionFor,
+	isPaletteKey,
+	isShortcutsKey,
+	isTyping,
+	toolFor,
+} from './keys.js';
 import { toolById } from './tools/index.js';
 import type { ToolId } from './tools/types.js';
 import type { ViewportHandle } from './types.js';
@@ -97,11 +104,22 @@ export const useEditorKeys = (
 	viewport: RefObject<ViewportHandle | null>,
 	dispatch: Dispatch<EditorAction>,
 	/** The tool in hand, which a letter shared by a group keeps, and Shift with it moves on from. */
-	toolId: ToolId
+	toolId: ToolId,
+	options: Readonly<{ onOpenPalette?: () => void; suspended?: boolean }> = {}
 ) => {
+	const { onOpenPalette, suspended = false } = options;
 	useEffect(() => {
+		if (suspended) return undefined;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || isTyping(event.target)) return;
+			if (
+				onOpenPalette !== undefined &&
+				(isPaletteKey(event, MAC) || isShortcutsKey(event))
+			) {
+				event.preventDefault();
+				onOpenPalette();
+				return;
+			}
 			const nextTool = toolFor(event, MAC, toolId);
 			if (nextTool !== undefined) {
 				// A key for a tool not built yet does nothing, rather than leaving
@@ -118,5 +136,5 @@ export const useEditorKeys = (
 		};
 		window.addEventListener('keydown', onKeyDown);
 		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [document, viewport, dispatch, toolId]);
+	}, [document, viewport, dispatch, toolId, onOpenPalette, suspended]);
 };

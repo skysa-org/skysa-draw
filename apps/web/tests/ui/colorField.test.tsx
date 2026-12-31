@@ -113,6 +113,33 @@ describe('ColorField', () => {
 		await user.type(hex, 'zz{Enter}');
 		expect(hex.value).toBe('#ff0000');
 		expect(onChange).not.toHaveBeenCalled();
+		expect(hex.getAttribute('aria-invalid')).toBe('true');
+		const alert = screen.getByRole('alert');
+		expect(alert.textContent).toBe('Enter a hex color like #ff0000.');
+		expect(hex.getAttribute('aria-describedby')).toBe(alert.id);
+	});
+
+	it('marks the hex field invalid on blur and clears feedback once edited or given a valid color', async () => {
+		const user = userEvent.setup();
+		const { hex, onChange } = renderField();
+
+		await user.clear(hex);
+		await user.type(hex, 'nope');
+		await user.tab();
+		expect(hex.value).toBe('#ff0000');
+		expect(onChange).not.toHaveBeenCalled();
+		expect(hex.getAttribute('aria-invalid')).toBe('true');
+		expect(screen.getByRole('alert').textContent).toBe('Enter a hex color like #ff0000.');
+
+		// Typing again clears the invalid cue immediately.
+		await user.clear(hex);
+		await user.type(hex, '#00ff00');
+		expect(hex.getAttribute('aria-invalid')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
+
+		await user.keyboard('{Enter}');
+		expect(onChange).toHaveBeenLastCalledWith('#00ff00');
+		expect(hex.getAttribute('aria-invalid')).toBeNull();
 	});
 
 	it('gives nothing back for the color it already has', async () => {

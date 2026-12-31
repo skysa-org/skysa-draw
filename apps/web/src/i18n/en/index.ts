@@ -11,6 +11,7 @@ import { firstImport } from './firstImport.js';
 import { folders } from './folders.js';
 import { image } from './image.js';
 import { layers } from './layers.js';
+import { palette } from './palette.js';
 import { paths } from './paths.js';
 import { raster } from './raster.js';
 import { redEye } from './redEye.js';
@@ -39,6 +40,7 @@ export const en = {
 	editor,
 	colorPair,
 	layers,
+	palette,
 	tools,
 	raster,
 	paths,

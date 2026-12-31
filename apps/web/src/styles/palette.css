@@ -1,0 +1,108 @@
+/* The command palette and keyboard shortcuts reference (`drawing/CommandPalette.tsx`).
+   Fixed over the viewport at `--z-dialog` so it sits above sheets and drawers. */
+.palette-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: var(--z-dialog);
+	display: flex;
+	justify-content: center;
+	align-items: flex-start;
+	padding: max(3.5rem, env(safe-area-inset-top)) max(var(--space-l), env(safe-area-inset-right))
+		max(var(--space-l), env(safe-area-inset-bottom))
+		max(var(--space-l), env(safe-area-inset-left));
+	background: rgb(0 0 0 / 35%);
+	animation: dim-in var(--duration-l) var(--ease-out);
+}
+
+.palette {
+	display: flex;
+	flex-direction: column;
+	width: min(34rem, 100%);
+	max-height: min(28rem, calc(100dvh - 5rem));
+	overflow: hidden;
+	background: var(--bg);
+	color: var(--fg);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-xl);
+	animation: arrive var(--duration-m) var(--ease-out);
+}
+
+.palette-header {
+	display: flex;
+	align-items: center;
+	flex: none;
+	border-block-end: 1px solid var(--border);
+}
+
+.palette-field {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: var(--target);
+	padding: var(--space-s) var(--space-m);
+	font: inherit;
+	font-size: var(--text-field-floor);
+	border: 0;
+	background: transparent;
+	color: var(--fg);
+}
+
+.palette-field:focus {
+	outline: none;
+}
+
+.palette ul {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	margin: 0;
+	padding: var(--space-2xs);
+	list-style: none;
+}
+
+.palette-row {
+	display: flex;
+	align-items: center;
+	gap: var(--space-s);
+	min-height: var(--target);
+	padding: var(--space-xs) var(--space-s);
+	font-size: var(--text-m);
+	border-radius: var(--radius-s);
+	color: var(--fg);
+	cursor: pointer;
+}
+
+.palette-row.active {
+	background: var(--surface);
+}
+
+.palette-row[aria-disabled='true'] {
+	color: var(--muted);
+	cursor: default;
+}
+
+.palette-label {
+	flex: 1 1 auto;
+}
+
+.palette-group {
+	flex: none;
+	font-size: var(--text-xs);
+	color: var(--muted);
+}
+
+.palette-chord {
+	flex: none;
+	padding: var(--space-3xs) var(--space-xs);
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xs);
+	color: var(--muted);
+}
+
+.palette-empty {
+	margin: 0;
+	padding: var(--space-l) var(--space-m);
+	text-align: center;
+	font-size: var(--text-m);
+}

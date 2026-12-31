@@ -5,7 +5,11 @@ import { BackIcon, LibraryIcon, MoreIcon, RedoIcon, UndoIcon } from '../componen
 import { Menu, type MenuItem } from '../components/ui/Menu.js';
 import type { SizeClass } from '../components/ui/sizeClass.js';
 import { t } from '../i18n/t.js';
+import { paletteShortcut } from './keys.js';
 import type { SavingState } from './useOpenDrawing.js';
+import { isMac } from './viewport/pointer.js';
+
+const MAC = isMac();
 
 /**
  * The bar over the canvas on every size (docs/ARCHITECTURE.md §7, "The
@@ -41,6 +45,8 @@ type TopBarProps = Readonly<{
 	onExport?: () => void;
 	/** Asks for a picture to place as a new layer; absent while there is no drawing to place it in. */
 	onPlacePicture?: () => void;
+	/** Opens the searchable command palette and keyboard shortcuts reference. */
+	onOpenPalette?: () => void;
 	/** Image size…, Canvas size… and the rest, between Export and Rename; none while there is no drawing to change. */
 	imageItems?: readonly MenuItem[];
 }>;
@@ -160,6 +166,7 @@ export const TopBar = ({
 	onDelete,
 	onExport,
 	onPlacePicture,
+	onOpenPalette,
 	imageItems = [],
 }: TopBarProps) => {
 	const [asking, setAsking] = useState<Asking>('nothing');
@@ -190,6 +197,18 @@ export const TopBar = ({
 			},
 		]),
 		...group(compact ? zoomItems : []),
+		...group(
+			onOpenPalette === undefined
+				? []
+				: [
+						{
+							id: 'shortcuts',
+							label: t('editor.shortcuts'),
+							shortcut: paletteShortcut(MAC),
+							onSelect: onOpenPalette,
+						},
+					]
+		),
 	];
 	const zoomLabel = t('editor.zoom.level', { percent: zoomPercent });
 

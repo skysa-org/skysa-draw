@@ -52,6 +52,7 @@ export const ColorField = ({
 	layout?: ColorFieldLayout;
 }) => {
 	const pickerId = useId();
+	const errorId = useId();
 	const none = isNone(value);
 	const hex = toHex(value);
 	// The color the picker goes on showing while the value is `none`: the
@@ -61,11 +62,22 @@ export const ColorField = ({
 	if (hex !== undefined && hex !== held) setHeld(hex);
 	// What has been typed into the hex field and not yet committed.
 	const [draft, setDraft] = useState<string | undefined>(undefined);
+	// Shown after an invalid hex is rejected on Enter or blur; cleared on edit or valid change.
+	const [invalid, setInvalid] = useState(false);
+	const [lastValue, setLastValue] = useState(value);
+	if (value !== lastValue) {
+		setLastValue(value);
+		if (invalid) setInvalid(false);
+	}
 
 	const commit = (text: string) => {
 		setDraft(undefined);
 		const typed = withHash(text.trim());
-		if (!isValidHex(typed)) return;
+		if (!isValidHex(typed)) {
+			setInvalid(true);
+			return;
+		}
+		setInvalid(false);
 		const next = toHex(typed);
 		if (next !== undefined && next !== hex) onChange(next);
 	};
@@ -80,6 +92,7 @@ export const ColorField = ({
 		if (event.key === 'Escape' && draft !== undefined) {
 			event.preventDefault();
 			setDraft(undefined);
+			setInvalid(false);
 		}
 	};
 
@@ -106,6 +119,8 @@ export const ColorField = ({
 					type="text"
 					className="color-hex"
 					aria-label={t('ui.hex', { label })}
+					aria-invalid={invalid ? true : undefined}
+					aria-describedby={invalid ? errorId : undefined}
 					inputMode="text"
 					autoCapitalize="off"
 					autoCorrect="off"
@@ -113,7 +128,10 @@ export const ColorField = ({
 					maxLength={7}
 					value={draft ?? (none ? '' : (hex ?? value))}
 					placeholder={none ? t('ui.none') : undefined}
-					onChange={(event) => setDraft(event.target.value)}
+					onChange={(event) => {
+						setDraft(event.target.value);
+						if (invalid) setInvalid(false);
+					}}
 					onKeyDown={onHexKeyDown}
 					onBlur={(event) => {
 						if (draft !== undefined) commit(event.target.value);
@@ -124,12 +142,20 @@ export const ColorField = ({
 						type="button"
 						className="color-none"
 						aria-pressed={none}
-						onClick={() => onChange(none ? held : 'none')}
+						onClick={() => {
+							setInvalid(false);
+							onChange(none ? held : 'none');
+						}}
 					>
 						{t('ui.none')}
 					</button>
 				)}
 			</div>
+			{invalid && (
+				<p id={errorId} className="color-hex-error" role="alert">
+					{t('ui.invalidHex')}
+				</p>
+			)}
 			{recent !== undefined && recent.length > 0 && (
 				<div className="color-recent" role="group" aria-label={t('ui.recentColors')}>
 					{recent.map((color) => {
@@ -143,7 +169,10 @@ export const ColorField = ({
 								style={{ color: swatch }}
 								aria-label={t('ui.recentColor', { hex: swatch })}
 								aria-pressed={swatch === hex}
-								onClick={() => onChange(swatch)}
+								onClick={() => {
+									setInvalid(false);
+									onChange(swatch);
+								}}
 							/>
 						);
 					})}

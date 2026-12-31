@@ -34,6 +34,8 @@ export const editor = {
 		percent: '{n}%',
 		degrees: '{n}°',
 	},
+	/** The top bar's More: open the searchable command palette and keyboard shortcuts reference. */
+	shortcuts: 'Keyboard shortcuts',
 	/** The top bar's More: export the drawing as a picture or as the SVG file. */
 	export: 'Export…',
 	/** The top bar's More: a picture from a file, as a new raster layer. */

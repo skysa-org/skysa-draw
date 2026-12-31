@@ -5,13 +5,13 @@ import { t } from '../../i18n/t.js';
 
 /**
  * What is shown when rendering throws — a live query the store refused (quota,
- * an IndexedDB upgrade blocked by another tab), an editor that could not draw a
- * note. Without it the router's own fallback replaces the whole app with an
+ * an IndexedDB upgrade blocked by another tab), an editor that could not open a
+ * drawing. Without it the router's own fallback replaces the whole app with an
  * unstyled "Something went wrong!" and no way out but the address bar.
  *
- * What it says about the notes is the part that matters to somebody watching
+ * What it says about the drawings is the part that matters to somebody watching
  * their app disappear, and it is true of anything that can land here: a render
- * error writes nothing, the notes are rows in IndexedDB that outlive the page,
+ * error writes nothing, the drawings are rows in IndexedDB that outlive the page,
  * and an edit still waiting on autosave is flushed as the editor unmounts.
  *
  * The message and never the stack. Nothing in this app puts a credential in an

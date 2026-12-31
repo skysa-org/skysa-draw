@@ -62,7 +62,7 @@ Entra or Google Cloud) and credentials in `apps/api/.dev.vars`; see
 | `pnpm run setup` | Prompt for credentials and write `apps/api/.dev.vars` |
 | `pnpm run deploy` | Build core, SPA and Worker, then `wrangler deploy` |
 
-Current status: **the architecture is in place; it does not draw yet.** Drawings and folders live in IndexedDB and work fully offline: make one, name it, delete it, and it is a real SVG file carrying its own id and title, shown as an image. The API that connects a storage account and mints its tokens is carried over whole from skysa-notes and passes its tests against a fresh schema, as are the Dropbox, OneDrive and Google Drive adapters. What comes next, in order, is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §10: the sync engine ported behind a document-format seam, then the editor.
+Current status: **the local-first SVG editor and storage sync are working.** Drawings and folders live in IndexedDB and work fully offline, with vector and raster layers, drawing and selection tools, image operations, export, and background sync to Google Drive, OneDrive, and Dropbox. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the architecture and design decisions.
 
 One limit to know before choosing Google Drive: the app asks Drive for access only to the files it creates (the `drive.file` scope), so drawings copied into its folder on the Drive website, with Drive for desktop or by another app stay invisible to it. Dropbox and OneDrive show the app everything in its folder.
 
