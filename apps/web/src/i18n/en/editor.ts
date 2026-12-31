@@ -52,6 +52,8 @@ export const editor = {
 	},
 	/** A file the sanitizer could not parse: shown as an image, not edited. */
 	unreadable: 'This file cannot be edited here. It is shown as the browser draws it.',
+	/** Shown after a short delay while a drawing is loading from IndexedDB. */
+	loading: 'Loading drawing…',
 	/**
 	 * The drawing changed elsewhere, by sync or another tab, under unsaved
 	 * edits: the other change kept the drawing, and the edits were kept as a

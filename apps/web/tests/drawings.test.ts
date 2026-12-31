@@ -5,11 +5,19 @@ import { LOCAL_CONNECTION_ID } from '../src/store/db.js';
 import {
 	createDrawing,
 	deleteDrawing,
+	duplicateDrawing,
 	getDrawing,
+	moveDrawing,
 	renameDrawing,
 	saveDrawing,
 } from '../src/store/drawings.js';
-import { createFolder, foldersOf } from '../src/store/folders.js';
+import {
+	createFolder,
+	deleteFolder,
+	foldersOf,
+	moveFolder,
+	renameFolder,
+} from '../src/store/folders.js';
 import { freshDatabase } from './support/db.js';
 
 const AT = Date.parse('2026-11-03T12:00:00Z');
@@ -235,5 +243,78 @@ describe('createFolder', () => {
 			'mkdir',
 			'mkdir',
 		]);
+	});
+});
+
+describe('duplicateDrawing and moveDrawing', () => {
+	it('duplicates a drawing with a fresh id and unique filename in the same folder', async () => {
+		const db = freshDatabase();
+		const original = await createDrawing(db, { title: 'Sketch', folderPath: 'Work' });
+		await db.opQueue.clear();
+
+		const copy = await duplicateDrawing(db, original.id, { title: 'Sketch copy' });
+		expect(copy.id).not.toBe(original.id);
+		expect(copy.path).toBe('Work/sketch-copy.svg');
+		expect(copy.title).toBe('Sketch copy');
+		expect(readDrawingId(copy.text)).toBe(copy.id);
+		expect(readDrawingTitle(copy.text)).toBe('Sketch copy');
+		expect(copy.dirty).toBe(1);
+		expect(await db.opQueue.toArray()).toMatchObject([
+			{ op: 'write', drawingId: copy.id, path: 'Work/sketch-copy.svg' },
+		]);
+	});
+
+	it('moves a drawing to another folder without colliding with existing files', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Archive');
+		await createDrawing(db, { title: 'Plan', folderPath: 'Archive' });
+		const made = await createDrawing(db, { title: 'Plan' });
+		await db.drawings.update([LOCAL_CONNECTION_ID, made.id], { remoteId: 'r1', dirty: 0 });
+		await db.opQueue.clear();
+
+		const moved = await moveDrawing(db, made.id, 'Archive');
+		expect(moved.path).toBe('Archive/plan-2.svg');
+		expect(moved.dirty).toBe(0);
+		expect(await db.opQueue.toArray()).toMatchObject([
+			{ op: 'move', drawingId: made.id, path: 'plan.svg', targetPath: 'Archive/plan-2.svg' },
+		]);
+	});
+});
+
+describe('renameFolder, moveFolder, and deleteFolder', () => {
+	it('renames a folder and rebases nested folders and drawings, refusing collisions', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		await createFolder(db, 'Q1', { parentPath: 'Work' });
+		await createFolder(db, 'Other');
+		const drawing = await createDrawing(db, { title: 'Chart', folderPath: 'Work/Q1' });
+		await db.drawings.update([LOCAL_CONNECTION_ID, drawing.id], { remoteId: 'r1', dirty: 0 });
+		await db.opQueue.clear();
+
+		expect(await renameFolder(db, 'Work', 'other')).toBeUndefined();
+		expect(await renameFolder(db, 'Work', 'Projects')).toBe('Projects');
+		expect((await foldersOf(db)).map((folder) => folder.path)).toEqual([
+			'Other',
+			'Projects',
+			'Projects/Q1',
+		]);
+		expect((await getDrawing(db, drawing.id))?.path).toBe('Projects/Q1/chart.svg');
+
+		expect(await moveFolder(db, 'Projects/Q1', 'Other/Q1')).toBe(true);
+		expect((await getDrawing(db, drawing.id))?.path).toBe('Other/Q1/chart.svg');
+	});
+
+	it('deletes a folder and tombstones drawings beneath it', async () => {
+		const db = freshDatabase();
+		await createFolder(db, 'Temp');
+		await createFolder(db, 'Sub', { parentPath: 'Temp' });
+		const drawing = await createDrawing(db, { title: 'Draft', folderPath: 'Temp/Sub' });
+		await db.folders.update([LOCAL_CONNECTION_ID, 'Temp'], { remoteId: 'rf1' });
+		await db.opQueue.clear();
+
+		await deleteFolder(db, 'Temp');
+		expect(await foldersOf(db)).toEqual([]);
+		expect(await getDrawing(db, drawing.id)).toMatchObject({ deletedLocally: 1, dirty: 1 });
+		expect((await db.opQueue.toArray()).map((op) => op.op)).toEqual(['delete', 'rmdir']);
 	});
 });

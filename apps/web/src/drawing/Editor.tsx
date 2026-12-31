@@ -22,6 +22,7 @@ import {
 	useSizeClass,
 } from '../components/ui/sizeClass.js';
 import { ToolBar } from '../components/ui/ToolBar.js';
+import { useDelayedLoading } from '../components/ui/useDelayedLoading.js';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
 import { renameDrawing } from '../store/drawings.js';
@@ -428,23 +429,33 @@ const StillFrame = ({
 	sizeClass,
 	title,
 	text,
+	loading,
 	notice,
 	topBar,
 }: Readonly<{
 	sizeClass: SizeClass;
 	title: string;
 	text: string | undefined;
+	loading: boolean;
 	notice: string | undefined;
 	topBar: ReactNode;
-}>) => (
-	<main className="editor editor-still" data-size={sizeClass}>
-		{topBar}
-		<section className="editor-canvas" aria-label={t('editor.panes.canvas')}>
-			{text !== undefined && <DrawingView text={text} title={title} />}
-			<Notice message={notice} />
-		</section>
-	</main>
-);
+}>) => {
+	const showLoading = useDelayedLoading(loading);
+	return (
+		<main className="editor editor-still" data-size={sizeClass}>
+			{topBar}
+			<section className="editor-canvas" aria-label={t('editor.panes.canvas')}>
+				{text !== undefined && <DrawingView text={text} title={title} />}
+				{showLoading && (
+					<p className="editor-loading" role="status">
+						{t('editor.loading')}
+					</p>
+				)}
+				<Notice message={notice} />
+			</section>
+		</main>
+	);
+};
 
 /**
  * A link to a drawing this device does not have: never had, deleted, or not
@@ -619,6 +630,7 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 					sizeClass={sizeClass}
 					title={title}
 					text={unreadable ? row?.text : undefined}
+					loading={!unreadable}
 					notice={unreadable ? t('editor.unreadable') : undefined}
 					topBar={topBar()}
 				/>

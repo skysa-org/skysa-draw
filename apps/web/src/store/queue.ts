@@ -1,6 +1,7 @@
 import {
 	ancestorPaths,
 	foldName,
+	isWithin,
 	type NewSyncOp,
 	parentPath,
 	pathSegments,
@@ -8,6 +9,7 @@ import {
 import Dexie, { type PromiseExtended } from 'dexie';
 
 import type { DrawDatabase, DrawingRecord, FileRecord, OpQueueRecord } from './db.js';
+import { rowsOf } from './rows.js';
 import { isTombstone } from './rowStates.js';
 
 /**
@@ -283,6 +285,37 @@ export const queueMkdir = (db: QueueDb, connectionId: string, path: string): Que
 				)
 		);
 
+/**
+ * A folder gone from this device before its `mkdir` was ever sent: withdrawn
+ * so it does not create an empty directory on the remote that nothing here
+ * will remove. Everything under `path` goes with it.
+ */
+export const withdrawMkdirs = (db: QueueDb, connectionId: string, path: string): Queued =>
+	rowsOf(db.opQueue, connectionId)
+		.filter((op) => op.op === 'mkdir' && isWithin(op.path, path))
+		.toArray()
+		.then((inside) => db.opQueue.bulkDelete(seqsOf(inside)))
+		.then(() => undefined);
+
+/**
+ * A folder removed from this device, whose directory the remote still has —
+ * deleted, or left behind by a rename. Queued after the ops that empty it,
+ * with the folder's `remoteId`. Nothing to do if the remote never had it.
+ */
+export const queueRmdir = (
+	db: QueueDb,
+	connectionId: string,
+	path: string,
+	remoteId: string | undefined
+): Queued =>
+	remoteId === undefined
+		? nothing()
+		: atPath(db, connectionId, path).then((queued) =>
+				queued.some((op) => op.op === 'rmdir' && op.remoteId === remoteId)
+					? undefined
+					: add(db, { connectionId, op: 'rmdir', path, remoteId })
+			);
+
 /** The ops queued for one file, within its connection, as `opsFor` for a drawing. */
 export const opsForFile = (
 	db: QueueDb,
@@ -316,6 +349,55 @@ export const queueUpload = (db: QueueDb, file: FileRecord, copyOf?: string): Que
 					...(copyOf === undefined ? {} : { copyOf }),
 				})
 	);
+
+/**
+ * The file is now at `file.path`, having been at `from`. Pending files update
+ * their queued upload's path; bound files replace any earlier move keeping its
+ * origin.
+ */
+export const queueMoveFile = (db: QueueDb, file: FileRecord, from: string): Queued =>
+	opsForFile(db, file).then((ops) => {
+		if (file.remoteId === undefined) {
+			const uploads = ops.filter((op) => op.op === 'upload');
+			return db.opQueue
+				.bulkPut(uploads.map((op) => ({ ...op, path: file.path })))
+				.then(() => undefined);
+		}
+		const moves = ops.filter((op) => op.op === 'move-file');
+		if (moves.length === 1 && moves[0]?.targetPath === file.path) return undefined;
+		const origin = moves[0]?.path ?? from;
+		return db.opQueue.bulkDelete(seqsOf(moves)).then(() =>
+			origin === file.path
+				? undefined
+				: add(db, {
+						connectionId: file.connectionId,
+						op: 'move-file',
+						fileId: file.id,
+						path: origin,
+						targetPath: file.path,
+					})
+		);
+	});
+
+/**
+ * The file's row is going (its folder was deleted): withdraw its upload and
+ * moves, and queue a `delete-file` when the remote has it.
+ */
+export const queueDeleteFile = (db: QueueDb, file: FileRecord): Queued =>
+	opsForFile(db, file).then((ops) => {
+		const owed = ops.filter((op) => op.op === 'upload' || op.op === 'move-file');
+		const at = ops.find((op) => op.op === 'move-file')?.path ?? file.path;
+		return db.opQueue.bulkDelete(seqsOf(owed)).then(() =>
+			file.remoteId === undefined
+				? undefined
+				: add(db, {
+						connectionId: file.connectionId,
+						op: 'delete-file',
+						path: at,
+						remoteId: file.remoteId,
+					})
+		);
+	});
 
 /** What a library owes the remote at once: folders to make, files to send, drawings to write. */
 export interface Owed {

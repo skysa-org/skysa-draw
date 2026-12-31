@@ -3,6 +3,7 @@ import {
 	emptyDrawing,
 	isDrawingText,
 	joinPath,
+	normalizePath,
 	parentPath,
 	readDrawingId,
 	readDrawingTitle,
@@ -24,7 +25,7 @@ import {
 import { deletedHere } from './deletedHere.js';
 import { digestText } from './digest.js';
 import { ensureFolder } from './folders.js';
-import { foldPath } from './naming.js';
+import { foldPath, freeName } from './naming.js';
 import { queueDelete, queueMove, queueWrite } from './queue.js';
 import { rowsOf } from './rows.js';
 import { isLive, isTombstone } from './rowStates.js';
@@ -287,6 +288,72 @@ export const renameDrawing = async (
 		if (path !== current.path) await queueMove(db, renamed, current.path);
 		if (hash !== current.contentHash) await queueWrite(db, renamed);
 		return renamed;
+	});
+};
+
+/**
+ * Duplicate a drawing into the same folder with a fresh id and unique filename.
+ * Starts dirty and owed a write, as any user-created drawing does.
+ */
+export const duplicateDrawing = async (
+	db: DrawDatabase,
+	id: string,
+	options: ConnectionScope & { title?: string; now?: () => number } = {}
+): Promise<DrawingRecord> => {
+	const { title, now = Date.now, ...scope } = options;
+	return db.transaction('rw', writerTables(db), async () => {
+		const current = await liveRow(db, await keyFor(db, id, scope));
+		const nextId = crypto.randomUUID();
+		const copyTitle = title ?? `${current.title} copy`;
+		const retitled = withDrawingTitle(current.text, copyTitle);
+		const { hash, text: content } = await Dexie.waitFor(digestText(retitled, nextId));
+		const folder = parentPath(current.path);
+		const taken = await takenNamesIn(db, current.connectionId, folder);
+		const path = joinPath(folder, uniqueFilename(copyTitle, taken));
+		const at = now();
+		const copy: DrawingRecord = {
+			id: nextId,
+			connectionId: current.connectionId,
+			path,
+			title: copyTitle,
+			text: content,
+			contentHash: hash,
+			dirty: 1,
+			deletedLocally: 0,
+			createdAt: at,
+			updatedAt: at,
+		};
+		await db.drawings.add(copy);
+		await queueWrite(db, copy);
+		return copy;
+	});
+};
+
+/**
+ * Move a live drawing into `folderPath` (`ROOT` for the root), picking a
+ * collision-free filename in the destination folder. Metadata only: keeps
+ * `dirty` as it was and queues a `move` when the path changes.
+ */
+export const moveDrawing = async (
+	db: DrawDatabase,
+	id: string,
+	folderPath: string,
+	options: ConnectionScope & { now?: () => number } = {}
+): Promise<DrawingRecord> => {
+	const { now = Date.now, ...scope } = options;
+	const targetFolder = normalizePath(folderPath);
+	return db.transaction('rw', writerTables(db), async () => {
+		const current = await liveRow(db, await keyFor(db, id, scope));
+		if (parentPath(current.path) === targetFolder) return current;
+		const taken = await takenNamesIn(db, current.connectionId, targetFolder, id);
+		const nextPath = joinPath(targetFolder, freeName(basename(current.path), taken));
+		const moved: DrawingRecord = { ...current, path: nextPath, updatedAt: now() };
+		if (targetFolder !== ROOT) {
+			await ensureFolder(db, targetFolder, { connectionId: current.connectionId, now });
+		}
+		await db.drawings.put(moved);
+		await queueMove(db, moved, current.path);
+		return moved;
 	});
 };
 

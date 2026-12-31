@@ -19,6 +19,8 @@ export const shell = {
 		drawings: 'Drawings',
 		drawing: 'Drawing',
 	},
+	/** Compact home header button opening the Sources & Folders drawer. */
+	openSourcesAndFolders: 'Sources and folders',
 	sync: {
 		/** A provider request given up on: the words reach the storage panel. */
 		timedOut: 'The storage provider did not answer in time.',

@@ -1,10 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import { useDb } from './database.js';
-import type { DrawingRecord, FolderRecord } from './db.js';
+import { activeConnectionId, type DrawingRecord, type FolderRecord } from './db.js';
 import { drawingsIn, getDrawing } from './drawings.js';
 import { foldersOf } from './folders.js';
+import { rowsOf } from './rows.js';
 import { isLive } from './rowStates.js';
+import { buildFolderTree, type FolderNode } from './tree.js';
 
 /**
  * The store as the screens read it: live queries, re-run when the rows they
@@ -16,6 +18,26 @@ import { isLive } from './rowStates.js';
 export const useFolders = (): FolderRecord[] | undefined => {
 	const db = useDb();
 	return useLiveQuery(() => foldersOf(db), [db]);
+};
+
+export const useFolderTree = (): FolderNode[] | undefined => {
+	const db = useDb();
+	return useLiveQuery(async () => {
+		const source = await activeConnectionId(db);
+		const [folders, drawings] = await Promise.all([
+			foldersOf(db, source),
+			rowsOf(db.drawings, source).toArray(),
+		]);
+		return buildFolderTree({
+			paths: folders.map((folder) => folder.path),
+			drawingPaths: drawings.filter(isLive).map((drawing) => drawing.path),
+		});
+	}, [db]);
+};
+
+export const useActiveConnectionId = (): string | undefined => {
+	const db = useDb();
+	return useLiveQuery(() => activeConnectionId(db), [db]);
 };
 
 export const useDrawings = (folderPath: string): DrawingRecord[] | undefined => {

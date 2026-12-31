@@ -1,5 +1,6 @@
-import { ENTITLEMENT_CODES, normalizePath, ROOT } from '@skysa/draw-core';
+import { basename, ENTITLEMENT_CODES, normalizePath, ROOT } from '@skysa/draw-core';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
 import { AccountProvider } from '../components/account/AccountPanel.js';
@@ -8,9 +9,16 @@ import { ConnectNotice } from '../components/shell/ConnectNotice.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
 import { PlacementProvider } from '../components/shell/placement.js';
 import { Sidebar } from '../components/sidebar/Sidebar.js';
+import { FolderIcon } from '../components/ui/icons.js';
+import { Panel } from '../components/ui/Panel.js';
+import { PanelHost } from '../components/ui/PanelHost.js';
 import { useSizeClass } from '../components/ui/sizeClass.js';
 import { Editor } from '../drawing/Editor.js';
 import { t } from '../i18n/t.js';
+import { useDb } from '../store/database.js';
+import { createDrawing } from '../store/drawings.js';
+import { useActiveConnectionId } from '../store/hooks.js';
+import { rememberOpen, resolveLastOpen } from '../store/lastOpen.js';
 import {
 	CONNECT_OUTCOMES,
 	useCodeAskedAgain,
@@ -46,51 +54,150 @@ const searchSchema = z.object({
 const Home = () => {
 	const { f, d, connect, code, enter } = Route.useSearch();
 	const navigate = useNavigate({ from: Route.fullPath });
+	const db = useDb();
+	const connectionId = useActiveConnectionId();
 	const folderPath = f === undefined ? ROOT : normalizePath(f);
 	// The frame reads the size class, and says where a panel the library
 	// opens floats: a sheet from the bottom on a phone, a drawer elsewhere.
 	const sizeClass = useSizeClass();
+	const compact = sizeClass === 'compact';
+	const [sidebarOpen, setSidebarOpen] = useState(false);
 	const { connectNotice, dismissConnect } = useConnectNotice(connect, code);
 	useCodeAskedAgain(connect);
 	const enterCode = useEnterCode(enter);
 
+	// Resume the last-opened drawing or folder once per active source when
+	// landing on `/` with no query parameters.
+	const resumedFor = useRef<string | undefined>(undefined);
+	useEffect(() => {
+		if (connectionId === undefined) return;
+		if (resumedFor.current === connectionId) return;
+		resumedFor.current = connectionId;
+		if (f !== undefined || d !== undefined || connect !== undefined || enter !== undefined) {
+			return;
+		}
+		void resolveLastOpen(db, connectionId).then((resolved) => {
+			if (resolved.drawingId !== undefined) {
+				void navigate({
+					search:
+						resolved.folder === ROOT
+							? { d: resolved.drawingId }
+							: { f: resolved.folder, d: resolved.drawingId },
+					replace: true,
+				});
+				return;
+			}
+			if (resolved.folder !== ROOT) {
+				void navigate({ search: { f: resolved.folder }, replace: true });
+			}
+		});
+	}, [db, connectionId, f, d, connect, enter, navigate]);
+
+	// Persist direct URL visits to a folder or drawing.
+	useEffect(() => {
+		if (connectionId === undefined) return;
+		if (f === undefined && d === undefined) return;
+		void rememberOpen(db, folderPath, d, connectionId);
+	}, [db, connectionId, f, d, folderPath]);
+
+	const openFolder = (path: string) => {
+		setSidebarOpen(false);
+		if (connectionId !== undefined) void rememberOpen(db, path, undefined, connectionId);
+		void navigate({ search: path === ROOT ? {} : { f: path } });
+	};
+
+	const openDrawing = (id: string) => {
+		if (connectionId !== undefined) void rememberOpen(db, folderPath, id, connectionId);
+		void navigate({ search: (previous) => ({ ...previous, d: id }) });
+	};
+
+	const leaveDrawing = () => {
+		if (connectionId !== undefined) void rememberOpen(db, folderPath, undefined, connectionId);
+		void navigate({ search: ({ d: _gone, ...rest }) => rest });
+	};
+
+	const createNewDrawing = () => {
+		void createDrawing(db, { title: t('drawings.untitled'), folderPath }).then((made) =>
+			openDrawing(made.id)
+		);
+	};
+
+	const sidebar = <Sidebar folderPath={folderPath} enterCode={enterCode} onOpen={openFolder} />;
+
+	const drawingList = (
+		<DrawingList
+			folderPath={folderPath}
+			openId={d}
+			onOpen={openDrawing}
+			onDeleted={(deletedId) => {
+				if (deletedId === d) leaveDrawing();
+			}}
+		/>
+	);
+
 	const library = (
 		<>
-			<Sidebar
-				folderPath={folderPath}
-				enterCode={enterCode}
-				onOpen={(path) => {
-					void navigate({ search: path === ROOT ? {} : { f: path } });
-				}}
-			/>
-			<DrawingList
-				folderPath={folderPath}
-				openId={d}
-				onOpen={(id) => {
-					void navigate({ search: (previous) => ({ ...previous, d: id }) });
-				}}
-			/>
+			{sidebar}
+			{drawingList}
 		</>
+	);
+
+	const folderLabel = folderPath === ROOT ? t('folders.all') : basename(folderPath);
+
+	const homeScreen = compact ? (
+		<main className="home" data-size="compact">
+			<header className="home-bar">
+				<button
+					type="button"
+					className="ghost home-folder-switcher"
+					aria-label={t('shell.openSourcesAndFolders')}
+					onClick={() => setSidebarOpen(true)}
+				>
+					<FolderIcon size={20} />
+					<span className="home-folder-name">{folderLabel}</span>
+				</button>
+			</header>
+			{drawingList}
+			<PanelHost
+				placement="drawer"
+				side="start"
+				open={sidebarOpen}
+				onClose={() => setSidebarOpen(false)}
+				label={t('shell.openSourcesAndFolders')}
+			>
+				<Panel title={t('shell.panes.folders')} onClose={() => setSidebarOpen(false)}>
+					{sidebar}
+				</Panel>
+			</PanelHost>
+		</main>
+	) : (
+		<main className="home" data-size={sizeClass}>
+			{library}
+			<section className="drawing-view" aria-label={t('shell.panes.drawing')}>
+				<div className="pane-empty-state">
+					<p className="pane-empty">{t('drawings.nothingOpen')}</p>
+					<button type="button" className="primary" onClick={createNewDrawing}>
+						{t('drawings.new')}
+					</button>
+				</div>
+			</section>
+		</main>
 	);
 
 	const screen =
 		d === undefined ? (
-			<main className="home">
-				{library}
-				<section className="drawing-view" aria-label={t('shell.panes.drawing')}>
-					<p className="pane-empty">{t('drawings.nothingOpen')}</p>
-				</section>
-			</main>
+			homeScreen
 		) : (
 			<Editor
 				id={d}
 				library={library}
-				onBack={() => {
-					void navigate({ search: ({ d: _gone, ...rest }) => rest });
-				}}
+				onBack={leaveDrawing}
 				onReplaced={(id) => {
 					// In place of the drawing deleted from under its edits, which
 					// a step back would only find not here.
+					if (connectionId !== undefined) {
+						void rememberOpen(db, folderPath, id, connectionId);
+					}
 					void navigate({
 						search: (previous) => ({ ...previous, d: id }),
 						replace: true,
@@ -104,7 +211,7 @@ const Home = () => {
 	// or not the library, and the account panel in it, is on screen.
 	return (
 		<AccountProvider>
-			<PlacementProvider value={sizeClass === 'compact' ? 'sheet' : 'drawer'}>
+			<PlacementProvider value={compact ? 'sheet' : 'drawer'}>
 				{screen}
 				<ConnectNotice notice={connectNotice} onDismiss={dismissConnect} />
 			</PlacementProvider>

@@ -58,7 +58,9 @@ describe('the app', () => {
 		const { db, router } = renderApp();
 		expect(await screen.findByText('No drawings here yet.')).toBeDefined();
 
-		await user.click(screen.getByRole('button', { name: 'New drawing' }));
+		const [newButton] = screen.getAllByRole('button', { name: 'New drawing' });
+		expect(newButton).toBeDefined();
+		await user.click(newButton!);
 
 		expect(await screen.findByRole('heading', { name: 'Untitled' })).toBeDefined();
 		expect(await db.drawings.count()).toBe(1);
@@ -98,7 +100,9 @@ describe('the app', () => {
 		);
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-		await user.click(screen.getByRole('button', { name: 'New drawing' }));
+		const [newButton] = screen.getAllByRole('button', { name: 'New drawing' });
+		expect(newButton).toBeDefined();
+		await user.click(newButton!);
 		await waitFor(async () => {
 			expect((await db.drawings.toArray()).map((row) => row.path)).toEqual([
 				'Work/untitled.svg',
