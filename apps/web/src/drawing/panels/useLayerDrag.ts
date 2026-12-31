@@ -1,6 +1,7 @@
 import { setTimer } from '@skysa/client';
 import { type PointerEvent, type RefObject, useCallback, useRef, useState } from 'react';
 
+import { areShortcutsSuspended } from '../../components/ui/modalState.js';
 import { useListener } from '../../hooks/useListener.js';
 import { type Cancel, nextFrame } from '../../lib/timers.js';
 import { scrollStep } from './layerDrop.js';
@@ -156,7 +157,7 @@ export const useLayerDrag = <Shown>({
 
 	const active = drag !== undefined;
 	const onKeyDown = (event: KeyboardEvent) => {
-		if (event.key !== 'Escape') return;
+		if (event.key !== 'Escape' || areShortcutsSuspended()) return;
 		event.preventDefault();
 		event.stopPropagation();
 		end();

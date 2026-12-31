@@ -5,7 +5,7 @@ import { areShortcutsSuspended } from '../components/ui/modalState.js';
 import { useListener } from '../hooks/useListener.js';
 import type { EditorDocument } from './document/model.js';
 import type { EditorAction } from './editorState.js';
-import { type EditAction, editActionFor, isTyping, toolFor } from './keys.js';
+import { type EditAction, editActionFor, isTyping, SHORTCUTS_KEY, toolFor } from './keys.js';
 import { toolById } from './tools/index.js';
 import type { ToolId } from './tools/types.js';
 import type { ViewportHandle } from './types.js';
@@ -77,10 +77,28 @@ export const useEditorKeys = (
 	document: EditorDocument | undefined,
 	viewport: RefObject<ViewportHandle | null>,
 	dispatch: Dispatch<EditorAction>,
-	toolId: ToolId
+	toolId: ToolId,
+	onShortcuts?: () => void
 ) => {
 	const onKeyDown = (event: KeyboardEvent) => {
-		if (event.defaultPrevented || areShortcutsSuspended() || isTyping(event.target)) return;
+		if (
+			event.defaultPrevented ||
+			event.isComposing ||
+			areShortcutsSuspended() ||
+			isTyping(event.target)
+		)
+			return;
+		if (
+			event.key === SHORTCUTS_KEY &&
+			!event.ctrlKey &&
+			!event.metaKey &&
+			!event.altKey &&
+			onShortcuts !== undefined
+		) {
+			event.preventDefault();
+			onShortcuts();
+			return;
+		}
 		const nextTool = toolFor(event, IS_MAC, toolId);
 		if (nextTool !== undefined) {
 			if (toolById(nextTool) === undefined) return;
