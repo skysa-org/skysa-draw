@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NoticesProvider, useNotices } from '../../src/components/ui/notices.js';
+import { PanelHost } from '../../src/components/ui/PanelHost.js';
 import { Toast, ToastStack } from '../../src/components/ui/Toast.js';
 
 afterEach(() => {
@@ -113,6 +114,24 @@ describe('Toast', () => {
 
 		await user.click(screen.getByRole('button', { name: 'Dismiss' }));
 		expect(onDismiss).toHaveBeenCalledTimes(2);
+	});
+
+	it('stays through presses inside a panel the frame floats, a drawer or a sheet', () => {
+		const onDismiss = vi.fn();
+		render(
+			<div>
+				<PanelHost placement="drawer" open label="Move “Sketch”" onClose={vi.fn()}>
+					<button type="button">In drawer</button>
+				</PanelHost>
+				<Toast message="Deleted." tone="success" onDismiss={onDismiss} />
+			</div>
+		);
+		expect(
+			screen.getByRole('dialog', { name: 'Move “Sketch”' }).getAttribute('aria-modal')
+		).toBe('false');
+
+		fireEvent.pointerDown(screen.getByRole('button', { name: 'In drawer' }));
+		expect(onDismiss).not.toHaveBeenCalled();
 	});
 
 	it('supports link and button actions', async () => {

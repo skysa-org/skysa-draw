@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 
 import { useListener } from '../../hooks/useListener.js';
 
-const MODAL_DIALOG = '[aria-modal="true"]';
+const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 /**
  * A press anywhere outside `refs`: for a list or a popover that goes when the
@@ -26,18 +26,15 @@ export const usePressAway = (
 	enabled: boolean,
 	{
 		capture = false,
-		ignoreModals = false,
-	}: Readonly<{ capture?: boolean; ignoreModals?: boolean }> = {}
+		ignoreDialogs = false,
+	}: Readonly<{ capture?: boolean; ignoreDialogs?: boolean }> = {}
 ): void => {
 	const onPress = (event: PointerEvent) => {
 		const path = event.composedPath();
 		const inside = (ref: RefObject<Element | null>) =>
 			ref.current !== null && path.includes(ref.current);
 		if (refs.some(inside)) return;
-		if (
-			ignoreModals &&
-			path.some((node) => node instanceof Element && node.matches(MODAL_DIALOG))
-		)
+		if (ignoreDialogs && path.some((node) => node instanceof Element && node.matches(DIALOG)))
 			return;
 		onAway();
 	};

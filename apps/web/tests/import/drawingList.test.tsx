@@ -80,6 +80,20 @@ describe('the library’s Import', () => {
 		expect(await liveDrawings(db)).toEqual([]);
 	});
 
+	it('takes back the last import’s notice when the next import starts', async () => {
+		const { onOpen, picker } = renderList();
+
+		fireEvent.change(picker, {
+			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
+		});
+		await screen.findByRole('alert');
+
+		fireEvent.change(picker, { target: { files: [fileOf(PNG, 'Harbor.png', 'image/png')] } });
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
 	it('imports a file dropped on the list', async () => {
 		const { onOpen } = renderList();
 		const list = screen.getByRole('region', { name: 'Drawings' });

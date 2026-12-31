@@ -32,12 +32,12 @@ export interface ToastProps {
 
 /**
  * A floating notice card over the shell: no auto-dismiss timer, dismissed by
- * its close button or a pointer press outside it (ignoring modal dialogs).
+ * its close button or a pointer press outside it and outside any dialog.
  */
 export const Toast = ({ message, tone, action, onDismiss }: ToastProps) => {
 	const card = useRef<HTMLDivElement>(null);
 
-	usePressAway([card], onDismiss, true, { ignoreModals: true });
+	usePressAway([card], onDismiss, true, { ignoreDialogs: true });
 
 	return (
 		<div ref={card} className="toast" data-toast-tone={tone} role={ROLE[tone]}>

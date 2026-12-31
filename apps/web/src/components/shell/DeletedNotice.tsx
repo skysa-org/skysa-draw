@@ -45,7 +45,7 @@ export const DeletedNotice = ({
 		[held, onDismiss]
 	);
 	const ref = useBothRefs(card, clock);
-	usePressAway([card], onDismiss, !keep && !isError, { ignoreModals: true });
+	usePressAway([card], onDismiss, !keep && !isError, { ignoreDialogs: true });
 	return (
 		<div
 			ref={ref}

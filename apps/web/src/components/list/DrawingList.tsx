@@ -27,7 +27,7 @@ import { ContextMenu, type MenuPoint } from '../ui/ContextMenu.js';
 import { MoreIcon } from '../ui/icons.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { useBothRefs } from '../ui/MenuList.js';
-import { useNotices } from '../ui/notices.js';
+import { type Notice, useNotices } from '../ui/notices.js';
 import { useFloatingPlacement } from '../ui/placement.js';
 import { useNameField } from '../ui/useNameField.js';
 import { Thumbnail } from './Thumbnail.js';
@@ -284,6 +284,8 @@ export const DrawingList = ({
 	const [busy, setBusy] = useState(false);
 	const [asking, setAsking] = useState<Asking | undefined>(undefined);
 	const [contextMenu, setContextMenu] = useState<RowContext | undefined>(undefined);
+	const [importSaid, setImportSaid] = useState<Notice | undefined>(undefined);
+	const newButton = useRef<HTMLButtonElement>(null);
 
 	const loading = drawings === undefined;
 	const [showLoading, setShowLoading] = useState(false);
@@ -317,20 +319,27 @@ export const DrawingList = ({
 				focusRow(drawing.id);
 			},
 			() => {
-				done();
+				flushSync(done);
+				focusRow(drawing.id);
 				notices.say({ message: t('drawings.renameFailed'), tone: 'error' });
 			}
 		);
 	};
 
 	const remove = (drawing: DrawingRecord) => {
+		const shown = groups.flatMap((group) => group.items);
+		const at = shown.findIndex((each) => each.id === drawing.id);
+		const neighbor = shown[at + 1] ?? shown[at - 1];
 		void deleteDrawing(db, drawing.id, { connectionId: drawing.connectionId }).then(
 			() => {
-				done();
+				flushSync(done);
+				if (neighbor === undefined) newButton.current?.focus();
+				else focusRow(neighbor.id);
 				onDeleted?.(drawing);
 			},
 			() => {
-				done();
+				flushSync(done);
+				focusRow(drawing.id);
 				notices.say({ message: t('drawings.deleteFailed'), tone: 'error' });
 			}
 		);
@@ -359,6 +368,8 @@ export const DrawingList = ({
 	const importFiles = async (files: readonly File[]): Promise<void> => {
 		if (files.length === 0 || busy) return;
 		setBusy(true);
+		if (importSaid !== undefined) notices.unkeep(importSaid);
+		setImportSaid(undefined);
 		const outcomes = await files.reduce<Promise<readonly ImportOutcome[]>>(
 			async (sofar, file) => [
 				...(await sofar),
@@ -376,7 +387,12 @@ export const DrawingList = ({
 		const said = outcomes.flatMap((outcome, at) => saidOf(outcome, files[at]?.name ?? ''));
 		if (said.length > 0) {
 			const hasError = outcomes.some((outcome) => 'refused' in outcome);
-			notices.keep({ message: said.join(' '), tone: hasError ? 'error' : 'warning' });
+			const notice: Notice = {
+				message: said.join(' '),
+				tone: hasError ? 'error' : 'warning',
+			};
+			notices.keep(notice);
+			setImportSaid(notice);
 		}
 		const last = made.at(-1);
 		if (last !== undefined) onOpen(last.id);
@@ -415,6 +431,7 @@ export const DrawingList = ({
 		>
 			<div className="pane-bar">
 				<button
+					ref={newButton}
 					type="button"
 					className="primary"
 					onClick={() => {

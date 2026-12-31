@@ -126,6 +126,79 @@ describe('DrawingList row menus', () => {
 	});
 });
 
+describe('DrawingList focus after a row’s action', () => {
+	it('puts the focus on the next row after a delete, the one before at the end, and New drawing once none is left', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Alpha' });
+		await createDrawing(db, { title: 'Beta' });
+		renderList(db);
+
+		const deleteRow = async (title: string) => {
+			await user.click(await screen.findByRole('button', { name: `More for “${title}”` }));
+			await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+			const confirm = await screen.findByRole('alertdialog', { name: 'Delete' });
+			await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+		};
+
+		const [first] = await screen.findAllByRole('button', { name: /^(Alpha|Beta)/ });
+		const firstTitle = first?.textContent.startsWith('Alpha') === true ? 'Alpha' : 'Beta';
+		const secondTitle = firstTitle === 'Alpha' ? 'Beta' : 'Alpha';
+
+		await deleteRow(firstTitle);
+		await waitFor(() => {
+			expect(document.activeElement).toBe(
+				screen.getByRole('button', { name: new RegExp(`^${secondTitle}`) })
+			);
+		});
+
+		await deleteRow(secondTitle);
+		await waitFor(() => {
+			expect(document.activeElement).toBe(
+				screen.getByRole('button', { name: 'New drawing' })
+			);
+		});
+	});
+
+	it('keeps the focus on the row when a rename fails, and says so', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Sketch' });
+		renderList(db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Sketch”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+		const input = await screen.findByRole('textbox', { name: 'Title' });
+		vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('disk full'));
+		await user.clear(input);
+		await user.type(input, 'Plan{Enter}');
+
+		expect((await screen.findByRole('alert')).textContent).toBe(
+			'Could not rename the drawing. Try again.'
+		);
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sketch/ }));
+	});
+
+	it('keeps the focus on the row when a delete fails, and says so', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Sketch' });
+		const { onDeleted } = renderList(db);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Sketch”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		const confirm = await screen.findByRole('alertdialog', { name: 'Delete' });
+		vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('disk full'));
+		await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+		expect((await screen.findByRole('alert')).textContent).toBe(
+			'Could not delete the drawing. Try again.'
+		);
+		expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sketch/ }));
+		expect(onDeleted).not.toHaveBeenCalled();
+	});
+});
+
 describe('DrawingList errors and loading state', () => {
 	it('surfaces createDrawing failures via an error toast', async () => {
 		const user = userEvent.setup();
