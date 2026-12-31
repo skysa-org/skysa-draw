@@ -2,7 +2,7 @@
 
 *2026-12-16; the comments 2026-12-17. Cited in the code as §7, "Effects, timers and comments", and by its number. A `§` here means a section of [`ARCHITECTURE.md`](../ARCHITECTURE.md).*
 
-**Product code runs no effect and sets no timer of its own: each goes through the kit's clock and `useLatest`, from `@skysa/client`, or one of four allow-listed modules of this app's, and the kit's rules hold it there.**
+**Product code runs no effect and sets no timer of its own: each goes through the kit's clock and `useLatest`, from `@skysa/client`, or one of five allow-listed modules of this app's, and the kit's rules hold it there.**
 An effect that reacts to state the component could have reacted to in its handler runs a render late, runs again where nothing changed, and is where most of the focus and timing bugs this repository fixed were.
 A timer set by hand is a timer someone forgets to clear, and a test that replaces the clock cannot find it.
 The kit's `@skysa/eslint-config` 1.2.0 refuses both, `skysa/no-effects` and `skysa/no-timers`, outside the files a repository names, so the work that follows a change goes in the handler that made it, a ref callback, or a store read with `useSyncExternalStore`.
@@ -25,6 +25,8 @@ The kit's `@skysa/eslint-config` 1.2.0 refuses both, `skysa/no-effects` and `sky
 - **`apps/web/src/hooks/useListener.ts`**, a listener on the window, the document or the body, named rather than given, for as long as the component is in the page; an element's own listener goes in React's props or a ref callback.
 - **`apps/web/src/hooks/useFocusOnMount.ts`**, the focus given to an element as it appears, after every layout step of the same commit, a parent's `showPopover` and `Cover`'s blocking of the page, which a child's ref callback runs before; it runs after `useFocusReturn`'s read of where the focus was where that read is in the same component and comes first, or is timed `read-early` or `early`.
 - **`apps/web/src/components/ui/useFocusReturn.ts`**, the focus given back where it came from as a panel, a question, a menu or a cover closes, however it closes.
+- **`apps/web/src/hooks/useDocumentTitle.ts`**, the browser tab named after what is open, `document.title`, and named back as it closes; the name follows a value that changes without a handler of this app's, the drawing's row as sync renames it, and the tab is no element a ref callback could be given, so an effect in one named module is where it goes.
+  It came with the editor's tab title, 2026-12-31.
 
 ## Adopted at 1.2.0, counted per use from 1.2.1
 
@@ -39,7 +41,7 @@ An effect switched off inline would move no count, and `switchedOff` in `apps/we
 
 ## The editor
 
-The editor, `apps/web/src/drawing/**`, is migrated through the same modules, with no new allow-listed file.
+The editor, `apps/web/src/drawing/**`, is migrated through the same modules, with no new allow-listed file of its own; it names its tab through `useDocumentTitle`, which is in `hooks/`.
 Its listeners on the window go through `useListener`, and its work bound to an element's life through ref callbacks that return a cleanup.
 The open drawing's session starts, and watches its row, from its store's `subscribe`, so `useSyncExternalStore` starts and stops it with the component.
 Its timers and its one-microtask deferrals go through the kit's `setTimer`, `sleep` and `afterThis`, and its frames through `nextFrame` in `lib/timers.ts`.

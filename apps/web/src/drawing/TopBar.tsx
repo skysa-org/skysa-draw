@@ -67,6 +67,7 @@ const RenameForm = ({
 		initial: title,
 		onCancel: cancel,
 	});
+	useFocusOnMount(element, { enabled: error !== undefined, on: error });
 	const submit = (event: SyntheticEvent) => {
 		event.preventDefault();
 		if (busy) return;
@@ -128,7 +129,7 @@ const DeleteQuestion = ({
 	const cancel = () => {
 		if (!busy) onDone();
 	};
-	useFocusOnMount(confirm);
+	useFocusOnMount(confirm, { on: error });
 	useEscape('body', cancel, { inside: question });
 	const confirmDelete = () => {
 		if (busy) return;

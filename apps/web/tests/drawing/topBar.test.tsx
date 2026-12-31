@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +24,14 @@ const renderTopBar = (overrides: Partial<Parameters<typeof TopBar>[0]> = {}) => 
 		...overrides,
 	};
 	return { ...render(<TopBar {...props} />), props };
+};
+
+const blurDisabled = () => {
+	act(() => {
+		const focused = document.activeElement;
+		if (focused instanceof HTMLElement && focused.matches(':disabled')) focused.blur();
+	});
+	expect(document.activeElement).toBe(document.body);
 };
 
 describe('TopBar', () => {
@@ -97,6 +105,7 @@ describe('TopBar', () => {
 
 		await user.keyboard('{Escape}');
 		expect(screen.getByLabelText('Title')).toBeDefined();
+		blurDisabled();
 
 		pending.reject(new Error('quota'));
 		expect(await screen.findByRole('alert')).toHaveProperty(
@@ -105,8 +114,10 @@ describe('TopBar', () => {
 		);
 		expect(input.getAttribute('aria-invalid')).toBe('true');
 		expect(input.disabled).toBe(false);
+		await waitFor(() => expect(document.activeElement).toBe(input));
 
-		await user.type(input, '2');
+		await user.keyboard('2');
+		expect(input.value).toBe('Cove2');
 		expect(screen.queryByRole('alert')).toBeNull();
 
 		await user.keyboard('{Escape}');
@@ -136,6 +147,7 @@ describe('TopBar', () => {
 
 		await user.keyboard('{Escape}');
 		expect(screen.getByRole('alertdialog', { name: 'Delete' })).toBeDefined();
+		blurDisabled();
 
 		pending.reject(new Error('storage error'));
 		expect(await screen.findByRole('alert')).toHaveProperty(
@@ -143,8 +155,8 @@ describe('TopBar', () => {
 			'Could not delete. Try again.'
 		);
 		expect(confirm.disabled).toBe(false);
+		await waitFor(() => expect(document.activeElement).toBe(confirm));
 
-		confirm.focus();
 		await user.keyboard('{Escape}');
 		expect(screen.queryByRole('alertdialog', { name: 'Delete' })).toBeNull();
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More' }));
