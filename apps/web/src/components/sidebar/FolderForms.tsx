@@ -3,6 +3,7 @@ import { type SyntheticEvent, useRef } from 'react';
 import { useFocusOnMount } from '../../hooks/useFocusOnMount.js';
 import { t } from '../../i18n/t.js';
 import { drawingsUnderNode, type FolderNode } from '../../store/tree.js';
+import { useEscape } from '../ui/useEscape.js';
 import { useNameField } from '../ui/useNameField.js';
 
 /** A field that takes the focus as it appears, the way a prompt would; Escape leaves it. */
@@ -61,9 +62,12 @@ export const DeleteQuestion = ({
 }: Readonly<{ node: FolderNode; onDelete: () => void; onCancel: () => void }>) => {
 	const count = drawingsUnderNode(node);
 	const confirm = useRef<HTMLButtonElement>(null);
+	const question = useRef<HTMLDivElement>(null);
 	useFocusOnMount(confirm);
+	useEscape('body', onCancel, { inside: question });
 	return (
 		<div
+			ref={question}
 			className="inline-form folder-form"
 			role="alertdialog"
 			aria-label={t('folders.delete')}
@@ -74,7 +78,7 @@ export const DeleteQuestion = ({
 					: t('folders.confirmDelete', { name: node.name, count })}
 			</span>
 			<div className="inline-actions">
-				<button ref={confirm} type="button" className="primary" onClick={onDelete}>
+				<button ref={confirm} type="button" className="danger" onClick={onDelete}>
 					{t('folders.delete')}
 				</button>
 				<button type="button" className="ghost" onClick={onCancel}>

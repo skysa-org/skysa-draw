@@ -1133,6 +1133,48 @@ describe('the editor saving', () => {
 		}
 	});
 
+	it('surfaces a storage error as a failed save alert, keeps it across a changed outcome, and clears it on retry success', async () => {
+		const user = userEvent.setup();
+		const { db, made } = await renderEditor('expanded');
+		const edited = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+
+		vi.mocked(saveDrawing).mockRejectedValueOnce(new Error('QuotaExceededError'));
+		act(() => lastOpened().edit(edited));
+
+		const alert = await screen.findByRole('alert', undefined, {
+			timeout: AUTOSAVE_DEBOUNCE_MS * 6,
+		});
+		expect(alert.textContent).toContain('Could not save');
+
+		vi.mocked(saveDrawing).mockResolvedValueOnce('changed');
+		await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+		await waitFor(() =>
+			expect(screen.getByRole('alert').textContent).toContain('Could not save')
+		);
+
+		await user.click(
+			within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
+		);
+		await waitFor(async () => expect(await rowText(db, made.id)).toBe(edited));
+		expect(await screen.findByText('Saved')).toBeDefined();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('updates document.title to the drawing title and brand, and restores the default on unmount', async () => {
+		const previous = document.title;
+		document.title = 'Draw';
+		vi.stubEnv('VITE_APP_NAME', 'Draw');
+		try {
+			const { view } = await renderEditor('expanded');
+			expect(document.title).toBe('Harbor — Draw');
+			view.unmount();
+			expect(document.title).toBe('Draw');
+		} finally {
+			vi.unstubAllEnvs();
+			document.title = previous;
+		}
+	});
+
 	it('writes what is pending when asked to settle, without waiting for the pause, and names nothing once it is in', async () => {
 		const { db, made } = await renderEditor('expanded');
 		const edited = made.text.replace('</svg>', '<g id="layer-2"/></svg>');

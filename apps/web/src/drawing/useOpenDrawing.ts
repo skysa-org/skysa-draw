@@ -26,8 +26,8 @@ const AUTOSAVE_MAX_WAIT_MS = 5_000;
 
 const REMEMBERED_SAVES = 4;
 
-/** What the top bar says of the drawing: nothing yet, a save under way, or saved. */
-export type SavingState = 'idle' | 'saving' | 'saved';
+/** What the top bar says of the drawing: nothing yet, a save under way, saved, or a save that failed. */
+export type SavingState = 'idle' | 'saving' | 'saved' | 'failed';
 
 type Leave = () => void;
 
@@ -62,6 +62,7 @@ interface Session {
 	readonly subscribe: (listener: () => void) => () => void;
 	readonly getSnapshot: () => Opened;
 	readonly written: () => Promise<void>;
+	readonly retrySave: () => void;
 	readonly remove: () => Promise<void>;
 	readonly keptInDeleted: (deleted: DrawingRecord) => Promise<DrawingRecord>;
 }
@@ -93,6 +94,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 	const starts = cell(0);
 	const closed = cell(false);
 	const registered = cell<(() => void) | undefined>(undefined);
+	const saveFailed = cell(false);
 
 	const set = (patch: Partial<Opened>) => {
 		state.current = { ...state.current, ...patch };
@@ -154,11 +156,29 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		},
 	});
 
+	const show = (document: EditorDocument, saving: SavingState) => {
+		if (state.current.document === document) set({ saving });
+	};
+
+	const settled = (): SavingState => (saveFailed.current ? 'failed' : 'idle');
+
+	const afterRefusal = async (document: EditorDocument): Promise<void> => {
+		if (deleting.current || deleted.current) {
+			show(document, 'idle');
+			return;
+		}
+		const row = await getDrawing(db, id, scope).then(foundOf, () => undefined);
+		if (row !== 'missing') saveFailed.current = true;
+		show(document, settled());
+		if (row !== undefined) offer(row);
+	};
+
 	const send = async (document: EditorDocument): Promise<void> => {
 		await document.settle();
 		if (state.current.document !== document) return;
 		const { version } = document.snapshot();
 		if (stored.current?.version === version) {
+			saveFailed.current = false;
 			set({ saving: 'saved' });
 			return;
 		}
@@ -187,18 +207,26 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 			.finally(() => {
 				if (sending.current === text) sending.current = undefined;
 			});
-		if (outcome === 'changed' || outcome === 'refused') {
-			if (state.current.document === document) set({ saving: 'idle' });
+		if (outcome === 'changed') {
+			show(document, settled());
 			await offerStored();
 			return;
 		}
+		if (outcome === 'refused') {
+			await afterRefusal(document);
+			return;
+		}
+		saveFailed.current = false;
 		if (state.current.document === document) set({ saving: 'saved' });
 	};
 
 	const begin = (document: EditorDocument): Promise<void> => {
 		if (state.current.document === document) set({ saving: 'saving' });
 		const work = send(document).catch(() => {
-			if (state.current.document === document) set({ saving: 'idle' });
+			if (state.current.document === document) {
+				saveFailed.current = true;
+				set({ saving: 'failed' });
+			}
 		});
 		inFlight.current = work;
 		void work.then(() => {
@@ -251,6 +279,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		openedText.current = text;
 		keeper.forget();
 		stored.current = undefined;
+		saveFailed.current = false;
 		const count = cell(0);
 		const document = closed.current
 			? undefined
@@ -486,6 +515,13 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		await flushed();
 	};
 
+	const retrySave = (): void => {
+		const document = state.current.document;
+		if (document === undefined || keeping.current || deleting.current) return;
+		stopTimer();
+		void save(document);
+	};
+
 	const settleOnce = async (): Promise<readonly string[]> => {
 		const held = (): boolean => !keeping.current && !deleting.current && hasUnsavedEdits();
 		await written();
@@ -592,6 +628,7 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		},
 		getSnapshot: () => state.current,
 		written,
+		retrySave,
 		remove,
 		keptInDeleted,
 	};
@@ -604,6 +641,7 @@ type OpenDrawing = Omit<Opened, 'found' | 'failed' | 'moved'> &
 		connectionId: string | undefined;
 		elsewhere: boolean;
 		written: () => Promise<void>;
+		retrySave: () => void;
 		remove: () => Promise<void>;
 		keptInDeleted: (deleted: DrawingRecord) => Promise<DrawingRecord>;
 	}>;
@@ -612,6 +650,7 @@ const NO_SESSION = {
 	subscribe: () => () => undefined,
 	getSnapshot: () => NOTHING_OPEN,
 	written: () => Promise.resolve(),
+	retrySave: () => undefined,
 	remove: () => Promise.reject(new Error('no drawing open')),
 	keptInDeleted: (deleted: DrawingRecord) => Promise.resolve(deleted),
 } as const;
@@ -646,6 +685,7 @@ export const useOpenDrawing = (id: string): OpenDrawing => {
 		connectionId: source,
 		elsewhere: source !== undefined && (moved || (showing !== undefined && showing !== source)),
 		written: live.written,
+		retrySave: live.retrySave,
 		remove: live.remove,
 		keptInDeleted: live.keptInDeleted,
 	};

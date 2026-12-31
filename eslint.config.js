@@ -74,6 +74,7 @@ export default skysa({
 	hardening: {
 		effects: {
 			allow: [
+				'apps/web/src/hooks/useDocumentTitle.ts',
 				'apps/web/src/hooks/useListener.ts',
 				'apps/web/src/hooks/useFocusOnMount.ts',
 				'apps/web/src/components/ui/useFocusReturn.ts',

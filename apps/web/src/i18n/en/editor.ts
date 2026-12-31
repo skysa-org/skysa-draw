@@ -13,6 +13,8 @@ export const editor = {
 	more: 'More',
 	saved: 'Saved',
 	saving: 'Saving…',
+	saveFailed: 'Could not save',
+	documentTitle: '{title} — {app}',
 	panes: {
 		tools: 'Tools',
 		options: 'Tool options',

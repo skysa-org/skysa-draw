@@ -23,6 +23,7 @@ import {
 	useSizeClass,
 } from '../components/ui/sizeClass.js';
 import { ToolBar } from '../components/ui/ToolBar.js';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.js';
 import { t } from '../i18n/t.js';
 import { useDb } from '../store/database.js';
 import type { DrawingRecord } from '../store/db.js';
@@ -447,6 +448,12 @@ const useKeptCopyTold = (
 	}
 };
 
+const tabTitle = (title: string): string | undefined => {
+	const app = import.meta.env.VITE_APP_NAME ?? '';
+	if (title === '') return undefined;
+	return app === '' ? title : t('editor.documentTitle', { title, app });
+};
+
 const EditorScreen = (props: EditorProps) => {
 	const { id, onBack, onReplaced, onElsewhere, library, drawer, onDeleted } = props;
 	const sizeClass = useSizeClass();
@@ -461,6 +468,7 @@ const EditorScreen = (props: EditorProps) => {
 		connectionId,
 		elsewhere,
 		written,
+		retrySave,
 		remove,
 		keptInDeleted,
 		replacement,
@@ -512,6 +520,7 @@ const EditorScreen = (props: EditorProps) => {
 	}, [elsewhere, leave]);
 
 	const title = row?.title ?? '';
+	useDocumentTitle(tabTitle(title));
 	const fileActions =
 		document === undefined
 			? {}
@@ -557,6 +566,7 @@ const EditorScreen = (props: EditorProps) => {
 			onUndo={() => step(viewport.current, document, 'undo')}
 			onRedo={() => step(viewport.current, document, 'redo')}
 			saving={saving}
+			onRetrySave={retrySave}
 			zoomPercent={Math.round(scale * 100)}
 			zoomItems={zoomItems}
 			onRename={async (next) => {
