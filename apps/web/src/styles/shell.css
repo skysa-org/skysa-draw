@@ -219,3 +219,77 @@ button:not(.primary):hover {
 .update-prompt span {
 	flex: 1;
 }
+
+/* A tab a newer build has superseded (`StaleTabGate`). A wrapper only so there
+   is something to make inert; it must not become a box, or the shell inside
+   loses the height it takes from the page. */
+.tab-gate {
+	display: contents;
+}
+
+/* Above the update prompt: it is the bar that says nothing here saves. */
+.tab-stale-bar {
+	background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+	border-inline-start: 4px solid var(--bad);
+	z-index: var(--z-menu);
+}
+
+.tab-stale-bar span {
+	font-weight: 600;
+}
+
+.tab-stale-bar button {
+	min-height: var(--target);
+}
+
+.stale-modal-backdrop {
+	animation: dim-in var(--duration-l) var(--ease-out);
+	background: rgb(0 0 0 / 0.4);
+	display: grid;
+	inset: 0;
+	padding: clamp(var(--space-m), 3vw, var(--space-l));
+	place-items: center;
+	position: fixed;
+	z-index: var(--z-dialog);
+}
+
+.stale-modal {
+	--arrive-scale: 0.98;
+	--arrive-y: 0.5rem;
+	animation: arrive var(--duration-l) var(--ease-out);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-m);
+	line-height: 1.6;
+	max-width: 28rem;
+	padding: var(--space-l);
+	width: 100%;
+}
+
+.stale-modal h2 {
+	font-size: var(--text-l);
+	margin: 0;
+}
+
+.stale-modal p {
+	margin: 0;
+}
+
+.stale-modal-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-s);
+	justify-content: space-between;
+}
+
+.stale-modal-actions button {
+	min-height: var(--target);
+}
+
+.stale-modal-actions .primary {
+	margin-inline-start: auto;
+}

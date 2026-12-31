@@ -59,7 +59,7 @@ import type { AreaModify } from './tools/raster/areaOps.js';
 import type { Region, Tool } from './tools/types.js';
 import { TopBar } from './TopBar.js';
 import type { ViewportHandle } from './types.js';
-import { useOpenDrawing } from './useOpenDrawing.js';
+import { type SaveError, useOpenDrawing } from './useOpenDrawing.js';
 import { Viewport } from './Viewport.js';
 import { NO_SELECTION } from './viewport/context.js';
 import { isMac } from './viewport/pointer.js';
@@ -179,6 +179,8 @@ type FrameProps = Readonly<{
 	dispatch: Dispatch<EditorAction>;
 	activeLayerId: string | undefined;
 	notice: string | undefined;
+	saveError: SaveError | undefined;
+	onExport: () => void;
 	/** The top bar, with the Image operations' items in its More. */
 	topBar: (imageItems: readonly MenuItem[]) => ReactNode;
 	viewport: RefObject<ViewportHandle | null>;
@@ -201,6 +203,24 @@ type FrameProps = Readonly<{
  * frame's too (`panels/imageMenu.tsx`), and are disabled while the area is
  * being transformed.
  */
+/** Persistent alert over the canvas when autosave or conflict-copy storage fails. */
+const SaveErrorBanner = ({
+	saveError,
+	onExport,
+}: Readonly<{ saveError: SaveError | undefined; onExport: () => void }>) =>
+	saveError === undefined ? null : (
+		<div className="save-error-banner" role="alert">
+			<span>
+				{saveError === 'quota'
+					? t('editor.saveError.quota')
+					: t('editor.saveError.storage')}
+			</span>
+			<button type="button" onClick={onExport}>
+				{t('editor.export')}
+			</button>
+		</div>
+	);
+
 const Frame = ({
 	sizeClass,
 	document,
@@ -210,6 +230,8 @@ const Frame = ({
 	dispatch,
 	activeLayerId,
 	notice,
+	saveError,
+	onExport,
 	topBar,
 	viewport,
 	onScale,
@@ -332,6 +354,7 @@ const Frame = ({
 			)}
 			{!compact && options}
 			<div className="editor-canvas" onDragOver={placing.onDragOver} onDrop={placing.onDrop}>
+				<SaveErrorBanner saveError={saveError} onExport={onExport} />
 				<Viewport
 					ref={viewport}
 					document={document}
@@ -429,17 +452,24 @@ const StillFrame = ({
 	title,
 	text,
 	notice,
+	saveError,
+	onExport,
 	topBar,
 }: Readonly<{
 	sizeClass: SizeClass;
 	title: string;
 	text: string | undefined;
 	notice: string | undefined;
+	saveError: SaveError | undefined;
+	onExport: (() => void) | undefined;
 	topBar: ReactNode;
 }>) => (
 	<main className="editor editor-still" data-size={sizeClass}>
 		{topBar}
 		<section className="editor-canvas" aria-label={t('editor.panes.canvas')}>
+			{onExport !== undefined && (
+				<SaveErrorBanner saveError={saveError} onExport={onExport} />
+			)}
 			{text !== undefined && <DrawingView text={text} title={title} />}
 			<Notice message={notice} />
 		</section>
@@ -477,8 +507,18 @@ type EditorProps = Readonly<{
 const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	const sizeClass = useSizeClass();
 	const db = useDb();
-	const { row, missing, document, unreadable, saving, keptCopy, replacement, flush, remove } =
-		useOpenDrawing(id);
+	const {
+		row,
+		missing,
+		document,
+		unreadable,
+		saving,
+		saveError,
+		keptCopy,
+		replacement,
+		flush,
+		remove,
+	} = useOpenDrawing(id);
 	const snapshot = useDocumentSnapshot(document);
 	const [state, dispatch] = useReducer(editorReducer, initialEditorState);
 	const [scale, setScale] = useState(1);
@@ -607,6 +647,15 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 
 	if (missing) return <NotFound onBack={onBack} />;
 
+	const exportDialog = document !== undefined && (
+		<ExportDialog
+			document={document}
+			title={title}
+			open={exporting}
+			onClose={() => setExporting(false)}
+		/>
+	);
+
 	if (
 		row === undefined ||
 		document === undefined ||
@@ -620,9 +669,12 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 					title={title}
 					text={unreadable ? row?.text : undefined}
 					notice={unreadable ? t('editor.unreadable') : undefined}
+					saveError={saveError}
+					onExport={document === undefined ? undefined : () => setExporting(true)}
 					topBar={topBar()}
 				/>
 				{libraryDrawer}
+				{exportDialog}
 			</>
 		);
 	}
@@ -638,18 +690,15 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 				dispatch={dispatch}
 				activeLayerId={activeLayerId}
 				notice={state.notice?.message}
+				saveError={saveError}
+				onExport={() => setExporting(true)}
 				topBar={topBar}
 				viewport={viewport}
 				onScale={setScale}
 				placing={placing}
 			/>
 			{libraryDrawer}
-			<ExportDialog
-				document={document}
-				title={title}
-				open={exporting}
-				onClose={() => setExporting(false)}
-			/>
+			{exportDialog}
 			{/* "Place picture…" opens this; the picture becomes a layer above the active one. */}
 			<input
 				ref={pictureField}

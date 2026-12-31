@@ -181,6 +181,37 @@
 	min-height: 0;
 }
 
+/* Persistent alert over the canvas when autosave or conflict-copy storage fails. */
+.save-error-banner {
+	align-items: center;
+	background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+	border: 1px solid var(--border);
+	border-inline-start: 4px solid var(--bad);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-s);
+	inset-block-start: var(--space-s);
+	inset-inline: var(--space-m);
+	margin-inline: auto;
+	max-width: 36rem;
+	padding: var(--space-xs) var(--space-m);
+	position: absolute;
+	z-index: var(--z-float);
+}
+
+.save-error-banner span {
+	flex: 1;
+	font-size: var(--text-s);
+	font-weight: 600;
+	min-width: 12rem;
+}
+
+.save-error-banner button {
+	min-height: var(--target);
+}
+
 .editor-dock {
 	display: flex;
 	grid-area: dock;

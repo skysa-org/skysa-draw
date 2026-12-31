@@ -1,6 +1,8 @@
 import { createRootRoute, Outlet } from '@tanstack/react-router';
 
+import { useFileDropGuard } from '../components/clipboard/useFileDropGuard.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
+import { StaleTabGate } from '../components/shell/StaleTabGate.js';
 import { UpdatePrompt } from '../components/shell/UpdatePrompt.js';
 import { makeWay, updateChannel } from '../sync/beforeUpdate.js';
 import { syncScheduler } from '../sync/runtime.js';
@@ -11,12 +13,17 @@ import { syncScheduler } from '../sync/runtime.js';
  */
 const beforeUpdate = (): Promise<void> => makeWay(syncScheduler, updateChannel());
 
-const RootLayout = () => (
-	<div className="app">
-		<Outlet />
-		<UpdatePrompt beforeUpdate={beforeUpdate} />
-	</div>
-);
+const RootLayout = () => {
+	useFileDropGuard();
+	return (
+		<div className="app">
+			<StaleTabGate>
+				<Outlet />
+			</StaleTabGate>
+			<UpdatePrompt beforeUpdate={beforeUpdate} />
+		</div>
+	);
+};
 
 export const Route = createRootRoute({
 	component: RootLayout,

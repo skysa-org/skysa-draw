@@ -13,6 +13,14 @@ export const shell = {
 		updating: 'Updating…',
 		slow: 'Still updating. If the app has not reloaded in a few minutes, close all of its windows and open it again.',
 	},
+	staleTab: {
+		title: 'This tab is out of date',
+		text: 'A newer version of the app is open in another tab, and this one can no longer save. Reload to carry on here.',
+		exportFirst: 'Export my drawing first',
+		cannotSave: 'This tab is out of date and cannot save. Export what you need, then reload.',
+		waiting:
+			'Waiting for an older tab of this app to finish. If this does not go away, close the other tabs.',
+	},
 	/** The three panes, named for a screen reader. */
 	panes: {
 		folders: 'Folders',

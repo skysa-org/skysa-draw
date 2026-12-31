@@ -72,4 +72,10 @@ export const editor = {
 	/** A link to a drawing that is not on this device. */
 	notFound:
 		'This drawing is not on this device. It may have been deleted, or not have arrived here yet.',
+	/** Autosave or a conflict copy could not be written to IndexedDB. */
+	saveError: {
+		quota: 'Could not save — device storage is full. Export this drawing as SVG and free up space.',
+		storage:
+			'Could not save changes to this device. Export this drawing as SVG to keep your work.',
+	},
 } as const;

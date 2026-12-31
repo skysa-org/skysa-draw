@@ -58,6 +58,23 @@ const REMEMBERED_SAVES = 4;
 /** What the top bar says of the drawing: nothing yet, a save under way, or saved. */
 export type SavingState = 'idle' | 'saving' | 'saved';
 
+/** Why a save or conflict copy failed to land in IndexedDB. */
+export type SaveError = 'quota' | 'storage';
+
+const isDeletedUnderSave = (error: unknown, id: string): boolean =>
+	error instanceof Error && error.message === `no drawing ${id}`;
+
+const isQuotaError = (error: unknown): boolean => {
+	if (!(error instanceof Error)) return false;
+	if (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+		return true;
+	}
+	return 'inner' in error && isQuotaError(error.inner);
+};
+
+const classifySaveError = (error: unknown): SaveError =>
+	isQuotaError(error) ? 'quota' : 'storage';
+
 /** The edits kept as a drawing of their own: its id and its title. */
 type KeptCopy = Readonly<{ id: string; title: string }>;
 
@@ -69,6 +86,8 @@ type Opened = Readonly<{
 	/** The text would not open as a drawing: shown as an image, never rewritten. */
 	unreadable: boolean;
 	saving: SavingState;
+	/** Why the last save or conflict copy could not be stored, until a save succeeds. */
+	saveError: SaveError | undefined;
 	/**
 	 * The last copy the edits were kept in: the row changed under them, by
 	 * sync or another tab, and the editor reopened on the row.
@@ -87,6 +106,7 @@ const NOTHING_OPEN: Opened = {
 	document: undefined,
 	unreadable: false,
 	saving: 'idle',
+	saveError: undefined,
 	keptCopy: undefined,
 	replacement: undefined,
 	gone: false,
@@ -169,16 +189,24 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 				// finds these edits unsaved and keeps them as a copy beside it
 				// (`keepCopy`), by the conflict rule.
 				saved.current = saved.current.filter((each) => each !== text);
-				if (state.current.document === document) set({ saving: 'idle' });
+				if (state.current.document === document) {
+					set({ saving: 'idle', saveError: undefined });
+				}
 				return;
 			}
-			if (state.current.document === document) set({ saving: 'saved' });
-		})().catch(() => {
-			// The one failure this increment knows is the drawing deleted under a
-			// pending save, whose edits `keepDeleted` keeps, or the user's own
-			// delete takes; a store that refuses for another reason is a notice
-			// still to be built (§10).
-			if (state.current.document === document) set({ saving: 'idle' });
+			if (state.current.document === document) {
+				set({ saving: 'saved', saveError: undefined });
+			}
+		})().catch((error: unknown) => {
+			if (state.current.document !== document) return;
+			// A drawing deleted under a pending save is expected: `keepDeleted`
+			// keeps the edits, or the user's own delete takes them. Any other
+			// rejection is a storage failure the user needs to know about.
+			if (deleting.current || isDeletedUnderSave(error, id)) {
+				set({ saving: 'idle' });
+				return;
+			}
+			set({ saving: 'idle', saveError: classifySaveError(error) });
 		});
 		inFlight.current = work;
 		return work;
@@ -218,7 +246,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 		// save of the same text, and an undo back past the last save has to
 		// reach the row too.
 		if (document !== undefined) document.subscribe(() => schedule(document));
-		set({ document, unreadable: document === undefined, saving: 'idle' });
+		set({ document, unreadable: document === undefined, saving: 'idle', saveError: undefined });
 	};
 
 	const hasUnsavedEdits = (): boolean => {
@@ -282,17 +310,23 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 				// Deleted while the copy was written: the copy is all there is
 				// of the drawing now, and the editor moves to it, unless the
 				// delete was the user's own.
-				set(deleting.current ? { gone: true } : { replacement: { id: copyId, title } });
+				set(
+					deleting.current
+						? { gone: true }
+						: { replacement: { id: copyId, title }, saveError: undefined }
+				);
 				return;
 			}
 			keeping.current = false;
 			open(current.text);
 			set({ keptCopy: { id: copyId, title } });
-		} catch {
+		} catch (error: unknown) {
 			// The store would not take the copy. The edits stay open, unsaved,
-			// and the next one is saved as before: a store that refuses a new
-			// row is one that will refuse that save too (§10).
+			// and the user is told so they can export or free space.
 			keeping.current = false;
+			if (state.current.document === document) {
+				set({ saveError: classifySaveError(error) });
+			}
 		}
 	};
 
@@ -329,12 +363,15 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 				connectionId: row.connectionId,
 			});
 			await keepUp(document, keptId, keptText, text);
-			set({ replacement: { id: keptId, title } });
-		} catch {
+			set({ replacement: { id: keptId, title }, saveError: undefined });
+		} catch (error: unknown) {
 			// The store would not take the new drawing. The edits stay open,
-			// with no row to save them into: a store that refuses a new row is
-			// a notice still to be built (§10).
+			// with no row to save them into, and the user is told so they can
+			// export or free space.
 			keeping.current = false;
+			if (state.current.document === document) {
+				set({ saveError: classifySaveError(error) });
+			}
 		}
 	};
 
