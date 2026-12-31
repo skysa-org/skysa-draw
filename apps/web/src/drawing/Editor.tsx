@@ -558,8 +558,8 @@ const EditorScreen = (props: EditorProps) => {
 	];
 	const deleteOpen = async () => {
 		const at = performance.now();
-		const before = await getDrawing(db, id, { connectionId });
-		await remove();
+		const shown = await getDrawing(db, id, { connectionId });
+		const before = (await remove()) ?? shown;
 		onBack();
 		if (before !== undefined) onDeleted?.(await keptInDeleted(before), at);
 	};
