@@ -190,7 +190,7 @@ const createSession = (db: DrawDatabase, id: string): Session => {
 				// (`keepCopy`), by the conflict rule.
 				saved.current = saved.current.filter((each) => each !== text);
 				if (state.current.document === document) {
-					set({ saving: 'idle', saveError: undefined });
+					set({ saving: 'idle' });
 				}
 				return;
 			}

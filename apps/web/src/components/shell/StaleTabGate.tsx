@@ -41,20 +41,34 @@ const StaleDialog = ({
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== 'Tab') return;
-			const element = dialogRef.current;
-			if (element === null) return;
-			const buttons = [...element.querySelectorAll<HTMLElement>('button:not(:disabled)')];
-			if (buttons.length === 0) return;
-			const at = buttons.indexOf(document.activeElement as HTMLElement);
-			const from = at === -1 && event.shiftKey ? 0 : at;
-			const next = (from + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
-			event.preventDefault();
-			buttons[next]?.focus();
+			if (event.key === 'Tab') {
+				const element = dialogRef.current;
+				if (element === null) return;
+				const buttons = [...element.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+				if (buttons.length === 0) return;
+				const at = buttons.indexOf(document.activeElement as HTMLElement);
+				const from = at === -1 && event.shiftKey ? 0 : at;
+				const next = (from + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+				event.preventDefault();
+				event.stopPropagation();
+				buttons[next]?.focus();
+				return;
+			}
+			// Block window-level editor/viewport shortcuts while the stale-tab
+			// alertdialog is up, while still allowing Enter/Space to activate the
+			// focused dialog button.
+			const inDialog =
+				dialogRef.current !== null &&
+				event.target instanceof Node &&
+				dialogRef.current.contains(event.target);
+			event.stopPropagation();
+			if (!inDialog || (event.key !== 'Enter' && event.key !== ' ')) {
+				event.preventDefault();
+			}
 		};
-		document.addEventListener('keydown', onKey);
+		window.addEventListener('keydown', onKey, true);
 		return () => {
-			document.removeEventListener('keydown', onKey);
+			window.removeEventListener('keydown', onKey, true);
 		};
 	}, []);
 
