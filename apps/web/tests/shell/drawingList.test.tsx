@@ -174,9 +174,7 @@ describe('DrawingList focus after a row’s action', () => {
 		await user.clear(input);
 		await user.type(input, 'Plan{Enter}');
 
-		expect((await screen.findByRole('alert')).textContent).toBe(
-			'Could not rename the drawing. Try again.'
-		);
+		expect((await screen.findByRole('alert')).textContent).toBe('Could not rename. Try again.');
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sketch/ }));
 	});
 
@@ -192,9 +190,7 @@ describe('DrawingList focus after a row’s action', () => {
 		vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('disk full'));
 		await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
 
-		expect((await screen.findByRole('alert')).textContent).toBe(
-			'Could not delete the drawing. Try again.'
-		);
+		expect((await screen.findByRole('alert')).textContent).toBe('Could not delete. Try again.');
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sketch/ }));
 		expect(onDeleted).not.toHaveBeenCalled();
 	});

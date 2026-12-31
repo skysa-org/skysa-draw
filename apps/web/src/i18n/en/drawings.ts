@@ -21,6 +21,4 @@ export const drawings = {
 	deleteFailed: 'Could not delete. Try again.',
 	changed: 'Changed {when}',
 	createFailed: 'Could not create the drawing. Try again.',
-	renameFailed: 'Could not rename the drawing. Try again.',
-	deleteFailed: 'Could not delete the drawing. Try again.',
 } as const;
