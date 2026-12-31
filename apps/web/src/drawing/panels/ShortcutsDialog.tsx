@@ -133,7 +133,13 @@ export const ShortcutsDialog = ({
 }>) => {
 	const sections = sectionsFor(isMac);
 	return (
-		<PanelHost placement={placement} open={open} onClose={onClose} label={t('shortcuts.title')}>
+		<PanelHost
+			placement={placement}
+			open={open}
+			modal
+			onClose={onClose}
+			label={t('shortcuts.title')}
+		>
 			<Panel title={t('shortcuts.title')} onClose={onClose}>
 				<div className="shortcuts-sections">
 					{sections.map((section) => (

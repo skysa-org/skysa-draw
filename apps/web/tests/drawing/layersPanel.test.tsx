@@ -13,6 +13,7 @@ import { useReducer, useState } from 'react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { MenuItem } from '../../src/components/ui/MenuList.js';
+import { suspendShortcuts } from '../../src/components/ui/modalState.js';
 import { editLayer } from '../../src/drawing/document/commands.js';
 import type { EditorDocument } from '../../src/drawing/document/model.js';
 import { openDocument } from '../../src/drawing/document/openDocument.js';
@@ -1067,6 +1068,25 @@ describe('dragging layers', () => {
 		lift(from);
 
 		expect(document.text()).toBe(before);
+	});
+
+	it('leaves Escape to a modal dialog opened mid-drag, and keeps the drag', () => {
+		render(<Harness document={stacked()} />);
+		layOut();
+		const from = row('Layer 4');
+
+		drag(from, [[100, yOf(3, 0.8)]]);
+		const release = suspendShortcuts();
+		try {
+			const unclaimed = fireEvent.keyDown(from, { key: 'Escape' });
+			expect(unclaimed).toBe(true);
+			expect(list().getAttribute('data-dragging')).not.toBeNull();
+		} finally {
+			release();
+		}
+		fireEvent.keyDown(from, { key: 'Escape' });
+		expect(list().getAttribute('data-dragging')).toBeNull();
+		lift(from);
 	});
 
 	it('takes the Escape that puts a drag down before anything on the page hears it', () => {
