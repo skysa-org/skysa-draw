@@ -3,8 +3,10 @@ export const drawings = {
 	new: 'New drawing',
 	untitled: 'Untitled',
 	none: 'No drawings here yet.',
+	loading: 'Loading drawings…',
 	nothingOpen: 'Choose a drawing, or make a new one.',
 	preview: 'Preview of “{title}”',
+	more: 'More for “{title}”',
 	rename: 'Rename',
 	renameHint: 'Double-click to rename',
 	title: 'Title',
@@ -18,4 +20,5 @@ export const drawings = {
 	renameFailed: 'Could not rename. Try again.',
 	deleteFailed: 'Could not delete. Try again.',
 	changed: 'Changed {when}',
+	createFailed: 'Could not create the drawing. Try again.',
 } as const;

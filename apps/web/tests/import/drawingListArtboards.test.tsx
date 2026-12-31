@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DrawingList } from '../../src/components/list/DrawingList.js';
+import { NoticesProvider } from '../../src/components/ui/notices.js';
+import { ToastStack } from '../../src/components/ui/Toast.js';
 import type { ImportConverter } from '../../src/import/formats.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import { getDrawing } from '../../src/store/drawings.js';
@@ -31,7 +33,10 @@ describe('the library’s Import of a file of several artboards', () => {
 		const onOpen = vi.fn();
 		render(
 			<DatabaseProvider database={db}>
-				<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+				<NoticesProvider>
+					<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+					<ToastStack />
+				</NoticesProvider>
 			</DatabaseProvider>
 		);
 		const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -48,7 +53,7 @@ describe('the library’s Import of a file of several artboards', () => {
 			.map((drawing) => drawing.title)
 			.sort();
 		expect(titles).toEqual(['Harbor – Artboard 1', 'Harbor – Artboard 2']);
-		expect(screen.getByRole('status').textContent).toBe(
+		expect((await screen.findByRole('alert')).textContent).toBe(
 			'Text in “Harbor – Artboard 2” was turned into pictures, and can no longer be edited as text.'
 		);
 	});

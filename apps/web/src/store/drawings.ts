@@ -348,21 +348,24 @@ export const moveDrawing = async (
  * deletion is not lost if the app is closed before it reaches the provider;
  * the op that pushes it lands in the same transaction. A drawing the provider
  * never had is purged by that push too, with nothing sent. Asking for a
- * drawing that is already deleted, or not there, changes nothing.
+ * drawing that is already deleted, or not there, changes nothing, and answers
+ * nothing; otherwise it answers the row as it was in the transaction that
+ * deleted it.
  */
 export const deleteDrawing = async (
 	db: DrawDatabase,
 	id: string,
 	options: (ConnectionScope & { now?: () => number }) | (() => number) = {}
-): Promise<void> => {
+): Promise<DrawingRecord | undefined> => {
 	const { now = Date.now, ...scope } = typeof options === 'function' ? { now: options } : options;
-	await db.transaction('rw', writerTables(db), async () => {
+	return db.transaction('rw', writerTables(db), async () => {
 		const row = await db.drawings.get(await keyFor(db, id, scope));
-		if (row === undefined || isTombstone(row)) return;
+		if (row === undefined || isTombstone(row)) return undefined;
 		const deleted: DrawingRecord = { ...row, deletedLocally: 1, dirty: 1, updatedAt: now() };
 		await db.drawings.put(deleted);
 		await queueDelete(db, deleted);
 		await deletedHere.add(db, row);
+		return row;
 	});
 };
 

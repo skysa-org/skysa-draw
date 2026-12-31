@@ -9,8 +9,10 @@ import { ROOT } from '@skysa/storage';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { DrawingList } from '../../src/components/list/DrawingList.js';
+import { NoticesProvider } from '../../src/components/ui/notices.js';
 import type { DocumentSnapshot, EditorDocument } from '../../src/drawing/document/model.js';
 import { Editor } from '../../src/drawing/Editor.js';
 import * as align from '../../src/drawing/tools/common/align.js';
@@ -3901,6 +3903,113 @@ describe("the user's own delete, offered back", () => {
 		if (offered === undefined) throw new Error('nothing offered');
 		await undeleteDrawing(db, offered);
 		expect(await liveRows(db)).toEqual([expect.objectContaining({ id: made.id, text: mine })]);
+	});
+
+	it('deletes the open drawing from a row of the library beside it as its own Delete does, keeping the edit not yet saved', async () => {
+		stubWindowWidth('expanded');
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, {
+			title: 'Harbor',
+			text: emptyDrawing({ id: crypto.randomUUID(), title: 'Harbor' }),
+		});
+		const onBack = vi.fn();
+		const onDeleted = vi.fn<(drawing: DrawingRecord, at: number) => void>();
+		const onListDeleted = vi.fn();
+		const onLeftOpen = vi.fn();
+		render(
+			<DatabaseProvider database={db}>
+				<NoticesProvider>
+					<Editor
+						id={made.id}
+						onBack={onBack}
+						onReplaced={vi.fn()}
+						onDeleted={onDeleted}
+						library={
+							<DrawingList
+								folderPath={ROOT}
+								openId={made.id}
+								onOpen={vi.fn()}
+								onDeleted={onListDeleted}
+								onLeftOpen={onLeftOpen}
+							/>
+						}
+					/>
+				</NoticesProvider>
+			</DatabaseProvider>
+		);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		act(() => lastOpened().edit(mine));
+
+		await user.click(screen.getByRole('button', { name: 'Drawings' }));
+		await user.click(await screen.findByRole('button', { name: 'More for “Harbor”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		await user.click(
+			within(await screen.findByRole('alertdialog', { name: 'Delete' })).getByRole('button', {
+				name: 'Delete',
+			})
+		);
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		expect(onBack).toHaveBeenCalled();
+		expect(onLeftOpen).toHaveBeenCalledOnce();
+		expect(onListDeleted).not.toHaveBeenCalled();
+		const offered = onDeleted.mock.calls[0]?.[0];
+		expect(offered?.text).toBe(mine);
+		expect(await rowText(db, made.id)).toBe(mine);
+		await pastTheSave();
+		expect(await liveRows(db)).toEqual([]);
+	});
+
+	it('keeps the latest edit in the deleted copy and the undo when a save under way lands as the delete reads the drawing', async () => {
+		const user = userEvent.setup();
+		const { db, made, onDeleted } = await renderEditor('expanded');
+		const { getDrawing: read, saveDrawing: write } = await realDrawings();
+		const started = Promise.withResolvers<void>();
+		const hold = Promise.withResolvers<void>();
+		const saved = Promise.withResolvers<void>();
+		vi.mocked(saveDrawing).mockImplementationOnce(async (...args) => {
+			started.resolve();
+			await hold.promise;
+			try {
+				return await write(...args);
+			} finally {
+				saved.resolve();
+			}
+		});
+		const armed = { reading: false };
+		onTestFinished(() => {
+			vi.mocked(getDrawing).mockImplementation(read);
+		});
+		vi.mocked(getDrawing).mockImplementation(async (...args) => {
+			if (armed.reading) {
+				const before = await read(...args);
+				hold.resolve();
+				await saved.promise;
+				return before;
+			}
+			return read(...args);
+		});
+		const first = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		const latest = first.replace('</svg>', '<g id="layer-3"/></svg>');
+		act(() => lastOpened().edit(first));
+		await started.promise;
+		act(() => lastOpened().edit(latest));
+
+		armed.reading = true;
+		await deleteIt(user);
+		setTimeout(() => hold.resolve(), 50);
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		const offered = onDeleted.mock.calls[0]?.[0];
+		expect(offered?.text).toBe(latest);
+		expect(await rowText(db, made.id)).toBe(latest);
+		if (offered === undefined) throw new Error('nothing offered');
+		await undeleteDrawing(db, offered);
+		expect(await liveRows(db)).toEqual([
+			expect.objectContaining({ id: made.id, text: latest }),
+		]);
 	});
 
 	it('offers back a stroke that lands as the edits before it are written', async () => {

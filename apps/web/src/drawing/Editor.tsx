@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { DrawingView } from '../components/drawing/DrawingView.js';
+import { OpenDrawingContext } from '../components/list/openDrawing.js';
 import { MoveDrawingDialog } from '../components/sidebar/MoveDialog.js';
 import { ApplyingProvider } from '../components/ui/Applying.js';
 import type { MenuItem } from '../components/ui/Menu.js';
@@ -557,6 +558,13 @@ const EditorScreen = (props: EditorProps) => {
 			onSelect: () => viewport.current?.zoomOut(),
 		},
 	];
+	const deleteOpen = async () => {
+		const at = performance.now();
+		const shown = await getDrawing(db, id, { connectionId });
+		const before = (await remove()) ?? shown;
+		onBack();
+		if (before !== undefined) onDeleted?.(await keptInDeleted(before), at);
+	};
 	const topBar = (imageItems: readonly MenuItem[] = []) => (
 		<TopBar
 			title={title}
@@ -577,13 +585,7 @@ const EditorScreen = (props: EditorProps) => {
 			}}
 			onMove={row === undefined ? undefined : () => setMoving(true)}
 			pin={pin}
-			onDelete={async () => {
-				const at = performance.now();
-				const before = await getDrawing(db, id, { connectionId });
-				await remove();
-				onBack();
-				if (before !== undefined) onDeleted?.(await keptInDeleted(before), at);
-			}}
+			onDelete={deleteOpen}
 			{...fileActions}
 			onShortcuts={() => setShortcutsOpen(true)}
 			imageItems={imageItems}
@@ -598,7 +600,9 @@ const EditorScreen = (props: EditorProps) => {
 			label={t('editor.library')}
 		>
 			<Panel title={t('editor.library')} onClose={closeLibrary} className="library-panel">
-				{library}
+				<OpenDrawingContext value={{ id, remove: deleteOpen }}>
+					{library}
+				</OpenDrawingContext>
 			</Panel>
 		</PanelHost>
 	);

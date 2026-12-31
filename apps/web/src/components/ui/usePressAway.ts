@@ -2,6 +2,8 @@ import type { RefObject } from 'react';
 
 import { useListener } from '../../hooks/useListener.js';
 
+const DIALOG = '[role="dialog"], [role="alertdialog"]';
+
 /**
  * A press anywhere outside `refs`: for a list or a popover that goes when the
  * user presses somewhere else (the search's, a button's menu, a context menu,
@@ -22,13 +24,18 @@ export const usePressAway = (
 	refs: readonly RefObject<Element | null>[],
 	onAway: () => void,
 	enabled: boolean,
-	{ capture = false }: Readonly<{ capture?: boolean }> = {}
+	{
+		capture = false,
+		ignoreDialogs = false,
+	}: Readonly<{ capture?: boolean; ignoreDialogs?: boolean }> = {}
 ): void => {
 	const onPress = (event: PointerEvent) => {
 		const path = event.composedPath();
 		const inside = (ref: RefObject<Element | null>) =>
 			ref.current !== null && path.includes(ref.current);
 		if (refs.some(inside)) return;
+		if (ignoreDialogs && path.some((node) => node instanceof Element && node.matches(DIALOG)))
+			return;
 		onAway();
 	};
 	useListener('document', 'pointerdown', onPress, { enabled, capture });

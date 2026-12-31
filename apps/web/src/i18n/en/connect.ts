@@ -56,6 +56,5 @@ export const connect = {
 			cannotSync: 'This account cannot sync on this server, so storage was not connected.',
 		},
 		expired: 'Connecting storage did not finish. If it is not connected, connect it again.',
-		dismiss: 'Dismiss',
 	},
 } as const;

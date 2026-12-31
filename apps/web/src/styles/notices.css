@@ -1,0 +1,77 @@
+/*
+ * Notices floated over the shell (`ToastStack`, `Toast`, `DeletedNotice`).
+ * Positioned above `.app-foot` (`UpdatePrompt`, `StaleTabGate`) and clear of
+ * safe areas so toasts never overlap foot bars or the top bar.
+ */
+.toast-stack {
+	align-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	inset-block-end: calc(5rem + env(safe-area-inset-bottom));
+	inset-inline: max(var(--gutter), env(safe-area-inset-left))
+		max(var(--gutter), env(safe-area-inset-right));
+	pointer-events: none;
+	position: fixed;
+	z-index: var(--z-float);
+}
+
+.toast-stack > * {
+	max-width: 28rem;
+	pointer-events: auto;
+	width: 100%;
+}
+
+.toast {
+	align-items: center;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-xs) var(--space-s);
+	padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-m);
+}
+
+.toast-message {
+	flex: 1;
+	margin: 0;
+	min-width: 12rem;
+	overflow-wrap: anywhere;
+}
+
+.toast-action {
+	align-items: center;
+	color: var(--accent);
+	display: inline-flex;
+	min-height: var(--target);
+}
+
+.toast > button:not(.icon-button) {
+	min-height: var(--target);
+}
+
+[data-toast-tone='success'],
+[data-toast-tone='warning'],
+[data-toast-tone='error'] {
+	background: color-mix(in srgb, var(--toast-accent) 10%, var(--surface));
+	border-inline-start: 4px solid var(--toast-accent);
+}
+
+[data-toast-tone='success'] {
+	--toast-accent: var(--ok);
+}
+
+[data-toast-tone='warning'] {
+	--toast-accent: var(--warn);
+}
+
+[data-toast-tone='error'] {
+	--toast-accent: var(--bad);
+}
+
+[data-toast-tone='warning'] .toast-message,
+[data-toast-tone='error'] .toast-message {
+	font-weight: 600;
+}

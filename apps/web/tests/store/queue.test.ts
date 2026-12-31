@@ -112,6 +112,14 @@ describe('the push queue a local change leaves behind', () => {
 		expect((await queued(db)).map((op) => op.op)).toEqual(['delete']);
 	});
 
+	it('answers the row as the delete found it, and nothing for a drawing already deleted', async () => {
+		const db = freshDatabase();
+		const drawing = await createDrawing(db, { ...scope, title: 'Plan' });
+
+		expect(await deleteDrawing(db, drawing.id, scope)).toEqual(drawing);
+		expect(await deleteDrawing(db, drawing.id, scope)).toBeUndefined();
+	});
+
 	it('keeps a move queued before the delete, and withdraws only the write', async () => {
 		const db = freshDatabase();
 		const drawing = await pushedDrawing(db);

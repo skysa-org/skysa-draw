@@ -1,9 +1,12 @@
 import { readDrawingSize } from '@skysa/draw-core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DrawingList } from '../../src/components/list/DrawingList.js';
+import { NoticesProvider } from '../../src/components/ui/notices.js';
+import { ToastStack } from '../../src/components/ui/Toast.js';
 import { DatabaseProvider } from '../../src/store/database.js';
 import type { DrawDatabase } from '../../src/store/db.js';
 import { getDrawing } from '../../src/store/drawings.js';
@@ -18,7 +21,10 @@ const renderList = () => {
 	const onOpen = vi.fn();
 	render(
 		<DatabaseProvider database={db}>
-			<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+			<NoticesProvider>
+				<DrawingList folderPath="" openId={undefined} onOpen={onOpen} />
+				<ToastStack />
+			</NoticesProvider>
 		</DatabaseProvider>
 	);
 	const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
@@ -40,6 +46,7 @@ describe('the library’s Import', () => {
 		const made = await getDrawing(db, id);
 		expect(made?.title).toBe('Harbor');
 		expect(readDrawingSize(made?.text ?? '')).toEqual({ width: 2, height: 2 });
+		expect(screen.queryByRole('alert')).toBeNull();
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 
@@ -67,11 +74,66 @@ describe('the library’s Import', () => {
 			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
 		});
 
-		expect((await screen.findByRole('status')).textContent).toBe(
+		expect((await screen.findByRole('alert')).textContent).toBe(
 			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.'
 		);
 		expect(onOpen).not.toHaveBeenCalled();
 		expect(await liveDrawings(db)).toEqual([]);
+	});
+
+	it('takes back the last import’s notice when the next import starts', async () => {
+		const { onOpen, picker } = renderList();
+
+		fireEvent.change(picker, {
+			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
+		});
+		await screen.findByRole('alert');
+
+		fireEvent.change(picker, { target: { files: [fileOf(PNG, 'Harbor.png', 'image/png')] } });
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('takes back an earlier list’s import notice when a list shown since imports', async () => {
+		const db = freshDatabase();
+		const onOpen = vi.fn();
+		const Remounting = () => {
+			const [shown, setShown] = useState(0);
+			return (
+				<>
+					<button type="button" onClick={() => setShown((count) => count + 1)}>
+						Show again
+					</button>
+					<DrawingList key={shown} folderPath="" openId={undefined} onOpen={onOpen} />
+				</>
+			);
+		};
+		render(
+			<DatabaseProvider database={db}>
+				<NoticesProvider>
+					<Remounting />
+					<ToastStack />
+				</NoticesProvider>
+			</DatabaseProvider>
+		);
+		const picker = () => {
+			const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+			if (found === null) throw new Error('no file picker');
+			return found;
+		};
+
+		fireEvent.change(picker(), {
+			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
+		});
+		await screen.findByRole('alert');
+		fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
+		expect(screen.getByRole('alert')).toBeDefined();
+
+		fireEvent.change(picker(), { target: { files: [fileOf(PNG, 'Harbor.png', 'image/png')] } });
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
 	it('imports a file dropped on the list', async () => {
@@ -101,9 +163,12 @@ describe('the library’s Import', () => {
 		});
 
 		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
-		expect([...screen.getByRole('status').children].map((each) => each.textContent)).toEqual([
-			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.',
-			'“Torn.png” could not be read as PNG. It may be damaged.',
-		]);
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain(
+			'“notes.txt” cannot be imported. The app opens PNG, JPEG, GIF, WebP, Photoshop, SVG, or Illustrator.'
+		);
+		expect(alert.textContent).toContain(
+			'“Torn.png” could not be read as PNG. It may be damaged.'
+		);
 	});
 });

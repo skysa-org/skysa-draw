@@ -63,7 +63,7 @@ interface Session {
 	readonly getSnapshot: () => Opened;
 	readonly written: () => Promise<void>;
 	readonly retrySave: () => void;
-	readonly remove: () => Promise<void>;
+	readonly remove: () => Promise<DrawingRecord | undefined>;
 	readonly keptInDeleted: (deleted: DrawingRecord) => Promise<DrawingRecord>;
 }
 
@@ -546,15 +546,16 @@ const createSession = (db: DrawDatabase, id: string, source: string): Session =>
 		return going;
 	};
 
-	const remove = async (): Promise<void> => {
+	const remove = async (): Promise<DrawingRecord | undefined> => {
 		deleting.current = true;
 		stopTimer();
 		const work = deleteDrawing(db, id, scope);
 		removal.current = work;
 		try {
-			await work;
+			const removed = await work;
 			deleted.current = true;
 			letGo();
+			return removed;
 		} catch (error) {
 			deleting.current = false;
 			hold();
@@ -642,7 +643,7 @@ type OpenDrawing = Omit<Opened, 'found' | 'failed' | 'moved'> &
 		elsewhere: boolean;
 		written: () => Promise<void>;
 		retrySave: () => void;
-		remove: () => Promise<void>;
+		remove: () => Promise<DrawingRecord | undefined>;
 		keptInDeleted: (deleted: DrawingRecord) => Promise<DrawingRecord>;
 	}>;
 

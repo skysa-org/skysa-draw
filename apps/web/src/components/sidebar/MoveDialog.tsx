@@ -67,11 +67,13 @@ export const MoveDialog = ({
 export const MoveDrawingDialog = ({
 	row,
 	placement,
+	onMoved,
 	onFailed,
 	onClose,
 }: Readonly<{
 	row: DrawingRecord;
 	placement: Floating;
+	onMoved?: (moved: DrawingRecord) => void;
 	onFailed: () => void;
 	onClose: () => void;
 }>) => {
@@ -85,7 +87,8 @@ export const MoveDrawingDialog = ({
 				(path) => path !== parentPath(row.path)
 			)}
 			onMove={(to) => {
-				void moveDrawing(db, row.id, to, { connectionId: row.connectionId }).catch(
+				void moveDrawing(db, row.id, to, { connectionId: row.connectionId }).then(
+					onMoved,
 					onFailed
 				);
 			}}

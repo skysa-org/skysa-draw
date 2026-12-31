@@ -50,7 +50,7 @@ describe('DeletedNotice', () => {
 			vi.advanceTimersByTime(UNDO_WINDOW_MS * 2);
 		});
 		expect(onDismiss).not.toHaveBeenCalled();
-		expect(screen.getByRole('status').textContent).toContain('It could not be brought back.');
+		expect(screen.getByRole('alert').textContent).toContain('It could not be brought back.');
 
 		fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 		expect(onDismiss).toHaveBeenCalledTimes(1);

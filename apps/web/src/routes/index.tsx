@@ -10,8 +10,10 @@ import { ConnectNotice } from '../components/shell/ConnectNotice.js';
 import { DeletedNotice } from '../components/shell/DeletedNotice.js';
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
 import { KeptNotice } from '../components/shell/KeptNotice.js';
+import { NoticesProvider, useNotices } from '../components/ui/notices.js';
 import { PlacementProvider } from '../components/ui/placement.js';
 import { useSizeClass } from '../components/ui/sizeClass.js';
+import { ToastStack } from '../components/ui/Toast.js';
 import { Editor } from '../drawing/Editor.js';
 import { t } from '../i18n/t.js';
 import { useShowing } from '../store/hooks.js';
@@ -35,8 +37,9 @@ const searchSchema = z.object({
 	enter: z.literal('code').optional().catch(undefined),
 });
 
-const Home = () => {
+const HomeContent = () => {
 	const { connect, code, enter } = Route.useSearch();
+	const notices = useNotices();
 	const showing = useShowing();
 	const { place, settled, go } = useAddress(showing);
 	const layers = useLayers();
@@ -58,6 +61,9 @@ const Home = () => {
 	const [searchWanted, setSearchWanted] = useState(false);
 	const askSearch = useCallback(() => setSearchWanted(true), []);
 	const searchTaken = useCallback(() => setSearchWanted(false), []);
+	const [listTakesFocus, setListTakesFocus] = useState(false);
+	const listFocusTaken = useCallback(() => setListTakesFocus(false), []);
+	const leftOpenDrawing = useCallback(() => setListTakesFocus(true), []);
 	useSearchKey(d === undefined ? askSearch : undefined);
 
 	const library = (place: LibraryPlace, aside?: ReactNode) => (
@@ -69,16 +75,23 @@ const Home = () => {
 			enterCode={enterCode}
 			searchWanted={searchWanted}
 			onSearchTaken={searchTaken}
+			onDrawingDeleted={(drawing) => undoing.wasDeleted({ kind: 'drawing', drawing })}
+			listTakesFocus={listTakesFocus && d === undefined}
+			onListFocusTaken={listFocusTaken}
+			onLeftOpenDrawing={leftOpenDrawing}
 			onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
 			panel={layers.pane}
 			onPanel={layers.setPane}
 			onOpenFolder={(path) => {
+				notices.moveOn();
 				void go(here({ folder: path }));
 			}}
 			onOpenDrawing={(id) => {
+				notices.moveOn();
 				void go(here({ folder: folderPath, drawing: id }));
 			}}
 			onFound={(drawing) => {
+				notices.moveOn();
 				void go({
 					source: drawing.connectionId,
 					folder: parentPath(drawing.path),
@@ -108,6 +121,7 @@ const Home = () => {
 				drawer={{ open: layers.drawer, setOpen: layers.setDrawer }}
 				onSearch={askSearch}
 				onBack={() => {
+					notices.moveOn();
 					void go(here({ folder: folderPath }));
 				}}
 				onElsewhere={(id) => {
@@ -125,23 +139,31 @@ const Home = () => {
 		<AccountProvider>
 			<PlacementProvider value={sizeClass === 'compact' ? 'sheet' : 'drawer'}>
 				{screen}
-				<ConnectNotice notice={connectNotice} onDismiss={dismissConnect} />
-				{undoing.notice === undefined ? (
-					d === undefined && <KeptNotice />
-				) : (
-					<DeletedNotice
-						key={undoing.notice.key}
-						message={undoing.notice.message}
-						error={undoing.notice.error}
-						keep={undoing.notice.error !== undefined}
-						onUndo={undoing.undo}
-						onDismiss={undoing.dismiss}
-					/>
-				)}
+				<ToastStack>
+					<ConnectNotice notice={connectNotice} onDismiss={dismissConnect} />
+					{undoing.notice === undefined ? (
+						d === undefined && <KeptNotice />
+					) : (
+						<DeletedNotice
+							key={undoing.notice.key}
+							message={undoing.notice.message}
+							error={undoing.notice.error}
+							keep={undoing.notice.error !== undefined}
+							onUndo={undoing.undo}
+							onDismiss={undoing.dismiss}
+						/>
+					)}
+				</ToastStack>
 			</PlacementProvider>
 		</AccountProvider>
 	);
 };
+
+const Home = () => (
+	<NoticesProvider>
+		<HomeContent />
+	</NoticesProvider>
+);
 
 export const Route = createFileRoute('/')({
 	component: Home,
