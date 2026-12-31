@@ -1,5 +1,5 @@
 import { setTimer } from '@skysa/client';
-import { ROOT } from '@skysa/storage';
+import { isWithin, ROOT } from '@skysa/storage';
 import {
 	type KeyboardEvent,
 	type SyntheticEvent,
@@ -27,9 +27,10 @@ import { ContextMenu, type MenuPoint } from '../ui/ContextMenu.js';
 import { MoreIcon } from '../ui/icons.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { useBothRefs } from '../ui/MenuList.js';
-import { type Notice, useNotices } from '../ui/notices.js';
+import { useNotices } from '../ui/notices.js';
 import { useFloatingPlacement } from '../ui/placement.js';
 import { useNameField } from '../ui/useNameField.js';
+import { useOpenDrawing } from './openDrawing.js';
 import { Thumbnail } from './Thumbnail.js';
 
 /** How long to wait before showing the subtle loading indicator for the drawing list. */
@@ -45,6 +46,10 @@ type Asking =
 	| Readonly<{ kind: 'move'; drawing: DrawingRecord }>;
 
 type RowContext = Readonly<{ drawing: DrawingRecord; at: MenuPoint }>;
+
+type FocusWanted = Readonly<{ id: string; path: string }> | 'first' | 'new';
+
+const IMPORT_NOTICE = 'import';
 
 const saidOf = (outcome: ImportOutcome, name: string): readonly string[] => {
 	if ('made' in outcome) {
@@ -216,6 +221,7 @@ const DrawingRow = ({
 					type="button"
 					className="drawing-row"
 					data-id={drawing.id}
+					data-path={drawing.path}
 					data-pinned={pinned || undefined}
 					aria-current={open ? 'true' : undefined}
 					draggable
@@ -256,13 +262,20 @@ export const DrawingList = ({
 	openId,
 	onOpen,
 	onDeleted,
+	takeFocus = false,
+	onFocusTaken,
+	onLeftOpen,
 }: {
 	folderPath: string;
 	openId: string | undefined;
 	onOpen: (id: string) => void;
 	onDeleted?: ((drawing: DrawingRecord) => void) | undefined;
+	takeFocus?: boolean | undefined;
+	onFocusTaken?: (() => void) | undefined;
+	onLeftOpen?: (() => void) | undefined;
 }) => {
 	const db = useDb();
+	const open = useOpenDrawing();
 	const notices = useNotices();
 	const placement = useFloatingPlacement();
 	const drawings = useDrawings(folderPath);
@@ -284,20 +297,37 @@ export const DrawingList = ({
 	const [busy, setBusy] = useState(false);
 	const [asking, setAsking] = useState<Asking | undefined>(undefined);
 	const [contextMenu, setContextMenu] = useState<RowContext | undefined>(undefined);
-	const [importSaid, setImportSaid] = useState<Notice | undefined>(undefined);
+	const [focusWanted, setFocusWanted] = useState<FocusWanted | undefined>(undefined);
 	const newButton = useRef<HTMLButtonElement>(null);
 
 	const loading = drawings === undefined;
 	const [showLoading, setShowLoading] = useState(false);
 	if (!loading && showLoading) setShowLoading(false);
-	const loadingTimer = useCallback(
-		(node: HTMLElement | null) =>
-			!loading || node === null
-				? undefined
-				: setTimer(() => setShowLoading(true), LOADING_DELAY_MS),
-		[loading]
+	const wanted: FocusWanted | undefined = takeFocus ? 'first' : focusWanted;
+	const listed = useCallback(
+		(node: HTMLElement | null) => {
+			if (node === null) return undefined;
+			if (loading) return setTimer(() => setShowLoading(true), LOADING_DELAY_MS);
+			if (wanted === undefined) return undefined;
+			const rows = rowsIn(node);
+			const target =
+				wanted === 'new'
+					? newButton.current
+					: wanted === 'first'
+						? (rows[0] ?? newButton.current)
+						: rows.find(
+								(row) =>
+									row.dataset.id === wanted.id && row.dataset.path === wanted.path
+							);
+			if (target === undefined) return undefined;
+			target?.focus();
+			setFocusWanted(undefined);
+			if (takeFocus) onFocusTaken?.();
+			return undefined;
+		},
+		[loading, wanted, takeFocus, onFocusTaken, drawings]
 	);
-	const listRef = useBothRefs(section, loadingTimer);
+	const listRef = useBothRefs(section, listed);
 
 	const done = () => setAsking(undefined);
 
@@ -326,23 +356,44 @@ export const DrawingList = ({
 		);
 	};
 
-	const remove = (drawing: DrawingRecord) => {
+	const whenGone = (drawing: DrawingRecord): FocusWanted => {
 		const shown = groups.flatMap((group) => group.items);
 		const at = shown.findIndex((each) => each.id === drawing.id);
 		const neighbor = shown[at + 1] ?? shown[at - 1];
+		return neighbor === undefined ? 'new' : { id: neighbor.id, path: neighbor.path };
+	};
+
+	const deleteFailed = (drawing: DrawingRecord) => {
+		flushSync(done);
+		focusRow(drawing.id);
+		notices.say({ message: t('drawings.deleteFailed'), tone: 'error' });
+	};
+
+	const remove = (drawing: DrawingRecord) => {
+		if (open?.id === drawing.id) {
+			flushSync(done);
+			focusRow(drawing.id);
+			void open.remove().then(onLeftOpen, () => deleteFailed(drawing));
+			return;
+		}
+		const next = whenGone(drawing);
 		void deleteDrawing(db, drawing.id, { connectionId: drawing.connectionId }).then(
 			() => {
 				flushSync(done);
-				if (neighbor === undefined) newButton.current?.focus();
-				else focusRow(neighbor.id);
+				setFocusWanted(next);
 				onDeleted?.(drawing);
 			},
-			() => {
-				flushSync(done);
-				focusRow(drawing.id);
-				notices.say({ message: t('drawings.deleteFailed'), tone: 'error' });
-			}
+			() => deleteFailed(drawing)
 		);
+	};
+
+	const movedFrom = (drawing: DrawingRecord) => {
+		const next = whenGone(drawing);
+		return (after: DrawingRecord) => {
+			setFocusWanted(
+				isWithin(after.path, folderPath) ? { id: after.id, path: after.path } : next
+			);
+		};
 	};
 
 	const menuOf = (drawing: DrawingRecord): readonly MenuItem[] => [
@@ -368,8 +419,7 @@ export const DrawingList = ({
 	const importFiles = async (files: readonly File[]): Promise<void> => {
 		if (files.length === 0 || busy) return;
 		setBusy(true);
-		if (importSaid !== undefined) notices.unkeep(importSaid);
-		setImportSaid(undefined);
+		notices.unkeepAbout(IMPORT_NOTICE);
 		const outcomes = await files.reduce<Promise<readonly ImportOutcome[]>>(
 			async (sofar, file) => [
 				...(await sofar),
@@ -387,12 +437,11 @@ export const DrawingList = ({
 		const said = outcomes.flatMap((outcome, at) => saidOf(outcome, files[at]?.name ?? ''));
 		if (said.length > 0) {
 			const hasError = outcomes.some((outcome) => 'refused' in outcome);
-			const notice: Notice = {
+			notices.keep({
 				message: said.join(' '),
 				tone: hasError ? 'error' : 'warning',
-			};
-			notices.keep(notice);
-			setImportSaid(notice);
+				about: IMPORT_NOTICE,
+			});
 		}
 		const last = made.at(-1);
 		if (last !== undefined) onOpen(last.id);
@@ -503,6 +552,7 @@ export const DrawingList = ({
 				<MoveDrawingDialog
 					row={asking.drawing}
 					placement={placement}
+					onMoved={movedFrom(asking.drawing)}
 					onFailed={() => notices.say({ message: t('folders.failed'), tone: 'error' })}
 					onClose={done}
 				/>

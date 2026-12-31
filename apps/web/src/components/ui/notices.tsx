@@ -7,6 +7,7 @@ export interface Notice {
 	readonly message: string;
 	readonly tone: ToastTone;
 	readonly action?: ToastAction | undefined;
+	readonly about?: string | undefined;
 }
 
 /** Operations for posting and clearing notices from anywhere inside the shell. */
@@ -14,7 +15,7 @@ export interface Notices {
 	readonly say: (notice: Notice) => void;
 	readonly keep: (notice: Notice) => void;
 	readonly unsay: (notice: Notice) => void;
-	readonly unkeep: (notice: Notice) => void;
+	readonly unkeepAbout: (about: string) => void;
 	readonly moveOn: () => void;
 }
 
@@ -40,8 +41,8 @@ export const NoticesProvider = ({ children }: Readonly<{ children: ReactNode }>)
 			unsay: (notice) => {
 				setPassing((said) => (said === notice ? null : said));
 			},
-			unkeep: (notice) => {
-				setStaying((kept) => (kept === notice ? null : kept));
+			unkeepAbout: (about) => {
+				setStaying((kept) => (kept?.about === about ? null : kept));
 			},
 			moveOn: () => {
 				setPassing(null);

@@ -11,6 +11,8 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DrawingList } from '../../src/components/list/DrawingList.js';
+import { NoticesProvider } from '../../src/components/ui/notices.js';
 import type { DocumentSnapshot, EditorDocument } from '../../src/drawing/document/model.js';
 import { Editor } from '../../src/drawing/Editor.js';
 import * as align from '../../src/drawing/tools/common/align.js';
@@ -3853,6 +3855,63 @@ describe("the user's own delete, offered back", () => {
 		if (offered === undefined) throw new Error('nothing offered');
 		await undeleteDrawing(db, offered);
 		expect(await liveRows(db)).toEqual([expect.objectContaining({ id: made.id, text: mine })]);
+	});
+
+	it('deletes the open drawing from a row of the library beside it as its own Delete does, keeping the edit not yet saved', async () => {
+		stubWindowWidth('expanded');
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, {
+			title: 'Harbor',
+			text: emptyDrawing({ id: crypto.randomUUID(), title: 'Harbor' }),
+		});
+		const onBack = vi.fn();
+		const onDeleted = vi.fn<(drawing: DrawingRecord, at: number) => void>();
+		const onListDeleted = vi.fn();
+		const onLeftOpen = vi.fn();
+		render(
+			<DatabaseProvider database={db}>
+				<NoticesProvider>
+					<Editor
+						id={made.id}
+						onBack={onBack}
+						onReplaced={vi.fn()}
+						onDeleted={onDeleted}
+						library={
+							<DrawingList
+								folderPath={ROOT}
+								openId={made.id}
+								onOpen={vi.fn()}
+								onDeleted={onListDeleted}
+								onLeftOpen={onLeftOpen}
+							/>
+						}
+					/>
+				</NoticesProvider>
+			</DatabaseProvider>
+		);
+		await screen.findByRole('toolbar', { name: 'Tools' });
+		const mine = made.text.replace('</svg>', '<g id="layer-2"/></svg>');
+		act(() => lastOpened().edit(mine));
+
+		await user.click(screen.getByRole('button', { name: 'Drawings' }));
+		await user.click(await screen.findByRole('button', { name: 'More for “Harbor”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		await user.click(
+			within(await screen.findByRole('alertdialog', { name: 'Delete' })).getByRole('button', {
+				name: 'Delete',
+			})
+		);
+
+		await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+		expect(onBack).toHaveBeenCalled();
+		expect(onLeftOpen).toHaveBeenCalledOnce();
+		expect(onListDeleted).not.toHaveBeenCalled();
+		const offered = onDeleted.mock.calls[0]?.[0];
+		expect(offered?.text).toBe(mine);
+		expect(await rowText(db, made.id)).toBe(mine);
+		await pastTheSave();
+		expect(await liveRows(db)).toEqual([]);
 	});
 
 	it('offers back a stroke that lands as the edits before it are written', async () => {

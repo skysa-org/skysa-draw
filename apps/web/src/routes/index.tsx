@@ -61,6 +61,9 @@ const HomeContent = () => {
 	const [searchWanted, setSearchWanted] = useState(false);
 	const askSearch = useCallback(() => setSearchWanted(true), []);
 	const searchTaken = useCallback(() => setSearchWanted(false), []);
+	const [listTakesFocus, setListTakesFocus] = useState(false);
+	const listFocusTaken = useCallback(() => setListTakesFocus(false), []);
+	const leftOpenDrawing = useCallback(() => setListTakesFocus(true), []);
 	useSearchKey(d === undefined ? askSearch : undefined);
 
 	const library = (place: LibraryPlace, aside?: ReactNode) => (
@@ -72,10 +75,10 @@ const HomeContent = () => {
 			enterCode={enterCode}
 			searchWanted={searchWanted}
 			onSearchTaken={searchTaken}
-			onDrawingDeleted={(drawing) => {
-				undoing.wasDeleted({ kind: 'drawing', drawing });
-				if (d === drawing.id) void go(here({ folder: folderPath }), { replace: true });
-			}}
+			onDrawingDeleted={(drawing) => undoing.wasDeleted({ kind: 'drawing', drawing })}
+			listTakesFocus={listTakesFocus && d === undefined}
+			onListFocusTaken={listFocusTaken}
+			onLeftOpenDrawing={leftOpenDrawing}
 			onFolderDeleted={(folder) => undoing.wasDeleted({ kind: 'folder', folder })}
 			panel={layers.pane}
 			onPanel={layers.setPane}

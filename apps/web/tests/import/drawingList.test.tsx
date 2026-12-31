@@ -1,6 +1,7 @@
 import { readDrawingSize } from '@skysa/draw-core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DrawingList } from '../../src/components/list/DrawingList.js';
@@ -89,6 +90,47 @@ describe('the library’s Import', () => {
 		await screen.findByRole('alert');
 
 		fireEvent.change(picker, { target: { files: [fileOf(PNG, 'Harbor.png', 'image/png')] } });
+
+		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('takes back an earlier list’s import notice when a list shown since imports', async () => {
+		const db = freshDatabase();
+		const onOpen = vi.fn();
+		const Remounting = () => {
+			const [shown, setShown] = useState(0);
+			return (
+				<>
+					<button type="button" onClick={() => setShown((count) => count + 1)}>
+						Show again
+					</button>
+					<DrawingList key={shown} folderPath="" openId={undefined} onOpen={onOpen} />
+				</>
+			);
+		};
+		render(
+			<DatabaseProvider database={db}>
+				<NoticesProvider>
+					<Remounting />
+					<ToastStack />
+				</NoticesProvider>
+			</DatabaseProvider>
+		);
+		const picker = () => {
+			const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+			if (found === null) throw new Error('no file picker');
+			return found;
+		};
+
+		fireEvent.change(picker(), {
+			target: { files: [fileOf('words', 'notes.txt', 'text/plain')] },
+		});
+		await screen.findByRole('alert');
+		fireEvent.click(screen.getByRole('button', { name: 'Show again' }));
+		expect(screen.getByRole('alert')).toBeDefined();
+
+		fireEvent.change(picker(), { target: { files: [fileOf(PNG, 'Harbor.png', 'image/png')] } });
 
 		await waitFor(() => expect(onOpen).toHaveBeenCalledOnce());
 		expect(screen.queryByRole('alert')).toBeNull();

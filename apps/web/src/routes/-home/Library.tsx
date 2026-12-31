@@ -98,6 +98,9 @@ export const Library = ({
 	onOpenFolder,
 	onOpenDrawing,
 	onDrawingDeleted,
+	listTakesFocus,
+	onListFocusTaken,
+	onLeftOpenDrawing,
 	onFolderDeleted,
 	onFound,
 	aside,
@@ -114,6 +117,9 @@ export const Library = ({
 	onOpenFolder: (path: string) => void;
 	onOpenDrawing: (id: string) => void;
 	onDrawingDeleted?: (drawing: DrawingRecord) => void;
+	listTakesFocus?: boolean;
+	onListFocusTaken?: () => void;
+	onLeftOpenDrawing?: () => void;
 	onFolderDeleted?: (deleted: DeletedFolder) => void;
 	onFound: (drawing: FoundDrawing) => void;
 	aside?: ReactNode;
@@ -173,6 +179,9 @@ export const Library = ({
 			openId={openId}
 			onOpen={onOpenDrawing}
 			onDeleted={onDrawingDeleted}
+			takeFocus={listTakesFocus}
+			onFocusTaken={onListFocusTaken}
+			onLeftOpen={onLeftOpenDrawing}
 		/>
 	);
 

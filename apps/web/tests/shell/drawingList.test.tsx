@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DrawingList, LOADING_DELAY_MS } from '../../src/components/list/DrawingList.js';
+import { OpenDrawingContext } from '../../src/components/list/openDrawing.js';
 import { NoticesProvider } from '../../src/components/ui/notices.js';
 import { PlacementProvider } from '../../src/components/ui/placement.js';
 import { ToastStack } from '../../src/components/ui/Toast.js';
@@ -196,6 +197,123 @@ describe('DrawingList focus after a row’s action', () => {
 		);
 		expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sketch/ }));
 		expect(onDeleted).not.toHaveBeenCalled();
+	});
+});
+
+describe('DrawingList focus after a move, and when it is asked to take it', () => {
+	const moveTo = async (user: ReturnType<typeof userEvent.setup>, title: string, to: string) => {
+		await user.click(await screen.findByRole('button', { name: `More for “${title}”` }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }));
+		const dialog = await screen.findByRole('dialog', { name: `Move “${title}”` });
+		await user.click(within(dialog).getByRole('radio', { name: to }));
+		await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+	};
+
+	it('keeps the focus on the row where the drawing moved to a folder the list still shows', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Sketch' });
+		await createFolder(db, 'Work');
+		renderList(db);
+
+		await moveTo(user, 'Sketch', 'Work');
+
+		await waitFor(async () => {
+			expect((await getDrawing(db, made.id))?.path).toBe('Work/sketch.svg');
+		});
+		await waitFor(() => {
+			expect(document.activeElement?.getAttribute('data-path')).toBe('Work/sketch.svg');
+		});
+	});
+
+	it('puts the focus on the next row where the drawing moved out of the list, and on New drawing once none is left', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		await createFolder(db, 'Work');
+		await createDrawing(db, { title: 'Alpha', folderPath: 'Work' });
+		await createDrawing(db, { title: 'Beta', folderPath: 'Work' });
+		renderList(db, { folderPath: 'Work' });
+
+		const [first] = await screen.findAllByRole('button', { name: /^(Alpha|Beta)/ });
+		const firstTitle = first?.textContent.startsWith('Alpha') === true ? 'Alpha' : 'Beta';
+		const secondTitle = firstTitle === 'Alpha' ? 'Beta' : 'Alpha';
+
+		await moveTo(user, firstTitle, 'Top level');
+		await waitFor(() => {
+			expect(document.activeElement).toBe(
+				screen.getByRole('button', { name: new RegExp(`^${secondTitle}`) })
+			);
+		});
+
+		await moveTo(user, secondTitle, 'Top level');
+		await waitFor(() => {
+			expect(document.activeElement).toBe(
+				screen.getByRole('button', { name: 'New drawing' })
+			);
+		});
+	});
+
+	it('takes the focus to its first row when asked, once its drawings are there', async () => {
+		const db = freshDatabase();
+		await createDrawing(db, { title: 'Sketch' });
+		const onFocusTaken = vi.fn();
+		render(
+			<DatabaseProvider database={db}>
+				<PlacementProvider value="drawer">
+					<NoticesProvider>
+						<DrawingList
+							folderPath=""
+							openId={undefined}
+							onOpen={vi.fn()}
+							takeFocus
+							onFocusTaken={onFocusTaken}
+						/>
+					</NoticesProvider>
+				</PlacementProvider>
+			</DatabaseProvider>
+		);
+
+		await waitFor(() => {
+			expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Sketch/ }));
+		});
+		expect(onFocusTaken).toHaveBeenCalledOnce();
+	});
+
+	it('deletes the drawing the editor has open through the editor, and says when it has left', async () => {
+		const user = userEvent.setup();
+		const db = freshDatabase();
+		const made = await createDrawing(db, { title: 'Sketch' });
+		const remove = vi.fn(() => Promise.resolve());
+		const onLeftOpen = vi.fn();
+		const onDeleted = vi.fn();
+		render(
+			<DatabaseProvider database={db}>
+				<PlacementProvider value="drawer">
+					<NoticesProvider>
+						<OpenDrawingContext value={{ id: made.id, remove }}>
+							<DrawingList
+								folderPath=""
+								openId={made.id}
+								onOpen={vi.fn()}
+								onDeleted={onDeleted}
+								onLeftOpen={onLeftOpen}
+							/>
+						</OpenDrawingContext>
+					</NoticesProvider>
+				</PlacementProvider>
+			</DatabaseProvider>
+		);
+
+		await user.click(await screen.findByRole('button', { name: 'More for “Sketch”' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+		const confirm = await screen.findByRole('alertdialog', { name: 'Delete' });
+		await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => expect(onLeftOpen).toHaveBeenCalledOnce());
+		expect(remove).toHaveBeenCalledOnce();
+		expect(onDeleted).not.toHaveBeenCalled();
+		const row = await getDrawing(db, made.id);
+		expect(row !== undefined && isLive(row)).toBe(true);
 	});
 });
 
