@@ -140,6 +140,20 @@ export const buildPaletteCommands = ({
 			enabled: hasDocument,
 			run: () => dispatch({ type: 'toggleSnap' }),
 		},
+		{
+			id: 'edit.commit',
+			label: t('palette.commands.commit'),
+			group: editGroup,
+			shortcut: shortcutFor('commit', isMac),
+			enabled: false,
+		},
+		{
+			id: 'edit.escape',
+			label: t('palette.commands.escape'),
+			group: editGroup,
+			shortcut: shortcutFor('escape', isMac),
+			enabled: false,
+		},
 	];
 
 	const selectionCommands: readonly PaletteCommand[] = [
@@ -451,6 +465,7 @@ export const CommandPalette = ({ commands, onClose }: CommandPaletteProps) => {
 	// open from reaching window canvas listeners (`Viewport`, `useEditorKeys`, tool listeners).
 	useEffect(() => {
 		const onCapture = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
 			if (event.key === 'Escape') {
 				event.preventDefault();
 				event.stopPropagation();
@@ -505,6 +520,7 @@ export const CommandPalette = ({ commands, onClose }: CommandPaletteProps) => {
 			return;
 		}
 		if (event.key === 'Enter') {
+			if (event.nativeEvent.isComposing) return;
 			event.preventDefault();
 			if (active !== undefined) choose(active);
 		}
@@ -573,11 +589,12 @@ export const CommandPalette = ({ commands, onClose }: CommandPaletteProps) => {
 									command.enabled && command.run !== undefined ? undefined : true
 								}
 								className={index === cursor ? 'palette-row active' : 'palette-row'}
-								onMouseDown={(event) => {
+								onPointerDown={(event) => {
+									if (event.button !== 0) return;
 									event.preventDefault();
 									choose(command);
 								}}
-								onMouseMove={() => {
+								onPointerMove={() => {
 									if (index !== cursor) setAt(index);
 								}}
 							>

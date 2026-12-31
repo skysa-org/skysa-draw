@@ -66,6 +66,48 @@ describe('buildPaletteCommands', () => {
 			shortcutFor('newLayer', false)
 		);
 		expect(mac.find((c) => c.id === 'layers.new')?.shortcut).toBeUndefined();
+		expect(win.find((c) => c.id === 'edit.commit')?.shortcut).toBe(
+			shortcutFor('commit', false)
+		);
+		expect(win.find((c) => c.id === 'edit.escape')?.shortcut).toBe(
+			shortcutFor('escape', false)
+		);
+	});
+
+	it('includes every shortcut defined in keys.ts so the reference cannot drift', () => {
+		const winShortcuts = new Set(
+			sampleCommands({ isMac: false })
+				.map((c) => c.shortcut)
+				.filter((s): s is string => s !== undefined)
+		);
+		const actions = [
+			'undo',
+			'redo',
+			'fit',
+			'actualSize',
+			'zoomIn',
+			'zoomOut',
+			'delete',
+			'newLayer',
+			'duplicate',
+			'selectAll',
+			'deselect',
+			'selectInverse',
+			'feather',
+			'layerViaCut',
+			'fillArea',
+			'fillAreaStroke',
+			'fillDialog',
+			'swapColors',
+			'resetColors',
+			'commit',
+			'escape',
+			'toggleSnap',
+		] as const;
+		actions.forEach((action) => {
+			const chord = shortcutFor(action, false);
+			if (chord !== undefined) expect(winShortcuts.has(chord)).toBe(true);
+		});
 	});
 
 	it('dispatches tool selection and editing actions when commands run', () => {

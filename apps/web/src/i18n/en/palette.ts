@@ -23,6 +23,8 @@ export const palette = {
 		sizeDown: 'Decrease brush size',
 		resetColors: 'Reset colors',
 		toggleSnap: 'Toggle snap',
+		commit: 'Commit active edit',
+		escape: 'Cancel active edit',
 		toggleLayers: 'Toggle layers panel',
 		toggleColor: 'Toggle color panel',
 		pan: 'Pan canvas (hold)',
