@@ -1,22 +1,29 @@
 import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
+import { classes } from '../components/ui/classes.js';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog.js';
 import { IconButton } from '../components/ui/IconButton.js';
 import { BackIcon, LibraryIcon, MoreIcon, RedoIcon, UndoIcon } from '../components/ui/icons.js';
 import { Menu, type MenuItem } from '../components/ui/Menu.js';
 import type { SizeClass } from '../components/ui/sizeClass.js';
 import { t } from '../i18n/t.js';
+import { shortcutFor } from './keys.js';
 import type { SavingState } from './useOpenDrawing.js';
+import { isMac } from './viewport/pointer.js';
 
 /**
  * The bar over the canvas on every size (docs/ARCHITECTURE.md §7, "The
  * interface"): the way back to the library, the title, undo and redo, and the
- * rest under More; on medium and expanded the zoom and whether the drawing is
- * saved as well, which on compact are under More and nowhere, so that back,
- * title, undo, redo and More fit a phone. Renaming and deleting happen here,
- * in the bar, where the title is; placing a picture and exporting are under
- * More, as a File menu has them, then the Image operations, as Photoshop's
- * Image menu has them (`panels/imageMenu.tsx`), each kind a group of its own.
+ * rest under More; on medium and expanded the zoom and save status as well,
+ * with a compact save indicator on compact so mobile users still see save
+ * state while back, title, undo, redo and More fit a phone. Renaming happens
+ * in place where the title is, and deleting opens a modal `ConfirmDialog`;
+ * placing a picture and exporting are under More, as a File menu has them,
+ * then the Image operations, as Photoshop's Image menu has them
+ * (`panels/imageMenu.tsx`), each kind a group of its own.
  */
+
+const MAC = isMac();
 
 type TopBarProps = Readonly<{
 	title: string;
@@ -119,31 +126,6 @@ const RenameForm = ({
 	);
 };
 
-/** Delete's question, in place of the title. */
-const DeleteQuestion = ({
-	title,
-	onDelete,
-	onDone,
-}: Readonly<{ title: string; onDelete: () => Promise<void>; onDone: () => void }>) => (
-	<div className="inline-form" role="alertdialog" aria-label={t('drawings.delete')}>
-		<span>{t('drawings.confirmDelete', { title })}</span>
-		<div className="inline-actions">
-			<button
-				type="button"
-				className="primary"
-				onClick={() => {
-					void onDelete();
-				}}
-			>
-				{t('drawings.delete')}
-			</button>
-			<button type="button" className="ghost" onClick={onDone}>
-				{t('common.cancel')}
-			</button>
-		</div>
-	</div>
-);
-
 export const TopBar = ({
 	title,
 	sizeClass,
@@ -163,8 +145,26 @@ export const TopBar = ({
 	imageItems = [],
 }: TopBarProps) => {
 	const [asking, setAsking] = useState<Asking>('nothing');
+	const [deleting, setDeleting] = useState(false);
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
+
 	const compact = sizeClass === 'compact';
 	const done = () => setAsking('nothing');
+	const confirmDelete = () => {
+		if (deleting) return;
+		setDeleting(true);
+		void onDelete().finally(() => {
+			if (!mounted.current) return;
+			setDeleting(false);
+			setAsking('nothing');
+		});
+	};
 
 	const items: readonly MenuItem[] = [
 		{
@@ -192,63 +192,94 @@ export const TopBar = ({
 		...group(compact ? zoomItems : []),
 	];
 	const zoomLabel = t('editor.zoom.level', { percent: zoomPercent });
+	const status = statusText(saving);
 
 	return (
-		<header className="top-bar">
-			{compact ? (
-				<IconButton icon={<BackIcon />} label={t('editor.back')} onClick={onBack} />
-			) : (
-				<IconButton
-					icon={<LibraryIcon />}
-					label={t('editor.library')}
-					onClick={onOpenLibrary}
-				/>
-			)}
-			{asking === 'rename' && <RenameForm title={title} onRename={onRename} onDone={done} />}
-			{asking === 'delete' && (
-				<DeleteQuestion title={title} onDelete={onDelete} onDone={done} />
-			)}
-			{asking === 'nothing' && (
-				// A double-click on the title renames it, as a file's name in a
-				// desktop editor's title bar does; More's Rename is the way from the keyboard.
-				<h1
-					className="top-bar-title"
-					title={t('drawings.renameHint')}
-					onDoubleClick={() => setAsking('rename')}
+		<>
+			<header className="top-bar">
+				{compact ? (
+					<IconButton icon={<BackIcon />} label={t('editor.back')} onClick={onBack} />
+				) : (
+					<IconButton
+						icon={<LibraryIcon />}
+						label={t('editor.library')}
+						onClick={onOpenLibrary}
+					/>
+				)}
+				{asking === 'rename' ? (
+					<RenameForm title={title} onRename={onRename} onDone={done} />
+				) : (
+					// A double-click on the title renames it, as a file's name in a
+					// desktop editor's title bar does; More's Rename is the way from the keyboard.
+					<h1
+						className="top-bar-title"
+						title={t('drawings.renameHint')}
+						onDoubleClick={() => setAsking('rename')}
+					>
+						{title}
+					</h1>
+				)}
+				{/* Always there, so a screen reader hears it change; on compact it
+				    renders a compact status indicator dot with visually-hidden text. */}
+				<span
+					role="status"
+					className={classes('top-bar-status', compact && 'top-bar-status-compact')}
+					data-saving={saving}
+					title={compact && status !== '' ? status : undefined}
 				>
-					{title}
-				</h1>
-			)}
-			{/* Always there, so a screen reader hears it change; empty on compact,
-			    where the bar has no room for it. */}
-			<span role="status" className="top-bar-status">
-				{compact ? '' : statusText(saving)}
-			</span>
-			{asking === 'nothing' && (
-				<>
-					<IconButton
-						icon={<UndoIcon />}
-						label={t('editor.undo')}
-						onClick={onUndo}
-						disabled={!canUndo}
-					/>
-					<IconButton
-						icon={<RedoIcon />}
-						label={t('editor.redo')}
-						onClick={onRedo}
-						disabled={!canRedo}
-					/>
-					{!compact && (
+					{compact
+						? status !== '' && (
+								<>
+									<span className="top-bar-status-dot" aria-hidden="true" />
+									<span className="visually-hidden">{status}</span>
+								</>
+							)
+						: status}
+				</span>
+				{asking !== 'rename' && (
+					<>
+						<IconButton
+							icon={<UndoIcon />}
+							label={t('editor.undo')}
+							shortcut={shortcutFor('undo', MAC)}
+							onClick={onUndo}
+							disabled={!canUndo}
+						/>
+						<IconButton
+							icon={<RedoIcon />}
+							label={t('editor.redo')}
+							shortcut={shortcutFor('redo', MAC)}
+							onClick={onRedo}
+							disabled={!canRedo}
+						/>
+						{!compact && (
+							<Menu
+								label={zoomLabel}
+								icon={<span className="top-bar-zoom">{zoomLabel}</span>}
+								items={zoomItems}
+								align="end"
+							/>
+						)}
 						<Menu
-							label={zoomLabel}
-							icon={<span className="top-bar-zoom">{zoomLabel}</span>}
-							items={zoomItems}
+							label={t('editor.more')}
+							icon={<MoreIcon />}
+							items={items}
 							align="end"
 						/>
-					)}
-					<Menu label={t('editor.more')} icon={<MoreIcon />} items={items} align="end" />
-				</>
-			)}
-		</header>
+					</>
+				)}
+			</header>
+			<ConfirmDialog
+				open={asking === 'delete'}
+				placement={compact ? 'sheet' : 'drawer'}
+				title={t('drawings.delete')}
+				message={t('drawings.confirmDelete', { title })}
+				confirmLabel={t('drawings.delete')}
+				tone="danger"
+				busy={deleting}
+				onConfirm={confirmDelete}
+				onCancel={done}
+			/>
+		</>
 	);
 };

@@ -602,9 +602,14 @@ describe('the selection bar', () => {
 		expect(
 			within(again).getByRole('spinbutton', { name: 'Feather radius in pixels' })
 		).toHaveProperty('value', '12');
-		// The area dropped under it takes the dialog with it, for good.
+		// While the modal dialog is open, canvas shortcuts like Ctrl+D are suspended.
 		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		expect(screen.getByRole('dialog', { name: 'Modify selection' })).toBeDefined();
+		fireEvent.keyDown(document, { key: 'Escape' });
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		// Once closed, canvas shortcuts resume.
+		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		await waitFor(() => expect(bar()).toBeNull());
 		selectAll();
 		await screen.findByRole('button', { name: 'Modify…' });
 		expect(screen.queryByRole('dialog')).toBeNull();
@@ -705,15 +710,21 @@ describe('the selection bar', () => {
 		expect(fake.undo).toHaveBeenCalledTimes(1);
 	});
 
-	it('closes Modify… for good when the area it was opened on is dropped under it', async () => {
+	it('suspends canvas shortcuts while Modify… is open and resumes them after closing', async () => {
 		const user = userEvent.setup();
 		fake.settings.kind = 'raster';
 		await renderEditor('medium');
 		selectAll();
 		await user.click(await screen.findByRole('button', { name: 'Modify…' }));
-		await screen.findByRole('dialog', { name: 'Modify selection' });
+		const dialog = await screen.findByRole('dialog', { name: 'Modify selection' });
+		expect(dialog.getAttribute('aria-modal')).toBe('true');
+		// Canvas deselect shortcut cannot fire behind the modal dialog.
 		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		expect(screen.getByRole('dialog', { name: 'Modify selection' })).toBeDefined();
+		await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
+		await waitFor(() => expect(bar()).toBeNull());
 		selectAll();
 		await screen.findByRole('button', { name: 'Modify…' });
 		expect(screen.queryByRole('dialog')).toBeNull();

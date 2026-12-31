@@ -416,6 +416,12 @@
 	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* Fitted to `window.visualViewport` so an iOS virtual keyboard does not cover inputs or actions. */
+.panel-sheet[data-viewport-fit] {
+	inset-block-end: var(--viewport-bottom, 0px);
+	max-height: min(var(--sheet-max), calc(var(--viewport-height, 100dvh) - var(--space-l)));
+}
+
 /* The grab handle: a pill, centered in a strip a target tall. */
 .sheet-handle {
 	cursor: grab;
@@ -447,6 +453,12 @@
 	inset-block: 0;
 	padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
 	width: min(var(--dock), 90vw);
+}
+
+.panel-drawer[data-viewport-fit] {
+	height: var(--viewport-height, 100dvh);
+	inset-block-end: auto;
+	inset-block-start: var(--viewport-top, 0px);
 }
 
 .panel-drawer-end {
@@ -800,6 +812,82 @@ legend.field-legend {
 	max-width: 28rem;
 	padding: var(--space-s) var(--space-m);
 	pointer-events: auto;
+}
+
+/* Stacked route-level toast host (`notices.tsx`, `Toast.tsx`). */
+.toast-stack {
+	align-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-s);
+	inset: auto var(--space-l) max(var(--space-l), env(safe-area-inset-bottom));
+	pointer-events: none;
+	position: fixed;
+	z-index: var(--z-float);
+}
+
+.toast {
+	--arrive-y: 0.5rem;
+	align-items: center;
+	animation: arrive var(--duration-l) var(--ease-out);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	display: flex;
+	font-size: var(--text-s);
+	gap: var(--space-s);
+	max-width: 28rem;
+	padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-m);
+	pointer-events: auto;
+	width: 100%;
+}
+
+.toast[data-toast-tone='success'],
+.toast[data-toast-tone='warning'],
+.toast[data-toast-tone='error'] {
+	background: color-mix(in srgb, var(--toast-accent) 10%, var(--surface));
+	border-inline-start: 4px solid var(--toast-accent);
+}
+
+.toast[data-toast-tone='success'] {
+	--toast-accent: var(--ok);
+}
+
+.toast[data-toast-tone='warning'] {
+	--toast-accent: var(--warn);
+}
+
+.toast[data-toast-tone='error'] {
+	--toast-accent: var(--bad);
+}
+
+.toast[data-toast-tone='warning'] .toast-message,
+.toast[data-toast-tone='error'] .toast-message {
+	font-weight: 600;
+}
+
+.toast-message {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.toast-action {
+	flex: none;
+	font-weight: 600;
+	min-height: var(--target);
+	white-space: nowrap;
+}
+
+a.toast-action {
+	align-items: center;
+	display: inline-flex;
+	padding: 0 var(--space-s);
+}
+
+.toast-close {
+	flex: none;
 }
 
 /*

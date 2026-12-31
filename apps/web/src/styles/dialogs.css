@@ -4,6 +4,10 @@
    of an option to press, and Cancel and Apply under them. Every control is a
    `--target` tall. */
 
+.confirm-message {
+	margin: 0;
+}
+
 .dialog-actions {
 	display: flex;
 	flex-wrap: wrap;

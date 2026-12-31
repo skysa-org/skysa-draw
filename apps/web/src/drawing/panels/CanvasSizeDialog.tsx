@@ -142,6 +142,7 @@ export const CanvasSizeDialog = ({
 	<PanelHost
 		placement={placement}
 		open={open}
+		modal
 		onClose={onClose}
 		label={t('image.canvasDialog.title')}
 	>

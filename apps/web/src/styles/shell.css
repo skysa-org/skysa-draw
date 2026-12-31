@@ -151,13 +151,23 @@ button.primary {
 	color: var(--on-brand);
 }
 
+button.danger {
+	background: var(--bad);
+	border-color: transparent;
+	color: #ffffff;
+}
+
+button.danger:hover:enabled {
+	background: color-mix(in srgb, var(--bad) 88%, #000000);
+}
+
 button.ghost {
 	background: none;
 	border-color: transparent;
 }
 
 button.ghost:hover,
-button:not(.primary):hover {
+button:not(.primary, .danger):hover {
 	background: var(--hover-bg);
 }
 

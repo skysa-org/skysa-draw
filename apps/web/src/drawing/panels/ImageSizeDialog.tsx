@@ -129,6 +129,7 @@ export const ImageSizeDialog = ({
 	<PanelHost
 		placement={placement}
 		open={open}
+		modal
 		onClose={onClose}
 		label={t('image.sizeDialog.title')}
 	>

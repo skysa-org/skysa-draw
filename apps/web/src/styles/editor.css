@@ -83,14 +83,22 @@
 }
 
 .top-bar-title {
+	border-radius: var(--radius-s);
+	cursor: text;
 	flex: 1;
 	font-size: var(--text-l);
 	font-weight: 600;
 	margin: 0 var(--space-xs);
 	min-width: 0;
 	overflow: hidden;
+	padding: var(--space-3xs) var(--space-xs);
 	text-overflow: ellipsis;
+	transition: background-color var(--duration-state) var(--ease-out);
 	white-space: nowrap;
+}
+
+.top-bar-title:hover {
+	background: var(--hover-bg);
 }
 
 .top-bar .inline-form {
@@ -122,6 +130,29 @@
 	font-size: var(--text-s);
 	padding-inline-end: var(--space-xs);
 	white-space: nowrap;
+}
+
+.top-bar-status-compact {
+	align-items: center;
+	display: inline-flex;
+	flex: none;
+	padding-inline-end: var(--space-2xs);
+}
+
+.top-bar-status-dot {
+	background: var(--muted);
+	border-radius: 50%;
+	display: block;
+	height: 0.5rem;
+	width: 0.5rem;
+}
+
+.top-bar-status-compact[data-saving='saved'] .top-bar-status-dot {
+	background: var(--ok);
+}
+
+.top-bar-status-compact[data-saving='saving'] .top-bar-status-dot {
+	background: var(--accent);
 }
 
 /* The rail: the tools down the start side, scrolling when the window is short. */

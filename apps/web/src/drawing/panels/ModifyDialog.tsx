@@ -208,6 +208,7 @@ export const ModifyDialog = ({
 	<PanelHost
 		placement={placement}
 		open={open}
+		modal
 		onClose={onClose}
 		label={t('selection.modify.title')}
 	>

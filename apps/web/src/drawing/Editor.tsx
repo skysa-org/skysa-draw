@@ -13,6 +13,7 @@ import { DrawingView } from '../components/drawing/DrawingView.js';
 import { ApplyingProvider } from '../components/ui/Applying.js';
 import type { MenuItem } from '../components/ui/Menu.js';
 import { Notice } from '../components/ui/Notice.js';
+import { EnsureNoticesProvider, useNotices } from '../components/ui/notices.js';
 import { Panel } from '../components/ui/Panel.js';
 import { PanelHost } from '../components/ui/PanelHost.js';
 import {
@@ -77,9 +78,6 @@ import { createViewportSelection, useSelectionFacts } from './viewport/selection
  * on compact and a drawer from the top bar elsewhere.
  */
 
-/** How long a line to the user stays. */
-const NOTICE_MS = 3_000;
-
 const MAC = isMac();
 
 /**
@@ -92,15 +90,6 @@ const step = (
 	way: 'undo' | 'redo'
 ): void => {
 	if (viewport?.[way]() !== true) document?.[way]();
-};
-
-/** A notice stays `NOTICE_MS` from the last time it was said. */
-const useNoticeTimeout = (notice: EditorState['notice'], dispatch: Dispatch<EditorAction>) => {
-	useEffect(() => {
-		if (notice === undefined) return undefined;
-		const timer = setTimeout(() => dispatch({ type: 'clearNotice' }), NOTICE_MS);
-		return () => clearTimeout(timer);
-	}, [notice, dispatch]);
 };
 
 type FramePanelsProps = Readonly<{
@@ -178,7 +167,8 @@ type FrameProps = Readonly<{
 	state: EditorState;
 	dispatch: Dispatch<EditorAction>;
 	activeLayerId: string | undefined;
-	notice: string | undefined;
+	/** Says a passing message to the user in the toast stack. */
+	onNotify: (message: string) => void;
 	/** The top bar, with the Image operations' items in its More. */
 	topBar: (imageItems: readonly MenuItem[]) => ReactNode;
 	viewport: RefObject<ViewportHandle | null>;
@@ -209,7 +199,7 @@ const Frame = ({
 	state,
 	dispatch,
 	activeLayerId,
-	notice,
+	onNotify,
 	topBar,
 	viewport,
 	onScale,
@@ -222,7 +212,7 @@ const Frame = ({
 	const setColor = (which: ColorSlot, value: string) =>
 		dispatch({ type: 'setColor', which, value });
 	const closePanel = () => dispatch({ type: 'closePanel' });
-	const notify = (message: string) => dispatch({ type: 'notify', message });
+	const notify = onNotify;
 	const closeDock = () => dispatch({ type: 'setDockOpen', open: false });
 	const [selection] = useState(createViewportSelection);
 	const facts = useSelectionFacts(selection, snapshot, activeLayerId);
@@ -352,7 +342,6 @@ const Frame = ({
 					onTool={(toolId) => dispatch({ type: 'setTool', toolId })}
 					onOptions={(change) => dispatch({ type: 'setOptions', change })}
 				/>
-				<Notice message={notice} />
 			</div>
 			{compact && options}
 			{compact && (
@@ -485,16 +474,18 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	const [exporting, setExporting] = useState(false);
 	const viewport = useRef<ViewportHandle>(null);
 	const pictureField = useRef<HTMLInputElement>(null);
+	const { notify } = useNotices();
 	const activeLayerId = activeLayerIn(snapshot?.layers ?? [], state.activeLayerId);
 	const placing = usePlacePicture(
 		document,
 		activeLayerId,
 		(placed) => dispatch({ type: 'setActiveLayer', id: placed }),
-		(message) => dispatch({ type: 'notify', message })
+		(message) => {
+			notify({ message, tone: 'info' });
+		}
 	);
 
 	useEditorKeys(document, viewport, dispatch, state.toolId);
-	useNoticeTimeout(state.notice, dispatch);
 
 	// Another drawing opened from the library: the drawer has done its job,
 	// and the groups collapsed and the layers expanded were the last drawing's.
@@ -505,24 +496,28 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 	}, [id]);
 
 	// The drawing changed elsewhere under unsaved edits, which were kept as a
-	// copy beside it: the user is told where they went.
+	// copy beside it: the user is told where they went, persistently (WCAG 2.2.1).
 	useEffect(() => {
 		if (keptCopy === undefined) return;
-		dispatch({ type: 'notify', message: t('editor.keptCopy', { title: keptCopy.title }) });
-	}, [keptCopy]);
+		notify({
+			message: t('editor.keptCopy', { title: keptCopy.title }),
+			tone: 'warning',
+			persistent: true,
+		});
+	}, [keptCopy, notify]);
 
 	// The drawing was deleted elsewhere under unsaved edits, which became a
-	// drawing of their own: the editor moves to it, and says so. The notice is
-	// the frame's, so it is still there when the drawing opens.
+	// drawing of their own: the editor moves to it, and says so persistently.
 	const moveTo = useEffectEvent(onReplaced);
 	useEffect(() => {
 		if (replacement === undefined) return;
-		dispatch({
-			type: 'notify',
+		notify({
 			message: t('editor.keptDeleted', { title: replacement.title }),
+			tone: 'warning',
+			persistent: true,
 		});
 		moveTo(replacement.id);
-	}, [replacement]);
+	}, [replacement, notify]);
 
 	const title = row?.title ?? '';
 	// Placing a picture and exporting need a drawing open to work on.
@@ -637,7 +632,9 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
 				state={state}
 				dispatch={dispatch}
 				activeLayerId={activeLayerId}
-				notice={state.notice?.message}
+				onNotify={(message) => {
+					notify({ message, tone: 'info' });
+				}}
 				topBar={topBar}
 				viewport={viewport}
 				onScale={setScale}
@@ -675,7 +672,9 @@ const EditorScreen = ({ id, onBack, onReplaced, library }: EditorProps) => {
  * placed included, is done under it, over everything the editor has.
  */
 export const Editor = (props: EditorProps) => (
-	<ApplyingProvider>
-		<EditorScreen {...props} />
-	</ApplyingProvider>
+	<EnsureNoticesProvider>
+		<ApplyingProvider>
+			<EditorScreen {...props} />
+		</ApplyingProvider>
+	</EnsureNoticesProvider>
 );

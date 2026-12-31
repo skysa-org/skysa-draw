@@ -12,6 +12,7 @@ import {
 } from 'react';
 
 import { ContextMenu } from '../components/ui/ContextMenu.js';
+import { areShortcutsSuspended } from '../components/ui/shortcutSuspension.js';
 import { t } from '../i18n/t.js';
 import type { EditorDocument, LayerInfo } from './document/model.js';
 import { type EditAction, editActionFor, isHandKey, isTyping, nudgeFor } from './keys.js';
@@ -498,6 +499,7 @@ export const Viewport = ({
 	// from the browser, whose own would select the page. Space held makes the
 	// next stroke the hand's.
 	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+		if (areShortcutsSuspended()) return;
 		if (transform.key(event, pointerPressed())) return;
 		// The arrows nudge, with the move tool, what a drag of it would move, before anything else reads them.
 		const nudge = event.defaultPrevented || toolId !== 'select' ? undefined : nudgeFor(event);

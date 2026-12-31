@@ -206,6 +206,7 @@ export const FillDialog = ({
 	<PanelHost
 		placement={placement}
 		open={open}
+		modal
 		onClose={onClose}
 		label={t('selection.fill.title')}
 	>

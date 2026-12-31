@@ -101,6 +101,7 @@ export const TrimDialog = ({
 	<PanelHost
 		placement={placement}
 		open={open}
+		modal
 		onClose={onClose}
 		label={t('image.trimDialog.title')}
 	>

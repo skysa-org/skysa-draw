@@ -178,7 +178,7 @@ export const InfoSheet = ({
 }>) => {
 	const placement = useFloatingPlacement();
 	return (
-		<PanelHost placement={placement} open onClose={onClose} label={title} side="end">
+		<PanelHost placement={placement} open modal onClose={onClose} label={title} side="end">
 			<Panel title={title} onClose={onClose} className="info-sheet">
 				{children}
 				{actions !== undefined && <div className="question-actions">{actions}</div>}

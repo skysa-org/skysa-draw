@@ -2,6 +2,7 @@ import { createRootRoute, Outlet } from '@tanstack/react-router';
 
 import { ErrorScreen } from '../components/shell/ErrorScreen.js';
 import { UpdatePrompt } from '../components/shell/UpdatePrompt.js';
+import { NoticesProvider } from '../components/ui/notices.js';
 import { makeWay, updateChannel } from '../sync/beforeUpdate.js';
 import { syncScheduler } from '../sync/runtime.js';
 
@@ -12,10 +13,12 @@ import { syncScheduler } from '../sync/runtime.js';
 const beforeUpdate = (): Promise<void> => makeWay(syncScheduler, updateChannel());
 
 const RootLayout = () => (
-	<div className="app">
-		<Outlet />
-		<UpdatePrompt beforeUpdate={beforeUpdate} />
-	</div>
+	<NoticesProvider>
+		<div className="app">
+			<Outlet />
+			<UpdatePrompt beforeUpdate={beforeUpdate} />
+		</div>
+	</NoticesProvider>
 );
 
 export const Route = createRootRoute({

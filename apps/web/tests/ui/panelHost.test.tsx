@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Panel } from '../../src/components/ui/Panel.js';
 import { PanelHost } from '../../src/components/ui/PanelHost.js';
+import { areShortcutsSuspended } from '../../src/components/ui/shortcutSuspension.js';
 
 /**
  * A panel, and where the frame puts it (docs/ARCHITECTURE.md §7, "The
@@ -244,5 +245,116 @@ describe('PanelHost', () => {
 		const sheet = screen.getByRole('dialog', { name: 'Layers' });
 		fireEvent.pointerMove(screen.getByRole('separator'), { clientY: 10, pointerId: 1 });
 		expect(sheet.style.height).toBe('');
+	});
+
+	it('sets aria-modal, traps Tab focus, and suspends shortcuts in modal mode', () => {
+		expect(areShortcutsSuspended()).toBe(false);
+		const { unmount } = render(
+			<>
+				<button type="button">Outside</button>
+				<PanelHost placement="drawer" open modal onClose={vi.fn()} label="Export">
+					<button type="button">First</button>
+					<input aria-label="Name" />
+					<button type="button">Last</button>
+				</PanelHost>
+			</>
+		);
+
+		const dialog = screen.getByRole('dialog', { name: 'Export' });
+		expect(dialog.getAttribute('aria-modal')).toBe('true');
+		expect(areShortcutsSuspended()).toBe(true);
+
+		const first = screen.getByRole('button', { name: 'First' });
+		const input = screen.getByRole('textbox', { name: 'Name' });
+		const last = screen.getByRole('button', { name: 'Last' });
+
+		first.focus();
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(input);
+
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(last);
+
+		// Wraps forward from last to first.
+		fireEvent.keyDown(document, { key: 'Tab' });
+		expect(document.activeElement).toBe(first);
+
+		// Wraps backward from first to last.
+		fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+		expect(document.activeElement).toBe(last);
+
+		unmount();
+		expect(areShortcutsSuspended()).toBe(false);
+	});
+
+	it('does not close on Escape or backdrop click while busy', async () => {
+		const user = userEvent.setup();
+		const onClose = vi.fn();
+		render(
+			<PanelHost placement="sheet" open modal busy onClose={onClose} label="Delete">
+				<button type="button">Working</button>
+			</PanelHost>
+		);
+		fireEvent.keyDown(document, { key: 'Escape' });
+		const backdrop = document.querySelector('.panel-backdrop');
+		if (backdrop !== null) await user.click(backdrop);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(screen.queryByRole('separator')).toBeNull();
+	});
+
+	it('adapts to window.visualViewport resizes and cleans up on unmount', () => {
+		const listeners = new Map<string, Set<() => void>>();
+		const viewport = {
+			offsetTop: 20,
+			height: 480,
+			addEventListener: (type: string, fn: () => void) => {
+				const set = listeners.get(type) ?? new Set();
+				set.add(fn);
+				listeners.set(type, set);
+			},
+			removeEventListener: (type: string, fn: () => void) => {
+				listeners.get(type)?.delete(fn);
+			},
+		};
+		const originalViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+		const originalInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+		Object.defineProperty(window, 'visualViewport', {
+			value: viewport,
+			configurable: true,
+		});
+		Object.defineProperty(window, 'innerHeight', {
+			value: 800,
+			configurable: true,
+		});
+
+		try {
+			const { unmount } = render(
+				<PanelHost placement="sheet" open modal onClose={vi.fn()} label="Fill">
+					<input aria-label="Opacity" />
+				</PanelHost>
+			);
+			const sheet = screen.getByRole('dialog', { name: 'Fill' });
+			expect(sheet.hasAttribute('data-viewport-fit')).toBe(true);
+			expect(sheet.style.getPropertyValue('--viewport-top')).toBe('20px');
+			expect(sheet.style.getPropertyValue('--viewport-height')).toBe('480px');
+			expect(sheet.style.getPropertyValue('--viewport-bottom')).toBe('300px');
+
+			viewport.height = 400;
+			listeners.get('resize')?.forEach((fn) => fn());
+			expect(sheet.style.getPropertyValue('--viewport-height')).toBe('400px');
+			expect(sheet.style.getPropertyValue('--viewport-bottom')).toBe('380px');
+
+			unmount();
+			expect(listeners.get('resize')?.size ?? 0).toBe(0);
+		} finally {
+			if (originalViewport !== undefined) {
+				Object.defineProperty(window, 'visualViewport', originalViewport);
+			} else {
+				Reflect.deleteProperty(window, 'visualViewport');
+			}
+			if (originalInnerHeight !== undefined) {
+				Object.defineProperty(window, 'innerHeight', originalInnerHeight);
+			}
+		}
 	});
 });

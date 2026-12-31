@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject } from 'react';
 import { useEffect } from 'react';
 
+import { areShortcutsSuspended } from '../components/ui/shortcutSuspension.js';
 import type { EditorDocument } from './document/model.js';
 import type { EditorAction } from './editorState.js';
 import { type EditAction, editActionFor, isTyping, toolFor } from './keys.js';
@@ -101,7 +102,7 @@ export const useEditorKeys = (
 ) => {
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || isTyping(event.target)) return;
+			if (event.defaultPrevented || areShortcutsSuspended() || isTyping(event.target)) return;
 			const nextTool = toolFor(event, MAC, toolId);
 			if (nextTool !== undefined) {
 				// A key for a tool not built yet does nothing, rather than leaving

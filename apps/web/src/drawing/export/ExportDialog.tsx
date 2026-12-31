@@ -195,6 +195,7 @@ export const ExportDialog = ({
 		<PanelHost
 			placement={sizeClass === 'compact' ? 'sheet' : 'drawer'}
 			open={open}
+			modal
 			onClose={onClose}
 			label={t('exporting.title')}
 		>
