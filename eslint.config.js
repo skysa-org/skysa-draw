@@ -74,11 +74,12 @@ export default skysa({
 	hardening: {
 		effects: {
 			allow: [
+				'apps/web/src/hooks/useDocumentTitle.ts',
 				'apps/web/src/hooks/useListener.ts',
 				'apps/web/src/hooks/useFocusOnMount.ts',
 				'apps/web/src/components/ui/useFocusReturn.ts',
 			],
-			hint: 'Do the work in the handler that caused it, a ref callback that returns its cleanup, or useListener and useFocusOnMount from src/hooks/, and read a value that must stay fresh with useLatest from @skysa/client.',
+			hint: 'Do the work in the handler that caused it, a ref callback that returns its cleanup, or useListener, useFocusOnMount and useDocumentTitle from src/hooks/, and read a value that must stay fresh with useLatest from @skysa/client.',
 		},
 		comments: {
 			hint: 'Say it in a name, a type or a test; a decision goes in docs/ARCHITECTURE.md or docs/decisions/, a vendor behaviour is a comment that is only its URL, and an exported API takes JSDoc.',

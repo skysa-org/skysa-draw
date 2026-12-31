@@ -569,6 +569,11 @@
 	width: 6.5rem;
 }
 
+.color-hex[aria-invalid='true'] {
+	border-color: var(--bad);
+	outline-color: var(--bad);
+}
+
 .color-none {
 	white-space: nowrap;
 }
